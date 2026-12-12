@@ -25,15 +25,21 @@ struct DataPlaces: Equatable, Sendable {
     var brokerLock: URL { previousData.appendingPathComponent("Assistant", isDirectory: true).appendingPathComponent("broker.lock") }
 
     var completed: Bool { AppLocations.fileType(marker.path) == S_IFREG }
-    var previousItems: [String] { Self.ownItems(in: previousConfig) }
     var holdsPreviousData: Bool { AppLocations.fileType(previousData.path) == S_IFDIR }
-    var holdsPrevious: Bool { holdsPreviousData || !previousItems.isEmpty }
+
+    var holdsPrevious: Bool {
+        if AppLocations.fileType(previousData.path) != nil { return true }
+        guard let items = try? Self.ownItems(in: previousConfig) else { return true }
+        return !items.isEmpty
+    }
+
+    func previousItems() throws -> [String] { try Self.ownItems(in: previousConfig) }
     var runsFromPrevious: Bool { !completed && holdsPrevious }
     var currentConfig: URL { runsFromPrevious ? previousConfig : config }
 
-    static func ownItems(in folder: URL) -> [String] {
-        let names = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
-        return names.filter(isOwnItem).sorted()
+    static func ownItems(in folder: URL) throws -> [String] {
+        guard AppLocations.fileType(folder.path) != nil else { return [] }
+        return try FileManager.default.contentsOfDirectory(atPath: folder.path).filter(isOwnItem).sorted()
     }
 
     static func isOwnItem(_ name: String) -> Bool {
@@ -42,10 +48,42 @@ struct DataPlaces: Equatable, Sendable {
     }
 }
 
+struct FallbackCredentialStore: NativeCredentialStore {
+    let primary: any NativeCredentialStore
+    let fallbacks: [any NativeCredentialStore]
+
+    func read(for profileID: String) throws -> String? {
+        if let value = try primary.read(for: profileID) { return value }
+        for store in fallbacks {
+            if let value = try store.read(for: profileID) { return value }
+        }
+        return nil
+    }
+
+    @MainActor func readForStartup(for profileID: String) throws -> String? {
+        if let value = try primary.readForStartup(for: profileID) { return value }
+        for store in fallbacks {
+            if let value = try store.readForStartup(for: profileID) { return value }
+        }
+        return nil
+    }
+
+    func set(_ value: String?, for profileID: String) throws {
+        try primary.set(value, for: profileID)
+        guard value?.isEmpty ?? true else { return }
+        for store in fallbacks { try store.set(nil, for: profileID) }
+    }
+
+    func addIfAbsent(_ value: String, for profileID: String) throws {
+        try primary.addIfAbsent(value, for: profileID)
+    }
+}
+
 @MainActor
 enum DataFolderMove {
     static let line = "Your data couldn't be moved to its new folder yet. Tandem is using it where it was and will try again next time it opens."
     static let installedBundle = "app.tandem.mac"
+    static let installedPath = "/Applications/Tandem.app"
     static let previousBundle = "app.vera.mac"
     nonisolated(unsafe) static var notice: String?
 
@@ -79,13 +117,14 @@ enum DataFolderMove {
         var after: (Step) throws -> Void = { _ in }
     }
 
-    static func shouldMove(mode: LaunchPlan.Mode, headless: Bool, bundled: Bool, bundleIdentifier: String?, environment: [String: String]) -> Bool {
-        mode == .app && !headless && bundled && bundleIdentifier == installedBundle && AppLocations.settingValue(environment) == nil
+    static func shouldMove(mode: LaunchPlan.Mode, headless: Bool, bundlePath: String, bundleIdentifier: String?, environment: [String: String]) -> Bool {
+        let installed = bundlePath == installedPath && bundleIdentifier == installedBundle
+        return mode == .app && !headless && installed && AppLocations.settingValue(environment) == nil
     }
 
     static func launch(_ mode: LaunchPlan.Mode) {
         let bundle = Bundle.main
-        guard shouldMove(mode: mode, headless: AppLocations.isHeadless, bundled: bundle.bundleURL.pathExtension == "app",
+        guard shouldMove(mode: mode, headless: AppLocations.isHeadless, bundlePath: bundle.bundleURL.standardizedFileURL.path,
                          bundleIdentifier: bundle.bundleIdentifier, environment: ProcessInfo.processInfo.environment) else { return }
         let places = AppLocations.standardPlaces
         let plan = Plan(places: places,
@@ -138,18 +177,30 @@ enum DataFolderMove {
             guard let record = readRecord(places.marker), !record.finished else { return .alreadyMoved }
             guard let release = plan.claim() else { return .alreadyMoved }
             defer { release() }
+            guard let source = try? lockSource(places), source.held else { return .alreadyMoved }
+            defer { source.release() }
             do { try finish(plan, record: record) } catch { return .interrupted }
             return .alreadyMoved
         }
         guard places.holdsPrevious else { return fresh(places) }
         guard let release = plan.claim() else { return .inUse }
         defer { release() }
+        let source: SourceLock
+        do {
+            try refuseLinks([places.previousConfig, places.previousData])
+            source = try lockSource(places)
+        } catch {
+            return .failed
+        }
+        defer { source.release() }
+        guard source.held else { return .inUse }
         var written: [String] = []
         let record: Record
         do {
             try plan.after(.claimed)
             try clearLeftovers(places)
-            let items = places.previousItems
+            let items = try places.previousItems()
+            try refuseLinks(items.map { places.previousConfig.appendingPathComponent($0) })
             let movesData = places.holdsPreviousData
             try stage(places, items: items, movesData: movesData)
             try plan.after(.copied)
@@ -188,6 +239,56 @@ enum DataFolderMove {
         return .moved
     }
 
+    final class SourceLock {
+        let queue: DatabaseQueue?
+        let held: Bool
+
+        init(queue: DatabaseQueue?, held: Bool) {
+            self.queue = queue
+            self.held = held
+        }
+
+        func release() {
+            guard let queue else { return }
+            try? queue.inDatabase { db in
+                if db.isInsideTransaction { try db.execute(sql: "ROLLBACK") }
+            }
+            try? queue.close()
+        }
+    }
+
+    static func refuseLinks(_ urls: [URL]) throws {
+        for url in urls where AppLocations.fileType(url.path) == S_IFLNK {
+            throw Failure(description: "A folder or file to move is a link: \(url.lastPathComponent)")
+        }
+    }
+
+    static func lockSource(_ places: DataPlaces) throws -> SourceLock {
+        let database = places.previousConfig.appendingPathComponent(AppLocations.databaseName)
+        switch AppLocations.fileType(database.path) {
+        case nil:
+            return SourceLock(queue: nil, held: true)
+        case S_IFREG:
+            break
+        default:
+            throw Failure(description: "The database isn't a plain file")
+        }
+        var configuration = Configuration()
+        configuration.allowsUnsafeTransactions = true
+        do {
+            let queue = try DatabaseQueue(path: database.path, configuration: configuration)
+            do {
+                try queue.inDatabase { try $0.execute(sql: "BEGIN EXCLUSIVE") }
+            } catch let error as DatabaseError where [.SQLITE_BUSY, .SQLITE_LOCKED].contains(error.resultCode) {
+                try? queue.close()
+                return SourceLock(queue: nil, held: false)
+            }
+            return SourceLock(queue: queue, held: true)
+        } catch let error as DatabaseError where [.SQLITE_BUSY, .SQLITE_LOCKED].contains(error.resultCode) {
+            return SourceLock(queue: nil, held: false)
+        }
+    }
+
     static func fresh(_ places: DataPlaces) -> Outcome {
         let manager = FileManager.default
         do {
@@ -217,7 +318,13 @@ enum DataFolderMove {
         try manager.createDirectory(at: places.configStaging, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         try Data().write(to: places.configStaging.appendingPathComponent(DataPlaces.stampName))
         for item in items {
-            try manager.copyItem(at: places.previousConfig.appendingPathComponent(item), to: places.configStaging.appendingPathComponent(item))
+            let from = places.previousConfig.appendingPathComponent(item)
+            let to = places.configStaging.appendingPathComponent(item)
+            if item == AppLocations.databaseName {
+                guard clonefile(from.path, to.path, 0) == 0 else { throw Failure(description: "The database couldn't be copied") }
+            } else {
+                try manager.copyItem(at: from, to: to)
+            }
         }
         if movesData {
             try manager.createDirectory(at: places.applicationSupport, withIntermediateDirectories: true)

@@ -556,12 +556,12 @@ enum NativeToolEvalSavedProfile {
     }
 
     @MainActor
-    static func setup(arguments: [String], host: String?, model: String, file: URL?) -> Result<NativeToolEvalSent, Refusal> {
+    static func setup(arguments: [String], host: String?, model: String, file: @autoclosure () -> URL?) -> Result<NativeToolEvalSent, Refusal> {
         let raw = NativeToolEval.value(templateFlag, in: arguments)
         if arguments.contains(flag) {
             guard local(host) else { return .failure(.notLocal) }
             guard raw == nil else { return .failure(.both) }
-            guard let file, let read = read(file, model: model) else { return .failure(.unreadable) }
+            guard let file = file(), let read = read(file, model: model) else { return .failure(.unreadable) }
             return .success(read)
         }
         guard let raw else { return .success(.plain) }

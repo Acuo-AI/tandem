@@ -45,6 +45,11 @@ enum DataFolderMoveSelftest {
         try checkHotJournal(scratch.appendingPathComponent("journal", isDirectory: true))
         try checkServerFilesUnread()
         try checkFresh(scratch.appendingPathComponent("fresh", isDirectory: true))
+        try checkSourceHeld(scratch.appendingPathComponent("source-held", isDirectory: true))
+        try checkUnreadable(scratch.appendingPathComponent("unreadable", isDirectory: true))
+        try checkLinks(scratch.appendingPathComponent("links", isDirectory: true))
+        try checkSettingKeys(scratch.appendingPathComponent("setting-keys", isDirectory: true))
+        try checkSavedProfileDeferred()
     }
 
     static func write(_ text: String, _ url: URL) throws {
@@ -177,7 +182,7 @@ enum DataFolderMoveSelftest {
         }
         let locations = resolved(places)
         try require(locations.configFile == places.config.appendingPathComponent("config.json") && locations.dataRoot == places.data
-                    && locations.credentialService == KeychainNativeCredentialStore.standardService, "\(label): the app resolves the new places")
+                    && locations.credentialServices == [KeychainNativeCredentialStore.standardService], "\(label): the app resolves the new places")
     }
 
     static func requireUntouched(_ fixture: Fixture, _ label: String) throws {
@@ -191,7 +196,7 @@ enum DataFolderMoveSelftest {
         try require(places.runsFromPrevious && !places.completed, "\(label): the app runs from the old places")
         let locations = resolved(places)
         try require(locations.configFile == places.previousConfig.appendingPathComponent("config.json") && locations.dataRoot == places.previousData
-                    && locations.credentialService == KeychainNativeCredentialStore.previousService, "\(label): the app resolves the old places")
+                    && locations.credentialServices == [KeychainNativeCredentialStore.previousService], "\(label): the app resolves the old places")
     }
 
     static func checkFirstAndSecondLaunch(_ root: URL) throws {
@@ -306,7 +311,8 @@ enum DataFolderMoveSelftest {
             AppLocations.resolve(environment: environment, home: home, applicationSupport: support, headlessRoot: nil)
         }
         let bundled: (LaunchPlan.Mode, [String: String]) -> Bool = { mode, environment in
-            DataFolderMove.shouldMove(mode: mode, headless: false, bundled: true, bundleIdentifier: DataFolderMove.installedBundle, environment: environment)
+            DataFolderMove.shouldMove(mode: mode, headless: false, bundlePath: DataFolderMove.installedPath, bundleIdentifier: DataFolderMove.installedBundle,
+                                      environment: environment)
         }
         try require(bundled(.app, [:]), "The installed app with no folder setting moves its data")
         try require(!bundled(.app, [AppLocations.settingName: newer.path]) && !bundled(.app, [AppLocations.previousSettingName: older.path]),
@@ -327,8 +333,8 @@ enum DataFolderMoveSelftest {
     static func checkSeparateRuns() throws {
         let require = NativeTaskFixture.require
         let installed = DataFolderMove.installedBundle
-        func moves(_ mode: LaunchPlan.Mode, headless: Bool = false, bundled: Bool = true, identifier: String? = installed) -> Bool {
-            DataFolderMove.shouldMove(mode: mode, headless: headless, bundled: bundled, bundleIdentifier: identifier, environment: [:])
+        func moves(_ mode: LaunchPlan.Mode, headless: Bool = false, path: String = DataFolderMove.installedPath, identifier: String? = installed) -> Bool {
+            DataFolderMove.shouldMove(mode: mode, headless: headless, bundlePath: path, bundleIdentifier: identifier, environment: [:])
         }
         let modes = LaunchPlan.namedModes + [LaunchPlan.shotMode, LaunchPlan.documentArtifactMode, LaunchPlan.weatherLiveMode, LaunchPlan.credentialMode,
                                              "--pi-native-selftest", "--pi-checkpoint", "--pi-candidate-mock"]
@@ -337,7 +343,11 @@ enum DataFolderMoveSelftest {
         }
         try require(!moves(.refused("--unknown")), "A refused option never moves anything")
         try require(!moves(.app, headless: true), "A headless run never moves anything")
-        try require(!moves(.app, bundled: false, identifier: nil), "A debug build run from a worktree never moves anything")
+        try require(moves(.app), "The installed app moves its data")
+        try require(!moves(.app, path: "/tmp/checkout/apps/vera-mac/.build/debug", identifier: nil), "A debug build run from a worktree never moves anything")
+        for elsewhere in ["/tmp/checkout/apps/vera-mac/build/Tandem.app", "/tmp/Applications/Tandem.app", "/Applications/Tandem Copy.app"] {
+            try require(!moves(.app, path: elsewhere), "A bundle outside the installed place never moves anything: \(elsewhere)")
+        }
         try require(!moves(.app, identifier: DataFolderMove.previousBundle) && !moves(.app, identifier: nil), "Only the installed app moves its data")
         try require(AppLocations.isHeadless, "The selftest is a headless run")
         let before = DataFolderMove.notice
@@ -426,5 +436,120 @@ enum DataFolderMoveSelftest {
         try require(!places.runsFromPrevious, "A new install uses the new places")
         try require(DataFolderMove.run(plan(fixture)) == .fresh && places.completed, "A new install marks the new places as its own")
         try require(fixture.previous.reads.isEmpty && fixture.next.values.isEmpty, "A new install touches no saved key")
+    }
+
+    static func checkSourceHeld(_ root: URL) throws {
+        let require = NativeTaskFixture.require
+        let fixture = try seed(root)
+        var configuration = Configuration()
+        configuration.allowsUnsafeTransactions = true
+        let other = try DatabaseQueue(path: fixture.places.previousConfig.appendingPathComponent(AppLocations.databaseName).path, configuration: configuration)
+        try other.inDatabase { try $0.execute(sql: "BEGIN IMMEDIATE") }
+        let outcome = DataFolderMove.run(plan(fixture))
+        try other.inDatabase { try $0.execute(sql: "ROLLBACK") }
+        try other.close()
+        try require(outcome == .inUse, "With another connection holding a write lock on the database nothing moves, not \(outcome)")
+        try requireUntouched(fixture, "database write lock held")
+        try require(fixture.next.values.isEmpty && fixture.previous.reads.isEmpty, "With the database held no saved key is read or written")
+        try require(DataFolderMove.notice(for: outcome) == nil, "A held database shows no line")
+        try require(DataFolderMove.run(plan(fixture)) == .moved, "Once the other connection lets go the data moves")
+        try requireMoved(fixture, "after the database was let go")
+    }
+
+    static func checkUnreadable(_ root: URL) throws {
+        let require = NativeTaskFixture.require
+        let manager = FileManager.default
+        let fixture = try seed(root.appendingPathComponent("with-data", isDirectory: true))
+        let old = fixture.places.previousConfig
+        try manager.setAttributes([.posixPermissions: 0o300], ofItemAtPath: old.path)
+        let outcome = DataFolderMove.run(plan(fixture))
+        let resolvedOld = fixture.places.runsFromPrevious
+        try manager.setAttributes([.posixPermissions: 0o755], ofItemAtPath: old.path)
+        try require(outcome == .failed && DataFolderMove.notice(for: outcome) == DataFolderMove.line, "An unreadable old folder is a failure with the plain line")
+        try require(resolvedOld, "With the old folder unreadable the app stays on the old places")
+        try requireUntouched(fixture, "unreadable old folder")
+        try require(AppLocations.fileType(fixture.places.config.path) == nil && AppLocations.fileType(fixture.places.data.path) == nil,
+                    "An unreadable old folder publishes nothing new")
+        let alone = try seed(root.appendingPathComponent("settings-only", isDirectory: true))
+        try manager.removeItem(at: alone.places.previousData)
+        try manager.setAttributes([.posixPermissions: 0o300], ofItemAtPath: alone.places.previousConfig.path)
+        let lone = DataFolderMove.run(plan(alone))
+        let stays = alone.places.runsFromPrevious
+        try manager.setAttributes([.posixPermissions: 0o755], ofItemAtPath: alone.places.previousConfig.path)
+        try require(lone == .failed && stays && !alone.places.completed, "An unreadable old folder never counts as nothing to move")
+        try require(try snapshot(alone.places.previousConfig) == alone.oldConfig, "The unreadable old folder is left as it was")
+    }
+
+    static func checkLinks(_ root: URL) throws {
+        let require = NativeTaskFixture.require
+        let manager = FileManager.default
+        let fixture = try seed(root.appendingPathComponent("data-link", isDirectory: true))
+        let elsewhere = root.appendingPathComponent("other-disk/old-data", isDirectory: true)
+        try manager.createDirectory(at: elsewhere.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try manager.moveItem(at: fixture.places.previousData, to: elsewhere)
+        try manager.createSymbolicLink(at: fixture.places.previousData, withDestinationURL: elsewhere)
+        let outcome = DataFolderMove.run(plan(fixture))
+        try require(outcome == .failed && DataFolderMove.notice(for: outcome) == DataFolderMove.line, "A linked old data folder is a failure with the plain line")
+        try require(AppLocations.fileType(fixture.places.previousData.path) == S_IFLNK && (try snapshot(elsewhere)) == fixture.data,
+                    "The linked data folder and what it points to are left as they were")
+        try require(try snapshot(fixture.places.previousConfig) == fixture.oldConfig && fixture.previous.values == fixture.keys,
+                    "With a linked data folder nothing else moves either")
+        try require(fixture.places.runsFromPrevious && !fixture.places.completed && resolved(fixture.places).dataRoot == fixture.places.previousData,
+                    "With a linked data folder the app keeps using it")
+        try require(AppLocations.fileType(fixture.places.config.path) == nil && AppLocations.fileType(fixture.places.data.path) == nil,
+                    "With a linked data folder nothing new is published")
+        let item = try seed(root.appendingPathComponent("item-link", isDirectory: true))
+        let tools = item.places.previousConfig.appendingPathComponent("tools.d", isDirectory: true)
+        let away = root.appendingPathComponent("tools-elsewhere", isDirectory: true)
+        try manager.moveItem(at: tools, to: away)
+        try manager.createSymbolicLink(at: tools, withDestinationURL: away)
+        let before = try snapshot(item.places.previousConfig)
+        try require(DataFolderMove.run(plan(item)) == .failed, "A linked item in the old folder is a failure")
+        try require(try snapshot(item.places.previousConfig) == before && (try snapshot(item.places.previousData)) == item.data
+                    && item.places.runsFromPrevious, "With a linked item everything stays in the old places")
+    }
+
+    static func checkSettingKeys(_ root: URL) throws {
+        let require = NativeTaskFixture.require
+        let home = root.appendingPathComponent("home", isDirectory: true)
+        let support = AppLocations.supportFolder(home: home)
+        let both = [KeychainNativeCredentialStore.standardService, KeychainNativeCredentialStore.previousService]
+        for (name, folder) in [(AppLocations.settingName, root.appendingPathComponent("elsewhere", isDirectory: true)),
+                               (AppLocations.settingName, AppLocations.configFolder(home: home)),
+                               (AppLocations.previousSettingName, AppLocations.previousConfigFolder(home: home))] {
+            for previous in [false, true] {
+                let locations = AppLocations.resolve(environment: [name: folder.path], home: home, applicationSupport: support, headlessRoot: nil, previous: previous)
+                try require(locations.configDirectory.path == folder.path, "\(name) opens exactly the folder it names: \(folder.lastPathComponent)")
+                try require(locations.credentialServices == both, "Under a folder setting saved keys are read from the Tandem service, then the earlier one")
+            }
+        }
+        let newer = NativeCredentialFixtureStore()
+        let older = NativeCredentialFixtureStore()
+        older.values = ["profile-a": "key-a"]
+        let store = FallbackCredentialStore(primary: newer, fallbacks: [older])
+        try require(try store.read(for: "profile-a") == "key-a" && (try store.readForStartup(for: "profile-a")) == "key-a",
+                    "A key only in the earlier service is still readable under a setting")
+        try store.set("key-b", for: "profile-a")
+        try require(newer.values["profile-a"] == "key-b" && (try store.read(for: "profile-a")) == "key-b" && older.values["profile-a"] == "key-a",
+                    "A saved key is written to the Tandem service and read from there first")
+        try store.set(nil, for: "profile-a")
+        try require(newer.values["profile-a"] == nil && older.values["profile-a"] == nil && (try store.read(for: "profile-a")) == nil,
+                    "A removed key is gone from both services")
+    }
+
+    static func checkSavedProfileDeferred() throws {
+        let require = NativeTaskFixture.require
+        var asked = 0
+        func lookUp() -> URL? {
+            asked += 1
+            return nil
+        }
+        let flag = NativeToolEvalSavedProfile.flag
+        _ = NativeToolEvalSavedProfile.setup(arguments: [], host: "127.0.0.1", model: "fixture", file: lookUp())
+        _ = NativeToolEvalSavedProfile.setup(arguments: [NativeToolEvalSavedProfile.templateFlag, "{\"a\": 1}"], host: "127.0.0.1", model: "fixture", file: lookUp())
+        _ = NativeToolEvalSavedProfile.setup(arguments: [flag], host: "model.example", model: "fixture", file: lookUp())
+        try require(asked == 0, "An evaluation without a saved profile never looks up the real settings file")
+        _ = NativeToolEvalSavedProfile.setup(arguments: [flag], host: "127.0.0.1", model: "fixture", file: lookUp())
+        try require(asked == 1, "Only an evaluation that asks for the saved profile looks it up")
     }
 }

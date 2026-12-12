@@ -218,19 +218,22 @@ enum AppLocationsSelftest {
         try require(plain.usesStandardLocations && plain.attachments == oldAttachments && plain.projects.path == oldProjects.path
                     && plain.artifactsIndex == oldIndex && plain.assistant.path == oldAssistant.path && plain.reports == oldReports
                     && plain.database.path == oldDatabase.path && plain.configFile.path == oldConfig.path
-                    && plain.credentialService == KeychainNativeCredentialStore.standardService,
+                    && plain.credentialServices == [KeychainNativeCredentialStore.standardService],
                     "Without the setting every location is in the Tandem folders")
         let previous = AppLocations.resolve(environment: [:], home: home, applicationSupport: support, headlessRoot: nil, previous: true)
         try require(previous.usesStandardLocations && previous.configFile.path == home.appendingPathComponent(".vera/config.json").path
                     && previous.database.path == home.appendingPathComponent(".vera/vera.sqlite").path
                     && previous.dataRoot.path == support.appendingPathComponent(AppLocations.previousSupportFolderName, isDirectory: true).path
-                    && previous.credentialService == KeychainNativeCredentialStore.previousService,
+                    && previous.credentialServices == [KeychainNativeCredentialStore.previousService],
                     "Before the move every location and the saved keys stay where they were")
-        for standard in [".tandem", ".vera"] {
-            let namesStandard = AppLocations.resolve(environment: [AppLocations.settingName: home.appendingPathComponent(standard).path],
-                                                     home: home, applicationSupport: support, headlessRoot: nil)
-            try require(namesStandard == plain, "A setting that names a standard folder keeps the standard folders: \(standard)")
-        }
+        let namesNew = AppLocations.resolve(environment: [AppLocations.settingName: home.appendingPathComponent(".tandem").path],
+                                            home: home, applicationSupport: support, headlessRoot: nil, previous: true)
+        try require(namesNew.configFile == plain.configFile && namesNew.dataLocations == plain.dataLocations,
+                    "A setting that names the Tandem folder opens it even before the move")
+        let namesPrevious = AppLocations.resolve(environment: [AppLocations.previousSettingName: home.appendingPathComponent(".vera").path],
+                                                 home: home, applicationSupport: support, headlessRoot: nil)
+        try require(namesPrevious.configFile == previous.configFile && namesPrevious.dataLocations == previous.dataLocations,
+                    "A setting that names the earlier folder opens it even after the move")
         let empty = AppLocations.resolve(environment: [AppLocations.settingName: ""], home: home, applicationSupport: support, headlessRoot: nil)
         try require(empty == plain, "An empty setting counts as unset")
 

@@ -71,7 +71,7 @@ struct SelectedCredentialAuthorizationTests {
             if scenario == "duplicate-profile" { raw = ["native_chat": ["activeProfileID": profile, "profiles": [["id": profile], ["id": profile]]]] }
             let result = Flow.authorize(request, configuration: raw, verifyIdentity: {
                 if scenario == "identity" { throw Flow.Failure.invalid }
-            }, operations: operations, service: "fixture.native-chat")
+            }, operations: operations, services: ["fixture.native-chat"])
             let blocked = ["wrong-profile", "duplicate-profile", "identity", "get-failure", "enable-failure"].contains(scenario)
             try require(reads == (blocked ? 0 : 1) && result.credentialReads == reads)
             try require(result.succeeded == (scenario == "success"))
@@ -79,6 +79,18 @@ struct SelectedCredentialAuthorizationTests {
             if !blocked { try require(interactionChanges == [true, false]) }
             passed += 1
         }
+        var asked: [String] = []
+        let earlier = Flow.Operations(interactionAllowed: { (errSecSuccess, false) }, setInteraction: { _ in errSecSuccess }, read: { dictionary, result in
+            let service = (dictionary as! [String: Any])[kSecAttrService as String] as? String ?? ""
+            asked.append(service)
+            guard service == "fixture.earlier" else { return errSecItemNotFound }
+            result?.pointee = Data(secret.utf8) as CFData
+            return errSecSuccess
+        })
+        let found = Flow.authorize(request, configuration: configuration, verifyIdentity: {}, operations: earlier,
+                                   services: ["fixture.native-chat", "fixture.earlier"])
+        try require(found.succeeded && found.credentialReads == 2 && asked == ["fixture.native-chat", "fixture.earlier"])
+        passed += 1
         var requirement: SecRequirement?
         let text = "identifier \"app.tandem.mac\" and certificate leaf = H\"\(request.certificate)\" and cdhash H\"\(request.codeHash)\""
         try require(SecRequirementCreateWithString(text as CFString, [], &requirement) == errSecSuccess && requirement != nil)

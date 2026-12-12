@@ -15,7 +15,7 @@ AppLocations.refuseRealArguments(Array(arguments.dropFirst()))
 AppLocations.checkSettingDataRoot()
 switch SelectedCredentialAuthorization.dispatch(Array(arguments.dropFirst())) {
 case .authorize(let values):
-    SelectedCredentialAuthorization.main(values, configuration: { ConfigFile.read() }, service: KeychainNativeCredentialStore.currentService)
+    SelectedCredentialAuthorization.main(values, configuration: { ConfigFile.read() }, services: KeychainNativeCredentialStore.currentServices)
 case .reject:
     SelectedCredentialAuthorization.rejectInvocation()
 case .unrelated:

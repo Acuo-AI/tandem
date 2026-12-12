@@ -481,7 +481,8 @@ struct KeychainNativeCredentialStore: NativeCredentialStore {
 
     static let standardService = "org.displacedforest.tandem.native-chat"
     static let previousService = "org.displacedforest.vera.native-chat"
-    static var currentService: String { AppLocations.current.credentialService }
+    static var currentServices: [String] { AppLocations.current.credentialServices }
+    static var currentService: String { currentServices.first ?? standardService }
 
     init(allowsInteraction: Bool = true, operations: NativeKeychainOperations? = nil, service: String? = nil) {
         if operations == nil { AppLocations.refuseRealKeychain() }

@@ -29,7 +29,7 @@ struct AppLocations: Equatable, Sendable {
     let artifactsIndex: URL
     let assistant: URL
     let reports: URL
-    let credentialService: String
+    let credentialServices: [String]
 
     var dataLocations: [URL] { [attachments, projects, artifactsIndex, assistant, reports] }
     var usesStandardLocations: Bool { situation == .plain }
@@ -149,12 +149,16 @@ struct AppLocations: Equatable, Sendable {
     static func resolve(environment: [String: String], home: URL, applicationSupport: URL, headlessRoot: URL?, previous: Bool = false) -> AppLocations {
         let situation = situation(environment: environment, home: home, headlessRoot: headlessRoot)
         let places = DataPlaces(home: home, applicationSupport: applicationSupport)
-        let standardConfig = previous ? places.previousConfig : places.config
-        let configDirectory = situation == .plain ? standardConfig : settingDirectory(environment) ?? standardConfig
+        let named = settingDirectory(environment)
+        let namesNew = named.map { namesSameFolder($0, places.config) } ?? false
+        let namesPrevious = named.map { namesSameFolder($0, places.previousConfig) } ?? false
+        let usesPrevious = namesPrevious || (!namesNew && previous)
+        let standardConfig = usesPrevious ? places.previousConfig : places.config
+        let configDirectory = situation == .plain ? standardConfig : named ?? standardConfig
         let dataRoot: URL
         switch situation {
         case .plain:
-            dataRoot = previous ? places.previousData : places.data
+            dataRoot = usesPrevious ? places.previousData : places.data
         case .setting(let folder):
             dataRoot = folder.appendingPathComponent("data", isDirectory: true)
         case .headless(let root):
@@ -171,7 +175,8 @@ struct AppLocations: Equatable, Sendable {
             artifactsIndex: dataRoot.appendingPathComponent("artifacts.json"),
             assistant: dataRoot.appendingPathComponent("Assistant", isDirectory: true),
             reports: dataRoot.appendingPathComponent("reports", isDirectory: true),
-            credentialService: previous ? KeychainNativeCredentialStore.previousService : KeychainNativeCredentialStore.standardService)
+            credentialServices: named != nil ? [KeychainNativeCredentialStore.standardService, KeychainNativeCredentialStore.previousService]
+                : [usesPrevious ? KeychainNativeCredentialStore.previousService : KeychainNativeCredentialStore.standardService])
     }
 
     static func settingsFolder(_ situation: Situation, configDirectory: URL) -> URL {
@@ -405,7 +410,11 @@ struct AppLocations: Equatable, Sendable {
 
     static func credentialStore(allowsInteraction: Bool = true, service: String? = nil) -> any NativeCredentialStore {
         if isHeadless { return runCredentials }
-        return KeychainNativeCredentialStore(allowsInteraction: allowsInteraction, service: service)
+        if let service { return KeychainNativeCredentialStore(allowsInteraction: allowsInteraction, service: service) }
+        let services = current.credentialServices
+        let stores = services.map { KeychainNativeCredentialStore(allowsInteraction: allowsInteraction, service: $0) }
+        guard let primary = stores.first, stores.count > 1 else { return KeychainNativeCredentialStore(allowsInteraction: allowsInteraction) }
+        return FallbackCredentialStore(primary: primary, fallbacks: Array(stores.dropFirst()))
     }
 
     static func checkSettingDataRoot() {
