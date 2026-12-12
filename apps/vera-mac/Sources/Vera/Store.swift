@@ -27,8 +27,10 @@ final class ChatStore: ObservableObject {
         didSet {
             if oldValue == .vera, section != .vera { markCompanionSeen() }
             if section != .scheduled { suggestionChatID = nil }
+            if section != .tasks { selectedTaskID = nil }
         }
     }
+    @Published var selectedTaskID: UUID?
     @Published var settingsTab: SettingsTab = .connection  // selected Settings tab; deep links set it before opening Settings
     @Published var memoryRecords: [NativeMemoryRecord] = []
     @Published var projectError: String?

@@ -19,7 +19,7 @@ struct ContentView: View {
         case .vera: store.openVeraThread()
         case .chat: store.openChats()
         case .memory: store.section = .memory
-        case .projects, .artifacts, .scheduled, .integrations: store.section = item
+        case .projects, .artifacts, .scheduled, .tasks, .integrations: store.section = item
         }
     }
 
@@ -66,13 +66,14 @@ struct ContentView: View {
                         }
                     case .memory: MemoryView()
                     case .scheduled: ScheduledMain()
+                    case .tasks: TasksMain()
                     case .artifacts: ArtifactsView()
                     case .projects: ProjectsView()
                     case .integrations: IntegrationsView()
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .modifier(WindowStripPane(conversation: chatSection || store.section == .scheduled))
+                .modifier(WindowStripPane(conversation: chatSection || store.section == .scheduled || store.section == .tasks))
                 .environment(\.conversationSidebar, ConversationSidebarControl(collapsed: !sidebarWide, fullScreen: fullScreen) { sidebarCollapsed.toggle() })
                 .disabled(documentFills)
                 .accessibilityHidden(documentFills)

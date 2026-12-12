@@ -102,6 +102,7 @@
 1 apps/vera-mac/Sources/Vera/OngoingWorkFixture.swift
 1 apps/vera-mac/Sources/Vera/OngoingWorkPanel.swift
 3 apps/vera-mac/Sources/Vera/OngoingWorkSelftest.swift
+1 apps/vera-mac/Sources/Vera/PulseModels.swift
 4 apps/vera-mac/Sources/Vera/RefusalSelftest.swift
 8 apps/vera-mac/Sources/Vera/RuleRowsSelftest.swift
 4 apps/vera-mac/Sources/Vera/RulesAdvancedSelftest.swift
@@ -116,6 +117,7 @@
 1 apps/vera-mac/Sources/Vera/StoreArtifacts.swift
 2 apps/vera-mac/Sources/Vera/StoreCompanionWorker.swift
 4 apps/vera-mac/Sources/Vera/TandemMotionGalleryView.swift
+1 apps/vera-mac/Sources/Vera/TasksMain.swift
 1 apps/vera-mac/Sources/Vera/TranscriptFollow.swift
 3 apps/vera-mac/Sources/Vera/main.swift
 4 prototypes/assistant-ui/Sources/VeraAssistantUI/AssistantSessionSelfTest.swift
