@@ -121,12 +121,14 @@ extension LocalChatRepository {
                   AND \(Self.sourceEligibleSQL)
                 """, arguments: [model, query.count, bankScope, bankScope, now.timeIntervalSince1970, sensitive == .reviewOnly])
             var scored: [NativeMemoryCandidate] = []
+            var every: [Double] = []
             for row in rows {
                 let json: String = row["record_json"]
                 guard let record = try? JSONDecoder().decode(NativeMemoryRecord.self, from: Data(json.utf8)),
                       NativeMemorySafety.recordIsSafe(record),
                       let vector = NativeMemoryVectorCodec.unpack(row["vector"], dimension: row["dimension"]) else { continue }
                 let cosine = NativeMemoryRecall.cosineSimilarity(query, vector)
+                every.append(cosine)
                 guard cosine >= minimum else { continue }
                 scored.append(NativeMemoryCandidate(record: record, revision: row["revision"], cosine: cosine))
             }
@@ -135,9 +137,11 @@ extension LocalChatRepository {
                 if left.record.updatedAt != right.record.updatedAt { return left.record.updatedAt > right.record.updatedAt }
                 return left.record.id < right.record.id
             }
+            let typical = NativeMemoryRetrieval.median(every)
             return Array(scored.prefix(limit)).enumerated().map { index, candidate in
                 var ranked = candidate
                 ranked.semanticRank = index + 1
+                ranked.typical = typical
                 return ranked
             }
         }

@@ -1858,7 +1858,7 @@ enum SelfTest {
             guard store.memoryIndexingProgress == nil, store.memoryVectorStatus?.complete == true else {
                 print("SELFTEST ERROR: native memory recall backfill did not finish before the question (vectors \(String(describing: store.memoryVectorStatus)))"); exit(1)
             }
-            store.sendText("What do I like?")
+            store.sendText("What drink do I like?")
             await waitForGeneration(store)
             for _ in 0..<1_000 where !(memoryService.extractionCalls >= 1
                 && ((try? repository.pendingProposals().contains(where: { $0.title == "Meeting preference" })) ?? false)) {

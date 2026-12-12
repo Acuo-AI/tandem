@@ -9,6 +9,7 @@ enum NativeMemoryRelevanceSelftest {
     static func run() async throws {
         try words()
         try floor()
+        try searched()
         try await turns()
         try await meaning()
     }
@@ -29,9 +30,10 @@ enum NativeMemoryRelevanceSelftest {
                     && NativeMemoryRetrievalLimits.configured("FLOOR", 0.45, [:]) == 0.45, "the similarity floor can be set from the environment, within reason")
     }
 
-    static func candidate(_ id: String, title: String, detail: String, cosine: Double? = nil) -> NativeMemoryCandidate {
+    static func candidate(_ id: String, title: String, detail: String, cosine: Double? = nil, typical: Double? = 0.3) -> NativeMemoryCandidate {
         var made = NativeMemoryCandidate(record: SelfTest.memoryFixtureRecord(id, title: title, details: [detail], now: Date(timeIntervalSince1970: 2_000_000_000)))
         made.cosine = cosine
+        made.typical = cosine == nil ? nil : typical
         return made
     }
 
@@ -60,13 +62,16 @@ enum NativeMemoryRelevanceSelftest {
                     "a current record that replaced the note the search found stays, on the words of the note it replaced")
         var low = free
         low.cosine = 0.3
+        low.typical = 0.25
         var high = second
         high.cosine = 0.6
+        high.typical = 0.25
         let merged = NativeMemoryRetrieval.preferTyped([low, high], typed: [count])
-        try require(merged.count == 1 && merged[0].cosine == 0.6 && NativeMemoryRetrieval.relevant(merged, current: "ok", previous: nil, similarityFloor: 0.45).count == 1,
+        try require(merged.count == 1 && merged[0].cosine == 0.6 && NativeMemoryRetrieval.relevant(merged, current: "ok", previous: nil, similarityFloor: 0.45).count == 1 && merged[0].typical == 0.25,
                     "notes that collapse into one current record keep the closest note's similarity")
         var typedFound = NativeMemoryCandidate(record: count)
         typedFound.cosine = 0.6
+        typedFound.typical = 0.25
         let own = NativeMemoryRetrieval.preferTyped([low, typedFound], typed: [count])
         try require(own.count == 1 && own[0].record.id == "flock-count" && own[0].cosine == 0.6,
                     "a current record found after the note it replaces keeps its own closer similarity")
@@ -85,8 +90,55 @@ enum NativeMemoryRelevanceSelftest {
                     "a meaningful word in common keeps a memory whatever its similarity")
         try require(kept("ok do it") == ["near"] && NativeMemoryRetrieval.relevant(Array(ordered.prefix(2)), current: "ok do it", previous: nil).isEmpty,
                     "close enough in meaning keeps a memory with no word in common, and with neither nothing is kept")
-        try require(NativeMemoryRetrieval.relevant(ordered, current: "ok", previous: nil, similarityFloor: 0.3).map(\.record.id) == ["near", "far"],
-                    "the floor is the one number that decides what counts as close enough")
+        try require(NativeMemoryRetrieval.relevant(ordered, current: "ok", previous: nil, similarityFloor: 0.3, similarityMargin: 0).map(\.record.id) == ["near", "far"]
+                    && NativeMemoryRetrieval.relevant(ordered, current: "ok", previous: nil, similarityFloor: 0.3).map(\.record.id) == ["near"],
+                    "the floor and the margin together decide what counts as close enough")
+
+        let dog = [candidate("dog", title: "My dog", detail: "Name: Biscuit", cosine: 0.47, typical: 0.47)]
+        try require(NativeMemoryRetrieval.relevant(dog, current: "Give me a tip for sourdough starters.", previous: nil, similarityFloor: 0.45).isEmpty,
+                    "with one memory saved, an unrelated question that scores just over the floor gets no memory")
+        try require(NativeMemoryRetrieval.relevant(dog, current: "What's my dog's name?", previous: nil, similarityFloor: 0.45).map(\.record.id) == ["dog"]
+                    && NativeMemoryRetrieval.relevant(dog, current: "and how old do you think he is?", previous: "What's my dog's name?",
+                                                      similarityFloor: 0.45).map(\.record.id) == ["dog"],
+                    "the question about the dog, and the follow-up that names nothing, still get it on their words")
+        let standout = [candidate("standout", title: "Morning drink", detail: "Starts the day with an espresso", cosine: 0.66, typical: 0.33)]
+        try require(NativeMemoryRetrieval.relevant(standout, current: "ok", previous: nil, similarityFloor: 0.45).map(\.record.id) == ["standout"],
+                    "a memory that stands clearly above the rest of the store is kept on meaning alone")
+        let level = [candidate("first", title: "Morning drink", detail: "Starts the day with an espresso", cosine: 0.5, typical: 0.49),
+                     candidate("second", title: "Commute", detail: "Rides a bicycle to the office", cosine: 0.48, typical: 0.49)]
+        try require(NativeMemoryRetrieval.relevant(level, current: "ok", previous: nil, similarityFloor: 0.45).isEmpty,
+                    "when the store scores about the same everywhere, nothing is kept on meaning alone")
+        try require(NativeMemoryRetrieval.median([0.2, 0.4, 0.9]) == 0.4 && abs((NativeMemoryRetrieval.median([0.2, 0.4]) ?? 0) - 0.3) < 0.000001
+                    && NativeMemoryRetrieval.median([]) == nil, "the typical score is the middle one")
+    }
+
+    static func searched() throws {
+        let now = Date(timeIntervalSince1970: 2_000_000_000)
+        func vector(_ cosine: Double) -> [Double] { [cosine, (1 - cosine * cosine).squareRoot()] }
+        func store(_ scores: [(String, String, Double)]) throws -> [NativeMemoryCandidate] {
+            let repository = try LocalChatRepository(inMemory: true)
+            for (id, detail, cosine) in scores {
+                let record = SelfTest.memoryFixtureRecord(id, title: id.capitalized, details: [detail], now: now)
+                try repository.saveMemory(record, decision: .accepted, note: "fixture")
+                guard let saved = try repository.memoryEvidence(id).first?.record else {
+                    throw NativeTaskFixture.Failure.assertion("the memory \(id) is saved")
+                }
+                try repository.saveMemoryVector(vector(cosine), model: "embed", expected: saved)
+            }
+            return try repository.semanticMemoryCandidates(query: vector(1), model: "embed", bankScope: "all", now: now)
+        }
+        let breakfast = [("toast", "Has toast with marmalade every morning", 0.80), ("coffee", "Starts the day with an espresso", 0.75)]
+        let background = (1...18).map { ("other\($0)", "Unrelated note \($0)", 0.1) }
+        let found = try store(breakfast + background)
+        try require(found.map(\.record.id).sorted() == ["coffee", "toast"] && found.allSatisfy { ($0.typical ?? 1) < 0.2 },
+                    "the search keeps only the close memories but measures the whole store: \(found.map { ($0.record.id, $0.typical ?? -1) })")
+        try require(NativeMemoryRetrieval.relevant(found, current: "What should I have to start the day?", previous: nil, similarityFloor: 0.45)
+                        .map(\.record.id).sorted() == ["coffee", "toast"],
+                    "in an ordinary store, two memories that are both about the question are kept on meaning, not judged against each other")
+        let alone = try store([("dog", "Name: Biscuit", 0.47)])
+        try require(alone.count == 1 && NativeMemoryRetrieval.relevant(alone, current: "Give me a tip for sourdough starters.", previous: nil,
+                                                                       similarityFloor: 0.45).isEmpty,
+                    "with one memory saved, it has nothing to stand out from and an unrelated question gets nothing")
     }
 
     static func turns() async throws {

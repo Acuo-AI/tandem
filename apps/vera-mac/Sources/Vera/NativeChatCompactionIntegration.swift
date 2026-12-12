@@ -83,9 +83,10 @@ extension ChatStore {
         }
         let previous = NativeChatCompactor.tail(after: held, in: settled) == nil ? nil : held?.summary
         compactingChats.insert(id)
+        let timeout = compactionPolicy.summaryTimeout
         return Task { [weak self] in
             let summary = try? await NativeChatCompactor.summarize(
-                transport: model.transport, model: model.name, previous: previous, messages: plan.summarized, keep: keep)
+                transport: model.transport, model: model.name, previous: previous, messages: plan.summarized, keep: keep, timeout: timeout)
             guard let self else { return }
             self.compactingChats.remove(id)
             guard self.conversations.contains(where: { $0.id == id }) else { return }
@@ -140,7 +141,7 @@ extension ChatStore {
             let summary: String
             do {
                 summary = try await NativeChatCompactor.summarize(transport: model.transport, model: model.name, previous: previous,
-                                                                  messages: plan.summarized, keep: nil)
+                                                                  messages: plan.summarized, keep: nil, timeout: compactionPolicy.summaryTimeout)
             } catch is CancellationError {
                 throw CancellationError()
             } catch {
@@ -191,26 +192,51 @@ extension ChatStore {
 
     func compactIdleChats(now: Date = Date()) {
         for (id, budget) in lastChatBudgets {
-            guard !chatIsBusy(id), let conversation = conversations.first(where: { $0.id == id }) else { continue }
+            var state = idleCompactions[id].flatMap { $0.budget == budget ? $0 : nil } ?? NativeIdleCompaction(budget: budget)
+            guard !state.waiting(now), !chatIsBusy(id), let conversation = conversations.first(where: { $0.id == id }) else { continue }
             let point = compactRoom(budget, conversationID: id)
             let answer = conversation.messages.last.flatMap { $0.role == .assistant ? $0.text.utf8.count : nil } ?? 0
-            guard let decision = compactionPolicy.decide(.init(used: budget.used + answer, compactRoom: point, room: budget.room,
-                                                               idleSeconds: now.timeIntervalSince(conversation.updatedAt))) else { continue }
-            lastChatBudgets[id] = nil
+            let idle = now.timeIntervalSince(conversation.updatedAt)
+            func decide(_ freed: Int) -> NativeChatCompactionPolicy.Decision? {
+                compactionPolicy.decide(.init(used: budget.used + answer - freed, compactRoom: point, room: budget.room, idleSeconds: idle))
+            }
+            guard decide(state.freed) != nil else { continue }
             let settled = settledMessages(conversation)
             func size() -> Int {
                 NativeChatCompactor.clearing(settled, through: chatClearedResults[id]).reduce(0) { $0 + NativeChatCompactor.bytes($1) }
             }
             let before = size()
-            guard clearOldToolResults(settled, conversationID: id) else {
-                compactChat(id, keep: nil, decision: decision)
+            if clearOldToolResults(settled, conversationID: id) { state.freed += max(0, before - size()) }
+            guard let decision = decide(state.freed) else {
+                finishIdle(id, budget: budget)
                 continue
             }
-            let freed = max(0, before - size())
-            guard let still = compactionPolicy.decide(.init(used: budget.used + answer - freed, compactRoom: point, room: budget.room,
-                                                            idleSeconds: now.timeIntervalSince(conversation.updatedAt))) else { continue }
-            compactChat(id, keep: nil, decision: still)
+            attemptIdle(id, state: state, decision: decision, now: now)
         }
+    }
+
+    private func attemptIdle(_ id: String, state: NativeIdleCompaction, decision: NativeChatCompactionPolicy.Decision, now: Date) {
+        idleCompactions[id] = state
+        let held = chatCheckpoint(id)
+        guard let task = compactChat(id, keep: nil, decision: decision) else {
+            idleCompactions[id] = state.tried(at: now)
+            return
+        }
+        let started = Date()
+        Task { [weak self] in
+            await task.value
+            guard let self, self.idleCompactions[id] == state else { return }
+            if self.chatCheckpoint(id) != held {
+                self.finishIdle(id, budget: state.budget)
+            } else {
+                self.idleCompactions[id] = state.tried(at: now.addingTimeInterval(Date().timeIntervalSince(started)))
+            }
+        }
+    }
+
+    private func finishIdle(_ id: String, budget: NativeChatBudget) {
+        idleCompactions[id] = nil
+        if lastChatBudgets[id] == budget { lastChatBudgets[id] = nil }
     }
 
     func startChatIdleLoop() {

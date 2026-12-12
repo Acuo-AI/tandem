@@ -66,13 +66,13 @@ extension ChatStore {
         Self.scheduleRunTitle(run, card: scheduleRunCard(run))
     }
 
-    func scheduleRunSymbol(_ run: NativeScheduleRun) -> String {
-        Self.scheduleRunSymbol(run, card: scheduleRunCard(run))
+    func scheduleRunIcon(_ run: NativeScheduleRun) -> InterfaceIcon {
+        Self.scheduleRunIcon(run, card: scheduleRunCard(run))
     }
 
-    nonisolated static func scheduleRunSymbol(_ run: NativeScheduleRun, card: NativeTaskCardPresentation?) -> String {
-        guard run.outcome == .completed else { return run.outcome.symbol }
-        return card?.completion?.symbol ?? run.outcome.symbol
+    nonisolated static func scheduleRunIcon(_ run: NativeScheduleRun, card: NativeTaskCardPresentation?) -> InterfaceIcon {
+        guard run.outcome == .completed else { return run.outcome.icon }
+        return card?.completion?.listIcon ?? run.outcome.icon
     }
 
     nonisolated static func scheduleRunTitle(_ run: NativeScheduleRun, card: NativeTaskCardPresentation?) -> String {

@@ -340,6 +340,7 @@ final class ChatStore: ObservableObject {
     var compactionPolicy = NativeChatCompactionPolicy.standard
     var compactionContexts: [UUID: NativeChatCompactionContext] = [:]
     var lastChatBudgets: [String: NativeChatBudget] = [:]
+    var idleCompactions: [String: NativeIdleCompaction] = [:]
     var chatIdleLoop: Task<Void, Never>?
     @Published var turnConfirmations: [UUID: NativeToolConfirmationRequest] = [:]
     @Published var restoredDocumentQuestions: [UUID: NativeToolConfirmationRequest] = [:]

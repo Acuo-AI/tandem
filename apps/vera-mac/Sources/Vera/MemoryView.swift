@@ -538,7 +538,7 @@ struct NativeCareLineView: View {
 
     var body: some View {
         HStack(spacing: 6) {
-            Image(systemName: line.state.symbol).foregroundStyle(color).accessibilityHidden(true)
+            InterfaceIconView(icon: line.state.icon, size: InterfaceIconSize.small).foregroundStyle(color)
             Text(line.activity).font(.system(size: size))
             Text(dateText.map(MemoryScreenCopy.upcomingOn) ?? line.state.label)
                 .font(.system(size: max(size - 1, 9), weight: .semibold)).foregroundStyle(color)
@@ -667,7 +667,7 @@ private struct MemoryProposalRow: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
-            Image(systemName: proposalIcon).foregroundStyle(.orange)
+            InterfaceIconView(icon: proposalIcon, size: InterfaceIconSize.regular).foregroundStyle(.orange)
                 .frame(width: 30, height: 30).background(.orange.opacity(0.12), in: Circle())
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 4) {
@@ -688,14 +688,14 @@ private struct MemoryProposalRow: View {
         .sheet(isPresented: $showReview) { MemoryProposalReviewView(proposal: proposal) }
     }
 
-    private var proposalIcon: String {
+    private var proposalIcon: InterfaceIcon {
         switch proposal.kind {
-        case .create: "plus"
-        case .update: "pencil"
-        case .merge, .consolidate: "arrow.triangle.merge"
-        case .suppress: "eye.slash"
-        case .expire: "calendar.badge.clock"
-        case .delete, .cleanup: "trash"
+        case .create: .add
+        case .update: .edit
+        case .merge, .consolidate: .bridged
+        case .suppress: .withheld
+        case .expire: .scheduled
+        case .delete, .cleanup: .trash
         }
     }
 }
@@ -761,7 +761,7 @@ struct MemoryProposalReviewView: View {
                             Text(affected.count == 1 ? MemoryScreenCopy.affectsOne : MemoryScreenCopy.affectsMany)
                                 .font(.system(size: 12, weight: .semibold))
                             ForEach(affected) { record in
-                                Label(record.title, systemImage: "tray.full")
+                                Label { Text(record.title) } icon: { InterfaceIconView(icon: .memory, size: InterfaceIconSize.small) }
                                     .font(.system(size: 12))
                             }
                         }
@@ -1079,8 +1079,9 @@ struct MemoryDetailView: View {
             ForEach(item.domainSources) { source in
                 VStack(alignment: .leading, spacing: 3) {
                     if source.superseded {
-                        Label(source.supersededAt.map { MemoryScreenCopy.supersededOn($0.formatted(date: .abbreviated, time: .omitted)) } ?? MemoryScreenCopy.superseded,
-                              systemImage: "arrow.uturn.backward")
+                        Label {
+                            Text(source.supersededAt.map { MemoryScreenCopy.supersededOn($0.formatted(date: .abbreviated, time: .omitted)) } ?? MemoryScreenCopy.superseded)
+                        } icon: { InterfaceIconView(icon: .undo, size: InterfaceIconSize.small) }
                             .font(.system(size: 11)).foregroundStyle(Theme.textSecondary)
                     }
                     Text(source.text).font(.system(size: 12)).textSelection(.enabled)
@@ -1123,11 +1124,10 @@ struct NativeMemoryShotSurface: View {
         HStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 14) {
                 HStack { VeraMark(size: 20); Text("Tandem").font(.system(size: 15, weight: .semibold)) }
-                Label { Text(MemoryScreenCopy.title) } icon: { InterfaceIconView(icon: .memory, size: InterfaceIconSize.small) }
-                    .foregroundStyle(Theme.accent)
-                Divider().overlay(Theme.hairline)
-                Text("CHATS").font(.system(size: 10, weight: .bold)).foregroundStyle(Theme.textSecondary)
-                Text("New chat").font(.system(size: 12))
+                ForEach(SidebarDestination.primary + SidebarDestination.secondary) { destination in
+                    Label { Text(destination.title) } icon: { InterfaceIconView(icon: destination.glyph, size: InterfaceIconSize.regular) }
+                        .foregroundStyle(destination == .memory ? Theme.accent : Theme.textPrimary)
+                }
                 Spacer()
             }
             .padding(18).frame(width: 238).frame(maxHeight: .infinity, alignment: .topLeading)
@@ -1319,7 +1319,7 @@ struct MemoryRecallTraceView: View {
             }
             .padding(.top, 4)
         } label: {
-            Label(MemoryScreenCopy.whyUsed, systemImage: "magnifyingglass")
+            Label { Text(MemoryScreenCopy.whyUsed) } icon: { InterfaceIconView(icon: .search, size: InterfaceIconSize.small) }
                 .font(.system(size: 12)).foregroundStyle(Theme.textSecondary)
         }
     }

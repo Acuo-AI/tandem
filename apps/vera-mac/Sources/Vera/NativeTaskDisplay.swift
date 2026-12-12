@@ -209,12 +209,12 @@ struct NativeTaskCardPresentation: Codable, Hashable, Identifiable, Sendable {
             }
         }
 
-        var symbol: String {
+        var listIcon: InterfaceIcon {
             switch self {
-            case .stopped, .partly: return "stop.circle"
-            case .replied: return "bubble.left"
-            case .needsYou: return "questionmark.circle"
-            case .done: return "checkmark.circle"
+            case .stopped, .partly: return .stopped
+            case .replied: return .chat
+            case .needsYou: return .question
+            case .done: return .done
             }
         }
     }
