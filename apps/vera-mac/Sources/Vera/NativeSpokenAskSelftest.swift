@@ -302,7 +302,10 @@ enum NativeSpokenAskSelftest {
 
     static func holds(_ require: Require) throws {
         let bare = try DatabaseQueue()
-        try bare.write { db in try NativeDocumentHoldStore.migrate(db) }
+        try bare.write { db in
+            try NativeDocumentHoldStore.migrate(db)
+            try NativeDocumentHoldStore.migrateRebuild(db)
+        }
         try require(try bare.read { db in try db.tableExists("native_document_holds") }, "The hold table can be made on any database")
         let repository = try LocalChatRepository(inMemory: true)
         try require(try repository.database.read { db in try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM native_document_holds") } == 0,

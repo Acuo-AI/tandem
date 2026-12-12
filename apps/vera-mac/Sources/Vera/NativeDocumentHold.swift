@@ -74,23 +74,64 @@ struct NativeDocumentHoldStore: Sendable {
                 schedule_id TEXT,
                 message_id TEXT,
                 title TEXT NOT NULL,
-                request TEXT,
-                rule_id TEXT,
-                start TEXT,
-                owed INTEGER NOT NULL DEFAULT 0 CHECK(owed IN (0, 1)),
+                rule_id TEXT NOT NULL,
                 state TEXT NOT NULL CHECK(state IN ('waiting', 'allowed', 'declined')),
                 answered_by TEXT CHECK(answered_by IS NULL OR answered_by IN ('card', 'typed')),
                 created_at DOUBLE NOT NULL,
                 answered_at DOUBLE,
                 CHECK((state = 'waiting') = (answered_by IS NULL)),
-                CHECK((answered_by IS NULL) = (answered_at IS NULL)),
-                CHECK(owed = 0 OR state = 'allowed')
+                CHECK((answered_by IS NULL) = (answered_at IS NULL))
             );
             CREATE UNIQUE INDEX native_document_holds_task ON native_document_holds(task_id) WHERE task_id IS NOT NULL;
             CREATE UNIQUE INDEX native_document_holds_message ON native_document_holds(message_id) WHERE message_id IS NOT NULL;
             CREATE INDEX native_document_holds_state ON native_document_holds(state, created_at);
-            CREATE INDEX native_document_holds_conversation ON native_document_holds(conversation_id, state, created_at);
             """)
+    }
+
+    static let rebuildMigration = "nativeDocumentHoldsV57"
+
+    static func tableSQL(name: String) -> String {
+        """
+        CREATE TABLE \(name) (
+            id TEXT PRIMARY KEY NOT NULL,
+            conversation_id TEXT NOT NULL,
+            task_id TEXT,
+            schedule_id TEXT,
+            message_id TEXT,
+            title TEXT NOT NULL,
+            request TEXT,
+            rule_id TEXT,
+            start TEXT,
+            owed INTEGER NOT NULL DEFAULT 0 CHECK(owed IN (0, 1)),
+            state TEXT NOT NULL CHECK(state IN ('waiting', 'allowed', 'declined')),
+            answered_by TEXT CHECK(answered_by IS NULL OR answered_by IN ('card', 'typed')),
+            created_at DOUBLE NOT NULL,
+            answered_at DOUBLE,
+            CHECK((state = 'waiting') = (answered_by IS NULL)),
+            CHECK((answered_by IS NULL) = (answered_at IS NULL)),
+            CHECK(owed = 0 OR state = 'allowed')
+        )
+        """
+    }
+
+    static let indexSQL = """
+        CREATE UNIQUE INDEX native_document_holds_task ON native_document_holds(task_id) WHERE task_id IS NOT NULL;
+        CREATE UNIQUE INDEX native_document_holds_message ON native_document_holds(message_id) WHERE message_id IS NOT NULL;
+        CREATE INDEX native_document_holds_state ON native_document_holds(state, created_at);
+        CREATE INDEX native_document_holds_conversation ON native_document_holds(conversation_id, state, created_at);
+        """
+
+    static let originalColumns = "id, conversation_id, task_id, schedule_id, message_id, title, rule_id, state, answered_by, created_at, answered_at"
+
+    static func migrateRebuild(_ db: Database) throws {
+        try db.execute(sql: tableSQL(name: "native_document_holds_next"))
+        try db.execute(sql: """
+            INSERT INTO native_document_holds_next(\(originalColumns))
+            SELECT \(originalColumns) FROM native_document_holds;
+            DROP TABLE native_document_holds;
+            ALTER TABLE native_document_holds_next RENAME TO native_document_holds;
+            """)
+        try db.execute(sql: indexSQL)
     }
 
     private static let columns = "id, conversation_id, task_id, schedule_id, message_id, title, request, rule_id, start, owed, state, answered_by, created_at, answered_at"

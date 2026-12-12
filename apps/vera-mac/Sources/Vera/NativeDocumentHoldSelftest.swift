@@ -20,6 +20,8 @@ enum NativeDocumentHoldSelftest {
         try removeByMessage(require)
         try deletingConversation(require)
         try answerOnce(require)
+        try upgradeFromShipped(require)
+        try freshShape(require)
         print("NATIVE DOCUMENT HOLD SELFTEST OK (\(counter.value) checks)")
     }
 
@@ -130,5 +132,72 @@ enum NativeDocumentHoldSelftest {
         let stored = try holds.hold(id: opened.id)
         try require(stored?.state == .allowed && stored?.answeredBy == .typed, "The first answer stands")
         try require(!(try holds.answer(id: "missing", allow: true, by: .card)), "Answering an unknown question returns false")
+    }
+
+    static let currentColumns = ["id", "conversation_id", "task_id", "schedule_id", "message_id", "title", "request", "rule_id", "start", "owed",
+                                 "state", "answered_by", "created_at", "answered_at"]
+
+    static let currentIndexes: Set<String> = ["native_document_holds_task", "native_document_holds_message", "native_document_holds_state",
+                                              "native_document_holds_conversation"]
+
+    static func shape(_ db: Database) throws -> ([String], Bool?, Set<String>) {
+        let columns = try db.columns(in: "native_document_holds")
+        let indexes = Set(try String.fetchAll(db, sql: """
+            SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'native_document_holds' AND sql IS NOT NULL
+            """))
+        return (columns.map(\.name), columns.first { $0.name == "rule_id" }?.isNotNull, indexes)
+    }
+
+    static func upgradeFromShipped(_ require: Require) throws {
+        let queue = try DatabaseQueue()
+        var shipped = DatabaseMigrator()
+        shipped.registerMigration(NativeDocumentHoldStore.migration) { db in try NativeDocumentHoldStore.migrate(db) }
+        try shipped.migrate(queue)
+        let created = start.addingTimeInterval(-60)
+        try queue.write { db in
+            try db.execute(sql: """
+                INSERT INTO native_document_holds(id, conversation_id, task_id, schedule_id, message_id, title, rule_id, state, answered_by, created_at, answered_at)
+                VALUES(?, ?, ?, ?, ?, ?, ?, 'waiting', NULL, ?, NULL)
+                """, arguments: ["shipped-hold", "c1", "t-shipped", "s-shipped", "m-shipped", "Garden plan", "spoken-file_edits", created.timeIntervalSince1970])
+        }
+        let before = try queue.read { db in try shape(db) }
+        try require(before.0.count == 11 && before.1 == true && !before.2.contains("native_document_holds_conversation"),
+                    "The fixture table has the shipped shape")
+        var upgraded = DatabaseMigrator()
+        upgraded.registerMigration(NativeDocumentHoldStore.migration) { db in try NativeDocumentHoldStore.migrate(db) }
+        upgraded.registerMigration(NativeDocumentHoldStore.rebuildMigration) { db in try NativeDocumentHoldStore.migrateRebuild(db) }
+        try upgraded.migrate(queue)
+        let after = try queue.read { db in try shape(db) }
+        try require(after.0 == currentColumns, "The rebuilt table has every column in order")
+        try require(after.1 == false, "The rebuilt table lets a question have no saved rule")
+        try require(after.2 == currentIndexes, "Every index exists after the rebuild")
+        let clock = NativeEffectTestClock(start)
+        let holds = NativeDocumentHoldStore(database: queue, now: { clock.now })
+        let kept = try holds.waiting()
+        try require(kept == [NativeDocumentHold(id: "shipped-hold", conversationID: "c1", taskID: "t-shipped", scheduleID: "s-shipped",
+                                                messageID: "m-shipped", title: "Garden plan", ruleID: "spoken-file_edits", createdAt: created)],
+                    "The shipped question survives with every field and still waits")
+        try require(try holds.waiting(conversationID: "c1").map(\.id) == ["shipped-hold"], "The shipped question is listed for its chat")
+        let saved = try holds.open(NativeDocumentHold(conversationID: "c1", messageID: "m-new", title: "Seed list", request: request))
+        try require(saved.request == request && saved.ruleID == nil, "After the rebuild a question keeps its request and needs no saved rule")
+        try require(try holds.answer(id: saved.id, allow: true, by: .card, owes: true), "After the rebuild a question is answered")
+        try require(try holds.owed().map(\.id) == [saved.id], "After the rebuild an allowed question is owed its start")
+        let refused = (try? queue.write { db in
+            try db.execute(sql: "UPDATE native_document_holds SET owed = 1 WHERE id = ?", arguments: ["shipped-hold"])
+        }) == nil
+        try require(refused, "A waiting question is never owed")
+    }
+
+    static func freshShape(_ require: Require) throws {
+        let repository = try LocalChatRepository(inMemory: true)
+        let state = try repository.database.read { db in
+            (try shape(db), try String.fetchAll(db, sql: "SELECT identifier FROM grdb_migrations"))
+        }
+        let shipped = state.1.firstIndex(of: NativeDocumentHoldStore.migration)
+        let rebuilt = state.1.firstIndex(of: NativeDocumentHoldStore.rebuildMigration)
+        try require(NativeDocumentHoldStore.migration.hasSuffix("V54") && NativeDocumentHoldStore.rebuildMigration.hasSuffix("V57"),
+                    "The shipped migration keeps its name and the rebuild has its own")
+        try require(shipped != nil && rebuilt != nil && shipped! < rebuilt!, "A new file runs the shipped migration and then the rebuild")
+        try require(state.0.0 == currentColumns && state.0.1 == false && state.0.2 == currentIndexes, "A new file has the current shape")
     }
 }
