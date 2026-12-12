@@ -153,12 +153,15 @@ enum NativePiNativeContext {
         let actualHome = try piCanonical(accountHome)
         try piCheck(home.path != actualHome.path && !actualHome.path.hasPrefix(home.path + "/") && home.path != "/"
             && (try piCanonical(foundationHome)).path == home.path)
-        for relative in [".vera", "Library/Application Support/Vera", "Library/Keychains"] {
+        let folders = [AppLocations.configFolderName, AppLocations.previousConfigFolderName,
+                       "Library/Application Support/" + NativeAttachmentStore.supportFolderName, "Library/Application Support/" + AppLocations.previousSupportFolderName]
+        for relative in folders + ["Library/Keychains"] {
             let protected = try piCanonical(actualHome.appendingPathComponent(relative)).path
             try piCheck(home.path != protected && !home.path.hasPrefix(protected + "/") && !protected.hasPrefix(home.path + "/"))
         }
         try piCheck(try piCanonical(URL(fileURLWithPath: arguments[index + 1])).path.hasPrefix(home.path + "/"))
-        if let config = environment["VERA_CONFIG_DIR"] {
+        for name in AppLocations.settingNames {
+            guard let config = environment[name] else { continue }
             try piCheck(try piCanonical(URL(fileURLWithPath: config)).path.hasPrefix(home.path + "/"))
         }
     }

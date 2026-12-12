@@ -13,7 +13,7 @@ extension SelfTest {
 
     private static func settingsEnvironmentTable(_ require: (Bool, String) throws -> Void) throws {
         let names = SettingsEnvironment.names
-        try require(names.count == 41, "settings environment: the table holds 41 pairs, found \(names.count)")
+        try require(names.count == 42, "settings environment: the table holds 42 pairs, found \(names.count)")
         try require(names.allSatisfy { $0.older.hasPrefix("VERA_") && $0.current == "TANDEM_" + String($0.older.dropFirst("VERA_".count)) },
                     "settings environment: every older name starts VERA_ and its new name swaps in TANDEM_")
         try require(Set(names.map(\.current)).count == names.count && Set(names.map(\.older)).count == names.count

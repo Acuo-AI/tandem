@@ -117,7 +117,7 @@ enum NativePiPresentationSelftest {
             let isolated = root.appendingPathComponent("isolated")
             try NativePiNativeContext.validateIsolation(["--root", isolated.appendingPathComponent("runtime").path],
                 environment: ["CFFIXED_USER_HOME": isolated.path], foundationHome: isolated, accountHome: accountHome)
-            for invalid in [root, accountHome, accountHome.appendingPathComponent(".vera"), accountHome.appendingPathComponent("Library"), accountHome.appendingPathComponent("Library/Keychains/child")] {
+            for invalid in [root, accountHome, accountHome.appendingPathComponent(".tandem"), accountHome.appendingPathComponent(".vera"), accountHome.appendingPathComponent("Library"), accountHome.appendingPathComponent("Library/Keychains/child")] {
                 do {
                     try NativePiNativeContext.validateIsolation(["--root", invalid.appendingPathComponent("runtime").path],
                         environment: ["CFFIXED_USER_HOME": invalid.path], foundationHome: invalid, accountHome: accountHome)
@@ -125,7 +125,7 @@ enum NativePiPresentationSelftest {
                 } catch PiBrokerError.invalid { }
             }
             do {
-                try NativePiNativeContext.validateIsolation(["--root", accountHome.appendingPathComponent(".vera").path],
+                try NativePiNativeContext.validateIsolation(["--root", accountHome.appendingPathComponent(".tandem").path],
                     environment: ["CFFIXED_USER_HOME": isolated.path], foundationHome: isolated, accountHome: accountHome)
                 throw PiBrokerError.unavailable
             } catch PiBrokerError.invalid { }
