@@ -34,7 +34,7 @@ enum NativeDocumentQuestionsSelftest {
     nonisolated static let yes = "Yes, go ahead."
     nonisolated static let other = "Make a document called Bean rows with my spacing notes."
     nonisolated static let replied = "Peas and carrots do well there."
-    nonisolated static let base = URL(string: "https://engine.test")!
+    nonisolated static let base = URL(string: "https://work.test")!
 
     static func run() async throws {
         let counter = NativeRuleRecordsCounter()
@@ -71,7 +71,7 @@ enum NativeDocumentQuestionsSelftest {
                 await decisions.record(body)
                 return (reply, 200)
             }
-            guard method == "POST", url.lastPathComponent == "tasks", let body,
+            guard method == "POST", url.lastPathComponent != "decision", let body,
                   let request = try JSONSerialization.jsonObject(with: body) as? [String: Any] else { throw NativeTaskHTTPError.invalidResponse }
             return (try JSONSerialization.data(withJSONObject: ["id": UUID().uuidString, "worker_type": request["worker_type"] ?? "document",
                 "payload": request["payload"] ?? [:], "state": "running", "checkpoint": [:], "cancel_requested": false,
@@ -342,7 +342,7 @@ enum NativeDocumentQuestionsSelftest {
         let focused = try focusedChat(harness)
         let earlier = try await CompanionAskedWorkFixture.send(harness, hello, conversationID: focused, typed: true)
         guard let asked = try harness.repository.messages(conversationID: focused).last(where: { $0.role == .user }) else { throw fail("The message is saved") }
-        let api = URL(string: "https://engine.test/api")!
+        let api = URL(string: "https://work.test/api")!
         let engine = try NativeTaskEngineIdentity(api)
         let origin = NativeTaskOrigin(conversationID: focused, userMessageID: asked.id, assistantMessageID: earlier.id)
         let request = try NativeResearchTaskRequest(objective: "Save the seed notes", deliverables: [])
