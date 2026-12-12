@@ -957,6 +957,7 @@ final class NativeToolEvalCapture: NativeChatTransport, @unchecked Sendable {
     private let lock = NSLock()
     private let inner: any NativeChatTransport
     private let quick: any NativeChatTransport
+    private let usage: any NativeChatTransport
     private var names: [String] = []
     private var replies: [String] = []
     private var results: [String: String] = [:]
@@ -991,9 +992,11 @@ final class NativeToolEvalCapture: NativeChatTransport, @unchecked Sendable {
         self.inner = inner
         self.withholding = withholding
         quick = inner.withThinkingOff()
+        usage = inner.askingUsage()
     }
 
     func withThinkingOff() -> any NativeChatTransport { NativeToolEvalCaptureQuick(capture: self) }
+    func askingUsage() -> any NativeChatTransport { NativeToolEvalCaptureUsage(capture: self) }
     var contextClient: NativeChatClient? { inner.contextClient }
 
     var corrections: Int { lock.withLock { rounds } }
@@ -1015,12 +1018,12 @@ final class NativeToolEvalCapture: NativeChatTransport, @unchecked Sendable {
         stream(messages: messages, model: model, tools: tools, thinkingOff: false, validateRequest: validateRequest)
     }
 
-    func stream(messages: [NativeChatMessage], model: String, tools: [NativeToolSchema], thinkingOff: Bool,
+    func stream(messages: [NativeChatMessage], model: String, tools: [NativeToolSchema], thinkingOff: Bool, asksUsage: Bool = false,
                 validateRequest: (@Sendable () async throws -> Void)? = nil) -> AsyncThrowingStream<NativeChatStreamSnapshot, Error> {
         let sent = tools.filter { !withholding.contains($0.name) }
         note(messages, sent)
         let slot = begin(messages, sent)
-        let carrier = thinkingOff ? quick : inner
+        let carrier = thinkingOff ? quick : asksUsage ? usage : inner
         var ruling: (@Sendable (String) -> Void)?
         if messages.first?.content == NativeRequestAuthorizer.refusalCheckPrompt {
             let contents: [String] = messages.map(\.content)
@@ -1158,6 +1161,25 @@ struct NativeToolEvalCaptureQuick: NativeChatTransport {
     }
 
     func withThinkingOff() -> any NativeChatTransport { self }
+    var contextClient: NativeChatClient? { capture.contextClient }
+}
+
+struct NativeToolEvalCaptureUsage: NativeChatTransport {
+    let capture: NativeToolEvalCapture
+
+    func discoverModels() async throws -> [String] { try await capture.discoverModels() }
+
+    func stream(messages: [NativeChatMessage], model: String, tools: [NativeToolSchema]) -> AsyncThrowingStream<NativeChatStreamSnapshot, Error> {
+        capture.stream(messages: messages, model: model, tools: tools, thinkingOff: false, asksUsage: true)
+    }
+
+    func stream(messages: [NativeChatMessage], model: String, tools: [NativeToolSchema],
+                validateRequest: @escaping @Sendable () async throws -> Void) -> AsyncThrowingStream<NativeChatStreamSnapshot, Error> {
+        capture.stream(messages: messages, model: model, tools: tools, thinkingOff: false, asksUsage: true, validateRequest: validateRequest)
+    }
+
+    func withThinkingOff() -> any NativeChatTransport { NativeToolEvalCaptureQuick(capture: capture) }
+    func askingUsage() -> any NativeChatTransport { self }
     var contextClient: NativeChatClient? { capture.contextClient }
 }
 
@@ -1381,6 +1403,9 @@ enum NativeToolEvalRunner {
         }
         if evalCase.group == .askFirstDocuments {
             return await NativeToolEvalAskFirst.run(case: evalCase, runIndex: runIndex, driver: driver, deliveryDeadline: deliveryDeadline)
+        }
+        if evalCase.group == .windowReply {
+            return await NativeToolEvalWindowReply.run(case: evalCase, runIndex: runIndex, driver: driver)
         }
         if evalCase.thread == .companion {
             return await NativeToolEvalCompanion.run(case: evalCase, runIndex: runIndex, driver: driver, deliveryDeadline: deliveryDeadline)
@@ -1994,6 +2019,9 @@ enum NativeToolEval {
         }
         if arguments.contains(NativeToolEvalMemoryAsk.flag) {
             return await NativeToolEvalMemoryAsk.live(driver: driver, arguments: arguments, out: out)
+        }
+        if arguments.contains(NativeToolEvalMemoryWalk.flag) {
+            return await NativeToolEvalMemoryWalk.live(driver: driver, arguments: arguments, out: out)
         }
         if arguments.contains(NativeToolEvalQuestions.flag) {
             return await NativeToolEvalQuestions.live(driver: driver, arguments: arguments, out: out)

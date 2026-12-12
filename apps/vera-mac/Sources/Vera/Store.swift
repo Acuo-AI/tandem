@@ -340,6 +340,7 @@ final class ChatStore: ObservableObject {
     var compactionPolicy = NativeChatCompactionPolicy.standard
     var compactionContexts: [UUID: NativeChatCompactionContext] = [:]
     var lastChatBudgets: [String: NativeChatBudget] = [:]
+    var idleCompactions: [String: NativeIdleCompaction] = [:]
     var chatIdleLoop: Task<Void, Never>?
     @Published var turnConfirmations: [UUID: NativeToolConfirmationRequest] = [:]
     @Published var restoredDocumentQuestions: [UUID: NativeToolConfirmationRequest] = [:]
@@ -2556,7 +2557,13 @@ final class ChatStore: ObservableObject {
         guard !started else { return nil }
         var check = NativeCompanionPromiseCheck(assignment: said, judge: NativeRequestAuthorizer.chat(transport: transport, model: model))
         check.startsWork = isVeraThread(turn.conversationID)
-        check.earlier = turnLocation(turn).map { NativeCompanionClaim.earlier(conversations[$0.conversation].messages.prefix($0.user ?? $0.reply)) } ?? []
+        let references = nativeTaskReferences
+        check.earlier = turnLocation(turn).map { location in
+            let before = Array(conversations[location.conversation].messages.prefix(location.user ?? location.reply))
+            return NativeCompanionClaim.earlier(NativeInterruptedHistory.settled(before, history: turn.history) { reply, interrupted in
+                NativeInterruptedHistory.started(by: reply, in: references, interrupted: interrupted)
+            })
+        } ?? []
         check.saidEarlier = NativeCompanionClaim.saidEarlier(history: turn.history, current: turn.userMessageID,
                                                              marked: (try? turnRepository?.typedMessageIDs(conversationID: turn.conversationID)) ?? [])
         let resolver = ruleResolver(for: turn.conversationID, requestText: said)
@@ -2759,8 +2766,8 @@ final class ChatStore: ObservableObject {
                 if let location = turnLocation(turn), let userIndex = location.user, let current = turnMessages.firstIndex(where: { $0.id == turn.userMessageID }) {
                     turnMessages[current].routeNote = conversations[location.conversation].messages[userIndex].routeNote
                 }
-                turnMessages = NativeInterruptedHistory.settled(turnMessages, history: turn.history) { [nativeTaskReferences] reply in
-                    NativeInterruptedHistory.started(by: reply, in: nativeTaskReferences)
+                turnMessages = NativeInterruptedHistory.settled(turnMessages, history: turn.history) { [nativeTaskReferences] reply, interrupted in
+                    NativeInterruptedHistory.started(by: reply, in: nativeTaskReferences, interrupted: interrupted)
                 }
                 let previousReply = NativeInterruptedHistory.note(
                     turn.history, current: turn.userMessageID, messages: turnMessages,
