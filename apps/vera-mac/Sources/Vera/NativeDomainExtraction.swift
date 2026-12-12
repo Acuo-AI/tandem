@@ -15,6 +15,7 @@ struct NativeMemoryExtraction: Sendable {
     var proposals: [NativeMemoryProposal]
     var domainEntries: [NativeDomainCandidate] = []
     var skippedDomainEntries: [String] = []
+    var readable = true
 }
 
 struct NativeMemoryTurnSource: Sendable {
