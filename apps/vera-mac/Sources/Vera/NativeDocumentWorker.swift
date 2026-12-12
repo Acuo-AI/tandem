@@ -65,6 +65,7 @@ struct NativeDocumentCheckpoint: Codable, Equatable, Sendable {
     var tightenUsed: Bool?
     var tightenPages: Int?
     var tightenWords: Int?
+    var tightenPasses: Int?
     var stopDelivers: Bool?
     var documentAllowed: Bool?
 
@@ -97,6 +98,7 @@ struct NativeDocumentCheckpoint: Codable, Equatable, Sendable {
         case tightenUsed = "tighten_used"
         case tightenPages = "tighten_pages"
         case tightenWords = "tighten_words"
+        case tightenPasses = "tighten_passes"
         case stopDelivers = "stop_delivers"
         case documentAllowed = "document_allowed"
     }
@@ -104,6 +106,7 @@ struct NativeDocumentCheckpoint: Codable, Equatable, Sendable {
     var stepKey: String {
         if phase == NativeDocumentPhase.condense.rawValue { return "condense:\(condenseLevel):\(condenseDone.count)" }
         if let section = rewriting { return "\(phase):rewrite:\(section)" }
+        if phase == NativeDocumentPhase.tighten.rawValue, let passes = tightenPasses, passes > 0 { return "\(phase):\(drafts.count):\(revisions.count):\(passes)" }
         return "\(phase):\(drafts.count):\(revisions.count)"
     }
 
@@ -167,6 +170,7 @@ struct NativeDocumentCheckpoint: Codable, Equatable, Sendable {
         tightenUsed = try container.decodeIfPresent(Bool.self, forKey: .tightenUsed)
         tightenPages = try container.decodeIfPresent(Int.self, forKey: .tightenPages)
         tightenWords = try container.decodeIfPresent(Int.self, forKey: .tightenWords)
+        tightenPasses = try container.decodeIfPresent(Int.self, forKey: .tightenPasses)
         stopDelivers = try container.decodeIfPresent(Bool.self, forKey: .stopDelivers)
         documentAllowed = try container.decodeIfPresent(Bool.self, forKey: .documentAllowed)
     }
@@ -185,6 +189,7 @@ struct NativeDocumentCheckpoint: Codable, Equatable, Sendable {
 enum NativeDocumentWorker {
     static let stepTimeoutSeconds = NativeTaskTransportLimits.configured.stepSeconds
     typealias Policy = NativeResourcePolicy
+    static let tightenTries = 3
 
     static func condenseAllowance(_ checkpoint: NativeDocumentCheckpoint, binding: NativeTaskAdmissionBinding?) -> Int {
         var allowance = Policy(binding).replyCharacters
@@ -1256,11 +1261,15 @@ enum NativeDocumentWorker {
             let rules = identity.outputRules()
             let original = assemble(title: documentTitle, checkpoint: checkpoint, rules: rules)
             let measured = await measure(title: documentTitle, text: original)
+            let passes = checkpoint.tightenPasses ?? 0
+            if passes > 0, NativeDocumentLength.over(payload.length ?? "", pages: measured.pages, words: measured.words) != true {
+                return try finishTightening(&checkpoint, payload: payload, identity: identity, sections: nil, rules: rules, measuredAgain: true)
+            }
             checkpoint.tightenPages = measured.pages
             checkpoint.tightenWords = measured.words
             let prompt = tightenMessages(payload: payload, checkpoint: checkpoint, identity: identity, document: original)
-            guard policy.fits(prompt) else { return try finishTightening(&checkpoint, payload: payload, identity: identity, sections: nil, rules: rules) }
-            let response = try await call(NativeDocumentPhase.tighten.rawValue, prompt)
+            guard policy.fits(prompt) else { return try finishTightening(&checkpoint, payload: payload, identity: identity, sections: nil, rules: rules, measuredAgain: true) }
+            let response = try await call(passes == 0 ? NativeDocumentPhase.tighten.rawValue : "\(NativeDocumentPhase.tighten.rawValue)-\(passes + 1)", prompt)
             return try finishTightening(&checkpoint, payload: payload, identity: identity,
                                         sections: tightenedDocument(response, checkpoint: checkpoint, rules: rules), rules: rules)
         default:
@@ -1296,11 +1305,9 @@ enum NativeDocumentWorker {
     }
 
     private static func finishTightening(_ checkpoint: inout NativeDocumentCheckpoint, payload: NativeResearchTaskPayload, identity: NativeWorkerIdentity,
-                                         sections: [(heading: String, body: String)]?, rules: NativeOutputRules) throws -> NativeTaskStepResult {
-        checkpoint.tightened = true
-        checkpoint.stopDelivers = nil
+                                         sections: [(heading: String, body: String)]?, rules: NativeOutputRules,
+                                         measuredAgain: Bool = false) throws -> NativeTaskStepResult {
         checkpoint.reaskReason = nil
-        checkpoint.phase = NativeDocumentPhase.assemble.rawValue
         var tightened: NativeDocumentCheckpoint?
         if let sections, sections.count == checkpoint.outline.count {
             let documentTitle = title(for: payload, checkpoint: checkpoint)
@@ -1311,7 +1318,27 @@ enum NativeDocumentWorker {
                 tightened = replaced
             }
         }
-        checkpoint.tightenUsed = tightened != nil
+        if tightened != nil { checkpoint.tightenUsed = true }
+        else if checkpoint.tightenUsed == nil { checkpoint.tightenUsed = false }
+        let passes = (checkpoint.tightenPasses ?? 0) + (measuredAgain ? 0 : 1)
+        if !measuredAgain, sections != nil, passes < tightenTries, NativeDocumentLength.readable(payload.length ?? "") {
+            var next = checkpoint
+            if let tightened {
+                next.revisions = tightened.revisions
+                next.outline = tightened.outline
+            }
+            next.tightenPasses = passes
+            var sized = next
+            sized.tightenPasses = checkpoint.tightenPasses
+            if let before = try? checkpoint.encoded().count, let after = try? sized.encoded().count, after <= before {
+                checkpoint = next
+                return try progress(checkpoint)
+            }
+        }
+        checkpoint.tightenPasses = passes == 0 ? nil : passes
+        checkpoint.tightened = true
+        checkpoint.stopDelivers = nil
+        checkpoint.phase = NativeDocumentPhase.assemble.rawValue
         var result = try finished(&checkpoint, payload: payload, identity: identity, tightened: tightened, rules: rules)
         result.finishesOnStop = true
         return result

@@ -2469,6 +2469,7 @@ final class ChatStore: ObservableObject {
                             let outcome = resolver.decideUnderSpokenAsk(query, honoringLimitedUse: false)
                             return (outcome, resolver.why(query, decision: outcome.decision, resolution: outcome.resolution, honoringLimitedUse: false))
                         },
+                        said: typed.current,
                         didSave: { [weak self] reference in
                             await self?.reloadNativeTaskReferences()
                             await self?.linkDocumentHold(reference)
