@@ -970,7 +970,7 @@ struct NativeToolLoop: Sendable {
                             let used = systemBase
                             last = NativeChatStreamSnapshot(content: "", toolCalls: [], finishReason: nil)
                             do {
-                                for try await snapshot in transport.stream(messages: fit.history, model: model, tools: schemas, validateRequest: {
+                                for try await snapshot in transport.askingUsage().stream(messages: fit.history, model: model, tools: schemas, validateRequest: {
                                     try await validateModelRequest()
                                     guard active.allSatisfy({ $0.isAvailable() }) else { throw NativeToolError.unavailable }
                                     try await unchanged(used)
