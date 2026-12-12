@@ -30,13 +30,13 @@ enum BrandHeaderSelftest {
                     "work that had already ended before it was ever seen running plays nothing, so opening the app is quiet")
 
         func ended(_ outcome: TandemLogoCue, _ kind: BrandAttempt.Kind = .reply, chat: String = "open", companion: Bool = false,
-                   visible: Bool = true, handoff: Bool = false, alongside: [BrandAttempt] = []) -> TandemLogoCue? {
+                   chatShown: Bool = true, visible: Bool = true, handoff: Bool = false, alongside: [BrandAttempt] = []) -> TandemLogoCue? {
             var tracker = BrandOutcomeTracker()
             let id = UUID()
             _ = tracker.observe([attempt(id, kind, chat: chat, running: true, handoff: handoff)] + alongside,
                                 selected: "open", companionSelected: companion, visible: visible)
             return tracker.observe([attempt(id, kind, chat: chat, running: false, outcome: outcome, handoff: handoff)] + alongside,
-                                   selected: "open", companionSelected: companion, visible: visible)
+                                   selected: "open", companionSelected: companion, chatShown: chatShown, visible: visible)
         }
         try require(ended(.pause) == .pause && ended(.recover) == .recover, "a stopped reply pauses and a failed one recovers")
         try require(ended(.gather, chat: "elsewhere") == nil, "work ending in a chat that isn't open plays nothing")
@@ -59,12 +59,44 @@ enum BrandHeaderSelftest {
         try require(hiddenTracker.observe([attempt(hidden, running: false, outcome: .gather)], selected: "open", companionSelected: false, visible: true) == nil,
                     "an ending missed while hidden isn't played later when the sidebar shows again")
 
-        var unclear = BrandOutcomeTracker()
-        let open = UUID()
-        _ = unclear.observe([attempt(open, .work, running: true)], selected: "open", companionSelected: false, visible: true)
-        try require(unclear.observe([attempt(open, .work, running: false)], selected: "open", companionSelected: false, visible: true) == nil
-                    && !unclear.running.contains(open) && !unclear.spent.contains(open),
-                    "work that stops without a known ending plays nothing and isn't held")
+        var late = BrandOutcomeTracker()
+        let work = UUID()
+        _ = late.observe([attempt(work, .work, running: true)], selected: "open", companionSelected: false, visible: true)
+        try require(late.observe([attempt(work, .work, running: false)], selected: "open", companionSelected: false, visible: true) == nil
+                    && late.running.contains(work),
+                    "work that has finished but whose result hasn't arrived plays nothing yet and is kept waiting")
+        try require(late.observe([attempt(work, .work, running: false, outcome: .gather)], selected: "open", companionSelected: false, visible: true) == .gather,
+                    "when that result arrives, it gathers")
+
+        try require(ended(.gather, chatShown: false) == nil, "nothing plays while Memory, Projects or another page is open instead of the chat")
+
+        var retried = BrandOutcomeTracker()
+        let turn = UUID()
+        _ = retried.observe([attempt(turn, running: true)], selected: "open", companionSelected: false, visible: true)
+        _ = retried.observe([attempt(turn, running: false, outcome: .recover)], selected: "open", companionSelected: false, visible: true)
+        _ = retried.observe([attempt(turn, running: true)], selected: "open", companionSelected: false, visible: true)
+        try require(retried.observe([attempt(turn, running: false, outcome: .gather)], selected: "open", companionSelected: false, visible: true) == .gather,
+                    "a reply that failed and was retried gathers when the retry finishes")
+
+        var pruned = BrandOutcomeTracker()
+        let gone = UUID()
+        let done = UUID()
+        _ = pruned.observe([attempt(gone, running: true), attempt(done, running: true)], selected: "open", companionSelected: false, visible: true)
+        _ = pruned.observe([attempt(done, running: false, outcome: .gather)], selected: "open", companionSelected: false, visible: true)
+        _ = pruned.observe([], selected: "open", companionSelected: false, visible: true)
+        try require(pruned.running.isEmpty && pruned.spent.isEmpty, "nothing is remembered for attempts that are no longer there")
+
+        let controller = TandemMotionController(reduceMotion: false, manualClock: true)
+        controller.isVisible = true
+        let model = BrandOutcomeModel(controller: controller)
+        let shown = BrandContext(selected: "open", companionSelected: false, chatShown: true, visible: true)
+        let finishing = UUID()
+        model.observe([attempt(finishing, running: true)], context: shown)
+        model.observe([attempt(finishing, running: false, outcome: .gather)], context: shown)
+        try require(controller.activeSequence == TandemLogoCue.gather.rawValue, "the header plays Gather on the logo")
+        model.observe([attempt(finishing, running: false, outcome: .gather)],
+                      context: BrandContext(selected: "companion", companionSelected: true, chatShown: true, visible: true))
+        try require(controller.activeSequence == nil, "opening another chat or the companion ends a move that belonged to the last chat")
 
         try require(BrandAttempts.workOutcome(.completed, delivered: true) == .gather
                     && BrandAttempts.workOutcome(.completed, delivered: false) == nil

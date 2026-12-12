@@ -14,27 +14,36 @@ struct BrandOutcomeTracker: Equatable {
     private(set) var running: Set<UUID> = []
     private(set) var spent: Set<UUID> = []
 
-    mutating func observe(_ attempts: [BrandAttempt], selected: String?, companionSelected: Bool, visible: Bool) -> TandemLogoCue? {
+    mutating func observe(_ attempts: [BrandAttempt], selected: String?, companionSelected: Bool, chatShown: Bool = true,
+                          visible: Bool) -> TandemLogoCue? {
         let foregroundReply = attempts.contains { $0.kind == .reply && $0.running && $0.conversationID == selected }
         var cue: TandemLogoCue?
         for attempt in attempts {
             if attempt.running {
-                if !spent.contains(attempt.id) { running.insert(attempt.id) }
+                spent.remove(attempt.id)
+                running.insert(attempt.id)
                 continue
             }
-            guard let outcome = attempt.outcome, running.contains(attempt.id), !spent.contains(attempt.id) else {
-                running.remove(attempt.id)
-                continue
-            }
+            guard let outcome = attempt.outcome, running.contains(attempt.id) else { continue }
             running.remove(attempt.id)
             spent.insert(attempt.id)
-            guard visible, !companionSelected, attempt.conversationID == selected else { continue }
+            guard visible, chatShown, !companionSelected, attempt.conversationID == selected else { continue }
             if attempt.kind == .reply && attempt.handoff && outcome == .gather { continue }
             if attempt.kind == .work && foregroundReply { continue }
             cue = outcome
         }
+        let present = Set(attempts.map(\.id))
+        running.formIntersection(present)
+        spent.formIntersection(present)
         return cue
     }
+}
+
+struct BrandContext: Equatable {
+    let selected: String?
+    let companionSelected: Bool
+    let chatShown: Bool
+    let visible: Bool
 }
 
 @MainActor
@@ -92,11 +101,19 @@ enum BrandAttempts {
 
 @MainActor
 final class BrandOutcomeModel: ObservableObject {
-    let controller = TandemMotionController()
+    let controller: TandemMotionController
     private var tracker = BrandOutcomeTracker()
+    private var context: BrandContext?
 
-    func observe(_ attempts: [BrandAttempt], selected: String?, companionSelected: Bool, visible: Bool) {
-        guard let cue = tracker.observe(attempts, selected: selected, companionSelected: companionSelected, visible: visible) else { return }
+    init(controller: TandemMotionController = TandemMotionController()) {
+        self.controller = controller
+    }
+
+    func observe(_ attempts: [BrandAttempt], context next: BrandContext) {
+        if let context, context != next { controller.stop() }
+        context = next
+        guard let cue = tracker.observe(attempts, selected: next.selected, companionSelected: next.companionSelected,
+                                        chatShown: next.chatShown, visible: next.visible) else { return }
         controller.play(cue.rawValue, loop: false)
     }
 }
@@ -125,10 +142,16 @@ struct SidebarBrandHeader: View {
         }
         .onAppear { observe(attempts) }
         .onChange(of: attempts) { _, next in observe(next) }
+        .onChange(of: context) { _, _ in observe(attempts) }
+    }
+
+    private var context: BrandContext {
+        BrandContext(selected: store.selectedID, companionSelected: store.isVeraThread(store.selectedID),
+                     chatShown: store.section == .chat, visible: visible)
     }
 
     private func observe(_ attempts: [BrandAttempt]) {
         guard !renderSafe else { return }
-        model.observe(attempts, selected: store.selectedID, companionSelected: store.isVeraThread(store.selectedID), visible: visible)
+        model.observe(attempts, context: context)
     }
 }
