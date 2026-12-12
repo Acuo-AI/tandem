@@ -6,14 +6,23 @@ Approved memory is stored only on this Mac, in the same SQLite database as nativ
 
 ## Library
 
-The Memory area organizes readable records into four sections:
+The Memory page is a quiet list, laid out like a settings page. From the top:
 
-* **You** contains profile details and response preferences.
-* **Topics** contains recurring interests.
-* **Areas** contains projects, goals, plans, and sustained domains.
-* **People** contains durable relationship context.
+* The title, with a search field, a project picker when projects exist, and a More menu holding Record from evidence, Memory settings, and Clear all.
+* The three memory switches: use memory in chats, search past chats (with a Search now button that looks back again while the switch is on), and suggest memories from finished chats. They are the same settings as the Memory tab in Settings.
+* One plain line only when something needs attention: memory is off, suggestions need a model, the memory endpoint can't be reached, or the library couldn't open. Setup and endpoint problems link to Memory settings. A healthy library shows no status at all. Progress on preparing memories shows as one quiet line while it runs.
+* A single row such as "3 changes to review" when suggestions are waiting. It opens a sheet listing them, and each one opens the existing review with accept, edit, and dismiss.
+* The records, grouped under foldable headings:
+  * **You** contains profile details and response preferences.
+  * **Topics** contains recurring interests.
+  * **Areas** contains goals, plans, sustained domains, and planned care that isn't current yet.
+  * **People** contains durable relationship context.
+  * **Projects** contains active projects.
+  * **Not in use** holds stopped memories. It starts folded, appears only when there are some, and each row can be put back in use with Use again.
 
-Each row shows a name, concise summary, and last-updated date. The detail view shows readable durable details and provides edit, delete, and source controls. Embeddings, similarity scores, and retrieval metadata are not shown in the primary library.
+A heading with nothing under it is hidden. Each row shows the name, a one-line summary, and when it last changed in plain words (Updated today, Updated yesterday, Updated Nov 16), followed by View, Edit, and Forget. On narrow windows the three actions fold into one menu. Clicking a row opens it to read. The detail view shows the summary, details, how long it is kept, its project, and its sources, with Edit switching to editable fields. Records calculated from saved evidence are never edited directly: they offer Correct instead. Forget asks first and says that the source conversation stays.
+
+A change box is pinned to the bottom of the page. Whatever you type there becomes a change to review, never an approved memory on its own. Searching or choosing a project narrows every group, including Not in use. Embeddings, similarity scores, and retrieval metadata are not shown anywhere on the page.
 
 Each record also has an internal category and bank. Banks scope recall without replacing the four user-facing sections. A record is either durable or episodic. Episodic records require an absolute expiry date and stop appearing in recall immediately after that date. An automatic groom then removes an approved episodic record once its expiry date is strictly before the current date in the user's calendar: a record expiring today survives until tomorrow, and durable records and records without an expiry are never touched.
 
