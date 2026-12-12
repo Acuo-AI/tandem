@@ -144,6 +144,7 @@ struct NativeToolConfirmationRequest: Equatable, Hashable, Identifiable, Sendabl
     var covers: String? = nil
     var digest: String? = nil
     var notice: String? = nil
+    var stopsAsking: NativeActionClass? = nil
 
     init(activity: NativeToolActivity) {
         id = activity.id
@@ -770,6 +771,14 @@ struct NativeToolLoop: Sendable {
         return loop
     }
 
+    var askFirst: NativeAskFirstMark?
+
+    func askingFirst(_ mark: NativeAskFirstMark) -> NativeToolLoop {
+        var loop = self
+        loop.askFirst = mark
+        return loop
+    }
+
     func compacting(_ compaction: @escaping Compaction) -> NativeToolLoop {
         var loop = self
         loop.compaction = compaction
@@ -907,6 +916,7 @@ struct NativeToolLoop: Sendable {
                     var turnRecord = NativeToolTurnRecord()
                     var carriedOn = false
                     var startedForThem = false
+                    var startPlace = NativeTaskTools.asDocument
                     var changeRetried = false
                     var claimRetried = false
                     var workRetried = false
@@ -1067,8 +1077,9 @@ struct NativeToolLoop: Sendable {
                                 }
                                 try Task.checkCancellation()
                             } else if !changeRetried, !empty, !unfinished, activities.isEmpty, let promise {
-                                let verdict = try await promise.verdict(last.content, kept: kept)
+                                let (verdict, place) = try await promise.placed(last.content, kept: kept)
                                 try Task.checkCancellation()
+                                if place == .reply { startPlace = NativeTaskTools.inReply }
                                 let canStart = promise.startsWork && definitions.values.contains(where: { $0.id == NativeTaskTools.toolID })
                                     && round < Self.maximumRounds && !startedForThem
                                     && !promise.assignment.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -1090,7 +1101,7 @@ struct NativeToolLoop: Sendable {
                                             } else {
                                                 let proposed = NativeProposedCall(start, arguments: ["worker_type": .string(NativeTaskTools.generalWorkerType),
                                                                                                      "objective": .string(promise.assignment),
-                                                                                                     NativeTaskTools.placeKey: .string(NativeTaskTools.asDocument)])
+                                                                                                     NativeTaskTools.placeKey: .string(startPlace)])
                                                 clear = (try? await NativeInferenceDeadline.run(seconds: seconds) { try await restrictionCheck.outcome(proposed, refusals: listed) }) == .allowed
                                             }
                                         }
@@ -1140,7 +1151,7 @@ struct NativeToolLoop: Sendable {
                                 startedForThem = true
                                 let arguments = (try? JSONSerialization.data(withJSONObject: ["worker_type": NativeTaskTools.generalWorkerType,
                                                                                                "objective": promise.assignment,
-                                                                                               NativeTaskTools.placeKey: NativeTaskTools.asDocument], options: [.sortedKeys]))
+                                                                                               NativeTaskTools.placeKey: startPlace], options: [.sortedKeys]))
                                     .map { String(decoding: $0, as: UTF8.self) } ?? "{}"
                                 content = ""
                                 let call = NativeChatToolCall(id: "app-start-\(round)", name: NativeTaskTools.toolName, arguments: arguments)
@@ -1314,6 +1325,10 @@ struct NativeToolLoop: Sendable {
                                     let revisions = recording?.revisions()
                                     var needsConfirmation = definition.confirmationFor?(arguments) ?? (definition.confirmation == .required)
                                     if refusalCard { needsConfirmation = true }
+                                    if askFirst?.isSet == true,
+                                       definition.actionClass(for: arguments) != nil || NativeActionDescription.startsGeneralWork(definition, arguments) {
+                                        needsConfirmation = true
+                                    }
                                     var cleared: NativeAuthorizationDecision?
                                     if !needsConfirmation, let pending = definition.instructionFor?(arguments) {
                                         try await checkAuthorization()

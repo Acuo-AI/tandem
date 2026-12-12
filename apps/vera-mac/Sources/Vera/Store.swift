@@ -2443,6 +2443,8 @@ final class ChatStore: ObservableObject {
             if nativeTaskConfiguration == nil || profile != nil {
                 if prepareTasks, nativeTaskConfiguration != nil, let nativeConfig, let nativeTransport { Task { await NativeModelContext.shared.prepare(nativeConfig, transport: nativeTransport) } }
                 let workerTypes = turnToolAuthority(for: turn).0.allowedWorkerTypes
+                let documentRules = nativeRuleSource
+                let documentSaid = typed.said
                 turnRegistry = NativeToolRegistry(definitions: sharedDefinitions + [
                     NativeTaskTools.definition(service: service, origin: origin, profile: profile,
                         searchAvailable: nativeSearchAvailable, allowedWorkerTypes: { workerTypes },
@@ -2451,6 +2453,12 @@ final class ChatStore: ObservableObject {
                         onItsOwn: NativeOnItsOwn.check(said: typed.said, ask: requestAuthorization ?? nativeTransport.flatMap { transport in
                             nativeConfig.map { NativeRequestAuthorizer.chat(transport: transport, model: $0.model) }
                         }),
+                        documents: {
+                            let resolver = documentRules.resolver(for: id, requestText: documentSaid, typed: typed)
+                            let query = NativeRuleQuery(action: .documents, toolID: NativeTaskTools.toolID)
+                            let outcome = resolver.decideUnderSpokenAsk(query, honoringLimitedUse: false)
+                            return (outcome, resolver.why(query, decision: outcome.decision, resolution: outcome.resolution, honoringLimitedUse: false))
+                        },
                         didSave: { [weak self] _ in await self?.reloadNativeTaskReferences() }),
                 ])
             }
@@ -2521,7 +2529,7 @@ final class ChatStore: ObservableObject {
     }
 
     func replyClaimCheck(_ turn: NativeConversationTurn, said: String, transport: any NativeChatTransport,
-                         model: String) -> NativeCompanionPromiseCheck? {
+                         model: String, spoken: NativeSpokenAskHeld? = nil) -> NativeCompanionPromiseCheck? {
         guard turn.companionEvent == nil else { return nil }
         let started = (try? nativeTaskRepository?.taskReferences(conversationID: turn.conversationID))??
             .contains { $0.origin.userMessageID == turn.userMessageID } ?? false
@@ -2537,6 +2545,7 @@ final class ChatStore: ObservableObject {
             await self?.settleCompanionChange(line, turn: turn)
         }
         check.kept = { [weak self] in await self?.keptPreference(turn) }
+        check.askFirstSaved = { spoken?.saved ?? [] }
         return check
     }
 
@@ -2597,7 +2606,10 @@ final class ChatStore: ObservableObject {
         let trusted = turn.companionEvent == nil ? NativeTrustedRequest.typed(typed, messageID: turn.userMessageID, conversationID: id) : nil
         let restrictions = trusted.map { NativeRestrictionCheck(authorizer: authorizer, messageID: $0.messageID, text: $0.text, cache: requestRestrictionCache) }
         let capture = composerSentTurns.removeValue(forKey: turn.id)
-        let profileGate = NativeCompanionProfileGate(typedHere: CompanionTalkTools.typed(turn, typed, captured: capture != nil),
+        let typedHere = CompanionTalkTools.typed(turn, typed, captured: capture != nil)
+        let askFirst = NativeAskFirstMark()
+        let spokenHeld = NativeSpokenAskHeld()
+        let profileGate = NativeCompanionProfileGate(typedHere: typedHere,
                                                      said: typed.said, earlier: companionTalkEarlier(turn), authorizer: authorizer)
         let built = turnToolRegistry(for: turn, typed: typed, grantsAvailable: !turnGrants.isEmpty,
                                      includeTasks: turnOwned(turn), prepareTasks: true, restrictions: restrictions,
@@ -2613,6 +2625,7 @@ final class ChatStore: ObservableObject {
         let contextBase = nativeConfig.baseURL
         let contextModel = nativeConfig.model
         let contextCeiling = nativeConfig.options.contextCeiling
+        let spokenRules = nativeRuleSource
         let toolLoop = NativeToolLoop(
             transport: nativeTransport, registry: turnRegistry,
             authorize: { [weak self] in
@@ -2627,17 +2640,19 @@ final class ChatStore: ObservableObject {
             },
             confirm: { [weak self, turnRegistry] activity in
                 guard let self else { return false }
-                let subject = ChatStore.cardSubject(for: activity, definitions: turnRegistry.definitions)
+                let subject = ChatStore.cardSubject(for: activity, definitions: turnRegistry.definitions,
+                                                    spoken: spokenRules.resolver(for: turn.conversationID, requestText: ""), asks: askFirst.isSet)
                 await self.noteRuleOfferWhy(activity, turn: turn, definitions: turnRegistry.definitions, typed: typed)
                 return await self.awaitTurnConfirmation(activity, turn: turn, subject: subject)
             },
             authorizer: authorizer, request: trusted, restrictions: restrictions,
-            effects: chatEffectHook(for: turn, definitions: turnRegistry.definitions, typed: typed),
+            effects: chatEffectHook(for: turn, definitions: turnRegistry.definitions, typed: typed, askFirst: askFirst),
             window: { await NativeModelContext.window(base: contextBase, model: contextModel, ceiling: contextCeiling) },
             outputTokens: NativeTaskConfiguration.outputLimit(nativeConfig.options),
-            promise: replyClaimCheck(turn, said: text, transport: nativeTransport, model: nativeConfig.model),
+            promise: replyClaimCheck(turn, said: text, transport: nativeTransport, model: nativeConfig.model, spoken: spokenHeld),
             systemAccess: { [weak self] toolID, access in await self?.requestSystemAccess(for: toolID, access) })
             .inCompanionThread(isVeraThread(turn.conversationID))
+            .askingFirst(askFirst)
             .compactingAt(compactPoint)
         let capabilityProfile = ModelCapabilityCatalog.resolve(
             model: nativeConfig.model, overrides: nativeCapabilityOverrides).profile
@@ -2730,6 +2745,7 @@ final class ChatStore: ObservableObject {
                         location.user.flatMap { $0 > 0 ? conversations[location.conversation].messages[$0 - 1].id : nil }
                     }))
                 let preferenceOutcome = await capturePreference(for: turn, text: text, transport: nativeTransport, model: nativeConfig.model)
+                let spokenAskNote = settleSpokenAsk(preferenceOutcome, turn: turn, text: text, typedHere: typedHere, unread: askFirst, held: spokenHeld)
                 try await ensureTurnCurrent(turn)
                 var selectedMemories: [NativeMemoryRanked] = []
                 let retrieval = await retrieveApprovedMemory(text, history: turn.history.filter { $0.id != turn.userMessageID },
@@ -2767,7 +2783,7 @@ final class ChatStore: ObservableObject {
                         (groundingAssembly?.sources ?? []) + NativeMemoryCitation.sources(selectedMemories)
                 }
                 let preferences = activePreferenceStatements()
-                let preferenceNote = currentPreferenceNote(preferenceOutcome, turn: turn)
+                let preferenceNote = spokenAskNote ?? currentPreferenceNote(preferenceOutcome, turn: turn)
                 let contextInput = NativeContextInput(
                     persona: persona, userScope: scopes.userScope, preferences: preferences,
                     conversationInstructions: scopes.instructions, projectName: turn.projectName,
