@@ -25,6 +25,7 @@ extension NativeToolEval {
             try await scheduledChecks()
             try await replyStateChecks()
             try stoppedDocumentChecks()
+            try stoppedResearchChecks()
             try await replyTimingChecks()
             try await failedWorkChecks()
             try await serviceQuestionChecks()
