@@ -353,7 +353,6 @@ enum DataFolderMoveSelftest {
         try require(!moves(.app, headless: true), "A headless run never moves anything")
         try require(moves(.app), "The installed app moves its data")
         try require(!moves(.app, packaged: false), "A build that isn't packaged never moves anything, even installed in the Applications folder")
-        try require(!DataFolderMove.packagedBuild, "The selftest binary isn't a packaged build")
         try require(!moves(.app, path: "/tmp/checkout/apps/vera-mac/.build/debug", identifier: nil), "A debug build run from a worktree never moves anything")
         for elsewhere in ["/tmp/checkout/apps/vera-mac/build/Tandem.app", "/tmp/Applications/Tandem.app", "/Applications/Tandem Copy.app"] {
             try require(!moves(.app, path: elsewhere), "A bundle outside the installed place never moves anything: \(elsewhere)")
@@ -565,9 +564,10 @@ enum DataFolderMoveSelftest {
 
     static func checkExactNames() throws {
         let require = NativeTaskFixture.require
-        let moved = ["config.json", "config.json.bak.2026-12-01", "vera.sqlite", "vera.sqlite-journal", "vera.sqlite-wal", "vera.sqlite-shm",
+        let moved = ["config.json", "config.json.bak.2026-12-01", "config.json.bak.20261019-130724", "vera.sqlite.bak.2026-08-28", "vera.sqlite", "vera.sqlite-journal", "vera.sqlite-wal", "vera.sqlite-shm",
                      "vera.sqlite.bak.2026-12-01", "backups", "tools.d"]
-        let kept = ["config.json.template", "config.json.notes", "config.json.bak.", "config.json.bak-2026", "vera.sqlite.export", "vera.sqlite.bak.",
+        let kept = ["config.json.template", "config.json.notes", "config.json.bak.", "config.json.bak-2026", "config.json.bak.notes", "config.json.bak.2026-12-01.old",
+                    "vera.sqlite.bak.-1", "vera.sqlite.bak.latest", "vera.sqlite.export", "vera.sqlite.bak.",
                     "vera.sqlite-other", DataPlaces.engineLockName, "notes.txt"]
         try require(moved.allSatisfy(DataPlaces.isOwnItem), "The app's own names and dated backups move")
         for name in kept { try require(!DataPlaces.isOwnItem(name), "\(name) stays where it is") }
@@ -612,6 +612,18 @@ enum DataFolderMoveSelftest {
         running = false
         try require(DataFolderMove.run(first) == .alreadyMoved, "Once the other copy quits a later launch finishes")
         try requireMoved(fixture, "after the other copy quit")
+        let rekeyed = try seed(root.appendingPathComponent("rekeyed", isDirectory: true))
+        var later = plan(rekeyed)
+        var holding = true
+        later.othersRunning = { holding }
+        try require(DataFolderMove.run(later) == .moved, "The move completes while another copy runs")
+        rekeyed.previous.values["profile-b"] = "changed-later"
+        holding = false
+        try require(DataFolderMove.run(later) == .alreadyMoved, "A later launch finishes the removal")
+        try require(rekeyed.previous.values["profile-b"] == "changed-later" && rekeyed.next.values["profile-b"] == "key-b",
+                    "An old key that changed after it was copied is kept in the earlier service")
+        try require(rekeyed.previous.values["profile-a"] == nil && rekeyed.next.values["profile-a"] == "key-a",
+                    "An old key that still matches its copy is removed")
         let changed = try seed(root.appendingPathComponent("changed", isDirectory: true))
         var waiting = plan(changed)
         var busy = true

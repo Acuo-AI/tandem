@@ -44,7 +44,11 @@ struct DataPlaces: Equatable, Sendable {
     }
 
     static func isOwnItem(_ name: String) -> Bool {
-        let backup = backupPrefixes.contains { name.hasPrefix($0) && name.count > $0.count }
+        let backup = backupPrefixes.contains { prefix in
+            guard name.hasPrefix(prefix) else { return false }
+            let stamp = name.dropFirst(prefix.count)
+            return stamp.first?.isASCII == true && stamp.first?.isNumber == true && stamp.allSatisfy { $0 == "-" || ($0.isASCII && $0.isNumber) }
+        }
         return folderItems.contains(name) || fileNames.contains(name) || backup
     }
 }
@@ -513,10 +517,20 @@ enum DataFolderMove {
         }
         try plan.after(.filesRemoved)
         for account in record.accounts {
-            guard let kept = try? plan.credentials.read(for: account), kept != nil else {
+            let current: String?
+            let earlier: String?
+            do {
+                current = try plan.credentials.read(for: account)
+                earlier = try plan.previousCredentials.read(for: account)
+            } catch {
                 complete = false
                 continue
             }
+            guard let current else {
+                complete = false
+                continue
+            }
+            guard let earlier, earlier == current else { continue }
             if (try? plan.previousCredentials.set(nil, for: account)) == nil { complete = false }
         }
         try plan.after(.credentialsRemoved)
