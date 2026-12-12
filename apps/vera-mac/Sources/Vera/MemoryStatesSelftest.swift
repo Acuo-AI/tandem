@@ -263,7 +263,9 @@ enum MemoryStatesFixture {
         manual.suggest = .answering
         manual.offers = true
         manualStore.requestMemoryChange("Remember that I drink tea in the morning")
-        try await NativeSessionFixture.eventually("A manual request that works returns to Ready") { manualStore.memoryServiceState == .ready }
+        try await NativeSessionFixture.eventually("A manual request that works clears the error and leaves its suggestion to review") {
+            manualStore.memoryServiceState == .pendingReview(1)
+        }
 
         let downBlank = MemoryStatesService(address: .unreachable, suggestions: false)
         let downBlankStore = try store(downBlank)
