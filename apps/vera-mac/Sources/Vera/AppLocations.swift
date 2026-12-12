@@ -8,7 +8,12 @@ struct AppLocations: Equatable, Sendable {
         case headless(URL)
     }
 
-    static let settingName = "VERA_CONFIG_DIR"
+    static let settingName = "TANDEM_CONFIG_DIR"
+    static let previousSettingName = "VERA_CONFIG_DIR"
+    static let settingNames = [settingName, previousSettingName]
+    static let configFolderName = ".tandem"
+    static let previousConfigFolderName = ".vera"
+    static let previousSupportFolderName = "Vera"
     static let databaseName = "vera.sqlite"
     static let databaseSiblingSuffixes = ["", "-wal", "-shm", "-journal"]
     static let runPrefix = "tandem-run-"
@@ -24,6 +29,7 @@ struct AppLocations: Equatable, Sendable {
     let artifactsIndex: URL
     let assistant: URL
     let reports: URL
+    let credentialService: String
 
     var dataLocations: [URL] { [attachments, projects, artifactsIndex, assistant, reports] }
     var usesStandardLocations: Bool { situation == .plain }
@@ -35,10 +41,10 @@ struct AppLocations: Equatable, Sendable {
 
     static var current: AppLocations {
         if let settled { return settled }
-        let value = resolve(environment: ProcessInfo.processInfo.environment,
-                            home: FileManager.default.homeDirectoryForCurrentUser,
-                            applicationSupport: FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0],
-                            headlessRoot: headlessRoot)
+        let places = standardPlaces
+        let previous = headlessRoot == nil && places.runsFromPrevious
+        let value = resolve(environment: ProcessInfo.processInfo.environment, home: places.home,
+                            applicationSupport: places.applicationSupport, headlessRoot: headlessRoot, previous: previous)
         settled = value
         return value
     }
@@ -51,10 +57,28 @@ struct AppLocations: Equatable, Sendable {
         return false
     }
 
-    static func settingDirectory(_ environment: [String: String]) -> URL? {
-        guard let raw = environment[settingName], !raw.isEmpty else { return nil }
-        return URL(fileURLWithPath: raw, isDirectory: true)
+    static var standardPlaces: DataPlaces {
+        DataPlaces(home: FileManager.default.homeDirectoryForCurrentUser,
+                   applicationSupport: FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0])
     }
+
+    static func settingValue(_ environment: [String: String]) -> String? {
+        for name in settingNames {
+            guard let raw = environment[name], !raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { continue }
+            return raw
+        }
+        return nil
+    }
+
+    static func settingDirectory(_ environment: [String: String]) -> URL? {
+        settingValue(environment).map { URL(fileURLWithPath: $0, isDirectory: true) }
+    }
+
+    static func configFolder(home: URL) -> URL { home.appendingPathComponent(configFolderName, isDirectory: true) }
+
+    static func previousConfigFolder(home: URL) -> URL { home.appendingPathComponent(previousConfigFolderName, isDirectory: true) }
+
+    static func standardConfigFolders(home: URL) -> [URL] { [configFolder(home: home), previousConfigFolder(home: home)] }
 
     static func existingAncestor(_ url: URL) -> URL {
         var candidate = url.standardizedFileURL
@@ -115,20 +139,22 @@ struct AppLocations: Equatable, Sendable {
 
     static func situation(environment: [String: String], home: URL, headlessRoot: URL?) -> Situation {
         if let setting = settingDirectory(environment) {
-            let standard = home.appendingPathComponent(".vera", isDirectory: true)
-            if !namesSameFolder(setting, standard) { return .setting(setting) }
+            let standard = standardConfigFolders(home: home).contains { namesSameFolder(setting, $0) }
+            if !standard { return .setting(setting) }
         }
         if let headlessRoot { return .headless(headlessRoot) }
         return .plain
     }
 
-    static func resolve(environment: [String: String], home: URL, applicationSupport: URL, headlessRoot: URL?) -> AppLocations {
+    static func resolve(environment: [String: String], home: URL, applicationSupport: URL, headlessRoot: URL?, previous: Bool = false) -> AppLocations {
         let situation = situation(environment: environment, home: home, headlessRoot: headlessRoot)
-        let configDirectory = settingDirectory(environment) ?? home.appendingPathComponent(".vera", isDirectory: true)
+        let places = DataPlaces(home: home, applicationSupport: applicationSupport)
+        let standardConfig = previous ? places.previousConfig : places.config
+        let configDirectory = situation == .plain ? standardConfig : settingDirectory(environment) ?? standardConfig
         let dataRoot: URL
         switch situation {
         case .plain:
-            dataRoot = applicationSupport.appendingPathComponent(NativeAttachmentStore.supportFolderName, isDirectory: true)
+            dataRoot = previous ? places.previousData : places.data
         case .setting(let folder):
             dataRoot = folder.appendingPathComponent("data", isDirectory: true)
         case .headless(let root):
@@ -144,7 +170,8 @@ struct AppLocations: Equatable, Sendable {
             projects: dataRoot.appendingPathComponent("projects", isDirectory: true),
             artifactsIndex: dataRoot.appendingPathComponent("artifacts.json"),
             assistant: dataRoot.appendingPathComponent("Assistant", isDirectory: true),
-            reports: dataRoot.appendingPathComponent("reports", isDirectory: true))
+            reports: dataRoot.appendingPathComponent("reports", isDirectory: true),
+            credentialService: previous ? KeychainNativeCredentialStore.previousService : KeychainNativeCredentialStore.standardService)
     }
 
     static func settingsFolder(_ situation: Situation, configDirectory: URL) -> URL {
@@ -157,11 +184,19 @@ struct AppLocations: Equatable, Sendable {
         return URL(fileURLWithPath: String(cString: directory), isDirectory: true)
     }()
 
-    static func dataFolder(home: URL) -> URL {
-        home.appendingPathComponent("Library", isDirectory: true)
-            .appendingPathComponent("Application Support", isDirectory: true)
-            .appendingPathComponent(NativeAttachmentStore.supportFolderName, isDirectory: true)
+    static func supportFolder(home: URL) -> URL {
+        home.appendingPathComponent("Library", isDirectory: true).appendingPathComponent("Application Support", isDirectory: true)
     }
+
+    static func dataFolder(home: URL) -> URL {
+        supportFolder(home: home).appendingPathComponent(NativeAttachmentStore.supportFolderName, isDirectory: true)
+    }
+
+    static func previousDataFolder(home: URL) -> URL {
+        supportFolder(home: home).appendingPathComponent(previousSupportFolderName, isDirectory: true)
+    }
+
+    static func dataFolders(home: URL) -> [URL] { [dataFolder(home: home), previousDataFolder(home: home)] }
 
     static var realDataFolder: URL? { accountHome.map(dataFolder(home:)) }
 
@@ -213,9 +248,13 @@ struct AppLocations: Equatable, Sendable {
         return path
     }
 
-    static func isInsideRealDataFolder(_ url: URL, realFolder: URL? = realDataFolder, foldCase: Bool? = nil) -> Bool {
-        guard let realFolder else { return true }
-        return isInside(url, realFolder, foldCase: foldCase)
+    static func isInsideRealDataFolder(_ url: URL, foldCase: Bool? = nil) -> Bool {
+        guard let home = accountHome else { return true }
+        return dataFolders(home: home).contains { isInside(url, $0, foldCase: foldCase) }
+    }
+
+    static func isInsideRealDataFolder(_ url: URL, realFolder: URL, foldCase: Bool? = nil) -> Bool {
+        isInside(url, realFolder, foldCase: foldCase)
     }
 
     static func refuseRealData(_ url: URL) {
@@ -226,25 +265,37 @@ struct AppLocations: Equatable, Sendable {
         fatalError(message)
     }
 
-    static func realSettingsFile(home: URL) -> URL {
-        home.appendingPathComponent(".vera", isDirectory: true).appendingPathComponent("config.json")
-    }
+    static func realSettingsFile(home: URL) -> URL { configFolder(home: home).appendingPathComponent("config.json") }
+
+    static func realSettingsFiles(home: URL) -> [URL] { standardConfigFolders(home: home).map { $0.appendingPathComponent("config.json") } }
 
     static var realSettingsFile: URL? { accountHome.map(realSettingsFile(home:)) }
 
-    static func isRealSettingsFile(_ url: URL, realFile: URL? = realSettingsFile, foldCase: Bool? = nil) -> Bool {
-        guard let realFile else { return true }
-        return namesSameFolder(url, realFile, foldCase: foldCase)
+    static var currentSettingsFile: URL? {
+        accountHome.map { DataPlaces(home: $0, applicationSupport: supportFolder(home: $0)).currentConfig.appendingPathComponent("config.json") }
     }
 
-    static func realDatabase(home: URL) -> URL {
-        home.appendingPathComponent(".vera", isDirectory: true).appendingPathComponent(databaseName)
+    static func isRealSettingsFile(_ url: URL, foldCase: Bool? = nil) -> Bool {
+        guard let home = accountHome else { return true }
+        return realSettingsFiles(home: home).contains { isRealSettingsFile(url, realFile: $0, foldCase: foldCase) }
     }
+
+    static func isRealSettingsFile(_ url: URL, realFile: URL, foldCase: Bool? = nil) -> Bool {
+        namesSameFolder(url, realFile, foldCase: foldCase)
+    }
+
+    static func realDatabase(home: URL) -> URL { configFolder(home: home).appendingPathComponent(databaseName) }
+
+    static func realDatabases(home: URL) -> [URL] { standardConfigFolders(home: home).map { $0.appendingPathComponent(databaseName) } }
 
     static var realDatabase: URL? { accountHome.map(realDatabase(home:)) }
 
-    static func isRealDatabaseFile(_ url: URL, realFile: URL? = realDatabase, foldCase: Bool? = nil) -> Bool {
-        guard let realFile else { return true }
+    static func isRealDatabaseFile(_ url: URL, foldCase: Bool? = nil) -> Bool {
+        guard let home = accountHome else { return true }
+        return realDatabases(home: home).contains { isRealDatabaseFile(url, realFile: $0, foldCase: foldCase) }
+    }
+
+    static func isRealDatabaseFile(_ url: URL, realFile: URL, foldCase: Bool? = nil) -> Bool {
         if namesSameFolder(url, realFile, foldCase: foldCase) { return true }
         let folder = realFile.deletingLastPathComponent()
         guard namesSameFolder(url.deletingLastPathComponent(), folder, foldCase: foldCase) else { return false }
@@ -259,21 +310,21 @@ struct AppLocations: Equatable, Sendable {
         stop("This test run keeps its own conversation history, but it was about to open the app's real database at \(url.path).")
     }
 
-    static func realConfigFolder(home: URL) -> URL { home.appendingPathComponent(".vera", isDirectory: true) }
+    static func realConfigFolder(home: URL) -> URL { configFolder(home: home) }
 
     static func touchesRealFiles(_ url: URL, home: URL? = accountHome, foldCase: Bool? = nil) -> Bool {
         guard let home else { return true }
-        let settings = isRealSettingsFile(url, realFile: realSettingsFile(home: home), foldCase: foldCase)
-        let database = isRealDatabaseFile(url, realFile: realDatabase(home: home), foldCase: foldCase)
-        let configFolder = isInside(url, realConfigFolder(home: home), foldCase: foldCase)
-        let dataFolder = isInside(url, dataFolder(home: home), foldCase: foldCase)
+        let settings = realSettingsFiles(home: home).contains { isRealSettingsFile(url, realFile: $0, foldCase: foldCase) }
+        let database = realDatabases(home: home).contains { isRealDatabaseFile(url, realFile: $0, foldCase: foldCase) }
+        let configFolder = standardConfigFolders(home: home).contains { isInside(url, $0, foldCase: foldCase) }
+        let dataFolder = dataFolders(home: home).contains { isInside(url, $0, foldCase: foldCase) }
         return settings || database || configFolder || dataFolder
     }
 
     static func holdsRealFiles(_ folder: URL, home: URL? = accountHome, foldCase: Bool? = nil) -> Bool {
         guard let home else { return true }
-        let holdsConfig = isInside(realConfigFolder(home: home), folder, foldCase: foldCase)
-        let holdsData = isInside(dataFolder(home: home), folder, foldCase: foldCase)
+        let holdsConfig = standardConfigFolders(home: home).contains { isInside($0, folder, foldCase: foldCase) }
+        let holdsData = dataFolders(home: home).contains { isInside($0, folder, foldCase: foldCase) }
         return touchesRealFiles(folder, home: home, foldCase: foldCase) || holdsConfig || holdsData
     }
 
@@ -352,9 +403,9 @@ struct AppLocations: Equatable, Sendable {
 
     nonisolated(unsafe) static let runCredentials = NativeCredentialFixtureStore()
 
-    static func credentialStore(allowsInteraction: Bool = true) -> any NativeCredentialStore {
+    static func credentialStore(allowsInteraction: Bool = true, service: String? = nil) -> any NativeCredentialStore {
         if isHeadless { return runCredentials }
-        return KeychainNativeCredentialStore(allowsInteraction: allowsInteraction)
+        return KeychainNativeCredentialStore(allowsInteraction: allowsInteraction, service: service)
     }
 
     static func checkSettingDataRoot() {
@@ -366,8 +417,8 @@ struct AppLocations: Equatable, Sendable {
 
     static func isAcceptableScratchParent(_ folder: URL, home: URL?) -> Bool {
         guard let home else { return false }
-        let insideDataFolder = isInside(folder, dataFolder(home: home))
-        let insideConfigFolder = isInside(folder, home.appendingPathComponent(".vera", isDirectory: true))
+        let insideDataFolder = dataFolders(home: home).contains { isInside(folder, $0) }
+        let insideConfigFolder = standardConfigFolders(home: home).contains { isInside(folder, $0) }
         let isHome = namesSameFolder(folder, home)
         return !insideDataFolder && !insideConfigFolder && !isHome
     }

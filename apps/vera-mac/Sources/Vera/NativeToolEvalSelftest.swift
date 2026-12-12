@@ -1028,7 +1028,7 @@ extension NativeToolEval {
                     "report: a model name or revision equal to the key is replaced in both files and the console line")
 
         let home = try NativeToolEvalSandbox.scratch("home-")
-        let config = home.appendingPathComponent(".vera", isDirectory: true)
+        let config = home.appendingPathComponent(".tandem", isDirectory: true)
         try FileManager.default.createDirectory(at: config, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: home) }
         for refused in [home, config.appendingPathComponent("reports", isDirectory: true), AppLocations.dataFolder(home: home)] {

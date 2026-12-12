@@ -55,6 +55,9 @@ RULES = [
     ("secitem", r"\bSecItem(?:CopyMatching|Add|Update|Delete)\s*\(",
      {"NativeChatSettings.swift", "NativePiCheckpoint.swift", "SelectedCredentialAuthorization.swift"},
      "calls the Keychain directly"),
+    ("server", r"vera-coder\.sh|vera-dream\.sh|dream\.env|\bha-token\b|sandbox-token|scheduler\.db|veins\.json",
+     {"DataFolderMoveSelftest.swift"},
+     "names a file the old server keeps in the old settings folder"),
 ]
 
 COMPILED = [(rule, re.compile(pattern), allowed, problem) for rule, pattern, allowed, problem in RULES]
@@ -123,6 +126,9 @@ CAUGHT = [
     ("secitem", "_ = SecItemDelete(q)"),
     ("secitem", "_ = Security.SecItemAdd(q, nil)"),
     ("permit", "let p = StartupCleanup.scratchPermitForTests(inputs, scratchRoot: root)"),
+    ("server", "let s = home.appendingPathComponent(\".vera/vera-coder.sh\")"),
+    ("server", "let t = folder.appendingPathComponent(\"ha-token\")"),
+    ("server", "let d = root.appendingPathComponent(\"data/scheduler.db\")"),
 ]
 
 CLEAN = [

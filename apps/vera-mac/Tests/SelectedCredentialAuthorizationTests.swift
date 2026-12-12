@@ -56,7 +56,7 @@ struct SelectedCredentialAuthorizationTests {
                 reads += 1
                 let query = dictionary as! [String: Any]
                 precondition(query[kSecAttrAccount as String] as? String == profile)
-                precondition(query[kSecAttrService as String] as? String == "org.displacedforest.vera.native-chat")
+                precondition(query[kSecAttrService as String] as? String == "fixture.native-chat")
                 precondition(query[kSecMatchLimit as String] as? String == kSecMatchLimitOne as String)
                 precondition(query[kSecReturnData as String] as? Bool == true)
                 precondition(query[kSecUseAuthenticationUI as String] as? String == kSecUseAuthenticationUIAllow as String)
@@ -71,7 +71,7 @@ struct SelectedCredentialAuthorizationTests {
             if scenario == "duplicate-profile" { raw = ["native_chat": ["activeProfileID": profile, "profiles": [["id": profile], ["id": profile]]]] }
             let result = Flow.authorize(request, configuration: raw, verifyIdentity: {
                 if scenario == "identity" { throw Flow.Failure.invalid }
-            }, operations: operations)
+            }, operations: operations, service: "fixture.native-chat")
             let blocked = ["wrong-profile", "duplicate-profile", "identity", "get-failure", "enable-failure"].contains(scenario)
             try require(reads == (blocked ? 0 : 1) && result.credentialReads == reads)
             try require(result.succeeded == (scenario == "success"))

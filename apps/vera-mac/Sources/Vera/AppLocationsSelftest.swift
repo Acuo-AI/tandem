@@ -41,8 +41,8 @@ enum AppLocationsSelftest {
         try require(AppLocations.isInside(sibling, real, foldCase: true), "On a case-insensitive volume a sibling that differs by letter case is the same folder")
         try require(!AppLocations.isInsideRealDataFolder(sibling, realFolder: real, foldCase: false), "The trap leaves a case-sensitive sibling alone")
         try require(AppLocations.isInsideRealDataFolder(sibling, realFolder: real, foldCase: true), "The trap catches a case-insensitive spelling")
-        let lower = root.appendingPathComponent("home/.vera", isDirectory: true)
-        let upper = root.appendingPathComponent("home/.VERA", isDirectory: true)
+        let lower = root.appendingPathComponent("home/.tandem", isDirectory: true)
+        let upper = root.appendingPathComponent("home/.TANDEM", isDirectory: true)
         try require(!AppLocations.namesSameFolder(upper, lower, foldCase: false), "Case-sensitive names differ by letter case")
         try require(AppLocations.namesSameFolder(upper, lower, foldCase: true), "Case-insensitive names match across letter case")
         try require(AppLocations.isAcceptableScratchParent(root.appendingPathComponent("tmp"), home: root.appendingPathComponent("home")),
@@ -54,11 +54,11 @@ enum AppLocationsSelftest {
         let home = root.appendingPathComponent("home", isDirectory: true)
         let support = root.appendingPathComponent("support", isDirectory: true)
         try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
-        let alternate = home.appendingPathComponent(".VERA", isDirectory: true)
+        let alternate = home.appendingPathComponent(".TANDEM", isDirectory: true)
         let environment = [AppLocations.settingName: alternate.path]
         let before = AppLocations.resolve(environment: environment, home: home, applicationSupport: support, headlessRoot: nil)
         let currentBefore = AppLocations.current
-        try FileManager.default.createDirectory(at: home.appendingPathComponent(".vera", isDirectory: true), withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: home.appendingPathComponent(".tandem", isDirectory: true), withIntermediateDirectories: true)
         let after = AppLocations.resolve(environment: environment, home: home, applicationSupport: support, headlessRoot: nil)
         try require(before == after, "The alternate spelling resolves the same before and after the folder exists")
         if AppLocations.isCaseInsensitiveVolume(home) {
@@ -72,7 +72,7 @@ enum AppLocationsSelftest {
 
     static func checkAssistantRoot(_ root: URL) throws {
         let require = NativeTaskFixture.require
-        let standard = root.appendingPathComponent("home/.vera", isDirectory: true)
+        let standard = root.appendingPathComponent("home/.tandem", isDirectory: true)
         try FileManager.default.createDirectory(at: standard, withIntermediateDirectories: true)
         let nested = standard.appendingPathComponent("profiles/test", isDirectory: true)
         let locations = AppLocations.resolve(environment: [AppLocations.settingName: nested.path], home: root.appendingPathComponent("home"),
@@ -213,15 +213,24 @@ enum AppLocationsSelftest {
         let oldIndex = support.appendingPathComponent(folder, isDirectory: true).appendingPathComponent("artifacts.json")
         let oldAssistant = support.appendingPathComponent(folder + "/Assistant", isDirectory: true)
         let oldReports = support.appendingPathComponent(folder, isDirectory: true).appendingPathComponent("reports", isDirectory: true)
-        let oldDatabase = home.appendingPathComponent(".vera", isDirectory: true).appendingPathComponent("vera.sqlite")
-        let oldConfig = home.appendingPathComponent(".vera/config.json")
+        let oldDatabase = home.appendingPathComponent(".tandem", isDirectory: true).appendingPathComponent("vera.sqlite")
+        let oldConfig = home.appendingPathComponent(".tandem/config.json")
         try require(plain.usesStandardLocations && plain.attachments == oldAttachments && plain.projects.path == oldProjects.path
                     && plain.artifactsIndex == oldIndex && plain.assistant.path == oldAssistant.path && plain.reports == oldReports
-                    && plain.database.path == oldDatabase.path && plain.configFile.path == oldConfig.path,
-                    "Without the setting every location is exactly where it was")
-        let namesStandard = AppLocations.resolve(environment: [AppLocations.settingName: home.appendingPathComponent(".vera").path],
-                                                 home: home, applicationSupport: support, headlessRoot: nil)
-        try require(namesStandard.dataLocations == plain.dataLocations, "A setting that names the standard folder keeps the standard data folders")
+                    && plain.database.path == oldDatabase.path && plain.configFile.path == oldConfig.path
+                    && plain.credentialService == KeychainNativeCredentialStore.standardService,
+                    "Without the setting every location is in the Tandem folders")
+        let previous = AppLocations.resolve(environment: [:], home: home, applicationSupport: support, headlessRoot: nil, previous: true)
+        try require(previous.usesStandardLocations && previous.configFile.path == home.appendingPathComponent(".vera/config.json").path
+                    && previous.database.path == home.appendingPathComponent(".vera/vera.sqlite").path
+                    && previous.dataRoot.path == support.appendingPathComponent(AppLocations.previousSupportFolderName, isDirectory: true).path
+                    && previous.credentialService == KeychainNativeCredentialStore.previousService,
+                    "Before the move every location and the saved keys stay where they were")
+        for standard in [".tandem", ".vera"] {
+            let namesStandard = AppLocations.resolve(environment: [AppLocations.settingName: home.appendingPathComponent(standard).path],
+                                                     home: home, applicationSupport: support, headlessRoot: nil)
+            try require(namesStandard == plain, "A setting that names a standard folder keeps the standard folders: \(standard)")
+        }
         let empty = AppLocations.resolve(environment: [AppLocations.settingName: ""], home: home, applicationSupport: support, headlessRoot: nil)
         try require(empty == plain, "An empty setting counts as unset")
 
@@ -317,7 +326,7 @@ enum AppLocationsSelftest {
     static func checkStandardFolderSpellings(_ root: URL) throws {
         let require = NativeTaskFixture.require
         let home = root.appendingPathComponent("home", isDirectory: true)
-        let standard = home.appendingPathComponent(".vera", isDirectory: true)
+        let standard = home.appendingPathComponent(".tandem", isDirectory: true)
         let support = root.appendingPathComponent("support", isDirectory: true)
         try FileManager.default.createDirectory(at: standard, withIntermediateDirectories: true)
         let link = root.appendingPathComponent("link-to-config", isDirectory: true)
@@ -328,12 +337,12 @@ enum AppLocationsSelftest {
         }
         try require(dataFor(link.path) == plain.dataLocations, "A symbolic link to the standard folder keeps the standard data folders")
         try require(dataFor(standard.path + "/") == plain.dataLocations, "A trailing slash keeps the standard data folders")
-        try require(dataFor(home.path + "/other/../.vera") == plain.dataLocations, "Dot segments keep the standard data folders")
+        try require(dataFor(home.path + "/other/../.tandem") == plain.dataLocations, "Dot segments keep the standard data folders")
         let probe = root.appendingPathComponent("case-probe")
         try Data().write(to: probe)
         let caseInsensitive = FileManager.default.fileExists(atPath: root.appendingPathComponent("CASE-PROBE").path)
         if caseInsensitive {
-            try require(dataFor(home.appendingPathComponent(".VERA").path) == plain.dataLocations, "Another letter case keeps the standard data folders")
+            try require(dataFor(home.appendingPathComponent(".TANDEM").path) == plain.dataLocations, "Another letter case keeps the standard data folders")
         }
         try require(dataFor(root.appendingPathComponent("elsewhere").path) != plain.dataLocations, "A different folder still moves the data folders")
     }
@@ -373,7 +382,11 @@ enum AppLocationsSelftest {
         try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
         try require(AppLocations.isAcceptableScratchParent(parent, home: home), "An ordinary temporary folder is accepted")
         try require(!AppLocations.isAcceptableScratchParent(home, home: home), "The account home is refused")
-        try require(!AppLocations.isAcceptableScratchParent(home.appendingPathComponent(".vera/tmp"), home: home), "A folder inside the config folder is refused")
+        for folder in [".tandem/tmp", ".vera/tmp"] {
+            try require(!AppLocations.isAcceptableScratchParent(home.appendingPathComponent(folder), home: home), "A folder inside a config folder is refused: \(folder)")
+        }
+        try require(!AppLocations.isAcceptableScratchParent(AppLocations.previousDataFolder(home: home).appendingPathComponent("tmp"), home: home),
+                    "A folder inside the earlier data folder is refused")
         try require(!AppLocations.isAcceptableScratchParent(AppLocations.dataFolder(home: home).appendingPathComponent("tmp"), home: home),
                     "A folder inside the data folder is refused")
         try require(AppLocations.scratchParent(["TMPDIR": home.path], home: home).path != home.path, "A refused temporary folder falls back")

@@ -477,12 +477,17 @@ struct NativeAskingCredentialStore: NativeCredentialStore {
 struct KeychainNativeCredentialStore: NativeCredentialStore {
     var allowsInteraction = true
     var operations: NativeKeychainOperations
-    private let service = "org.displacedforest.vera.native-chat"
+    let service: String
 
-    init(allowsInteraction: Bool = true, operations: NativeKeychainOperations? = nil) {
+    static let standardService = "org.displacedforest.tandem.native-chat"
+    static let previousService = "org.displacedforest.vera.native-chat"
+    static var currentService: String { AppLocations.current.credentialService }
+
+    init(allowsInteraction: Bool = true, operations: NativeKeychainOperations? = nil, service: String? = nil) {
         if operations == nil { AppLocations.refuseRealKeychain() }
         self.allowsInteraction = allowsInteraction
         self.operations = operations ?? NativeKeychainOperations()
+        self.service = service ?? Self.currentService
     }
 
     private func query(for profileID: String) -> [String: Any] {

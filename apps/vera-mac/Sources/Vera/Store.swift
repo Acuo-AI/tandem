@@ -455,7 +455,7 @@ final class ChatStore: ObservableObject {
         self.repository = repository
         self.repositoryInitializationError = repositoryError
         self.attachmentStore = attachmentStore
-        chatConfigurationError = repositoryError
+        chatConfigurationError = repositoryError ?? DataFolderMove.notice
         selectedID = conversations.first?.id
         prepareRuleRecords()
         loadChatCheckpoints()
@@ -637,7 +637,7 @@ final class ChatStore: ObservableObject {
         if let repository {
             do {
                 conversations = try repository.listConversations()
-                chatConfigurationError = nil
+                chatConfigurationError = DataFolderMove.notice
                 loadChatCheckpoints()
             } catch {
                 conversations = []

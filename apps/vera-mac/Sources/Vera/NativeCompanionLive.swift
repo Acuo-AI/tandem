@@ -31,10 +31,10 @@ enum NativeCompanionLive {
     }
 
     static func run(arguments: [String]) async -> Int32 {
-        let home = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".vera").standardizedFileURL.path
-        guard let override = ProcessInfo.processInfo.environment["VERA_CONFIG_DIR"], !override.isEmpty,
-              URL(fileURLWithPath: override).standardizedFileURL.path != home else {
-            print("companion-live: set VERA_CONFIG_DIR to a separate folder holding a copy of config.json. It never runs against your own data.")
+        let standards = AppLocations.standardConfigFolders(home: FileManager.default.homeDirectoryForCurrentUser).map(\.standardizedFileURL.path)
+        guard let override = AppLocations.settingValue(ProcessInfo.processInfo.environment),
+              !standards.contains(URL(fileURLWithPath: override).standardizedFileURL.path) else {
+            print("companion-live: set \(AppLocations.settingName) to a separate folder holding a copy of config.json. It never runs against your own data.")
             return 2
         }
         let config = ConfigStore(writeConfiguration: { _ in })

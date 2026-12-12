@@ -230,14 +230,14 @@ enum OwnSettingsSelftest {
         let run = scratch.appendingPathComponent("run", isDirectory: true)
         let headless = AppLocations.resolve(environment: [:], home: home, applicationSupport: support, headlessRoot: run)
         try require(headless.configFile == run.appendingPathComponent("config.json"), "Headless with no setting: the settings file is in the scratch root")
-        let namesStandard = AppLocations.resolve(environment: [AppLocations.settingName: home.appendingPathComponent(".vera").path],
+        let namesStandard = AppLocations.resolve(environment: [AppLocations.settingName: home.appendingPathComponent(".tandem").path],
                                                  home: home, applicationSupport: support, headlessRoot: run)
         try require(namesStandard.configFile == run.appendingPathComponent("config.json"),
                     "A test run whose setting names the standard folder still reads its own settings")
         let separate = AppLocations.resolve(environment: [AppLocations.settingName: setting.path], home: home, applicationSupport: support, headlessRoot: run)
         try require(separate.configFile.path == setting.appendingPathComponent("config.json").path, "A separate setting keeps its own settings file")
         let plain = AppLocations.resolve(environment: [:], home: home, applicationSupport: support, headlessRoot: nil)
-        try require(plain.configFile == AppLocations.realSettingsFile(home: home), "A plain start reads the settings file where it always did")
+        try require(plain.configFile == AppLocations.realSettingsFile(home: home), "A plain start reads the settings file in the Tandem folder")
 
         let standIn = AppLocations.realSettingsFile(home: home)
         try FileManager.default.createDirectory(at: standIn.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -246,8 +246,8 @@ enum OwnSettingsSelftest {
         try FileManager.default.createSymbolicLink(at: link, withDestinationURL: standIn)
         let hard = scratch.appendingPathComponent("hard.json")
         try FileManager.default.linkItem(at: standIn, to: hard)
-        let dotted = home.appendingPathComponent(".vera/../.vera/config.json")
-        let upper = home.appendingPathComponent(".VERA/CONFIG.JSON")
+        let dotted = home.appendingPathComponent(".tandem/../.tandem/config.json")
+        let upper = home.appendingPathComponent(".TANDEM/CONFIG.JSON")
         try require(AppLocations.isRealSettingsFile(standIn, realFile: standIn), "The trap knows the settings file itself")
         try require(AppLocations.isRealSettingsFile(link, realFile: standIn), "The trap follows a link to the settings file")
         try require(AppLocations.isRealSettingsFile(hard, realFile: standIn), "The trap knows the same file under another name")
@@ -284,14 +284,14 @@ enum OwnSettingsSelftest {
         let headless = AppLocations.resolve(environment: [:], home: home, applicationSupport: support, headlessRoot: run)
         try require(headless.database == run.appendingPathComponent(AppLocations.databaseName) && headless.configDirectory == run,
                     "Headless with no setting: the database and everything kept beside the settings file are in the scratch root")
-        let namesStandard = AppLocations.resolve(environment: [AppLocations.settingName: home.appendingPathComponent(".vera").path],
+        let namesStandard = AppLocations.resolve(environment: [AppLocations.settingName: home.appendingPathComponent(".tandem").path],
                                                  home: home, applicationSupport: support, headlessRoot: run)
         try require(namesStandard.database == run.appendingPathComponent(AppLocations.databaseName),
                     "A test run whose setting names the standard folder still gets its own database")
         let separate = AppLocations.resolve(environment: [AppLocations.settingName: setting.path], home: home, applicationSupport: support, headlessRoot: run)
         try require(separate.database.path == setting.appendingPathComponent(AppLocations.databaseName).path, "A separate setting keeps its own database")
         let plain = AppLocations.resolve(environment: [:], home: home, applicationSupport: support, headlessRoot: nil)
-        try require(plain.database == AppLocations.realDatabase(home: home), "A plain start opens the database where it always did")
+        try require(plain.database == AppLocations.realDatabase(home: home), "A plain start opens the database in the Tandem folder")
 
         let standIn = AppLocations.realDatabase(home: home)
         try FileManager.default.createDirectory(at: standIn.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -305,15 +305,15 @@ enum OwnSettingsSelftest {
         try require(AppLocations.isRealDatabaseFile(standIn, realFile: standIn), "The trap knows the database itself")
         try require(AppLocations.isRealDatabaseFile(link, realFile: standIn), "The trap follows a link to the database")
         try require(AppLocations.isRealDatabaseFile(hard, realFile: standIn), "The trap knows the same database under another name")
-        try require(AppLocations.isRealDatabaseFile(home.appendingPathComponent(".vera/../.vera/vera.sqlite"), realFile: standIn), "The trap reads through dot segments")
+        try require(AppLocations.isRealDatabaseFile(home.appendingPathComponent(".tandem/../.tandem/vera.sqlite"), realFile: standIn), "The trap reads through dot segments")
         for suffix in ["-wal", "-shm", "-journal"] {
             try require(AppLocations.isRealDatabaseFile(URL(fileURLWithPath: standIn.path + suffix), realFile: standIn),
                         "The trap knows the database's \(suffix) sibling by folder and name")
             try require(AppLocations.isRealDatabaseFile(linkedFolder.appendingPathComponent(AppLocations.databaseName + suffix), realFile: standIn),
                         "The trap knows the \(suffix) sibling through a linked folder")
         }
-        try require(AppLocations.isRealDatabaseFile(home.appendingPathComponent(".VERA/VERA.SQLITE-WAL"), realFile: standIn, foldCase: true)
-                    && !AppLocations.isRealDatabaseFile(home.appendingPathComponent(".vera/VERA.SQLITE-WAL"), realFile: standIn, foldCase: false),
+        try require(AppLocations.isRealDatabaseFile(home.appendingPathComponent(".TANDEM/VERA.SQLITE-WAL"), realFile: standIn, foldCase: true)
+                    && !AppLocations.isRealDatabaseFile(home.appendingPathComponent(".tandem/VERA.SQLITE-WAL"), realFile: standIn, foldCase: false),
                     "Letter case follows the volume's rules")
         try require(!AppLocations.isRealDatabaseFile(run.appendingPathComponent(AppLocations.databaseName), realFile: standIn)
                     && !AppLocations.isRealDatabaseFile(URL(fileURLWithPath: standIn.path + "-other"), realFile: standIn)
@@ -357,7 +357,7 @@ enum OwnSettingsSelftest {
         let chained = root.appendingPathComponent("chained.json")
         try FileManager.default.createSymbolicLink(at: chained, withDestinationURL: dangling)
         let relative = root.appendingPathComponent("relative.json")
-        try FileManager.default.createSymbolicLink(atPath: relative.path, withDestinationPath: "bare-home/.vera/config.json")
+        try FileManager.default.createSymbolicLink(atPath: relative.path, withDestinationPath: "bare-home/.tandem/config.json")
         let nowhere = root.appendingPathComponent("nowhere.json")
         try FileManager.default.createSymbolicLink(at: nowhere, withDestinationURL: root.appendingPathComponent("absent/file.json"))
         let loopA = root.appendingPathComponent("loop-a.json")
@@ -372,11 +372,11 @@ enum OwnSettingsSelftest {
         let work = kept.appendingPathComponent("work", isDirectory: true)
         try FileManager.default.createDirectory(at: work, withIntermediateDirectories: true)
         try FileManager.default.createDirectory(at: AppLocations.realConfigFolder(home: kept), withIntermediateDirectories: true)
-        try FileManager.default.createSymbolicLink(atPath: work.appendingPathComponent("probe.json").path, withDestinationPath: "../.vera/config.json")
+        try FileManager.default.createSymbolicLink(atPath: work.appendingPathComponent("probe.json").path, withDestinationPath: "../.tandem/config.json")
         let alias = root.appendingPathComponent("alias", isDirectory: true)
         try FileManager.default.createSymbolicLink(at: alias, withDestinationURL: work)
         let detour = root.appendingPathComponent("detour.json")
-        try FileManager.default.createSymbolicLink(atPath: detour.path, withDestinationPath: "alias/../.vera/config.json")
+        try FileManager.default.createSymbolicLink(atPath: detour.path, withDestinationPath: "alias/../.tandem/config.json")
         try require(AppLocations.touchesRealFiles(alias.appendingPathComponent("probe.json"), home: kept)
                     && AppLocations.touchesRealFiles(detour, home: kept)
                     && !AppLocations.touchesRealFiles(alias.appendingPathComponent("other.json"), home: kept),

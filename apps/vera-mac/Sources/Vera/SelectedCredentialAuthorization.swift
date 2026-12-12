@@ -75,7 +75,7 @@ enum SelectedCredentialAuthorization {
     }
 
     static func authorize(_ request: Request, configuration: [String: Any],
-                          verifyIdentity: () throws -> Void, operations: Operations) -> Result {
+                          verifyIdentity: () throws -> Void, operations: Operations, service: String) -> Result {
         do {
             try verifyIdentity()
             guard let settings = configuration["native_chat"] as? [String: Any],
@@ -93,7 +93,7 @@ enum SelectedCredentialAuthorization {
             }
             let query: [String: Any] = [
                 kSecClass as String: kSecClassGenericPassword,
-                kSecAttrService as String: "org.displacedforest.vera.native-chat",
+                kSecAttrService as String: service,
                 kSecAttrAccount as String: selected,
                 kSecReturnData as String: true,
                 kSecMatchLimit as String: kSecMatchLimitOne,
@@ -129,13 +129,13 @@ enum SelectedCredentialAuthorization {
         }
     }
 
-    static func main(_ arguments: [String], configuration: () -> [String: Any]) -> Never {
+    static func main(_ arguments: [String], configuration: () -> [String: Any], service: String) -> Never {
         let result: Result
         do {
             let request = try Request(arguments)
             try verifyIdentity(request)
             result = authorize(request, configuration: configuration(),
-                               verifyIdentity: { try verifyIdentity(request) }, operations: .live)
+                               verifyIdentity: { try verifyIdentity(request) }, operations: .live, service: service)
         } catch {
             result = Result(outcome: "scope_rejected", credentialReads: 0, status: nil)
         }

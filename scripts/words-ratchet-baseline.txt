@@ -13,6 +13,7 @@
 12 apps/vera-mac/Sources/Vera/CompanionWorkWaitingSelftest.swift
 1 apps/vera-mac/Sources/Vera/ComposerMentions.swift
 2 apps/vera-mac/Sources/Vera/ComposerMentionsSelftest.swift
+1 apps/vera-mac/Sources/Vera/DataFolderMoveSelftest.swift
 2 apps/vera-mac/Sources/Vera/IntegrationsShotFixture.swift
 1 apps/vera-mac/Sources/Vera/IntegrationsView.swift
 4 apps/vera-mac/Sources/Vera/MessageActionsSelftest.swift

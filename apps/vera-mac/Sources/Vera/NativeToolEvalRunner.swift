@@ -485,7 +485,7 @@ enum NativeToolEvalSavedProfile {
         return hosts.contains(host.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "[]")))
     }
 
-    static var file: URL? { AppLocations.realSettingsFile }
+    static var file: URL? { AppLocations.currentSettingsFile }
 
     static func read(_ file: URL, model: String) -> NativeToolEvalSent? {
         guard let data = try? Data(contentsOf: file),
@@ -1163,12 +1163,12 @@ struct NativeToolEvalCaptureQuick: NativeChatTransport {
 
 enum NativeToolEvalIsolation {
     static let redirecting: [String] = [
-        AppLocations.settingName, "VERA_DATA_DIR", "VERA_MODEL_BASE", "VERA_COMPLETIONS_URL", "VERA_API_BASE",
+        AppLocations.settingName, AppLocations.previousSettingName, "VERA_DATA_DIR", "VERA_MODEL_BASE", "VERA_COMPLETIONS_URL", "VERA_API_BASE",
         NativeWebSearch.envName, NativeImageTools.envName, "VERA_MEMORY_BASE", "VERA_VISION_BRIDGE_BASE",
     ]
 
     static func liveRefusal(_ environment: [String: String]) -> String? {
-        if environment[AppLocations.settingName] != nil { return AppLocations.settingName }
+        if let named = AppLocations.settingNames.first(where: { environment[$0] != nil }) { return named }
         return redirecting.first { environment[$0]?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false }
     }
 
@@ -1852,7 +1852,7 @@ enum NativeToolEval {
     static func live(arguments: [String]) async -> Int32 {
         let environment = ProcessInfo.processInfo.environment
         if let refused = NativeToolEvalIsolation.liveRefusal(environment) {
-            if refused == AppLocations.settingName {
+            if AppLocations.settingNames.contains(refused) {
                 print("tool-eval: unset \(refused) and run again. The evaluation keeps its own settings and data.")
             } else {
                 print("tool-eval: unset \(refused) and run again. It would point this run at another address or folder.")
