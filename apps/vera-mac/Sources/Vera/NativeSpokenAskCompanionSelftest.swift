@@ -228,9 +228,16 @@ enum NativeSpokenAskCompanionSelftest {
         try require(standing(change.store, .commands).count == 1, "The app saved the rule from the message here too")
         let changeAsks = claimAsks(change)
         try require(!changeAsks.isEmpty && changeAsks.allSatisfy { $0.contains(fact) }, "The judge is told the same fact")
-        try require(withdrawn.text != promised && withdrawn.text.hasPrefix(NativeCompanionClaim.unchangedLead),
-                    "A reply the judge reads as a change is withdrawn even though a rule was saved: \(withdrawn.text)")
-        try require(retried(change), "The reply gets one more turn first, as before")
+        try require(withdrawn.text == NativeCompanionClaim.askFirstSaved(.commands),
+                    "A reply the judge reads as a change is replaced by what is true, that the rule was saved: \(withdrawn.text)")
+        try require(!withdrawn.text.contains(NativeCompanionClaim.unchangedLead) && !withdrawn.text.contains("still set to"),
+                    "It never says the saved rule was not saved: \(withdrawn.text)")
+        let sentBack = change.transport.records.flatMap { record in record.messages.map(\.content) }
+        try require(sentBack.contains { $0.contains(NativeCompanionClaim.unchangedNote(.commands, choice: nil, saved: [.commands])) },
+                    "The reply gets one more turn first, told that the rule was saved")
+        try require(!retried(change), "That turn is never told nothing was changed")
+        try require(NativeCompanionClaim.askFirstSaved(.commands) == "Asking first before running commands is saved, everywhere.",
+                    "The line names the kind in plain words")
 
         let plain = try claimHarness(claimedCommands)
         defer { plain.store.conversationTurnLoop?.cancel() }
