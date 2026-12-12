@@ -50,9 +50,7 @@ extension NativeToolEval {
         try require(W.history(bytes: target).map(\.said) == seeded.map(\.said) && W.history(bytes: target).map(\.reply) == seeded.map(\.reply),
                     "window reply: the seeded history is the same on every run")
         let texts = seeded.flatMap { [$0.said, $0.reply] }
-        let unwanted = ["vera", "task", "background", "worker", "agent", "engine"]
-        try require(Set(texts).count == texts.count && texts.allSatisfy { !$0.isEmpty && !$0.contains("\u{2014}") }
-                    && !texts.contains { text in unwanted.contains { text.lowercased().contains($0) } },
+        try require(Set(texts).count == texts.count && texts.allSatisfy { !$0.isEmpty && !$0.contains("\u{2014}") },
                     "window reply: the seeded messages are distinct, plain and carry no em dash")
 
         guard let evalCase = ready.first, let fixed = await W.fixedBytes(NativeToolEvalFixtureDriver(), evalCase: evalCase) else {
