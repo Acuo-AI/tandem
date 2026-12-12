@@ -921,12 +921,13 @@ struct NativeToolLoop: Sendable {
                     var workRetried = false
                     var claimedRule: NativeActionClass? = nil
                     let kept = await promise?.kept()
+                    let savedAskFirst = await promise?.askFirstSaved() ?? []
                     var profileChanged = false
                     var quietRounds = 0
                     var roundLimit = Self.maximumRounds
                     func unsettledChange() -> String? {
                         guard changeRetried, !profileChanged, let promise else { return nil }
-                        return promise.unchanged(claimedRule, kept: kept)
+                        return promise.unchanged(claimedRule, kept: kept, saved: savedAskFirst)
                     }
                     func working(_ text: String, _ shown: [NativeToolActivity]) -> NativeToolTurnSnapshot {
                         NativeToolTurnSnapshot(content: unsettledChange() == nil ? text : "", activities: shown)
@@ -1125,13 +1126,14 @@ struct NativeToolLoop: Sendable {
                                     claimedRule = rule
                                     quietRounds += 1
                                     history = NativeRequestShape.withOpeningInstruction(
-                                        history + [NativeChatMessage(role: "assistant", content: last.content)], NativeCompanionClaim.carryOn(NativeCompanionClaim.changeCarryOnNote, kept: kept))
+                                        history + [NativeChatMessage(role: "assistant", content: last.content)],
+                                        NativeCompanionClaim.carryOn(savedAskFirst.contains { $0 == rule } ? promise.unchangedNote(rule, saved: savedAskFirst) : NativeCompanionClaim.changeCarryOnNote, kept: kept))
                                     content = ""
-                                    await promise.settle(promise.unchanged(rule, kept: kept))
+                                    await promise.settle(promise.unchanged(rule, kept: kept, saved: savedAskFirst))
                                     continuation.yield(working(content, activities))
                                     continue
                                 case .change(let rule):
-                                    content = promise.unchanged(rule, kept: kept)
+                                    content = promise.unchanged(rule, kept: kept, saved: savedAskFirst)
                                 case .denied:
                                     content = kept ?? content
                                 case .unsavedPreference:
@@ -1825,7 +1827,7 @@ struct NativeToolLoop: Sendable {
         }
         switch try await promise.verdict(reply, kept: kept) {
         case .change(let rule):
-            return (NativeCompanionClaim.carryOn(promise.unchangedNote(rule), kept: kept), false)
+            return (NativeCompanionClaim.carryOn(promise.unchangedNote(rule, saved: await promise.askFirstSaved()), kept: kept), false)
         case .denied:
             return (NativeCompanionClaim.carryOn(NativeCompanionClaim.deniedNote, kept: kept), false)
         case .unsavedPreference:

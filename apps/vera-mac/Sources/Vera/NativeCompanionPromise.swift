@@ -64,12 +64,12 @@ struct NativeCompanionPromiseCheck: Sendable {
 
     var workNote: String { NativeCompanionClaim.workCarryOn(earlier) }
 
-    func unchanged(_ rule: NativeActionClass?, kept: String?) -> String {
-        NativeCompanionClaim.unchanged(rule, choice: rule.flatMap { choices[$0] }, kept: kept)
+    func unchanged(_ rule: NativeActionClass?, kept: String?, saved: [NativeActionClass] = []) -> String {
+        NativeCompanionClaim.unchanged(rule, choice: rule.flatMap { choices[$0] }, kept: kept, saved: saved)
     }
 
-    func unchangedNote(_ rule: NativeActionClass?) -> String {
-        NativeCompanionClaim.unchangedNote(rule, choice: rule.flatMap { choices[$0] })
+    func unchangedNote(_ rule: NativeActionClass?, saved: [NativeActionClass] = []) -> String {
+        NativeCompanionClaim.unchangedNote(rule, choice: rule.flatMap { choices[$0] }, saved: saved)
     }
 
     static func holdsDocument(_ reply: String) -> Bool { !Artifact.parse(reply).artifacts.isEmpty }
