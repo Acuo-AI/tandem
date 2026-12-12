@@ -992,6 +992,9 @@ enum ChatRequestLimitsSelftest {
                     "A declared margin lets a server that counts a token or two differently still be caught")
         try require(NativeChatWindowReach.marked(ending(nil, 0), window: reported, margin: 0).finishReason == "stop",
                     "With no usage a reply is never marked, however long")
+        try require(NativeChatWindowReach.marked(ending(2_000, 7_000), window: reported, margin: 0).finishReason == "stop"
+                    && NativeChatWindowReach.marked(ending(7_000, 1_001), window: reported, margin: 2).finishReason == "stop",
+                    "Usage past a remembered window means the server's window has grown since, so a finished reply is never marked")
         try require(NativeChatWindowReach.marked(ending(7_000, 1_000), window: .ceiling(8_000), margin: 0).finishReason == "stop",
                     "A window known only from the ceiling never marks a reply")
         let both = NativeModelWindow.resolved(reported: 32_768, ceiling: 8_192)

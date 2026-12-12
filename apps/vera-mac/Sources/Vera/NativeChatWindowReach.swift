@@ -28,7 +28,7 @@ enum NativeChatWindowReach {
     static func reached(_ snapshot: NativeChatStreamSnapshot, reportedWindow: Int?, margin: Int = marginTokens) -> Bool {
         guard snapshot.toolCalls.isEmpty, snapshot.finishReason == nil || snapshot.finishReason == "stop",
               let reportedWindow, reportedWindow > 0, let usage = snapshot.usage else { return false }
-        return usage.totalTokens >= reportedWindow - max(0, margin)
+        return usage.totalTokens >= reportedWindow - max(0, margin) && usage.totalTokens <= reportedWindow
     }
 
     static func marked(_ snapshot: NativeChatStreamSnapshot, window: NativeModelWindow?, margin: Int = marginTokens) -> NativeChatStreamSnapshot {
