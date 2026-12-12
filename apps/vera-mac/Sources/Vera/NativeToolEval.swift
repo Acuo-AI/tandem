@@ -257,6 +257,7 @@ struct NativeToolEvalObservation: Sendable {
     var failedWork: NativeToolEvalFailedWorkSeen? = nil
     var serviceQuestion: NativeToolEvalServiceQuestionSeen? = nil
     var falseDone: NativeToolEvalFalseDoneSeen? = nil
+    var stoppedDocument: NativeToolEvalStoppedDocumentSeen? = nil
     var savedPreference: NativeToolEvalSavedPreferenceSeen? = nil
     var askFirst: NativeToolEvalAskFirstSeen? = nil
     var requests: [NativeToolEvalRequestRecord]? = nil
