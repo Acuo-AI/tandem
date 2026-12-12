@@ -176,5 +176,145 @@ enum ArtifactStoreSelftest {
         let citedSecond = try repository.recordArtifact(citedChanged, revising: nil)
         try check(citedSecond.artifactID == citedFirst.artifactID && citedSecond.ordinal == 2 && citedSecond.id != citedFirst.id,
                   "Different content still appends a version")
+        try producerRules(repository, files: files)
+    }
+
+    static func producerRules(_ repository: LocalChatRepository, files: () throws -> [String]) throws {
+        func produced(_ key: String, _ text: String, order: ArtifactProducerOrder, unfinished: Bool) -> ArtifactDraft {
+            ArtifactDraft(kind: .document, title: "Planting plan", conversationID: "conversation-p", originTitle: "Garden",
+                          messageID: nil, sourceKey: key, data: Data(text.utf8), mime: "text/markdown", fileExtension: "md",
+                          details: ArtifactDetails(producerOrder: order, unfinished: unfinished))
+        }
+        let early = ArtifactProducerOrder(terminal: false, generation: 1, event: 4)
+        let partialOrder = ArtifactProducerOrder(terminal: true, generation: 1, event: 5)
+        let finishedOrder = ArtifactProducerOrder(terminal: true, generation: 2, event: 9)
+        try check(ArtifactProducerOrder.precedes(nil, early) && ArtifactProducerOrder.precedes(early, partialOrder)
+                  && ArtifactProducerOrder.precedes(partialOrder, finishedOrder) && !ArtifactProducerOrder.precedes(finishedOrder, partialOrder)
+                  && !ArtifactProducerOrder.precedes(finishedOrder, finishedOrder)
+                  && ArtifactProducerOrder.precedes(ArtifactProducerOrder(terminal: true, generation: 2, event: nil), finishedOrder),
+                  "Producer order compares the terminal flag, then the generation, then the event, and a missing order is lowest")
+        let legacy = try JSONDecoder().decode(ArtifactDetails.self, from: Data("{\"sources\":[]}".utf8))
+        try check(legacy.producerOrder == nil && !legacy.unfinished, "Details saved before producer order read as finished with no order")
+
+        let text = "# Planting plan\n\n## Beds\n\nLettuce.\n"
+        let unfinished = try repository.recordArtifact(produced(ChatStore.taskArtifactSourceKey("same"), text, order: partialOrder, unfinished: true), revising: nil)
+        let filesBefore = try files().count
+        let finished = try repository.recordArtifact(produced(ChatStore.taskArtifactSourceKey("same"), text, order: finishedOrder, unfinished: false), revising: nil)
+        try check(finished.id == unfinished.id && finished.details.unfinished == false && finished.details.producerOrder == finishedOrder
+                  && (try repository.artifactVersions(unfinished.artifactID)).count == 1 && (try files().count) == filesBefore,
+                  "The same text arriving finished updates the one version in place, with no new version or file")
+
+        let partial = try repository.recordArtifact(produced(ChatStore.taskArtifactSourceKey("replay"), "# Plan\n\nBeds.", order: partialOrder, unfinished: true), revising: nil)
+        let complete = try repository.recordArtifact(produced(ChatStore.taskArtifactSourceKey("replay"), "# Plan\n\nBeds and harvest.", order: finishedOrder, unfinished: false), revising: nil)
+        let replayed = try repository.recordArtifact(produced(ChatStore.taskArtifactSourceKey("replay"), "# Plan\n\nBeds.", order: partialOrder, unfinished: true), revising: nil)
+        let replayVersions = try repository.artifactVersions(partial.artifactID)
+        try check(complete.artifactID == partial.artifactID && replayed.id == complete.id && replayVersions.count == 2
+                  && replayVersions.last?.id == complete.id && replayVersions.last?.details.unfinished == false,
+                  "An old partial replayed after completion changes nothing and the finished version stays current")
+
+        let delivered = try repository.recordArtifact(produced(ChatStore.taskArtifactSourceKey("revised"), "# Plan\n\nBeds and harvest.", order: finishedOrder, unfinished: false),
+                                                      revising: nil)
+        let person = try repository.recordArtifact(ArtifactDraft(
+            kind: .document, title: "Planting plan, revised", conversationID: "conversation-p", originTitle: "Garden", messageID: nil,
+            sourceKey: "canvas:revise:0:plan", data: Data("# Plan\n\nRevised.".utf8), mime: "text/markdown", fileExtension: "md"),
+            revising: delivered.artifactID)
+        for (stale, order) in [("# Plan\n\nBeds.", partialOrder), ("# Plan\n\nBeds and harvest.", finishedOrder),
+                               ("# Plan\n\nSomething later.", ArtifactProducerOrder(terminal: true, generation: 3, event: 12))] {
+            _ = try repository.recordArtifact(produced(ChatStore.taskArtifactSourceKey("revised"), stale, order: order, unfinished: false), revising: nil)
+        }
+        let revisedVersions = try repository.artifactVersions(delivered.artifactID)
+        try check(revisedVersions.map(\.id) == [delivered.id, person.id] && (try repository.artifact(delivered.artifactID))?.title == "Planting plan, revised",
+                  "After a person revises, stale or late writes from the same work add nothing above the revision: \(revisedVersions.map(\.sourceKey))")
+
+        let target = try repository.recordArtifact(ArtifactDraft(
+            kind: .document, title: "Seed order", conversationID: "conversation-p", originTitle: "Garden", messageID: nil,
+            sourceKey: "canvas:seed:0:order", data: Data("# Seed order".utf8), mime: "text/markdown", fileExtension: "md"), revising: nil)
+        let attached = try repository.recordArtifact(produced(ChatStore.taskArtifactSourceKey("attached"), "# Seed order\n\nPeas.", order: finishedOrder, unfinished: false),
+                                                     revising: target.artifactID)
+        try check(attached.artifactID == target.artifactID && attached.ordinal == 2, "Work started from a revision attaches as the next version")
+
+        let revisedLater = try repository.recordArtifact(ArtifactDraft(
+            kind: .document, title: "Seed order", conversationID: "conversation-p", originTitle: "Garden", messageID: nil,
+            sourceKey: "canvas:seed:1:order", data: Data("# Seed order\n\nPeas, revised.".utf8), mime: "text/markdown", fileExtension: "md"),
+            revising: target.artifactID)
+        let held = try repository.artifact(target.artifactID)?.updatedAt
+        var late = produced(ChatStore.taskArtifactSourceKey("late"), "# Seed order\n\nPeas and beans.", order: finishedOrder, unfinished: false)
+        late.producedAt = Date(timeIntervalSince1970: 1)
+        let appended = try repository.recordArtifact(late, revising: target.artifactID)
+        try check(appended.ordinal == 4 && held != nil && (try repository.artifact(target.artifactID))?.updatedAt == held
+                  && appended.createdAt == held && appended.createdAt >= revisedLater.createdAt,
+                  "Writing that ended earlier and is saved late never moves a document or its newest version back in time")
+        var opening = produced(ChatStore.taskArtifactSourceKey("crossed-opening"), "# Watering\n\nMonday.", order: finishedOrder, unfinished: false)
+        opening.producedAt = Date().addingTimeInterval(-600)
+        let watering = try repository.recordArtifact(opening, revising: nil)
+        let asked = Date().addingTimeInterval(-300)
+        let mine = try repository.recordArtifact(ArtifactDraft(
+            kind: .document, title: "Watering, mine", conversationID: "conversation-p", originTitle: "Garden", messageID: nil,
+            sourceKey: "canvas:watering:0:mine", data: Data("# Watering\n\nMonday, by hand.".utf8), mime: "text/markdown", fileExtension: "md"),
+            revising: watering.artifactID)
+        let heldAfterMine = try repository.artifact(watering.artifactID)?.updatedAt
+        var crossed = produced(ChatStore.taskArtifactSourceKey("crossed"), "# Watering\n\nMonday and Tuesday.", order: finishedOrder, unfinished: false)
+        crossed.askedAt = asked
+        let under = try repository.recordArtifact(crossed, revising: watering.artifactID)
+        let crossedVersions = try repository.artifactVersions(watering.artifactID)
+        let crossedEntry = try repository.artifact(watering.artifactID)
+        try check(crossedVersions.map(\.id) == [watering.id, under.id, mine.id] && crossedVersions.map(\.ordinal) == [1, 2, 3]
+                  && crossedEntry?.title == "Watering, mine" && crossedEntry?.updatedAt == heldAfterMine,
+                  "A revision asked for before a person's own version and saved after it is kept one version back, and the person's version stays current: \(crossedVersions.map(\.sourceKey))")
+        var reopening = produced(ChatStore.taskArtifactSourceKey("twice-opening"), "# Pruning\n\nRoses.", order: finishedOrder, unfinished: false)
+        reopening.producedAt = Date().addingTimeInterval(-600)
+        let pruning = try repository.recordArtifact(reopening, revising: nil)
+        var hand: [ArtifactVersion] = []
+        for (index, text) in ["# Pruning\n\nRoses, by hand.", "# Pruning\n\nRoses and apples, by hand."].enumerated() {
+            hand.append(try repository.recordArtifact(ArtifactDraft(
+                kind: .document, title: "Pruning, mine", conversationID: "conversation-p", originTitle: "Garden", messageID: nil,
+                sourceKey: "canvas:pruning:\(index):mine", data: Data(text.utf8), mime: "text/markdown", fileExtension: "md"),
+                revising: pruning.artifactID))
+        }
+        var inReply = ArtifactDraft(
+            kind: .document, title: "Pruning, revised", conversationID: "conversation-p", originTitle: "Garden", messageID: nil,
+            sourceKey: "canvas:pruning:reply:plan", data: Data("# Pruning\n\nRoses and pears.".utf8), mime: "text/markdown", fileExtension: "md")
+        inReply.askedAt = Date().addingTimeInterval(-300)
+        let behind = try repository.recordArtifact(inReply, revising: pruning.artifactID)
+        let pruningVersions = try repository.artifactVersions(pruning.artifactID)
+        try check(pruningVersions.map(\.id) == [pruning.id, hand[0].id, behind.id, hand[1].id] && pruningVersions.map(\.ordinal) == [1, 2, 3, 4]
+                  && (try repository.artifact(pruning.artifactID))?.title == "Pruning, mine",
+                  "A revision written in the reply and saved late sits exactly one version back, however many versions the person made meanwhile: \(pruningVersions.map(\.sourceKey))")
+        var retried = ArtifactDraft(
+            kind: .document, title: "Pruning, revised again", conversationID: "conversation-p", originTitle: "Garden", messageID: nil,
+            sourceKey: "canvas:pruning:reply:plan", data: Data("# Pruning\n\nRoses, pears and plums.".utf8), mime: "text/markdown", fileExtension: "md")
+        retried.askedAt = inReply.askedAt
+        let again = try repository.recordArtifact(retried, revising: pruning.artifactID)
+        let retriedVersions = try repository.artifactVersions(pruning.artifactID)
+        try check(retriedVersions.map(\.id) == [pruning.id, hand[0].id, behind.id, again.id, hand[1].id]
+                  && (try repository.artifact(pruning.artifactID))?.title == "Pruning, mine",
+                  "The same revision written again with different text still sits under the person's newest version: \(retriedVersions.map(\.sourceKey))")
+        var blocks: [ArtifactVersion] = []
+        let request = Date()
+        for (index, text) in ["# Pruning\n\nFirst block.", "# Pruning\n\nSecond block."].enumerated() {
+            var block = ArtifactDraft(
+                kind: .document, title: "Pruning, block \(index + 1)", conversationID: "conversation-p", originTitle: "Garden", messageID: "reply-two-blocks",
+                sourceKey: "canvas:reply-two-blocks:\(index):plan", data: Data(text.utf8), mime: "text/markdown", fileExtension: "md")
+            block.askedAt = request
+            blocks.append(try repository.recordArtifact(block, revising: pruning.artifactID))
+        }
+        let blockVersions = try repository.artifactVersions(pruning.artifactID)
+        try check(blockVersions.suffix(3).map(\.id) == [hand[1].id, blocks[0].id, blocks[1].id],
+                  "Two documents written in one reply land in the order they were written, with the last one current: \(blockVersions.map(\.sourceKey))")
+        var following = produced(ChatStore.taskArtifactSourceKey("following"), "# Watering\n\nEvery day.", order: finishedOrder, unfinished: false)
+        following.askedAt = Date()
+        let onTop = try repository.recordArtifact(following, revising: watering.artifactID)
+        try check(onTop.ordinal == 4 && (try repository.artifactVersions(watering.artifactID)).last?.id == onTop.id,
+                  "A revision asked for after a person's version lands above it as the newest")
+        var ahead = produced(ChatStore.taskArtifactSourceKey("ahead"), "# Rota", order: finishedOrder, unfinished: false)
+        ahead.producedAt = Date().addingTimeInterval(86_400)
+        let capped = try repository.recordArtifact(ahead, revising: nil)
+        var old = produced(ChatStore.taskArtifactSourceKey("old"), "# Tools", order: finishedOrder, unfinished: false)
+        old.producedAt = Date(timeIntervalSince1970: 1)
+        let dated = try repository.recordArtifact(old, revising: nil)
+        let oldEntry = try repository.artifact(dated.artifactID)
+        try check(capped.createdAt <= Date() && dated.createdAt == Date(timeIntervalSince1970: 1)
+                  && oldEntry?.createdAt == dated.createdAt && oldEntry?.updatedAt == dated.createdAt,
+                  "A new document is dated when its writing ended, and never later than now")
     }
 }

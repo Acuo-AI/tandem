@@ -157,7 +157,6 @@ final class ChatStore: ObservableObject {
     @Published var pendingToolConfirmation: NativeToolConfirmationRequest?
     @Published var artifactRecords: [ArtifactRecord] = []
     @Published var pendingConversationDeletion: PendingConversationDeletion?
-    var recordedArtifactSourceKeys: Set<String> = []
     var taskPieceIDs: [String: String] = [:]
     @Published var projects: [ProjectRecord] = [] {
         didSet { nativeGrantSource.setProjectFolders(allProjectFolders) }
@@ -271,6 +270,7 @@ final class ChatStore: ObservableObject {
     @Published var nativeTaskReferences: [NativeTaskReference] = []
     nonisolated static let researchReplyRule = "Start longer research when the current request calls for it, and answer a quick question directly. When you start it, reply with one short first-person sentence that says what you'll do in the person's terms, without identifiers, implementation details, or saying where or how the result will arrive; it arrives in this conversation by itself. Report real blockers when relevant. Never wait for its report or claim it is complete."
     var nativeTaskResultDeliveries: [UUID: UUID?] = [:]
+    var nativeTaskLibrarySaves: Set<UUID> = []
     @Published var highlightedTaskID: String?
     @Published var pendingTaskReveal: String? {
         didSet { revealPane = nil }
@@ -477,9 +477,6 @@ final class ChatStore: ObservableObject {
         reloadProjects()
         sweepRuleRecords()
         followServiceRuleTags()
-        for conversation in conversations where !conversation.messages.isEmpty {
-            reconcileTaskArtifacts(conversationID: conversation.id)
-        }
 
         if let startupCleanup, let local = repository as? LocalChatRepository,
            startupCleanup.allows(database: URL(fileURLWithPath: local.database.path)),
@@ -663,9 +660,6 @@ final class ChatStore: ObservableObject {
             newConversation()
         }
         resumeConversationTurns()
-        for conversation in conversations where !conversation.messages.isEmpty {
-            reconcileTaskArtifacts(conversationID: conversation.id)
-        }
         startNativeTaskRecovery()
         startNativeScheduler()
         reloadNativeMemory()
@@ -774,7 +768,6 @@ final class ChatStore: ObservableObject {
         if !isVeraThread(id) { lastFocusedConversationID = id }
         draft = drafts[id] ?? ""
         loadMessagesIfNeeded(id)
-        reconcileTaskArtifacts(conversationID: id)
         if isVeraThread(id) { revealWaitingCompanionWorkOnce() }
     }
 
@@ -796,7 +789,6 @@ final class ChatStore: ObservableObject {
         selectedID = conversationID
         draft = drafts[conversationID] ?? ""
         loadMessagesIfNeeded(conversationID)
-        reconcileTaskArtifacts(conversationID: conversationID)
     }
 
     func startSuggestion(_ prompt: String) {
@@ -2710,8 +2702,8 @@ final class ChatStore: ObservableObject {
         turnExecutions[turn.id]?.task = Task {
             let revisionKey = turn.userMessageID.uuidString
             let revisionTarget = artifactRevisionTarget(messageID: revisionKey)
-            if let revisionTarget {
-                setArtifactRevisionTarget(messageID: turn.assistantMessageID.uuidString, artifactID: revisionTarget)
+            if revisionTarget != nil {
+                carryArtifactRevisionTarget(from: revisionKey, to: turn.assistantMessageID.uuidString)
             }
             let revisionNote = revisionTarget.flatMap { artifactRevisionNote(target: $0) }
             defer {
