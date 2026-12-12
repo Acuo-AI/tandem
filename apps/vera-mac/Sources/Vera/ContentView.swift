@@ -79,13 +79,13 @@ struct ContentView: View {
                 .overlay {
                     if documentFills, let document {
                         WorkDocumentPane(document: document, fills: true, opened: store.openWorkDocument, onClose: store.closeWorkDocument,
-                                         notices: downloadNotices)
+                                         notices: downloadNotices, editing: store.documentEditing(document))
                     }
                 }
                 if let document, let width = paneWidth {
                     Divider()
                     WorkDocumentPane(document: document, opened: store.openWorkDocument, onClose: store.closeWorkDocument,
-                                     notices: downloadNotices).frame(width: width)
+                                     notices: downloadNotices, editing: store.documentEditing(document)).frame(width: width)
                 } else if document != nil {
                     EmptyView()
                 } else if store.showCanvas, chatSection {

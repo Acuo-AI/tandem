@@ -583,7 +583,7 @@ private struct ArtifactDetail: View {
 
     @ViewBuilder
     private func versionPicker(versions: [ArtifactVersion], current: ArtifactVersion) -> some View {
-        let label = "Version \(current.ordinal) of \(versions.count)"
+        let label = "Version \(current.ordinal) of \(versions.count)" + (current.details.edited ? DocumentEditCopy.libraryEdited : "")
         if renderSafe {
             HStack(spacing: 4) {
                 Text(label).font(.system(size: 12))
@@ -597,9 +597,9 @@ private struct ArtifactDetail: View {
                         chosenVersionID = item.id
                     } label: {
                         if item.id == current.id {
-                            Label { Text("Version \(item.ordinal)") } icon: { InterfaceTabImage.image(.tick) }
+                            Label { Text("Version \(item.ordinal)" + (item.details.edited ? DocumentEditCopy.libraryEdited : "")) } icon: { InterfaceTabImage.image(.tick) }
                         } else {
-                            Text("Version \(item.ordinal)")
+                            Text("Version \(item.ordinal)" + (item.details.edited ? DocumentEditCopy.libraryEdited : ""))
                         }
                     }
                 }
