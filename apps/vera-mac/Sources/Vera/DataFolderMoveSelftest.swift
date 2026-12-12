@@ -1,6 +1,7 @@
 import Foundation
 import Darwin
 import GRDB
+import VeraAssistantUI
 
 @MainActor
 enum DataFolderMoveSelftest {
@@ -50,6 +51,11 @@ enum DataFolderMoveSelftest {
         try checkLinks(scratch.appendingPathComponent("links", isDirectory: true))
         try checkSettingKeys(scratch.appendingPathComponent("setting-keys", isDirectory: true))
         try checkSavedProfileDeferred()
+        try checkExactNames()
+        try checkNewerKeyKept(scratch.appendingPathComponent("newer-key", isDirectory: true))
+        try checkOtherCopyBeforeRemoval(scratch.appendingPathComponent("other-copy", isDirectory: true))
+        try checkNestedLink(scratch.appendingPathComponent("nested-link", isDirectory: true))
+        try checkAssistantReopens(scratch.appendingPathComponent("assistant", isDirectory: true))
     }
 
     static func write(_ text: String, _ url: URL) throws {
@@ -107,11 +113,11 @@ enum DataFolderMoveSelftest {
         let config: [String: Any] = ["native_chat": ["profiles": [["id": "profile-a"], ["id": "profile-b"], ["id": "profile-unsaved"]]]]
         try FileManager.default.createDirectory(at: old, withIntermediateDirectories: true)
         try JSONSerialization.data(withJSONObject: config, options: [.sortedKeys]).write(to: old.appendingPathComponent("config.json"))
-        try write("{\"older\": 1}", old.appendingPathComponent("config.json.bak-2026-11-01"))
-        try write("{\"older\": 2}", old.appendingPathComponent("config.json.bak-2026-12-01"))
+        try write("{\"older\": 1}", old.appendingPathComponent("config.json.bak.2026-11-01"))
+        try write("{\"older\": 2}", old.appendingPathComponent("config.json.bak.2026-12-01"))
         try makeDatabase(old.appendingPathComponent(AppLocations.databaseName), rows: 10)
         try FileManager.default.copyItem(at: old.appendingPathComponent(AppLocations.databaseName),
-                                        to: old.appendingPathComponent(AppLocations.databaseName + ".bak-2026-12-01"))
+                                        to: old.appendingPathComponent(AppLocations.databaseName + ".bak.2026-12-01"))
         try write("", places.engineLock)
         try makeDatabase(old.appendingPathComponent("backups/snapshot-1.sqlite"), rows: 3)
         try write("{\"name\": \"one\"}", old.appendingPathComponent("tools.d/one.json"))
@@ -131,7 +137,8 @@ enum DataFolderMoveSelftest {
         try write("{}", data.appendingPathComponent("reports/memory-gate.json"))
         try write("", data.appendingPathComponent("Assistant/broker.lock"))
         try write("{\"m\": 1}", data.appendingPathComponent("Assistant/model/state.json"))
-        try FileManager.default.createSymbolicLink(at: data.appendingPathComponent("projects/garden/latest.md"), withDestinationURL: URL(fileURLWithPath: "notes.md"))
+        try write("{\"kept\": true}", old.appendingPathComponent("config.json.template"))
+        try write("export", old.appendingPathComponent(AppLocations.databaseName + ".export"))
         if journal { try makeHotJournal(old) }
         let previous = NativeCredentialFixtureStore()
         let keys = ["profile-a": "key-a", "profile-b": "key-b", ConfigStore.visionBridgeCredentialID: "vision",
@@ -311,7 +318,7 @@ enum DataFolderMoveSelftest {
             AppLocations.resolve(environment: environment, home: home, applicationSupport: support, headlessRoot: nil)
         }
         let bundled: (LaunchPlan.Mode, [String: String]) -> Bool = { mode, environment in
-            DataFolderMove.shouldMove(mode: mode, headless: false, bundlePath: DataFolderMove.installedPath, bundleIdentifier: DataFolderMove.installedBundle,
+            DataFolderMove.shouldMove(mode: mode, headless: false, packaged: true, bundlePath: DataFolderMove.installedPath, bundleIdentifier: DataFolderMove.installedBundle,
                                       environment: environment)
         }
         try require(bundled(.app, [:]), "The installed app with no folder setting moves its data")
@@ -333,8 +340,9 @@ enum DataFolderMoveSelftest {
     static func checkSeparateRuns() throws {
         let require = NativeTaskFixture.require
         let installed = DataFolderMove.installedBundle
-        func moves(_ mode: LaunchPlan.Mode, headless: Bool = false, path: String = DataFolderMove.installedPath, identifier: String? = installed) -> Bool {
-            DataFolderMove.shouldMove(mode: mode, headless: headless, bundlePath: path, bundleIdentifier: identifier, environment: [:])
+        func moves(_ mode: LaunchPlan.Mode, headless: Bool = false, packaged: Bool = true, path: String = DataFolderMove.installedPath,
+                   identifier: String? = installed) -> Bool {
+            DataFolderMove.shouldMove(mode: mode, headless: headless, packaged: packaged, bundlePath: path, bundleIdentifier: identifier, environment: [:])
         }
         let modes = LaunchPlan.namedModes + [LaunchPlan.shotMode, LaunchPlan.documentArtifactMode, LaunchPlan.weatherLiveMode, LaunchPlan.credentialMode,
                                              "--pi-native-selftest", "--pi-checkpoint", "--pi-candidate-mock"]
@@ -344,6 +352,8 @@ enum DataFolderMoveSelftest {
         try require(!moves(.refused("--unknown")), "A refused option never moves anything")
         try require(!moves(.app, headless: true), "A headless run never moves anything")
         try require(moves(.app), "The installed app moves its data")
+        try require(!moves(.app, packaged: false), "A build that isn't packaged never moves anything, even installed in the Applications folder")
+        try require(!DataFolderMove.packagedBuild, "The selftest binary isn't a packaged build")
         try require(!moves(.app, path: "/tmp/checkout/apps/vera-mac/.build/debug", identifier: nil), "A debug build run from a worktree never moves anything")
         for elsewhere in ["/tmp/checkout/apps/vera-mac/build/Tandem.app", "/tmp/Applications/Tandem.app", "/Applications/Tandem Copy.app"] {
             try require(!moves(.app, path: elsewhere), "A bundle outside the installed place never moves anything: \(elsewhere)")
@@ -551,5 +561,127 @@ enum DataFolderMoveSelftest {
         try require(asked == 0, "An evaluation without a saved profile never looks up the real settings file")
         _ = NativeToolEvalSavedProfile.setup(arguments: [flag], host: "127.0.0.1", model: "fixture", file: lookUp())
         try require(asked == 1, "Only an evaluation that asks for the saved profile looks it up")
+    }
+
+    static func checkExactNames() throws {
+        let require = NativeTaskFixture.require
+        let moved = ["config.json", "config.json.bak.2026-12-01", "vera.sqlite", "vera.sqlite-journal", "vera.sqlite-wal", "vera.sqlite-shm",
+                     "vera.sqlite.bak.2026-12-01", "backups", "tools.d"]
+        let kept = ["config.json.template", "config.json.notes", "config.json.bak.", "config.json.bak-2026", "vera.sqlite.export", "vera.sqlite.bak.",
+                    "vera.sqlite-other", DataPlaces.engineLockName, "notes.txt"]
+        try require(moved.allSatisfy(DataPlaces.isOwnItem), "The app's own names and dated backups move")
+        for name in kept { try require(!DataPlaces.isOwnItem(name), "\(name) stays where it is") }
+    }
+
+    static func checkNewerKeyKept(_ root: URL) throws {
+        let require = NativeTaskFixture.require
+        let moved = try seed(root.appendingPathComponent("moved", isDirectory: true))
+        moved.next.values = ["profile-a": "newer-key"]
+        try require(DataFolderMove.run(plan(moved)) == .moved, "A move with a newer key already saved completes")
+        try require(moved.next.values["profile-a"] == "newer-key", "The newer key saved under the Tandem service is kept")
+        try require(moved.previous.values["profile-a"] == "key-a" && moved.previous.values["profile-b"] == nil && moved.next.values["profile-b"] == "key-b",
+                    "A key that differs is left in the earlier service, and the rest move")
+        let failed = try seed(root.appendingPathComponent("failed", isDirectory: true))
+        failed.next.values = ["profile-a": "newer-key"]
+        let outcome = DataFolderMove.run(plan(failed) { step in
+            guard step == .sized else { return }
+            try Data(repeating: 7, count: 4096).write(to: failed.places.configStaging.appendingPathComponent(AppLocations.databaseName))
+        })
+        try require(outcome == .failed && failed.next.values == ["profile-a": "newer-key"] && failed.previous.values == failed.keys,
+                    "A failed move keeps the newer key and removes nothing it didn't add")
+        let crashed = try seed(root.appendingPathComponent("crashed", isDirectory: true))
+        crashed.next.values = ["profile-a": "newer-key"]
+        try require(DataFolderMove.run(plan(crashed) { if $0 == .credentialsCopied { throw DataFolderMove.Crash() } }) == .interrupted
+                    && crashed.next.values["profile-a"] == "newer-key", "A crash after copying keys never replaced the newer key")
+        try require(DataFolderMove.run(plan(crashed)) == .moved && crashed.next.values["profile-a"] == "newer-key",
+                    "The next launch completes the move and still keeps the newer key")
+    }
+
+    static func checkOtherCopyBeforeRemoval(_ root: URL) throws {
+        let require = NativeTaskFixture.require
+        let fixture = try seed(root.appendingPathComponent("waits", isDirectory: true))
+        var running = true
+        var first = plan(fixture)
+        first.othersRunning = { running }
+        try require(DataFolderMove.run(first) == .moved, "With another copy starting during the move, the move still completes")
+        try require(try snapshot(fixture.places.previousConfig) == fixture.oldConfig && (try snapshot(fixture.places.previousData)) == fixture.data
+                    && fixture.previous.values == fixture.keys, "With another copy running nothing is removed from the old places")
+        try require(DataFolderMove.readRecord(fixture.places.marker)?.finished == false, "The removal is left for a later launch")
+        try require(DataFolderMove.run(first) == .alreadyMoved && DataFolderMove.readRecord(fixture.places.marker)?.finished == false,
+                    "While the other copy still runs the old places stay")
+        running = false
+        try require(DataFolderMove.run(first) == .alreadyMoved, "Once the other copy quits a later launch finishes")
+        try requireMoved(fixture, "after the other copy quit")
+        let changed = try seed(root.appendingPathComponent("changed", isDirectory: true))
+        var waiting = plan(changed)
+        var busy = true
+        waiting.othersRunning = { busy }
+        try require(DataFolderMove.run(waiting) == .moved, "The move completes while another copy runs")
+        let settings = changed.places.previousConfig.appendingPathComponent("config.json")
+        try write("{\"written\": \"by the other copy\"}", settings)
+        busy = false
+        try require(DataFolderMove.run(waiting) == .alreadyMoved && DataFolderMove.readRecord(changed.places.marker)?.finished == true,
+                    "A later launch finishes the removal")
+        try require((try? String(contentsOf: settings, encoding: .utf8)) == "{\"written\": \"by the other copy\"}",
+                    "A file the other copy changed in the old place after the move is left there")
+        try require(AppLocations.fileType(changed.places.previousConfig.appendingPathComponent("tools.d").path) == nil
+                    && AppLocations.fileType(changed.places.previousData.path) == nil, "Everything left unchanged is removed")
+    }
+
+    static func checkNestedLink(_ root: URL) throws {
+        let require = NativeTaskFixture.require
+        let fixture = try seed(root)
+        let tools = fixture.places.previousConfig.appendingPathComponent("tools.d", isDirectory: true)
+        try write("{\"name\": \"custom\"}", fixture.places.previousConfig.appendingPathComponent("custom-tools/custom.json"))
+        try FileManager.default.createSymbolicLink(atPath: tools.appendingPathComponent("custom.json").path, withDestinationPath: "../custom-tools/custom.json")
+        let before = try snapshot(fixture.places.previousConfig)
+        let outcome = DataFolderMove.run(plan(fixture))
+        try require(outcome == .failed && DataFolderMove.notice(for: outcome) == DataFolderMove.line, "A link inside tools.d is a failure with the plain line")
+        try require(try snapshot(fixture.places.previousConfig) == before && (try snapshot(fixture.places.previousData)) == fixture.data
+                    && fixture.previous.values == fixture.keys && fixture.places.runsFromPrevious, "With a nested link everything stays in the old places")
+        try require(AppLocations.fileType(fixture.places.config.path) == nil && AppLocations.fileType(fixture.places.data.path) == nil,
+                    "With a nested link nothing new is published")
+    }
+
+    static func checkAssistantReopens(_ root: URL) throws {
+        let require = NativeTaskFixture.require
+        let manager = FileManager.default
+        let support = root.appendingPathComponent("support", isDirectory: true)
+        let previousData = support.appendingPathComponent(AppLocations.previousSupportFolderName, isDirectory: true)
+        let data = support.appendingPathComponent(NativeAttachmentStore.supportFolderName, isDirectory: true)
+        let oldModel = previousData.appendingPathComponent("Assistant/model", isDirectory: true)
+        try manager.createDirectory(at: oldModel.appendingPathComponent("runtime/workspaces/first", isDirectory: true), withIntermediateDirectories: true)
+        try write("# Saved", oldModel.appendingPathComponent("runtime/workspaces/first/document.md"))
+        let oldRoot = URL(fileURLWithPath: AppLocations.canonicalPath(oldModel), isDirectory: true)
+        let profile = "fixture-profile"
+        let endpoint = URL(string: "http://127.0.0.1:9")!
+        let send: @Sendable (URLRequest) async throws -> (Data, Int) = { _ in (Data(), 500) }
+        let before = try AssistantWorkspace(dataRoot: previousData.appendingPathComponent("Assistant/ui", isDirectory: true), endpoint: endpoint,
+                                            workspaceRoot: oldRoot.appendingPathComponent("runtime/workspaces"),
+                                            runtimeIdentity: MovedAssistant.identity(root: oldRoot, profile: profile), send: send)
+        let assistant = before.assistantID
+        try manager.moveItem(at: previousData, to: data)
+        let newModel = data.appendingPathComponent("Assistant/model", isDirectory: true)
+        let newRoot = URL(fileURLWithPath: AppLocations.canonicalPath(newModel), isDirectory: true)
+        let ui = data.appendingPathComponent("Assistant/ui", isDirectory: true)
+        guard let earlier = MovedAssistant.earlierForm(newRoot, data: data, previousData: previousData) else {
+            throw NativeTaskFixture.Failure.assertion("The assistant's folder maps back to where it was saved")
+        }
+        try require(earlier.path == oldRoot.path, "The earlier form of the moved assistant folder is the folder it was saved in")
+        let chosen = MovedAssistant.runtimeIdentity(root: newRoot, profile: profile, uiRoot: ui, earlierRoot: earlier)
+        try require(chosen == MovedAssistant.identity(root: oldRoot, profile: profile), "The moved assistant keeps the identity it was saved with")
+        var refused = false
+        do {
+            _ = try AssistantWorkspace(dataRoot: ui, endpoint: endpoint, workspaceRoot: newRoot.appendingPathComponent("runtime/workspaces"),
+                                       runtimeIdentity: MovedAssistant.identity(root: newRoot, profile: profile), send: send)
+        } catch { refused = true }
+        try require(refused, "Without the earlier identity the saved state wouldn't reopen")
+        let after = try AssistantWorkspace(dataRoot: ui, endpoint: endpoint, workspaceRoot: newRoot.appendingPathComponent("runtime/workspaces"),
+                                           runtimeIdentity: chosen, previousWorkspaceRoots: [earlier.appendingPathComponent("runtime/workspaces")], send: send)
+        try require(after.assistantID == assistant, "State saved under the earlier support folder reopens under the Tandem one")
+        let fresh = MovedAssistant.runtimeIdentity(root: newRoot, profile: profile, uiRoot: root.appendingPathComponent("none", isDirectory: true), earlierRoot: earlier)
+        try require(fresh == MovedAssistant.identity(root: newRoot, profile: profile), "An assistant with no earlier state uses its own folder's identity")
+        try require(MovedAssistant.earlierForm(root.appendingPathComponent("elsewhere"), data: data, previousData: previousData) == nil,
+                    "A folder outside the moved data has no earlier form")
     }
 }

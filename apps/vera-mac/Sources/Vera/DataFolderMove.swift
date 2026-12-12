@@ -12,7 +12,8 @@ struct DataPlaces: Equatable, Sendable {
     static let stagingSuffix = "-moving"
     static let engineLockName = AppLocations.databaseName + NativeTaskEngineLock.suffix
     static let folderItems: Set<String> = ["backups", "tools.d"]
-    static let filePrefixes = ["config.json", AppLocations.databaseName]
+    static let fileNames: Set<String> = ["config.json"].union(["", "-journal", "-wal", "-shm"].map { AppLocations.databaseName + $0 })
+    static let backupPrefixes = ["config.json.bak.", AppLocations.databaseName + ".bak."]
 
     var previousConfig: URL { AppLocations.previousConfigFolder(home: home) }
     var config: URL { AppLocations.configFolder(home: home) }
@@ -43,8 +44,8 @@ struct DataPlaces: Equatable, Sendable {
     }
 
     static func isOwnItem(_ name: String) -> Bool {
-        if name == engineLockName { return false }
-        return folderItems.contains(name) || filePrefixes.contains { name.hasPrefix($0) }
+        let backup = backupPrefixes.contains { name.hasPrefix($0) && name.count > $0.count }
+        return folderItems.contains(name) || fileNames.contains(name) || backup
     }
 }
 
@@ -79,6 +80,36 @@ struct FallbackCredentialStore: NativeCredentialStore {
     }
 }
 
+enum MovedAssistant {
+    static func earlierForm(_ url: URL, locations: AppLocations) -> URL? {
+        guard locations.situation == .plain, locations.dataRoot.lastPathComponent == NativeAttachmentStore.supportFolderName else { return nil }
+        let previous = locations.dataRoot.deletingLastPathComponent().appendingPathComponent(AppLocations.previousSupportFolderName, isDirectory: true)
+        return earlierForm(url, data: locations.dataRoot, previousData: previous)
+    }
+
+    static func earlierForm(_ url: URL, data: URL, previousData: URL) -> URL? {
+        let path = AppLocations.canonicalPath(url)
+        let base = AppLocations.canonicalPath(data)
+        guard path.hasPrefix(base + "/") else { return nil }
+        return URL(fileURLWithPath: AppLocations.canonicalPath(previousData) + path.dropFirst(base.count), isDirectory: true)
+    }
+
+    static func identity(root: URL, profile: String) -> String { piHash(Data((root.path + ":" + profile).utf8)) }
+
+    static func runtimeIdentity(root: URL, profile: String, uiRoot: URL, earlierRoot: URL?) -> String {
+        let current = identity(root: root, profile: profile)
+        guard let earlierRoot else { return current }
+        let earlier = identity(root: earlierRoot, profile: profile)
+        return savedIdentity(uiRoot) == earlier ? earlier : current
+    }
+
+    static func savedIdentity(_ uiRoot: URL) -> String? {
+        guard let bytes = try? Data(contentsOf: uiRoot.appendingPathComponent("assistant-ui.json")),
+              let object = try? JSONSerialization.jsonObject(with: bytes) as? [String: Any] else { return nil }
+        return object["runtimeIdentity"] as? String
+    }
+}
+
 @MainActor
 enum DataFolderMove {
     static let line = "Your data couldn't be moved to its new folder yet. Tandem is using it where it was and will try again next time it opens."
@@ -106,6 +137,7 @@ enum DataFolderMove {
         var data: Bool
         var accounts: [String]
         var finished: Bool
+        var prints: [String: String]?
     }
 
     struct Plan {
@@ -115,22 +147,35 @@ enum DataFolderMove {
         let claim: () -> (() -> Void)?
         var checkDatabase: (URL) throws -> Void = DataFolderMove.checkDatabase
         var after: (Step) throws -> Void = { _ in }
+        var othersRunning: () -> Bool = { false }
     }
 
-    static func shouldMove(mode: LaunchPlan.Mode, headless: Bool, bundlePath: String, bundleIdentifier: String?, environment: [String: String]) -> Bool {
-        let installed = bundlePath == installedPath && bundleIdentifier == installedBundle
+    static let dataPrintKey = "/data"
+
+    static var packagedBuild: Bool {
+        #if VERA_PACKAGED_RUNTIME
+        return true
+        #else
+        return false
+        #endif
+    }
+
+    static func shouldMove(mode: LaunchPlan.Mode, headless: Bool, packaged: Bool, bundlePath: String, bundleIdentifier: String?,
+                           environment: [String: String]) -> Bool {
+        let installed = packaged && bundlePath == installedPath && bundleIdentifier == installedBundle
         return mode == .app && !headless && installed && AppLocations.settingValue(environment) == nil
     }
 
     static func launch(_ mode: LaunchPlan.Mode) {
         let bundle = Bundle.main
-        guard shouldMove(mode: mode, headless: AppLocations.isHeadless, bundlePath: bundle.bundleURL.standardizedFileURL.path,
+        guard shouldMove(mode: mode, headless: AppLocations.isHeadless, packaged: packagedBuild, bundlePath: bundle.bundleURL.standardizedFileURL.path,
                          bundleIdentifier: bundle.bundleIdentifier, environment: ProcessInfo.processInfo.environment) else { return }
         let places = AppLocations.standardPlaces
-        let plan = Plan(places: places,
+        var plan = Plan(places: places,
                         previousCredentials: AppLocations.credentialStore(service: KeychainNativeCredentialStore.previousService),
                         credentials: AppLocations.credentialStore(service: KeychainNativeCredentialStore.standardService),
                         claim: { claim(places, otherCopies: otherCopies()) })
+        plan.othersRunning = { !otherCopies().isEmpty }
         notice = notice(for: run(plan))
     }
 
@@ -200,8 +245,12 @@ enum DataFolderMove {
             try plan.after(.claimed)
             try clearLeftovers(places)
             let items = try places.previousItems()
-            try refuseLinks(items.map { places.previousConfig.appendingPathComponent($0) })
             let movesData = places.holdsPreviousData
+            let sources = items.map { places.previousConfig.appendingPathComponent($0) } + (movesData ? [places.previousData] : [])
+            for source in sources { try refuseLinks(within: source) }
+            var prints: [String: String] = [:]
+            for item in items { prints[item] = try fingerprint(places.previousConfig.appendingPathComponent(item)) }
+            if movesData { prints[dataPrintKey] = try fingerprint(places.previousData) }
             try stage(places, items: items, movesData: movesData)
             try plan.after(.copied)
             for item in items {
@@ -213,13 +262,13 @@ enum DataFolderMove {
                 try plan.checkDatabase(places.configStaging.appendingPathComponent(AppLocations.databaseName))
             }
             try plan.after(.databaseChecked)
-            let copied = try copyCredentials(plan, written: &written)
+            let (copied, kept) = try copyCredentials(plan, written: &written)
             try plan.after(.credentialsCopied)
             for (account, value) in copied {
                 guard try plan.credentials.read(for: account) == value else { throw Failure(description: "A saved key didn't read back") }
             }
             try plan.after(.credentialsRead)
-            record = Record(items: items, data: movesData, accounts: copied.map(\.0), finished: false)
+            record = Record(items: items, data: movesData, accounts: copied.map(\.0) + kept, finished: false, prints: prints)
             try writeRecord(record, to: places.configStaging.appendingPathComponent(DataPlaces.markerName))
             if movesData { try FileManager.default.moveItem(at: places.dataStaging, to: places.data) }
             try plan.after(.dataPlaced)
@@ -261,6 +310,35 @@ enum DataFolderMove {
         for url in urls where AppLocations.fileType(url.path) == S_IFLNK {
             throw Failure(description: "A folder or file to move is a link: \(url.lastPathComponent)")
         }
+    }
+
+    static func refuseLinks(within url: URL) throws {
+        switch AppLocations.fileType(url.path) {
+        case S_IFLNK:
+            throw Failure(description: "A file to move is a link: \(url.lastPathComponent)")
+        case S_IFDIR:
+            for name in try FileManager.default.contentsOfDirectory(atPath: url.path) {
+                try refuseLinks(within: url.appendingPathComponent(name))
+            }
+        default:
+            break
+        }
+    }
+
+    static func fingerprint(_ url: URL) throws -> String {
+        var lines: [String] = []
+        func walk(_ current: URL, _ relative: String) throws {
+            var info = stat()
+            guard lstat(current.path, &info) == 0 else { throw Failure(description: "A file to move couldn't be read: \(current.lastPathComponent)") }
+            let kind = info.st_mode & S_IFMT
+            lines.append("\(relative)|\(kind)|\(info.st_size)|\(info.st_mtimespec.tv_sec).\(info.st_mtimespec.tv_nsec)")
+            guard kind == S_IFDIR else { return }
+            for name in try FileManager.default.contentsOfDirectory(atPath: current.path).sorted() {
+                try walk(current.appendingPathComponent(name), relative + "/" + name)
+            }
+        }
+        try walk(url, "")
+        return piHash(Data(lines.joined(separator: "\n").utf8))
     }
 
     static func lockSource(_ places: DataPlaces) throws -> SourceLock {
@@ -388,16 +466,20 @@ enum DataFolderMove {
         return names.filter { seen.insert($0).inserted }
     }
 
-    static func copyCredentials(_ plan: Plan, written: inout [String]) throws -> [(String, String)] {
+    static func copyCredentials(_ plan: Plan, written: inout [String]) throws -> ([(String, String)], [String]) {
         var copied: [(String, String)] = []
+        var kept: [String] = []
         for account in try accounts(plan.places, store: plan.previousCredentials) {
             guard let value = try plan.previousCredentials.read(for: account) else { continue }
-            let existed = (try? plan.credentials.read(for: account)) != nil
-            try plan.credentials.set(value, for: account)
-            if !existed { written.append(account) }
+            if let existing = try plan.credentials.read(for: account) {
+                if existing == value { kept.append(account) }
+                continue
+            }
+            try plan.credentials.addIfAbsent(value, for: account)
+            written.append(account)
             copied.append((account, value))
         }
-        return copied
+        return (copied, kept)
     }
 
     static func undo(_ plan: Plan, written: [String]) {
@@ -415,13 +497,18 @@ enum DataFolderMove {
     static func finish(_ plan: Plan, record: Record) throws {
         let places = plan.places
         let manager = FileManager.default
+        guard !plan.othersRunning() else { return }
         var complete = true
+        func unchanged(_ url: URL, _ key: String) -> Bool {
+            guard let recorded = record.prints?[key] else { return record.prints == nil }
+            return (try? fingerprint(url)) == recorded
+        }
         for item in record.items {
             let old = places.previousConfig.appendingPathComponent(item)
-            guard AppLocations.fileType(old.path) != nil else { continue }
+            guard AppLocations.fileType(old.path) != nil, unchanged(old, item) else { continue }
             if (try? manager.removeItem(at: old)) == nil { complete = false }
         }
-        if record.data, AppLocations.fileType(places.previousData.path) != nil {
+        if record.data, AppLocations.fileType(places.previousData.path) != nil, unchanged(places.previousData, dataPrintKey) {
             if (try? manager.removeItem(at: places.previousData)) == nil { complete = false }
         }
         try plan.after(.filesRemoved)
