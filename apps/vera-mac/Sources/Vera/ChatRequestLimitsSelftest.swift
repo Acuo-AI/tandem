@@ -17,6 +17,8 @@ final class ChatLimitsWire: @unchecked Sendable {
     private let contentType: String
     private let holdHeaders: Bool
     private let answer: @Sendable (Int, Data) -> Data?
+    private let status: @Sendable (Int, Data) -> String
+    private var statusLines: [ObjectIdentifier: String] = [:]
     private var received: [Data] = []
     private var scripted: [NWConnection] = []
     private var headed: Set<ObjectIdentifier> = []
@@ -32,9 +34,11 @@ final class ChatLimitsWire: @unchecked Sendable {
     var closedByClient: Int { lock.withLock { scripted.filter { dropped.contains(ObjectIdentifier($0)) }.count } }
 
     init(contentType: String = "text/event-stream", holdHeaders: Bool = false,
+         status: @escaping @Sendable (Int, Data) -> String = { _, _ in "200 OK" },
          answer: @escaping @Sendable (Int, Data) -> Data? = { _, _ in nil }) async throws {
         self.contentType = contentType
         self.holdHeaders = holdHeaders
+        self.status = status
         self.answer = answer
         let parameters = NWParameters.tcp
         parameters.requiredLocalEndpoint = NWEndpoint.hostPort(host: "127.0.0.1", port: .any)
@@ -81,7 +85,8 @@ final class ChatLimitsWire: @unchecked Sendable {
     private func head(_ connection: NWConnection) {
         let first = lock.withLock { headed.insert(ObjectIdentifier(connection)).inserted }
         guard first else { return }
-        let head = "HTTP/1.1 200 OK\r\nContent-Type: \(contentType)\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n"
+        let line = lock.withLock { statusLines[ObjectIdentifier(connection)] } ?? "200 OK"
+        let head = "HTTP/1.1 \(line)\r\nContent-Type: \(contentType)\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n"
         connection.send(content: Data(head.utf8), completion: .idempotent)
     }
 
@@ -121,6 +126,8 @@ final class ChatLimitsWire: @unchecked Sendable {
             received.append(body)
             return received.count - 1
         }
+        let line = status(index, body)
+        lock.withLock { statusLines[ObjectIdentifier(connection)] = line }
         if let canned = answer(index, body) {
             lock.withLock { scripted.append(connection) }
             send(canned)
@@ -150,6 +157,8 @@ final class ChatLimitsWire: @unchecked Sendable {
     static let keepAlive = Data(": keep-alive\n\n".utf8)
     static let bareLine = Data("\n".utf8)
     static let nothing = Data("data: {\"choices\":[{\"index\":0,\"delta\":{}}]}\n\n".utf8)
+    static let usageOnly = Data("data: {\"choices\":[],\"usage\":{\"prompt_tokens\":9,\"completion_tokens\":4,\"total_tokens\":13}}\n\n".utf8)
+    static let unreasoned = event([:])
 
     static let quarter = 64 * 1024
     static func text(_ value: String) -> Data { event(["content": value]) }
@@ -238,6 +247,14 @@ enum ChatRequestLimitsSelftest {
         try await closingAnswer()
         try await sharingTheModel()
         try await savedEndings()
+        try finishReasonsKept()
+        try await clientFinishReasons()
+        try await toolRoundAfterUnreasonedChunk()
+        try await savedFinishEndings()
+        try windowReachRule()
+        try await windowReachInTheLoop()
+        try await savedWindowEndings()
+        try await usageRequests()
         print("  chat request limits OK (connect, first line and quiet waits; any line keeps a reply open; no total; 4 MiB cap; Stop closes the request; the model is shared and released)")
     }
 
@@ -263,8 +280,9 @@ enum ChatRequestLimitsSelftest {
 
     static func client(_ wire: ChatLimitsWire, _ clock: ChatLimitsClock, streaming: Bool = true,
                        limits: NativeChatTransportLimits = NativeChatTransportLimits(environment: [:]),
-                       admission: NativeInferenceAdmission? = nil) -> NativeChatClient {
-        let config = NativeChatConfig(baseURL: wire.base, apiKey: nil, model: "limits-model", chatTemplateKwargs: nil, streaming: streaming)
+                       admission: NativeInferenceAdmission? = nil, ceiling: Int? = nil) -> NativeChatClient {
+        let options = ceiling.map { NativeChatRequestOptions(topLevel: [], kwargs: [], streamingOverride: nil, contextCeiling: $0) } ?? .none
+        let config = NativeChatConfig(baseURL: wire.base, apiKey: nil, model: "limits-model", chatTemplateKwargs: nil, streaming: streaming, options: options)
         return NativeChatClient(config: config, session: OutboundGuard.session(configuration: .ephemeral),
                                 admission: admission, limits: limits, clock: clock.clock)
     }
@@ -553,7 +571,7 @@ enum ChatRequestLimitsSelftest {
     }
 
     static func lookLoop(_ wire: ChatLimitsWire, _ clock: ChatLimitsClock, ledger: ChatLimitsLedger, waits: Bool = false,
-                         companion: Bool = false) -> ChatLimitsRun<NativeToolTurnSnapshot> {
+                         companion: Bool = false, window: NativeModelWindow? = nil, request: String = "Look it up.") -> ChatLimitsRun<NativeToolTurnSnapshot> {
         let look = NativeToolDefinition(id: "fixture-look", name: "look", title: "Read notes", description: "Read the shared notes",
             parameters: .object(["type": .string("object")]), confirmation: .none, timeout: .seconds(600), effect: .read,
             isAvailable: { true }, execute: { _ in
@@ -563,9 +581,10 @@ enum ChatRequestLimitsSelftest {
                 }
                 return .object(["page": .string("Last frost: April 20")])
             })
-        let loop = NativeToolLoop(transport: client(wire, clock), registry: NativeToolRegistry(definitions: [look])).inCompanionThread(companion)
+        let loop = NativeToolLoop(transport: client(wire, clock), registry: NativeToolRegistry(definitions: [look]),
+                                  window: { window }).inCompanionThread(companion)
         return ChatLimitsRun(loop.stream(messages: [NativeChatMessage(role: "system", content: "Answer plainly."),
-                                                    NativeChatMessage(role: "user", content: "Look it up.")],
+                                                    NativeChatMessage(role: "user", content: request)],
                                          model: "limits-model", enabledToolIDs: ["fixture-look"]))
     }
 
@@ -827,20 +846,319 @@ enum ChatRequestLimitsSelftest {
                     "Thinking is never shown or saved as reply text: \(saved?.text ?? "-")")
     }
 
-    static func chatStore(_ wire: ChatLimitsWire, _ clock: ChatLimitsClock) throws -> (ChatStore, LocalChatRepository) {
+    static func payload(_ bytes: Data) -> String {
+        String(decoding: bytes, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: "data: ", with: "")
+    }
+
+    static func finishReasonsKept() throws {
+        var cut = NativeChatDeltaAccumulator()
+        _ = try cut.consume(payload(ChatLimitsWire.text("Cut off at the")))
+        let length = try cut.consume(payload(ChatLimitsWire.event([:], finish: "length")))
+        let afterNull = try cut.consume(payload(ChatLimitsWire.unreasoned))
+        let afterUsage = try cut.consume(payload(ChatLimitsWire.usageOnly))
+        try require(length.finishReason == "length" && afterNull.finishReason == "length" && afterUsage.finishReason == "length"
+                    && afterUsage.content == "Cut off at the" && afterUsage.toolCalls.isEmpty,
+                    "A length ending is kept across a following chunk with no reason and a usage-only chunk: \(afterUsage)")
+
+        var stopped = NativeChatDeltaAccumulator()
+        _ = try stopped.consume(payload(ChatLimitsWire.text("All of it.")))
+        _ = try stopped.consume(payload(ChatLimitsWire.event([:], finish: "stop")))
+        let stopAfterNull = try stopped.consume(payload(ChatLimitsWire.unreasoned))
+        let stopAfterUsage = try stopped.consume(payload(ChatLimitsWire.usageOnly))
+        try require(stopAfterNull.finishReason == "stop" && stopAfterUsage.finishReason == "stop" && stopAfterUsage.content == "All of it.",
+                    "A stop ending is kept across a following chunk with no reason: \(stopAfterUsage)")
+
+        var called = NativeChatDeltaAccumulator()
+        _ = try called.consume(payload(ChatLimitsWire.call("call-1", "look", "{}")))
+        _ = try called.consume(payload(ChatLimitsWire.event([:], finish: "tool_calls")))
+        let callAfterNull = try called.consume(payload(ChatLimitsWire.unreasoned))
+        try require(callAfterNull.finishReason == "tool_calls"
+                    && callAfterNull.toolCalls == [NativeChatToolCall(id: "call-1", name: "look", arguments: "{}")],
+                    "A tool call round still reads as tool calls after a chunk with no reason: \(callAfterNull)")
+
+        var unreported = NativeChatDeltaAccumulator()
+        _ = try unreported.consume(payload(ChatLimitsWire.text("No reason given.")))
+        let none = try unreported.consume(payload(ChatLimitsWire.unreasoned))
+        try require(none.finishReason == nil && none.content == "No reason given.", "With no reason ever sent, none is reported: \(none)")
+    }
+
+    static func clientFinishReasons() async throws {
+        let cases: [(String, Data, String?)] = [
+            ("text then the end marker with no reason", ChatLimitsWire.opening + ChatLimitsWire.text("Plain words.") + ChatLimitsWire.done, nil),
+            ("length then a usage-only chunk", ChatLimitsWire.opening + ChatLimitsWire.text("Plain words.")
+                + ChatLimitsWire.event([:], finish: "length") + ChatLimitsWire.usageOnly + ChatLimitsWire.done, "length"),
+            ("length then a chunk with no reason", ChatLimitsWire.opening + ChatLimitsWire.text("Plain words.")
+                + ChatLimitsWire.event([:], finish: "length") + ChatLimitsWire.unreasoned + ChatLimitsWire.done, "length"),
+            ("stop then a chunk with no reason", ChatLimitsWire.opening + ChatLimitsWire.text("Plain words.")
+                + ChatLimitsWire.event([:], finish: "stop") + ChatLimitsWire.unreasoned + ChatLimitsWire.done, "stop"),
+        ]
+        for (label, bytes, reason) in cases {
+            let wire = try await ChatLimitsWire()
+            defer { wire.stop() }
+            let run = ask(client(wire, ChatLimitsClock()))
+            try await started(wire)
+            wire.send(bytes)
+            try await eventually("The client ends after \(label)") { run.ended }
+            try require(run.succeeded && run.last?.content == "Plain words." && run.last?.finishReason == reason,
+                        "After \(label) the client reports \(reason ?? "no reason"): \(String(describing: run.last?.finishReason)) \(String(describing: run.failure))")
+        }
+
+        let dropped = try await ChatLimitsWire()
+        defer { dropped.stop() }
+        let droppedRun = ask(client(dropped, ChatLimitsClock()))
+        try await started(dropped)
+        dropped.send(ChatLimitsWire.opening + ChatLimitsWire.text("Plain wo"))
+        await settle()
+        dropped.end()
+        try await eventually("The client ends when the stream drops") { droppedRun.ended }
+        try require((droppedRun.failure as? NativeChatClient.ClientError) == .interrupted && droppedRun.last?.content == "Plain wo",
+                    "A stream that drops with no reason and no end marker fails as interrupted: \(String(describing: droppedRun.failure))")
+    }
+
+    static func toolRoundAfterUnreasonedChunk() async throws {
+        let wire = try await ChatLimitsWire()
+        defer { wire.stop() }
+        let ledger = ChatLimitsLedger()
+        let run = lookLoop(wire, ChatLimitsClock(), ledger: ledger)
+        try await started(wire)
+        wire.send(ChatLimitsWire.opening + ChatLimitsWire.call("call-1", "look", "{}") + ChatLimitsWire.event([:], finish: "tool_calls")
+                  + ChatLimitsWire.unreasoned + ChatLimitsWire.usageOnly + ChatLimitsWire.done)
+        try await eventually("The tool call runs after a chunk with no reason") { await ledger.runs == 1 }
+        try await started(wire, count: 2)
+        wire.send(ChatLimitsWire.whole("Last frost is April 20."))
+        try await eventually("The second round answers") { run.ended }
+        try require(run.succeeded && run.last?.content.contains("Last frost is April 20.") == true && wire.requests == 2,
+                    "A tool round followed by a chunk with no reason still runs the call once: \(String(describing: run.failure))")
+    }
+
+    static func savedFinishEndings() async throws {
+        try await savedEnding("length then a usage-only chunk", expected: ReplyStatus.unfinished, kept: "Cut off at the") { wire, _, _ in
+            wire.send(ChatLimitsWire.opening + ChatLimitsWire.text("Cut off at the") + ChatLimitsWire.event([:], finish: "length")
+                      + ChatLimitsWire.usageOnly + ChatLimitsWire.done)
+        }
+        try await savedEnding("length then a chunk with no reason", expected: ReplyStatus.unfinished, kept: "Cut off at the") { wire, _, _ in
+            wire.send(ChatLimitsWire.opening + ChatLimitsWire.text("Cut off at the") + ChatLimitsWire.event([:], finish: "length")
+                      + ChatLimitsWire.unreasoned + ChatLimitsWire.done)
+        }
+        try await savedEnding("a dropped stream with no reason", expected: NativeTaskWorkerFailures.noAnswerTryLater, kept: "Dropped mid") { wire, _, _ in
+            wire.send(ChatLimitsWire.opening + ChatLimitsWire.text("Dropped mid"))
+            await settle()
+            wire.end()
+        }
+        try await savedWhole("the end marker with no reason", ChatLimitsWire.opening + ChatLimitsWire.text("The whole answer.") + ChatLimitsWire.done)
+        try await savedWhole("stop then a chunk with no reason", ChatLimitsWire.opening + ChatLimitsWire.text("The whole answer.")
+                             + ChatLimitsWire.event([:], finish: "stop") + ChatLimitsWire.unreasoned + ChatLimitsWire.usageOnly + ChatLimitsWire.done)
+    }
+
+    static func savedWhole(_ label: String, _ bytes: Data, text: String = "The whole answer.", ceiling: Int? = nil,
+                           reported: Int? = nil) async throws {
+        let wire = try await ChatLimitsWire(answer: { index, _ in index == 0 ? nil : ChatLimitsWire.whole("A title") })
+        defer { wire.stop() }
+        if let reported { NativeModelContext.shared.record(base: wire.base, contexts: ["limits-model": reported]) }
+        let (store, repository) = try chatStore(wire, ChatLimitsClock(), ceiling: ceiling)
+        store.newConversation()
+        store.sendText("Write a short piece.")
+        try await started(wire)
+        wire.send(bytes)
+        try await eventually("A reply ending with \(label) settles") {
+            !store.generating && store.selected?.messages.last?.state != .streaming
+        }
+        let shown = store.selected?.messages.last
+        let saved = try repository.messages(conversationID: store.selectedID!).last
+        try require(shown?.state == .complete && saved?.state == .complete && shown?.failure == nil && saved?.failure == nil,
+                    "A reply ending with \(label) is saved complete with no status line: \(shown?.failure ?? "-")")
+        try require(shown?.text == text && saved?.text == text,
+                    "A reply ending with \(label) keeps its text whole: \(shown?.text ?? "-")")
+        try require(shown.map(ReplyStatus.offersRetry) == false, "A reply ending with \(label) offers no Retry")
+    }
+
+    static func usage(prompt: Int, completion: Int) -> Data {
+        Data("data: {\"choices\":[],\"usage\":{\"prompt_tokens\":\(prompt),\"completion_tokens\":\(completion),\"total_tokens\":\(prompt + completion)}}\n\n".utf8)
+    }
+
+    static func windowReachRule() throws {
+        let reply = String(repeating: "w", count: 40_000)
+        func ending(_ prompt: Int?, _ completion: Int, finish: String? = "stop") -> NativeChatStreamSnapshot {
+            NativeChatStreamSnapshot(content: reply, toolCalls: [], finishReason: finish,
+                                     usage: prompt.map { NativeChatUsage(promptTokens: $0, completionTokens: completion) })
+        }
+        let reported = NativeModelWindow.reported(8_000)
+        try require(NativeChatWindowReach.marked(ending(7_000, 1_000), window: reported, margin: 0).finishReason == NativeChatWindowReach.reachedFinish,
+                    "Usage summing exactly to the reported window reads as cut off")
+        try require(NativeChatWindowReach.marked(ending(7_000, 999), window: reported, margin: 0).finishReason == "stop",
+                    "Usage one token short of the reported window reads as whole")
+        try require(NativeChatWindowReach.marked(ending(7_000, 998), window: reported, margin: 2).finishReason == NativeChatWindowReach.reachedFinish,
+                    "A declared margin lets a server that counts a token or two differently still be caught")
+        try require(NativeChatWindowReach.marked(ending(nil, 0), window: reported, margin: 0).finishReason == "stop",
+                    "With no usage a reply is never marked, however long")
+        try require(NativeChatWindowReach.marked(ending(2_000, 7_000), window: reported, margin: 0).finishReason == "stop"
+                    && NativeChatWindowReach.marked(ending(7_000, 1_001), window: reported, margin: 2).finishReason == "stop",
+                    "Usage past a remembered window means the server's window has grown since, so a finished reply is never marked")
+        try require(NativeChatWindowReach.marked(ending(7_000, 1_000), window: .ceiling(8_000), margin: 0).finishReason == "stop",
+                    "A window known only from the ceiling never marks a reply")
+        let both = NativeModelWindow.resolved(reported: 32_768, ceiling: 8_192)
+        try require(both?.tokens == 8_192 && both?.reportedTokens == 32_768
+                    && NativeChatWindowReach.marked(ending(2_000, 6_000), window: both, margin: 0).finishReason == "stop"
+                    && NativeChatWindowReach.marked(ending(30_000, 2_768), window: both, margin: 0).finishReason == NativeChatWindowReach.reachedFinish,
+                    "With a ceiling below the server's window, only the server's own window counts")
+        try require(NativeChatWindowReach.marked(ending(7_000, 1_000), window: nil, margin: 0).finishReason == "stop",
+                    "With no window nothing new is decided")
+        try require(NativeChatWindowReach.marked(ending(7_000, 1_000, finish: nil), window: reported, margin: 0).finishReason == NativeChatWindowReach.reachedFinish
+                    && NativeChatWindowReach.marked(ending(nil, 0, finish: nil), window: reported, margin: 0).finishReason == nil,
+                    "A reply with no reason at all is marked only when its usage fills the window")
+        let call = NativeChatStreamSnapshot(content: "", toolCalls: [NativeChatToolCall(id: "call-1", name: "look", arguments: "{}")],
+                                            finishReason: "tool_calls", usage: NativeChatUsage(promptTokens: 7_000, completionTokens: 1_000))
+        try require(NativeChatWindowReach.marked(call, window: reported, margin: 0) == call, "A tool call round is never marked")
+        let length = ending(7_000, 1_000, finish: "length")
+        try require(NativeChatWindowReach.marked(length, window: reported, margin: 0) == length, "A length ending is left as it is")
+        try require(NativeChatWindowReach.defaultMarginTokens == 0
+                    && NativeChatBudget.configured(NativeChatWindowReach.marginSetting, NativeChatWindowReach.defaultMarginTokens, [:]) == 0
+                    && NativeChatBudget.configured(NativeChatWindowReach.marginSetting, NativeChatWindowReach.defaultMarginTokens,
+                                                   [NativeChatWindowReach.marginSetting: "2"]) == 2,
+                    "The margin reads from the environment and defaults to 0")
+
+        var accumulator = NativeChatDeltaAccumulator()
+        _ = try accumulator.consume(payload(ChatLimitsWire.text("Counted.")))
+        _ = try accumulator.consume(payload(ChatLimitsWire.event([:], finish: "stop")))
+        let counted = try accumulator.consume(payload(usage(prompt: 40, completion: 3)))
+        try require(counted.usage == NativeChatUsage(promptTokens: 40, completionTokens: 3) && counted.finishReason == "stop",
+                    "A usage-only chunk carries its numbers onto the reply: \(String(describing: counted.usage))")
+        let whole = try NativeChatClient.completeSnapshot(from: Data(#"{"choices":[{"message":{"content":"Counted."},"finish_reason":"stop"}],"usage":{"prompt_tokens":40,"completion_tokens":3}}"#.utf8))
+        try require(whole.usage == NativeChatUsage(promptTokens: 40, completionTokens: 3), "A response that isn't streamed carries its usage")
+    }
+
+    static func windowReachInTheLoop() async throws {
+        let reply = "Plain words that run to the edge"
+        let stopped = ChatLimitsWire.opening + ChatLimitsWire.text(reply) + ChatLimitsWire.event([:], finish: "stop")
+        let long = ChatLimitsWire.opening + ChatLimitsWire.text(reply + String(repeating: " w", count: 20_000)) + ChatLimitsWire.event([:], finish: "stop")
+        let cases: [(String, NativeModelWindow?, Data, Bool)] = [
+            ("usage summing to the reported window", .reported(8_000), stopped + usage(prompt: 7_000, completion: 1_000) + ChatLimitsWire.done, true),
+            ("usage one token short of the reported window", .reported(8_000), stopped + usage(prompt: 7_000, completion: 999) + ChatLimitsWire.done, false),
+            ("usage summing to a ceiling-only window", .ceiling(8_000), stopped + usage(prompt: 7_000, completion: 1_000) + ChatLimitsWire.done, false),
+            ("usage well inside the server's window with a smaller ceiling", NativeModelWindow.resolved(reported: 32_768, ceiling: 8_192),
+             stopped + usage(prompt: 2_000, completion: 6_000) + ChatLimitsWire.done, false),
+            ("a long reply with no usage", .reported(8_000), long + ChatLimitsWire.done, false),
+            ("usage with no window", nil, stopped + usage(prompt: 7_000, completion: 1_000) + ChatLimitsWire.done, false),
+        ]
+        for (label, window, bytes, cut) in cases {
+            let wire = try await ChatLimitsWire()
+            defer { wire.stop() }
+            let run = lookLoop(wire, ChatLimitsClock(), ledger: ChatLimitsLedger(), window: window, request: "Write it out.")
+            try await started(wire)
+            wire.send(bytes)
+            try await eventually("The reply after \(label) ends") { run.ended }
+            try require(run.succeeded && run.last?.isPartial == cut && run.last?.content.hasPrefix(reply) == true,
+                        "After \(label) the reply is \(cut ? "unfinished" : "whole"): \(String(describing: run.last?.isPartial)) \(String(describing: run.failure))")
+            try require(asksUsage(wire.bodies.first), "A chat round asks the server for usage")
+        }
+
+        let wire = try await ChatLimitsWire()
+        defer { wire.stop() }
+        let ledger = ChatLimitsLedger()
+        let run = lookLoop(wire, ChatLimitsClock(), ledger: ledger, window: .reported(8_000))
+        try await started(wire)
+        wire.send(ChatLimitsWire.opening + ChatLimitsWire.call("call-1", "look", "{}") + ChatLimitsWire.event([:], finish: "tool_calls")
+                  + usage(prompt: 7_000, completion: 1_000) + ChatLimitsWire.done)
+        try await eventually("The tool call whose usage fills the window runs") { await ledger.runs == 1 }
+        try await started(wire, count: 2)
+        wire.send(ChatLimitsWire.whole("Last frost is April 20."))
+        try await eventually("The second round answers") { run.ended }
+        try require(run.succeeded && run.last?.isPartial == false && run.last?.content.contains("Last frost is April 20.") == true,
+                    "A tool round runs as before and the answer after it is whole: \(String(describing: run.failure))")
+    }
+
+    static func savedWindowEndings() async throws {
+        let counted = "Counted to the edge"
+        let stopped = ChatLimitsWire.opening + ChatLimitsWire.text(counted) + ChatLimitsWire.event([:], finish: "stop")
+        try await savedEnding("a reply whose usage fills the server's window", expected: ReplyStatus.unfinished, kept: counted, reported: 6_000) { wire, _, _ in
+            wire.send(stopped + usage(prompt: 5_000, completion: 1_000) + ChatLimitsWire.done)
+        }
+        try await savedWhole("usage one token short of the server's window", stopped + usage(prompt: 5_000, completion: 999) + ChatLimitsWire.done,
+                             text: counted, reported: 6_000)
+        try await savedWhole("usage filling a ceiling the server never reported", stopped + usage(prompt: 5_000, completion: 1_000) + ChatLimitsWire.done,
+                             text: counted, ceiling: 6_000)
+        let long = String(repeating: "w", count: 36_000)
+        try await savedWhole("a long reply with no usage", ChatLimitsWire.opening + ChatLimitsWire.text(long) + ChatLimitsWire.finished(),
+                             text: long, reported: 6_000)
+    }
+
+    static func asksUsage(_ body: Data?) -> Bool {
+        let sent = body.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+        return (sent?["stream_options"] as? [String: Any])?["include_usage"] as? Bool == true
+    }
+
+    static func usageRequests() async throws {
+        let idle = try await ChatLimitsWire()
+        defer { idle.stop() }
+        let plain = client(idle, ChatLimitsClock())
+        try require(asksUsage(try plain.withUsage().request(messages: [NativeChatMessage(role: "user", content: "Hi")], model: "limits-model").httpBody)
+                    && !asksUsage(try plain.request(messages: [NativeChatMessage(role: "user", content: "Hi")], model: "limits-model").httpBody),
+                    "Only a client asked for usage sends stream_options")
+        let unstreamed = try await ChatLimitsWire()
+        defer { unstreamed.stop() }
+        try require(!asksUsage(try client(unstreamed, ChatLimitsClock(), streaming: false).withUsage()
+                        .request(messages: [NativeChatMessage(role: "user", content: "Hi")], model: "limits-model").httpBody),
+                    "A request that isn't streamed never sends stream_options")
+
+        let refusal = Data(#"{"error":{"message":"Unrecognized request argument supplied: stream_options","code":400}}"#.utf8)
+        let refusing = try await ChatLimitsWire(status: { index, _ in index == 0 ? "400 Bad Request" : "200 OK" },
+                                                answer: { index, _ in index == 0 ? refusal : ChatLimitsWire.whole("Plain words.") })
+        defer { refusing.stop() }
+        let asking = client(refusing, ChatLimitsClock()).withUsage()
+        let first = ask(asking)
+        try await eventually("The refused request is sent again and answers") { first.ended }
+        let bodies = refusing.bodies
+        try require(first.succeeded && first.last?.content == "Plain words." && refusing.requests == 2
+                    && asksUsage(bodies.first) && !asksUsage(bodies.last),
+                    "A 400 naming stream_options is sent once more without it and succeeds: \(String(describing: first.failure))")
+        let second = ask(asking)
+        try await eventually("The next request to the same server answers") { second.ended }
+        try require(second.succeeded && refusing.requests == 3 && !asksUsage(refusing.bodies.last),
+                    "The next request to the same server leaves stream_options out")
+
+        let other = try await ChatLimitsWire(answer: { _, _ in ChatLimitsWire.whole("Other words.") })
+        defer { other.stop() }
+        let elsewhere = ask(client(other, ChatLimitsClock()).withUsage())
+        try await eventually("A different server answers") { elsewhere.ended }
+        try require(elsewhere.succeeded && asksUsage(other.bodies.first), "A different server is still asked for usage")
+
+        let tooLong = Data(#"{"error":{"message":"This model's maximum context length was exceeded","code":400}}"#.utf8)
+        let rejecting = try await ChatLimitsWire(status: { _, _ in "400 Bad Request" }, answer: { _, _ in tooLong })
+        defer { rejecting.stop() }
+        let rejectingClient = client(rejecting, ChatLimitsClock()).withUsage()
+        let rejected = ask(rejectingClient)
+        try await eventually("Another 400 ends the request") { rejected.ended }
+        var plainFailure = false
+        if case .http(400, _)? = rejected.failure as? NativeChatClient.ClientError { plainFailure = true }
+        try require(plainFailure && rejecting.requests == 1 && !NativeChatUsageSupport.shared.refuses(rejecting.base),
+                    "Another 400 fails as before and isn't sent again: \(String(describing: rejected.failure))")
+        let again = ask(rejectingClient)
+        try await eventually("The next request after another 400 ends") { again.ended }
+        try require(asksUsage(rejecting.bodies.last), "Another 400 doesn't stop the server being asked for usage")
+
+        let unasked = try await ChatLimitsWire(status: { _, _ in "400 Bad Request" }, answer: { _, _ in refusal })
+        defer { unasked.stop() }
+        let unaskedRun = ask(client(unasked, ChatLimitsClock()))
+        try await eventually("A 400 naming stream_options for a request that didn't send it ends") { unaskedRun.ended }
+        try require(unasked.requests == 1 && unaskedRun.failure != nil, "A request that didn't send stream_options isn't sent again")
+    }
+
+    static func chatStore(_ wire: ChatLimitsWire, _ clock: ChatLimitsClock, ceiling: Int? = nil) throws -> (ChatStore, LocalChatRepository) {
         let repository = try LocalChatRepository(inMemory: true)
-        let transport = client(wire, clock)
+        let transport = client(wire, clock, ceiling: ceiling)
         let store = ChatStore(nativeConfig: transport.config, nativeTransport: transport, repository: repository,
                               artifactPersistenceEnabled: false)
         return (store, repository)
     }
 
-    static func savedEnding(_ label: String, expected: String, kept: String,
+    static func savedEnding(_ label: String, expected: String, kept: String, ceiling: Int? = nil, reported: Int? = nil,
                             _ end: (ChatLimitsWire, ChatLimitsClock, ChatStore) async throws -> Void) async throws {
         let wire = try await ChatLimitsWire()
         defer { wire.stop() }
         let clock = ChatLimitsClock()
-        let (store, repository) = try chatStore(wire, clock)
+        if let reported { NativeModelContext.shared.record(base: wire.base, contexts: ["limits-model": reported]) }
+        let (store, repository) = try chatStore(wire, clock, ceiling: ceiling)
         store.newConversation()
         store.sendText("Write a long piece.")
         try await started(wire)

@@ -42,15 +42,14 @@ enum IntegrationsPageModel {
             case .remove: return "Remove…"
             }
         }
-        var symbol: String {
+        var icon: InterfaceIcon {
             switch self {
-            case .open: return "arrow.up.right"
-            case .manage: return "slider.horizontal.3"
-            case .connect: return "power"
-            case .signIn: return "person.badge.key"
-            case .cancel: return "xmark"
-            case .disconnect: return "power"
-            case .remove: return "trash"
+            case .open: return .external
+            case .manage: return .rules
+            case .connect: return .link
+            case .signIn: return .key
+            case .cancel, .disconnect: return .close
+            case .remove: return .trash
             }
         }
     }

@@ -87,7 +87,7 @@ struct IntegrationsPageSection<Content: View>: View {
             Button(action: toggle) {
                 HStack(spacing: 5) {
                     Text(title).font(.system(size: 13, weight: .medium)).lineLimit(1)
-                    Image(systemName: open ? "chevron.down" : "chevron.right").font(.system(size: 8, weight: .semibold))
+                    InterfaceIconView(icon: open ? .expand : .next, size: InterfaceIconSize.mark)
                         .foregroundStyle(Theme.textSecondary)
                 }
                 .contentShape(Rectangle())
@@ -160,7 +160,7 @@ struct IntegrationsPagePlus: View {
 
     var body: some View {
         Button(action: action) {
-            Image(systemName: "plus").font(.system(size: 13, weight: .medium)).foregroundStyle(Theme.textSecondary)
+            InterfaceIconView(icon: .add, size: InterfaceIconSize.regular).foregroundStyle(Theme.textSecondary)
                 .frame(width: 22, height: 28).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -173,7 +173,7 @@ struct IntegrationsPageAdded: View {
     let name: String
 
     var body: some View {
-        Image(systemName: "checkmark").font(.system(size: 12, weight: .medium)).foregroundStyle(Theme.textSecondary)
+        InterfaceIconView(icon: .tick, size: InterfaceIconSize.regular).foregroundStyle(Theme.textSecondary)
             .frame(width: 22, height: 28)
             .help(IntegrationsPageModel.added)
             .accessibilityElement()
@@ -213,7 +213,7 @@ struct IntegrationsPageMenu: View {
     let perform: (IntegrationsPageModel.MenuAction, String) -> Void
 
     var body: some View {
-        let dots = Image(systemName: "ellipsis").font(.system(size: 13, weight: .medium)).foregroundStyle(Theme.textSecondary)
+        let dots = InterfaceIconView(icon: .more, size: InterfaceIconSize.regular).foregroundStyle(Theme.textSecondary)
             .frame(width: 22, height: 28).contentShape(Rectangle())
         if renderSafe { dots } else {
             Menu {
@@ -234,7 +234,7 @@ struct IntegrationsPageMenu: View {
         ForEach(item.actions) { action in
             if action == .remove { Divider() }
             Button(role: action == .remove ? .destructive : nil) { perform(action, item.id) } label: {
-                Label(action.title, systemImage: action.symbol)
+                Label { Text(action.title) } icon: { InterfaceTabImage.image(action.icon) }
             }
             .help(action == .disconnect ? item.help ?? "" : "")
         }
@@ -248,7 +248,7 @@ struct IntegrationsMenuShot: View {
         VStack(alignment: .leading, spacing: 4) {
             ForEach(actions) { action in
                 if action == .remove { Rectangle().fill(Theme.hairline).frame(height: 1) }
-                Label(action.title, systemImage: action.symbol).font(.system(size: 13))
+                Label { Text(action.title) } icon: { InterfaceIconView(icon: action.icon, size: InterfaceIconSize.regular) }.font(.system(size: 13))
                     .foregroundStyle(action == .remove ? Color.red : Theme.textPrimary)
                     .padding(.horizontal, 6).padding(.vertical, 2)
             }
