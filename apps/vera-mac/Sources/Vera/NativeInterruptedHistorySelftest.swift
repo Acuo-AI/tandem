@@ -49,6 +49,7 @@ enum NativeInterruptedHistorySelftest {
         try noted()
         try work()
         try later()
+        try corrected()
         try marker()
     }
 
@@ -310,6 +311,53 @@ enum NativeInterruptedHistorySelftest {
         try require(NativeCompanionClaim.earlierLine(told).hasSuffix(NativeCompanionClaim.stoppedTail) && !NativeCompanionClaim.earlierLine(told).hasSuffix(": it succeeded")
                     && NativeCompanionClaim.earlierLine(start).hasSuffix(": it succeeded"),
                     "the check on a reply reads stopped work as started and then stopped, and other work as it was")
+    }
+
+    static func corrected() throws {
+        let saved = "{\"message\":\"Saved.\",\"started\":true}"
+        let refused = "{\"error\":\"Provide the kind of work and an objective.\"}"
+        let declined = "{\"message\":\"Nothing was started.\",\"started\":false}"
+        let asked = Message(role: .user, text: "Write the guide as a document.")
+        func start(_ id: String, round: Int, result: String, state: NativeToolActivityState) -> NativeToolActivity {
+            NativeToolActivity(id: id, toolID: NativeTaskTools.toolID, name: NativeTaskTools.toolName, title: "Start work", round: round,
+                               request: "{\"title\":\"Tomato guide\"}", result: result, state: state, confirmationRequired: false)
+        }
+        let failed = start("call-30", round: 1, result: refused, state: .failed)
+        let fixed = start("call-31", round: 2, result: saved, state: .succeeded)
+        let lookup = step("call-32", result: "{\"trays\":41}", state: .succeeded, round: 3)
+        let next = Message(role: .user, text: "Is that document on its way?")
+        func results(_ steps: [NativeToolActivity], cut: Bool = false, states: [String]) throws -> [String] {
+            let reply = cut ? stopped("I'll write the guide.", steps) : Message(role: .assistant, text: "I'll write the guide.", toolActivities: steps)
+            let history = NativeTurnHistoryMessage.snapshot([asked, reply], current: next, kept: cut ? [reply.id] : [])
+            let references = try states.enumerated().map { index, state -> NativeTaskReference in
+                let source = try OngoingWorkFixture.reference(conversationID: "c", title: "Tomato guide", state: state)
+                return NativeTaskReference(id: source.id, origin: NativeTaskOrigin(conversationID: "c", userMessageID: asked.id, assistantMessageID: reply.id,
+                                                                                    index: states.count > 1 ? index : nil),
+                                           engine: source.engine, request: source.request, createRequest: source.createRequest, body: source.body, profile: nil,
+                                           remoteTaskID: source.remoteTaskID, deliveryState: .accepted, cancelRequested: state == "canceled", cancelDelivered: false,
+                                           lastDeliveryError: nil, snapshot: source.snapshot)
+            }
+            return NativeInterruptedHistory.settled(history.map(\.message), history: history) { id, interrupted in
+                NativeInterruptedHistory.started(by: id, in: references, interrupted: interrupted)
+            }.first { $0.id == reply.id }?.toolActivities.map { $0.result ?? "" } ?? []
+        }
+        let lookedUp = "{\"trays\":41}"
+        try require(try results([failed, fixed, lookup], states: ["canceled"]) == [refused, NativeInterruptedHistory.stoppedLater, lookedUp],
+                    "after a refused start and a corrected one, only the call that made the work is told it was stopped, and the refused call keeps its result")
+        try require(try results([failed, fixed, lookup], states: ["running"]) == [refused, saved, lookedUp], "work still running keeps every saved result")
+        try require(try results([failed, fixed, lookup], cut: true, states: ["canceled"]) == [refused, NativeInterruptedHistory.stoppedWork, lookedUp],
+                    "a stopped reply with a refused start is told the same way for the call that made the work")
+        let nothing = start("call-33", round: 1, result: declined, state: .succeeded)
+        try require(try results([nothing, fixed], states: ["canceled"]) == [declined, NativeInterruptedHistory.stoppedLater],
+                    "a start that answered that nothing was started is never mistaken for the one that started the work")
+        let again = start("call-34", round: 2, result: saved, state: .succeeded)
+        try require(try results([fixed, again], states: ["canceled"]) == [saved, saved],
+                    "when two calls both say they started work and only one piece exists, neither is guessed at")
+        try require(try results([fixed, again], states: ["canceled", "canceled"]) == [NativeInterruptedHistory.stoppedLater, NativeInterruptedHistory.stoppedLater],
+                    "two calls that each made work are each told it was stopped")
+        let pending = start("call-35", round: 2, result: "{\"message\":\"Saved.\",\"started\":false}", state: .succeeded)
+        try require(try results([failed, pending], states: ["canceled"]) == [refused, NativeInterruptedHistory.stoppedLater],
+                    "a start saved before it was confirmed is still the one that made the work")
     }
 
     static func marker() throws {

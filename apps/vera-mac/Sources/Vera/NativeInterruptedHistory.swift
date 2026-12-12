@@ -114,13 +114,25 @@ enum NativeInterruptedHistory {
         let kept = Set(history.filter { $0.interrupted != nil }.map(\.id))
         return messages.map { message in
             guard message.role == .assistant else { return message }
-            let starts = message.toolActivities.indices.filter { message.toolActivities[$0].toolID == NativeTaskTools.toolID }
+            guard message.toolActivities.contains(where: { $0.toolID == NativeTaskTools.toolID }) else { return message }
             let interrupted = kept.contains(message.id) || message.state == .interrupted
-            guard !starts.isEmpty, let works = started(message.id, interrupted), works.count == starts.count else { return message }
+            guard let works = started(message.id, interrupted), let starts = creators(message.toolActivities, count: works.count) else { return message }
             var copy = message
             for (slot, fact) in zip(starts, works) { if let fact { copy.toolActivities[slot].result = fact } }
             return copy
         }
+    }
+
+    static func creators(_ activities: [NativeToolActivity], count: Int) -> [Int]? {
+        let starts = activities.indices.filter { activities[$0].toolID == NativeTaskTools.toolID }
+        let succeeded = starts.filter { activities[$0].state == .succeeded }
+        let began = succeeded.filter { startedWork(activities[$0].result) }
+        return [began, succeeded, starts].first { $0.count == count }
+    }
+
+    static func startedWork(_ result: String?) -> Bool {
+        guard let data = result?.data(using: .utf8), let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return false }
+        return object["started"] as? Bool == true
     }
 
     static func without(_ messages: [NativeChatMessage], note: String?) -> [NativeChatMessage] {

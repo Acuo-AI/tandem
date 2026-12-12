@@ -25,7 +25,7 @@ final class NativeStoppedWorkTransport: NativeChatTransport, @unchecked Sendable
 enum NativeStoppedWorkHistorySelftest {
     typealias Rig = NativeWorkStopSelftest.Rig
 
-    static let saved = "{\"message\":\"Saved. It will appear in this conversation when it is ready.\",\"started\":true}"
+    nonisolated static let saved = "{\"message\":\"Saved. It will appear in this conversation when it is ready.\",\"started\":true}"
     static let produced = "produced anything"
 
     static func require(_ value: Bool, _ message: String) throws {
@@ -45,24 +45,25 @@ enum NativeStoppedWorkHistorySelftest {
         try await document(partway: false)
         try await document(partway: true)
         try await research()
+        try await corrected()
         print("NATIVE STOPPED WORK HISTORY SELFTEST OK")
     }
 
-    static func start(_ call: String, request: String) -> NativeToolActivity {
-        NativeToolActivity(id: call, toolID: NativeTaskTools.toolID, name: NativeTaskTools.toolName, title: NativeTaskTools.title, round: 1,
-                           request: request, result: saved, state: .succeeded, confirmationRequired: false)
+    static func start(_ call: String, request: String, round: Int = 1, result: String = NativeStoppedWorkHistorySelftest.saved, state: NativeToolActivityState = .succeeded) -> NativeToolActivity {
+        NativeToolActivity(id: call, toolID: NativeTaskTools.toolID, name: NativeTaskTools.toolName, title: NativeTaskTools.title, round: round,
+                           request: request, result: result, state: state, confirmationRequired: false)
     }
 
-    static func place(_ step: NativeToolActivity, in rig: Rig) throws {
+    static func place(_ steps: [NativeToolActivity], in rig: Rig) throws {
         let reply = rig.origins[0].assistantMessageID
         let stored = try rig.repository.messages(conversationID: rig.conversationID)
         guard let ordinal = stored.firstIndex(where: { $0.id == reply }) else { throw NativeTaskFixture.Failure.assertion("The reply that started the work is saved") }
         var message = stored[ordinal]
-        message.toolActivities = [step]
+        message.toolActivities = steps
         try rig.repository.saveMessage(message, conversationID: rig.conversationID, ordinal: ordinal)
         if let conversation = rig.store.conversations.firstIndex(where: { $0.id == rig.conversationID }),
            let shown = rig.store.conversations[conversation].messages.firstIndex(where: { $0.id == reply }) {
-            rig.store.conversations[conversation].messages[shown].toolActivities = [step]
+            rig.store.conversations[conversation].messages[shown].toolActivities = steps
         }
     }
 
@@ -107,7 +108,7 @@ enum NativeStoppedWorkHistorySelftest {
         defer { rig.store.conversationTurnLoop?.cancel() }
         let call = "call-document-" + (partway ? "partway" : "early")
         let step = start(call, request: "{\"asked_for_in\":\"document\",\"objective\":\"Winter reading notes 0\",\"title\":\"Winter reading plan\",\"worker_type\":\"document\"}")
-        try place(step, in: rig)
+        try place([step], in: rig)
         rig.gate[NativeWorkStopSelftest.partway] = partway
         try await rig.start()
         let reference = try await rig.runningDocument()
@@ -146,7 +147,7 @@ enum NativeStoppedWorkHistorySelftest {
         defer { rig.store.conversationTurnLoop?.cancel() }
         let call = "call-research"
         let step = start(call, request: "{\"objective\":\"Quiet reading rooms\",\"title\":\"Reading rooms report\",\"worker_type\":\"research\"}")
-        try place(step, in: rig)
+        try place([step], in: rig)
         try await rig.start()
         let request = try NativeResearchTaskRequest(objective: "Quiet reading rooms", deliverables: ["A cited answer"])
         let reference = try await rig.service.submit(origin: rig.origins[0], request: request, profile: rig.harness.profile)
@@ -167,6 +168,37 @@ enum NativeStoppedWorkHistorySelftest {
                     "The check on the reply reads the research as started and then stopped, not as having succeeded: \(check.earlier)")
         try require(shownSteps(rig).map(\.result) == [saved] && (try savedSteps(rig)).map(\.result) == [saved],
                     "The saved and shown reply still hold the result the start returned")
+        await rig.stop()
+    }
+
+    static func corrected() async throws {
+        let transport = NativeStoppedWorkTransport()
+        let rig = try Rig(transport: transport)
+        defer { rig.store.conversationTurnLoop?.cancel() }
+        let refused = "{\"error\":\"" + NativeTaskTools.missingPlace + "\"}"
+        let failed = start("call-document-refused", request: "{\"objective\":\"Winter reading notes 0\",\"worker_type\":\"document\"}", round: 1,
+                           result: refused, state: .failed)
+        let fixed = start("call-document-fixed", request: "{\"asked_for_in\":\"document\",\"objective\":\"Winter reading notes 0\",\"title\":\"Winter reading plan\",\"worker_type\":\"document\"}",
+                          round: 2)
+        try place([failed, fixed], in: rig)
+        try await rig.start()
+        let reference = try await rig.runningDocument()
+        try await stopped(rig, reference)
+        let question = "Is that document on its way?"
+        let sent = try await send(rig, transport, question)
+        try require(sent.first { $0.role == "tool" && $0.toolCallID == fixed.id }?.content == NativeInterruptedHistory.stoppedLater,
+                    "After a refused start and a corrected one, the call that made the work is sent as started and then stopped")
+        try require(sent.first { $0.role == "tool" && $0.toolCallID == failed.id }?.content == refused, "The refused call is sent with its own result, untouched")
+        try require(asked(sent) == question, "The person's message is sent as typed")
+        guard let turn = rig.store.conversationTurns.last(where: { $0.conversationID == rig.conversationID && $0.userMessageID != rig.origins[0].userMessageID }),
+              let check = rig.store.replyClaimCheck(turn, said: question, transport: transport, model: NativeSessionFixture.config.model) else {
+            throw NativeTaskFixture.Failure.assertion("Stopped work told as stopped: the reply to \"\(question)\" is checked")
+        }
+        let started = check.earlier.filter { $0.hasPrefix(NativeTaskTools.title) }
+        try require(started.count == 1 && started.allSatisfy { $0.hasSuffix(NativeCompanionClaim.stoppedTail) } && !check.earlier.contains { $0.hasSuffix(": it succeeded") && $0.hasPrefix(NativeTaskTools.title) },
+                    "The check on the reply no longer says the document start succeeded: \(check.earlier)")
+        try require(shownSteps(rig).map(\.result) == [refused, saved] && (try savedSteps(rig)).map(\.result) == [refused, saved],
+                    "The saved and shown reply keep both results as they were")
         await rig.stop()
     }
 }
