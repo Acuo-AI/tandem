@@ -112,8 +112,8 @@ struct NativeChatCompactionPolicy: Sendable {
     static let keptShareDivisor = 5
     static let idleShareDivisor = 2
     static let worthShareDivisor = 10
-    static let idleSecondsSetting = "VERA_COMPACT_IDLE_SECONDS"
-    static let keptToolResultsSetting = "VERA_COMPACT_KEPT_TOOL_RESULTS"
+    static let idleSecondsSetting = "TANDEM_COMPACT_IDLE_SECONDS"
+    static let keptToolResultsSetting = "TANDEM_COMPACT_KEPT_TOOL_RESULTS"
     static let idleSeconds = NativeChatBudget.configured(idleSecondsSetting, 600, ProcessInfo.processInfo.environment)
     static let keptToolResults = NativeChatBudget.configured(keptToolResultsSetting, 3, ProcessInfo.processInfo.environment)
 

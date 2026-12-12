@@ -328,6 +328,11 @@ enum SelfTest {
             catch { print("COPY FEEDBACK SELFTEST FAILED: \(error)"); exit(1) }
             exit(0)
         }
+        if ProcessInfo.processInfo.environment["TANDEM_SETTINGS_ENVIRONMENT_SELFTEST"] == "1" {
+            do { try runSettingsEnvironment(); print("SETTINGS ENVIRONMENT SELFTEST OK") }
+            catch { print("SETTINGS ENVIRONMENT SELFTEST FAILED: \(error)"); exit(1) }
+            exit(0)
+        }
         if ProcessInfo.processInfo.environment["TANDEM_DOCUMENT_TIGHTEN_SELFTEST"] == "1" {
             do { try await runDocumentTighten(); print("DOCUMENT TIGHTEN SELFTEST OK") }
             catch { print("DOCUMENT TIGHTEN SELFTEST FAILED: \(error)"); exit(1) }
@@ -507,6 +512,7 @@ enum SelfTest {
         do { try runLoadingMotion() } catch { print("SELFTEST ERROR: loading motion \(error)"); exit(1) }
         do { try runTableEdgeFade() } catch { print("SELFTEST ERROR: table edge fade \(error)"); exit(1) }
         do { try runCopyFeedback() } catch { print("SELFTEST ERROR: copy feedback \(error)"); exit(1) }
+        do { try runSettingsEnvironment() } catch { print("SELFTEST ERROR: settings environment \(error)"); exit(1) }
         do { try await runTandemMotion() } catch { print("SELFTEST ERROR: tandem motion \(error)"); exit(1) }
         do { try runCompanionAttention() } catch { print("SELFTEST ERROR: companion attention \(error)"); exit(1) }
         do { try await runCompanionPresence() } catch { print("SELFTEST ERROR: companion presence \(error)"); exit(1) }
@@ -4393,7 +4399,7 @@ enum SelfTestGroup {
         "\"VERA_PROMISE_SELFTEST\"", "\"VERA_PROMISE_CARRY_ON_SELFTEST\"", "\"VERA_MEMORY_STATES_SELFTEST\"",
         "\"TANDEM_REPLY_STOP_SELFTEST\"",
         "\"TANDEM_CHAT_COMPACTION_SELFTEST\"", "\"TANDEM_SCHEDULED_RUN_SEND_SELFTEST\"",
-        "\"TANDEM_LOADING_MOTION_SELFTEST\"", "\"TANDEM_TABLE_EDGE_FADE_SELFTEST\"", "\"TANDEM_COPY_FEEDBACK_SELFTEST\"",
+        "\"TANDEM_LOADING_MOTION_SELFTEST\"", "\"TANDEM_TABLE_EDGE_FADE_SELFTEST\"", "\"TANDEM_COPY_FEEDBACK_SELFTEST\"", "\"TANDEM_SETTINGS_ENVIRONMENT_SELFTEST\"",
     ]
 
     static var dispatchSettings: [String] {

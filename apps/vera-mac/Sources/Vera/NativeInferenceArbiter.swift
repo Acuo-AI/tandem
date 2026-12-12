@@ -5,7 +5,7 @@ actor NativeInferenceArbiter {
     static let defaultCooldownSeconds: Double = 2
 
     static var cooldownSeconds: Double {
-        guard let raw = ProcessInfo.processInfo.environment["VERA_FOREGROUND_COOLDOWN_SECONDS"],
+        guard let raw = SettingsEnvironment()["TANDEM_FOREGROUND_COOLDOWN_SECONDS"]?.value,
               let value = Double(raw), value.isFinite, value >= 0, value <= 60 else { return defaultCooldownSeconds }
         return value
     }
