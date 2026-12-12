@@ -1,18 +1,12 @@
 import SwiftUI
 
-enum BrandOutcome: String, Equatable {
-    case gather = "Gather"
-    case pause = "Pause"
-    case recover = "Recover"
-}
-
 struct BrandAttempt: Equatable {
     enum Kind: Equatable { case reply, work }
     let id: UUID
     let kind: Kind
     let conversationID: String
     let running: Bool
-    let outcome: BrandOutcome?
+    let outcome: TandemLogoCue?
     var handoff = false
 }
 
@@ -20,9 +14,9 @@ struct BrandOutcomeTracker: Equatable {
     private(set) var running: Set<UUID> = []
     private(set) var spent: Set<UUID> = []
 
-    mutating func observe(_ attempts: [BrandAttempt], selected: String?, companionSelected: Bool, visible: Bool) -> BrandOutcome? {
+    mutating func observe(_ attempts: [BrandAttempt], selected: String?, companionSelected: Bool, visible: Bool) -> TandemLogoCue? {
         let foregroundReply = attempts.contains { $0.kind == .reply && $0.running && $0.conversationID == selected }
-        var cue: BrandOutcome?
+        var cue: TandemLogoCue?
         for attempt in attempts {
             if attempt.running {
                 if !spent.contains(attempt.id) { running.insert(attempt.id) }
@@ -70,7 +64,7 @@ enum BrandAttempts {
                             outcome: workOutcome(state, delivered: delivered))
     }
 
-    static func replyOutcome(_ state: NativeConversationTurn.State, message: Message?) -> BrandOutcome? {
+    static func replyOutcome(_ state: NativeConversationTurn.State, message: Message?) -> TandemLogoCue? {
         switch TandemLogoPresence.terminalEvent(turn: state, message: message) {
         case .completed: return .gather
         case .canceled: return .pause
@@ -86,7 +80,7 @@ enum BrandAttempts {
         }
     }
 
-    static func workOutcome(_ state: NativeTaskState?, delivered: Bool) -> BrandOutcome? {
+    static func workOutcome(_ state: NativeTaskState?, delivered: Bool) -> TandemLogoCue? {
         switch state {
         case .completed: return delivered ? .gather : nil
         case .failed: return .recover
