@@ -313,6 +313,11 @@ enum SelfTest {
             catch { print("DOCUMENT LENGTH SELFTEST FAILED: \(error)"); exit(1) }
             exit(0)
         }
+        if ProcessInfo.processInfo.environment["TANDEM_TABLE_EDGE_FADE_SELFTEST"] == "1" {
+            do { try runTableEdgeFade(); print("TABLE EDGE FADE SELFTEST OK") }
+            catch { print("TABLE EDGE FADE SELFTEST FAILED: \(error)"); exit(1) }
+            exit(0)
+        }
         if ProcessInfo.processInfo.environment["TANDEM_LOADING_MOTION_SELFTEST"] == "1" {
             do { try runLoadingMotion(); print("LOADING MOTION SELFTEST OK") }
             catch { print("LOADING MOTION SELFTEST FAILED: \(error)"); exit(1) }
@@ -500,6 +505,7 @@ enum SelfTest {
         do { try runTranscriptFollow() } catch { print("SELFTEST ERROR: transcript follow \(error)"); exit(1) }
         do { try runTypingDots() } catch { print("SELFTEST ERROR: typing dots \(error)"); exit(1) }
         do { try runLoadingMotion() } catch { print("SELFTEST ERROR: loading motion \(error)"); exit(1) }
+        do { try runTableEdgeFade() } catch { print("SELFTEST ERROR: table edge fade \(error)"); exit(1) }
         do { try runCopyFeedback() } catch { print("SELFTEST ERROR: copy feedback \(error)"); exit(1) }
         do { try await runTandemMotion() } catch { print("SELFTEST ERROR: tandem motion \(error)"); exit(1) }
         do { try runCompanionAttention() } catch { print("SELFTEST ERROR: companion attention \(error)"); exit(1) }
@@ -608,6 +614,7 @@ enum SelfTest {
         do { try SidebarSearchSelftest.run() } catch { print("SELFTEST ERROR: sidebar search \(error)"); exit(1) }
         do { try SettingsIconsSelftest.run() } catch { print("SELFTEST ERROR: settings icons \(error)"); exit(1) }
         do { try CompanionUnreadCopySelftest.run() } catch { print("SELFTEST ERROR: quick ask new replies \(error)"); exit(1) }
+        do { try ImageRevealSelftest.run() } catch { print("SELFTEST ERROR: image reveal \(error)"); exit(1) }
         do { try SourcesShownOnceSelftest.run() } catch { print("SELFTEST ERROR: sources shown once \(error)"); exit(1) }
         do { try ReplyWorkSelftest.run() } catch { print("SELFTEST ERROR: reply work line \(error)"); exit(1) }
         do { try await NativeMemoryRelevanceSelftest.run() } catch { print("SELFTEST ERROR: memory relevance \(error)"); exit(1) }
@@ -4386,7 +4393,7 @@ enum SelfTestGroup {
         "\"VERA_PROMISE_SELFTEST\"", "\"VERA_PROMISE_CARRY_ON_SELFTEST\"", "\"VERA_MEMORY_STATES_SELFTEST\"",
         "\"TANDEM_REPLY_STOP_SELFTEST\"",
         "\"TANDEM_CHAT_COMPACTION_SELFTEST\"", "\"TANDEM_SCHEDULED_RUN_SEND_SELFTEST\"",
-        "\"TANDEM_LOADING_MOTION_SELFTEST\"", "\"TANDEM_COPY_FEEDBACK_SELFTEST\"",
+        "\"TANDEM_LOADING_MOTION_SELFTEST\"", "\"TANDEM_TABLE_EDGE_FADE_SELFTEST\"", "\"TANDEM_COPY_FEEDBACK_SELFTEST\"",
     ]
 
     static var dispatchSettings: [String] {

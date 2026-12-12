@@ -174,6 +174,8 @@ enum Shot {
             size = CGSize(width: 1180, height: 1500)
         } else if view == "image-placeholder" {
             size = CGSize(width: 1800, height: 640)
+        } else if view.hasPrefix("image-reveal") {
+            size = CGSize(width: 560, height: 420)
         } else if view == "brand-gallery" || view.hasPrefix("chats-image-save") {
             size = CGSize(width: 900, height: 640)
         } else if view == "scheduled-editor" {
@@ -271,6 +273,11 @@ enum Shot {
             )
         } else if view.hasPrefix("chats-image-save") {
             content = AnyView(ArtifactShotFixture.chatImage(variant: view)
+                .frame(width: size.width, height: size.height).background(Theme.conversationBackground)
+                .environment(\.renderSafe, true).environmentObject(store))
+        } else if view.hasPrefix("image-reveal-") {
+            let amount = Double(view.dropFirst("image-reveal-".count)).map { $0 / 100 } ?? 0
+            content = AnyView(ArtifactShotFixture.imageReveal(frames: [amount])
                 .frame(width: size.width, height: size.height).background(Theme.conversationBackground)
                 .environment(\.renderSafe, true).environmentObject(store))
         } else if view == "image-placeholder" {
