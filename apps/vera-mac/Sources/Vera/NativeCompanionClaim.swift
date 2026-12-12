@@ -196,14 +196,22 @@ enum NativeCompanionClaim {
         return note + " One thing is done and true: before your reply the app did this for the person: " + kept + " Don't say that part wasn't done."
     }
 
-    static func unchanged(_ rule: NativeActionClass?, choice: NativeRuleChoice?, kept: String? = nil) -> String {
+    static func askFirstSaved(_ rule: NativeActionClass) -> String {
+        "Asking first before " + RuleRows.doing(rule) + " is saved, everywhere."
+    }
+
+    static func unchanged(_ rule: NativeActionClass?, choice: NativeRuleChoice?, kept: String? = nil, saved: [NativeActionClass] = []) -> String {
+        if let rule, saved.contains(rule) { return kept.map { $0 + " " + askFirstSaved(rule) } ?? askFirstSaved(rule) }
         guard let rule, let choice else { return kept.map { $0 + " " + nothingElse } ?? unchangedLead }
         return (kept ?? unchangedLead) + " " + rule.title + " is still set to " + choice.title + ". " + byHand
     }
 
     static let unchangedNote = "Your last reply said a rule, permission, setting or name was set or changed, but no tool ran, so nothing was changed. Write the reply again and say plainly that nothing was changed."
 
-    static func unchangedNote(_ rule: NativeActionClass?, choice: NativeRuleChoice?) -> String {
+    static func unchangedNote(_ rule: NativeActionClass?, choice: NativeRuleChoice?, saved: [NativeActionClass] = []) -> String {
+        if let rule, saved.contains(rule) {
+            return "Your last reply said a rule was set or changed. What is true: the app saved, from the person's message, a rule to ask first before " + RuleRows.doing(rule) + ", everywhere, and nothing else was changed. Write the reply again and say only that."
+        }
         guard let rule, let choice else { return unchangedNote }
         return unchangedNote + " " + rule.title + " is still set to " + choice.title + ". The person can change it in Settings, Rules."
     }
