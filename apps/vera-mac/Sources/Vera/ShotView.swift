@@ -412,45 +412,29 @@ struct ShotView: View {
 
     private var memory: some View {
         let rows = store.memoryRecords.isEmpty ? NativeMemoryRecord.shotLibrary : store.memoryRecords
+        let now = rows.map(\.updatedAt).max() ?? Date()
         return VStack(alignment: .leading, spacing: 16) {
-            HStack {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Memory").font(.system(size: 24, weight: .bold))
-                    Text("A local, reviewable library of what Tandem may remember about you.")
-                        .font(.system(size: 12)).foregroundStyle(Theme.textSecondary)
-                }
-                Spacer()
-                Text("\(rows.count) approved").font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(Theme.textSecondary)
-            }
-            HStack(spacing: 10) {
-                Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Ready").font(.system(size: 12, weight: .semibold))
-                    Text("Tandem only uses memories you approved.")
-                        .font(.system(size: 10)).foregroundStyle(Theme.textSecondary)
-                }
-                Spacer()
-                SettingsSectionLink("Memory settings", tab: .memory)
-            }
-            .padding(12).frame(maxWidth: .infinity, alignment: .leading)
-            .background(Theme.surface, in: RoundedRectangle(cornerRadius: 10))
+            Text(MemoryScreenCopy.title).font(.system(size: 24, weight: .bold))
             ForEach(NativeMemoryGroup.allCases) { group in
-                let items = rows.filter { $0.group == group }
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(group.rawValue).font(.system(size: 13, weight: .semibold))
-                    ForEach(items) { item in
-                        HStack {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(item.title).font(.system(size: 12, weight: .semibold))
+                let items = rows.filter { $0.libraryGroup == group }
+                if !items.isEmpty {
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(MemoryScreenCopy.groupName(group)).font(.system(size: 13, weight: .semibold))
+                            .padding(.bottom, 6)
+                        Divider().overlay(Theme.hairline)
+                        ForEach(items) { item in
+                            HStack(spacing: 12) {
+                                Text(item.title).font(.system(size: 12)).lineLimit(1)
+                                    .frame(width: 160, alignment: .leading)
                                 Text(item.summary).font(.system(size: 11)).foregroundStyle(Theme.textSecondary)
+                                    .lineLimit(1).truncationMode(.tail)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                Text(MemoryListModel.changed(item.updatedAt, now: now))
+                                    .font(.system(size: 10)).foregroundStyle(Theme.textSecondary)
                             }
-                            Spacer()
-                            Text(item.updatedAt.formatted(date: .abbreviated, time: .omitted))
-                                .font(.system(size: 10)).foregroundStyle(Theme.textSecondary)
-                            Image(systemName: "ellipsis")
+                            .padding(.vertical, 8)
+                            Divider().overlay(Theme.hairline)
                         }
-                        .padding(10).background(Theme.surface, in: RoundedRectangle(cornerRadius: 8))
                     }
                 }
             }

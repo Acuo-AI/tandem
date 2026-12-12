@@ -743,6 +743,7 @@ enum SelfTest {
         do { try DataFolderMoveSelftest.run() } catch { print("SELFTEST ERROR: data folder move \(error)"); exit(1) }
         do { try MemorySettingsCopySelftest.run() } catch { print("SELFTEST ERROR: memory settings copy \(error)"); exit(1) }
         do { try await MemoryScreenCopySelftest.run() } catch { print("SELFTEST ERROR: memory screen copy \(error)"); exit(1) }
+        do { try await MemoryScreenSelftest.run() } catch { print("SELFTEST ERROR: memory screen \(error)"); exit(1) }
         do { try SettingsPlainWordsSelftest.run() } catch { print("SELFTEST ERROR: settings plain words \(error)"); exit(1) }
         do { try LegacyScreensSelftest.run() } catch { print("SELFTEST ERROR: legacy screens \(error)"); exit(1) }
         await runCapabilityRouting()

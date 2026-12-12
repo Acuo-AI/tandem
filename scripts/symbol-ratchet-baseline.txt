@@ -1,4 +1,3 @@
 1 apps/vera-mac/Sources/Vera/ChatContextPanel.swift
 1 apps/vera-mac/Sources/Vera/ReplyWorkLine.swift
 5 apps/vera-mac/Sources/Vera/Shot.swift
-2 apps/vera-mac/Sources/Vera/ShotView.swift
