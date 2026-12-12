@@ -28,7 +28,7 @@ enum DocumentTightenFixture {
     }
 
     static func reply(_ job: NativeTaskGenerationJob, scenario: String) async throws -> NativeTaskGenerationCompletion {
-        if job.phase == "tighten" { return try await tightenReply(scenario, job: job) }
+        if job.phase.hasPrefix("tighten") { return try await tightenReply(scenario, job: job) }
         return DocumentLengthFixture.reply(job, name: nil)
     }
 
@@ -56,7 +56,11 @@ extension SelfTest {
         try await tightenOldCheckpoint()
         try await tightenEndedEarly()
         try await tightenBulletList()
-        print("  document tighten OK (saved shape, requests unchanged without a length, one measured pass, usable and unusable replies, stop during the pass, relaunch during the pass, old progress, ended early, exact bullets)")
+        try tightenLengthRead()
+        try await tightenLengthFromMessage()
+        try await tightenRepeats()
+        try await tightenStoppedOnRepeat()
+        print("  document tighten OK (saved shape, requests unchanged without a length, one measured pass, usable and unusable replies, stop during the pass, relaunch during the pass, old progress, ended early, exact bullets, lengths read in code, length from the person's message, measured and tightened up to three times, stop on a later try)")
     }
 
     private static func tightenHarness(_ repository: LocalChatRepository, _ counter: NativeTaskEngineCounter, _ recorder: NativeTaskJobRecorder,
@@ -366,6 +370,168 @@ extension SelfTest {
         try require(try tightenReport(repository, reference) == "# Bench list\n\n- Clamp the work\n- Sweep the bench\n- Oil the vise\n", "The list is delivered as written")
         let checkpoint = try tightenCheckpoint(harness, reference)
         try require(checkpoint.tightened != true && checkpoint.tightenPages == nil, "Nothing about the list is measured")
+        await harness.stop()
+    }
+}
+
+enum DocumentRepeatFixture {
+    static let marks = ["tighten": "first", "tighten-2": "second", "tighten-3": "third", "tighten-4": "fourth"]
+
+    static func words(_ count: Int, _ mark: String) -> String {
+        (0..<count).map { "\(mark)\($0)" }.joined(separator: " ")
+    }
+
+    static func document(_ count: Int, _ mark: String) -> String {
+        "# Bench guide\n\n## Layout\n\n\(words(count, mark))\n\n## Tools\n\n\(words(count, mark))"
+    }
+
+    static func reply(_ job: NativeTaskGenerationJob, tries: [String: Int]) -> NativeTaskGenerationCompletion {
+        if let count = tries[job.phase] { return .text(document(count, marks[job.phase] ?? "other")) }
+        if job.phase.hasPrefix("revise") { return ResourcePolicyFixture.text(words(700, "long")) }
+        return DocumentLengthFixture.reply(job, name: nil)
+    }
+}
+
+@MainActor
+extension SelfTest {
+    private static func tightenLengthRead() throws {
+        let require = NativeTaskFixture.require
+        let stated: [(String, String?)] = [
+            ("Write a one-page guide to repotting a houseplant, as a document.", "one-page"),
+            ("Write me a guide to pothos care, one page please.", "one page"),
+            ("Make it 2 pages long, a planting plan.", "2 pages long"),
+            ("A half a page note on watering.", "half a page"),
+            ("Write about 500 words on compost.", "about 500 words"),
+            ("Give me a 1,200-word essay on soil.", "1,200-word"),
+            ("Write a short guide to the bench.", nil),
+            ("Turn to page one of the manual.", nil),
+            ("Write a guide to the homepage layout.", nil),
+            ("Write a report based on the 2 pages of notes I attached.", nil),
+            ("Based on a 2-page memo, write a 300-word summary.", "300-word"),
+            ("Summarize a 10-page report for me.", nil),
+            ("Write a document using 500 words.", "500 words"),
+            ("Condense to 300 words. Save it as a document.", "300 words"),
+            ("Write a document of about one hundred twenty-five words.", "about one hundred twenty-five words"),
+            ("Answer in two words.", nil),
+            ("Summarize this one-page memo into a 300-word note.", "300-word"),
+            ("Write a 1.5-page overview.", "1.5-page"),
+            ("Write a document of about five hundred words.", "about five hundred words"),
+            ("Give me a thousand-word essay.", "a thousand-word"),
+        ]
+        for (text, expected) in stated {
+            try require(NativeDocumentLength.stated(in: text) == expected, "The length in \"\(text)\" reads as \(String(describing: expected)): \(String(describing: NativeDocumentLength.stated(in: text)))")
+        }
+        let pages: [(String, Double?)] = [("one page", 1), ("one-page", 1), ("2 pages long", 2), ("half a page", 0.5), ("three pages", 3), ("1.5-page", 1.5), ("short", nil), ("about 500 words", nil)]
+        for (length, expected) in pages {
+            try require(NativeDocumentLength.pages(length) == expected, "\(length) is \(String(describing: expected)) pages")
+        }
+        let words: [(String, Int?)] = [("about 500 words", 500), ("1,200-word", 1200), ("about five hundred words", 500),
+                                       ("a thousand-word", 1000), ("two thousand five hundred words", 2500), ("about one hundred twenty-five words", 125), ("one page", nil), ("short", nil)]
+        for (length, expected) in words {
+            try require(NativeDocumentLength.words(length) == expected, "\(length) is \(String(describing: expected)) words")
+        }
+        try require(NativeDocumentLength.over("one page", pages: 2, words: 400) == true && NativeDocumentLength.over("one page", pages: 1, words: 900) == false,
+                    "A one-page length is over at two printed pages and not at one")
+        try require(NativeDocumentLength.over("half a page", pages: 1, words: 300) == false, "Half a page is not over while it prints on one page")
+        try require(NativeDocumentLength.over("about 500 words", pages: 3, words: 501) == true && NativeDocumentLength.over("about 500 words", pages: 3, words: 500) == false,
+                    "A word length is over only past its words")
+        try require(NativeDocumentLength.over("1.5-page", pages: 2, words: 700) == false && NativeDocumentLength.over("1.5-page", pages: 3, words: 1100) == true,
+                    "A page and a half is over only past two printed pages")
+        try require(NativeDocumentLength.readable("about five hundred words") && NativeDocumentLength.over("about five hundred words", pages: 2, words: 640) == true,
+                    "A word length written out in words is read and judged")
+        try require(NativeDocumentLength.over("short", pages: 4, words: 2000) == nil && !NativeDocumentLength.readable("short"), "A length the code can't read is never judged")
+    }
+
+    private static func tightenLengthFromMessage() async throws {
+        let require = NativeTaskFixture.require
+        func started(said: String?, length: String?, workerType: String = "document") async throws -> NativeResearchTaskRequest? {
+            let repository = try LocalChatRepository(inMemory: true)
+            let engine = NativeTaskLocalEngine(database: repository.database, pollSeconds: 0.05, workers: { _ in
+                ["document": NativeTaskWorker(timeoutSeconds: 60) { task in NativeTaskStepResult(checkpoint: task.checkpoint) }]
+            })
+            let service = NativeTaskHandoffService(repository: repository, client: engine.client, configuredBase: { NativeTaskLocalEngine.identity.base })
+            let tool = NativeTaskTools.definition(service: service, origin: try NativeTaskFixture.origin(repository), profile: nil,
+                                                  searchAvailable: { false }, said: said, didSave: { _ in })
+            var arguments: [String: NativeJSONValue] = ["worker_type": .string(workerType), "objective": .string("Write a guide to pothos care."),
+                                                        "title": .string("One-page pothos guide"), NativeTaskTools.placeKey: .string(NativeTaskTools.asDocument)]
+            if let length { arguments["length"] = .string(length) }
+            _ = try? await tool.execute(arguments)
+            return try repository.taskReferences().first?.request
+        }
+        let fromMessage = try await started(said: "Can you write me a one-page guide to pothos care?", length: nil)
+        try require(fromMessage?.length == "one-page", "A length left out of the start is taken from the person's message, in their words: \(String(describing: fromMessage?.length))")
+        let blank = try await started(said: "Write me about 300 words on pothos.", length: "  ")
+        try require(blank?.length == "about 300 words", "A blank length counts as left out: \(String(describing: blank?.length))")
+        let given = try await started(said: "Write me a one-page guide to pothos care.", length: "two pages")
+        try require(given?.length == "two pages", "A length the start gave is kept as given")
+        let none = try await started(said: "Write me a guide to pothos care.", length: nil)
+        try require(none != nil && none?.length == nil, "With no length in the message there is still none")
+        let unknown = try await started(said: nil, length: nil)
+        try require(unknown != nil && unknown?.length == nil, "Without the person's message nothing is added")
+        let research = try await started(said: "Research one page of pothos facts.", length: nil, workerType: "research")
+        try require(research == nil || research?.length == nil, "Research never takes a length")
+    }
+
+    private static func repeatRun(length: String, tries: [String: Int]) async throws -> (phases: [String], report: String, checkpoint: NativeDocumentCheckpoint) {
+        let repository = try LocalChatRepository(inMemory: true)
+        let counter = NativeTaskEngineCounter()
+        let recorder = NativeTaskJobRecorder()
+        let harness = try tightenHarness(repository, counter, recorder) { DocumentRepeatFixture.reply($0, tries: tries) }
+        try await harness.start()
+        let reference = try await tightenSubmit(harness, length: length)
+        try NativeTaskFixture.require(try await harness.wait(seconds: 120) { try harness.state(reference) == .completed }, "The \(length) document finishes")
+        let phases = await recorder.all().map(\.phase).filter { $0.hasPrefix("tighten") }
+        let result = (phases, try tightenReport(repository, reference), try tightenCheckpoint(harness, reference))
+        try NativeTaskFixture.require(try tightenNeverAsked(harness, reference), "The \(length) document never pauses or shows an error")
+        await harness.stop()
+        return result
+    }
+
+    private static func tightenRepeats() async throws {
+        let require = NativeTaskFixture.require
+        let second = try await repeatRun(length: "one page", tries: ["tighten": 400, "tighten-2": 20, "tighten-3": 10])
+        try require(second.phases == ["tighten", "tighten-2"], "Still over after the first try, it is measured and tightened again, then stops once it fits: \(second.phases)")
+        try require(second.report.contains("second19") && !second.report.contains("first"), "The version that fits is delivered")
+        try require(second.checkpoint.tightened == true && second.checkpoint.tightenUsed == true && second.checkpoint.tightenPasses == 2, "Two tries are saved")
+        let never = try await repeatRun(length: "one page", tries: ["tighten": 600, "tighten-2": 500, "tighten-3": 450, "tighten-4": 10])
+        try require(never.phases == ["tighten", "tighten-2", "tighten-3"], "Never more than three tries: \(never.phases)")
+        try require(never.report.contains("third449") && !never.report.contains("second"), "The shortest version is delivered when none fits")
+        let longer = try await repeatRun(length: "one page", tries: ["tighten": 400, "tighten-2": 2000, "tighten-3": 300])
+        try require(longer.phases == ["tighten", "tighten-2", "tighten-3"], "A longer reply still counts as a try: \(longer.phases)")
+        try require(longer.report.contains("third299") && !longer.report.contains("second") && !longer.report.contains("first"), "A longer reply never replaces a shorter version")
+        let unread = try await repeatRun(length: "short", tries: ["tighten": 600, "tighten-2": 10])
+        try require(unread.phases == ["tighten"], "A length the code can't read gets one try: \(unread.phases)")
+        let worded = try await repeatRun(length: "about 100 words", tries: ["tighten": 80, "tighten-2": 20])
+        try require(worded.phases == ["tighten", "tighten-2"] && worded.report.contains("second19"), "A word length is measured in words: \(worded.phases)")
+        let fits = try await repeatRun(length: "one page", tries: ["tighten": 20, "tighten-2": 10])
+        try require(fits.phases == ["tighten"] && fits.report.contains("first19"), "A first try that fits is the last: \(fits.phases)")
+    }
+
+    private static func tightenStoppedOnRepeat() async throws {
+        let require = NativeTaskFixture.require
+        let repository = try LocalChatRepository(inMemory: true)
+        let counter = NativeTaskEngineCounter()
+        let recorder = NativeTaskJobRecorder()
+        let harness = try tightenHarness(repository, counter, recorder) { job in
+            if job.phase == "tighten-2" {
+                try await Task.sleep(for: .seconds(60))
+                return .text(DocumentRepeatFixture.document(10, "late"))
+            }
+            return DocumentRepeatFixture.reply(job, tries: ["tighten": 400])
+        }
+        try await harness.start()
+        let reference = try await tightenSubmit(harness, length: "one page")
+        try require(try await harness.waitAsync(seconds: 120) { await counter.count("generate:tighten-2") >= 1 }, "The second try starts")
+        let shown = try await harness.wait(seconds: 30) {
+            let card = try tightenCard(repository, reference)
+            return card?.milestone == NativeTaskProjection.tighteningLine && card?.status == .working
+        }
+        let line = try tightenCard(repository, reference)?.milestone ?? ""
+        try require(shown && line == NativeTaskProjection.tighteningLine, "The card keeps the tightening line on a later try: \(line)")
+        await harness.tracker.cancel(reference.id)
+        try require(try await harness.wait(seconds: 30) { try harness.state(reference) == .completed }, "Stopping a later try delivers the document")
+        let report = try tightenReport(repository, reference)
+        try require(report.contains("first399") && !report.contains("late"), "The stopped try delivers the shortest version so far")
         await harness.stop()
     }
 }

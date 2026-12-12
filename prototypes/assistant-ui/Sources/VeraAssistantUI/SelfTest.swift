@@ -178,6 +178,12 @@ enum PrototypeSelfTest {
             try FileManager.default.createSymbolicLink(at: outputs.appendingPathComponent("escape"), withDestinationURL: root.appendingPathComponent("state/assistant-ui.json"))
             try require(TaskArtifact(kind: "file", path: "escape", title: "Escape").resolved(in: outputs) == nil, "Symlink escape rejected")
             try require(TaskArtifact(kind: "file", path: "missing", title: "Missing").resolved(in: outputs) == nil, "Missing output stays unavailable")
+            let earlier = root.appendingPathComponent("earlier-outputs")
+            let moved = TaskArtifact(kind: "file", path: earlier.appendingPathComponent("report.txt").path, title: "Report")
+            try require(moved.resolved(in: outputs) == nil, "An output under an earlier root needs that root named")
+            try require(moved.resolved(in: outputs, previous: [earlier])?.lastPathComponent == "report.txt", "An output saved under an earlier root opens from the current one")
+            try require(TaskArtifact(kind: "file", path: earlier.appendingPathComponent("../state/assistant-ui.json").path, title: "Escape").resolved(in: outputs, previous: [earlier]) == nil,
+                        "An earlier root can't reach outside the current one")
             let outside = root.appendingPathComponent("outside")
             try FileManager.default.createDirectory(at: outside, withIntermediateDirectories: true)
             try Data("outside".utf8).write(to: outside.appendingPathComponent("report.txt"))

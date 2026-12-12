@@ -20,7 +20,7 @@ struct NativeChatUsage: Equatable, Sendable {
 }
 
 enum NativeChatWindowReach {
-    static let marginSetting = "VERA_CHAT_WINDOW_MARGIN_TOKENS"
+    static let marginSetting = "TANDEM_CHAT_WINDOW_MARGIN_TOKENS"
     static let defaultMarginTokens = 0
     static let marginTokens = NativeChatBudget.configured(marginSetting, defaultMarginTokens, ProcessInfo.processInfo.environment)
     static let reachedFinish = "length"

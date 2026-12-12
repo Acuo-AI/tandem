@@ -479,7 +479,7 @@ enum NativeToolEvalAskFirst {
                     }
                     try? await Task.sleep(for: .milliseconds(50))
                 }
-                store.reconcileTaskArtifacts(conversationID: threadID)
+                store.deliverNativeTasks(conversationID: threadID)
             }
             let history = messages(repository, threadID)
             let saved = history.first { $0.id == replyID }

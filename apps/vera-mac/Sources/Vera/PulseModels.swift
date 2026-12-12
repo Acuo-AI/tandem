@@ -10,18 +10,6 @@ enum AppSection: String, CaseIterable, Identifiable {
         case .memory: "Memory"
         }
     }
-    var icon: String {
-        switch self {
-        case .vera: "sparkle"
-        case .chat: "bubble.left"
-        case .projects: "folder"
-        case .artifacts: "books.vertical"
-        case .scheduled: "calendar.badge.clock"
-        case .tasks: "checklist"
-        case .integrations: "puzzlepiece.extension"
-        case .memory: "tray.full"
-        }
-    }
     var glyph: InterfaceIcon {
         switch self {
         case .vera: .companion

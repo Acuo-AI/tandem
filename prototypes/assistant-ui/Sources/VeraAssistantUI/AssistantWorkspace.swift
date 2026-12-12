@@ -6,11 +6,11 @@ public final class AssistantWorkspace {
     let store: PrototypeStore
     public let session: AssistantSession
 
-    public init(dataRoot: URL, endpoint: URL, workspaceRoot: URL, runtimeIdentity: String,
+    public init(dataRoot: URL, endpoint: URL, workspaceRoot: URL, runtimeIdentity: String, previousWorkspaceRoots: [URL] = [],
                 events: (@Sendable (Int64) async throws -> AsyncThrowingStream<AssistantTaskEvent, Error>)? = nil,
                 send: @escaping @Sendable (URLRequest) async throws -> (Data, Int)) throws {
-        let configuration = try PrototypeConfiguration(dataRoot: dataRoot, endpoint: endpoint,
-                                                       workspaceRoot: workspaceRoot, runtimeIdentity: runtimeIdentity)
+        let configuration = try PrototypeConfiguration(dataRoot: dataRoot, endpoint: endpoint, workspaceRoot: workspaceRoot,
+                                                       runtimeIdentity: runtimeIdentity, previousWorkspaceRoots: previousWorkspaceRoots)
         store = try PrototypeStore(configuration: configuration, client: PrototypeClient(base: endpoint, send: send), events: events)
         session = AssistantSession(store: store)
     }

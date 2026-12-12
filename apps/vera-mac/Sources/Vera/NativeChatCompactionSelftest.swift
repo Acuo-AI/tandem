@@ -66,8 +66,9 @@ enum NativeChatCompactionSelftest {
         try await partway()
         try await idle()
         try await idleClearing()
+        try await idleRetries()
         try await failedCall()
-        print("  chat compaction OK (the typed command summarizes an ordinary chat and sends nothing as a message, the line sits at the cut and every message stays, a second summary replaces the first, a failed summary saves nothing and says so, the summary survives reopening, a summary whose message is gone is dropped, the companion conversation has no command and no summary, a chat past its compaction point is summarized before the request, old tool results are cleared first and that alone can be enough, a reply in progress stays whole, an idle chat over half its point is summarized, a reply with a failed tool call still ends with an answer)")
+        print("  chat compaction OK (the typed command summarizes an ordinary chat and sends nothing as a message, the line sits at the cut and every message stays, a second summary replaces the first, a failed summary saves nothing and says so, the summary survives reopening, a summary whose message is gone is dropped, the companion conversation has no command and no summary, a chat past its compaction point is summarized before the request, old tool results are cleared first and that alone can be enough, a reply in progress stays whole, an idle chat over half its point is summarized, an idle summary that times out or is cut off is tried again after a growing wait until it lands and a new message ends the retries, a reply with a failed tool call still ends with an answer)")
     }
 
     static func words() throws {
@@ -318,12 +319,17 @@ enum NativeChatCompactionSelftest {
         return messages[(asked + 1)...].filter { $0.role == "tool" }.count
     }
 
-    static func sized(summaries: CompanionTalkBox<Int>, size: CompanionTalkBox<Int>) throws -> Harness {
+    static func sized(summaries: CompanionTalkBox<Int>, size: CompanionTalkBox<Int>,
+                      summary: CompanionTalkBox<String> = CompanionTalkBox("answer")) throws -> Harness {
         let repository = try LocalChatRepository(inMemory: true)
         let transport = CompanionAskedWorkTransport { user, messages, _ in
             if summaryRequest(messages) {
                 summaries.value += 1
-                return Talk.say("SUMMARY \(summaries.value)")
+                switch summary.value {
+                case "stall": return nil
+                case "cut": return NativeChatStreamSnapshot(content: "Half a summ", toolCalls: [], finishReason: "length")
+                default: return Talk.say("SUMMARY \(summaries.value)")
+                }
             }
             if user.hasPrefix("Check three") {
                 if results(after: messages) < 3 {
@@ -475,6 +481,80 @@ enum NativeChatCompactionSelftest {
         try require(harness.store.chatClearedResults[chat.id] != nil && summaries.value == 0 && !harness.store.compactingChats.contains(chat.id)
                     && harness.store.chatCheckpoint(chat.id) == nil,
                     "an idle chat that clearing alone brings under half its point is not summarized")
+    }
+
+    static func idleRetries() async throws {
+        let summaries = CompanionTalkBox(0)
+        let summary = CompanionTalkBox("stall")
+        let harness = try sized(summaries: summaries, size: CompanionTalkBox(10), summary: summary)
+        defer { harness.store.conversationTurnLoop?.cancel() }
+        harness.store.compactionPolicy.summaryTimeout = .milliseconds(300)
+        let chat = try await opened(harness)
+        try await say(harness, String(repeating: "i", count: chat.spare * 3 / 5), in: chat.id)
+        try await say(harness, "One more.", in: chat.id)
+        try await NativeSessionFixture.eventually("The last request is measured") { (harness.store.lastChatBudgets[chat.id]?.used ?? 0) * 2 > chat.point }
+        let idle = Date().addingTimeInterval(Double(NativeChatCompactionPolicy.idleSeconds) + 60)
+        func settle(_ label: String) async throws {
+            try await NativeSessionFixture.eventually(label) { !harness.store.compactingChats.contains(chat.id) }
+            try await Task.sleep(for: .milliseconds(50))
+        }
+
+        harness.store.compactIdleChats(now: idle)
+        try await settle("The stalled summary times out")
+        try require(summaries.value == 1 && harness.store.chatCheckpoint(chat.id) == nil && harness.store.lastChatBudgets[chat.id] != nil
+                    && harness.store.summaryStatus(chat.id) == nil && harness.store.idleCompactions[chat.id]?.attempts == 1,
+                    "a summary request that times out saves nothing, shows nothing, and the chat is still waiting for its summary")
+        let first = NativeChatCompactionPolicy.idleRetryDelay(after: 1)
+        try require((harness.store.idleCompactions[chat.id]?.retryAt ?? .distantPast) >= idle.addingTimeInterval(first + 0.25),
+                    "the next try is timed from when the slow try failed, not from when it started")
+        harness.store.compactIdleChats(now: idle.addingTimeInterval(first - 5))
+        try require(summaries.value == 1 && !harness.store.compactingChats.contains(chat.id),
+                    "the wait is counted from when the try failed, so it isn't asked again straight away")
+
+        summary.value = "cut"
+        let second = idle.addingTimeInterval(first + 1)
+        harness.store.compactIdleChats(now: second)
+        try await settle("The cut off summary is refused")
+        try require(summaries.value == 2 && harness.store.chatCheckpoint(chat.id) == nil && harness.store.lastChatBudgets[chat.id] != nil
+                    && harness.store.idleCompactions[chat.id]?.attempts == 2,
+                    "a summary cut off at the output limit is refused and tried again later")
+        let longer = NativeChatCompactionPolicy.idleRetryDelay(after: 2)
+        try require(longer > first && NativeChatCompactionPolicy.idleRetryDelay(after: 40) == NativeChatCompactionPolicy.idleRetryMostSeconds,
+                    "each failed try waits longer, up to a limit")
+        summary.value = "answer"
+        harness.store.compactIdleChats(now: second.addingTimeInterval(first + 5))
+        try require(summaries.value == 2 && !harness.store.compactingChats.contains(chat.id),
+                    "after a second failure the first wait is no longer enough, so a server that's down isn't asked over and over")
+
+        harness.store.compactIdleChats(now: second.addingTimeInterval(longer + 1))
+        try await settle("The retried summary lands")
+        try require(summaries.value == 3 && harness.store.chatCheckpoint(chat.id)?.summary == "SUMMARY 3"
+                    && harness.store.lastChatBudgets[chat.id] == nil && harness.store.idleCompactions[chat.id] == nil,
+                    "the retried summary lands and the chat stops waiting")
+        harness.store.compactIdleChats(now: second.addingTimeInterval(3_600))
+        try require(summaries.value == 3, "once it has landed, nothing is summarized again while the chat stays idle")
+
+        summary.value = "stall"
+        try await say(harness, String(repeating: "j", count: chat.spare * 3 / 5), in: chat.id)
+        try await say(harness, "Still here.", in: chat.id)
+        try await NativeSessionFixture.eventually("The next request is measured") { (harness.store.lastChatBudgets[chat.id]?.used ?? 0) * 2 > chat.point }
+        harness.store.compactIdleChats(now: Date().addingTimeInterval(Double(NativeChatCompactionPolicy.idleSeconds) + 60))
+        try await settle("Another stalled summary times out")
+        let stalled = summaries.value
+        guard let waiting = harness.store.idleCompactions[chat.id], waiting.attempts == 1 else {
+            throw NativeTaskFixture.Failure.assertion("the stalled try is waiting to be retried")
+        }
+        try await say(harness, "Back again.", in: chat.id)
+        try await NativeSessionFixture.eventually("The new message is measured") {
+            harness.store.lastChatBudgets[chat.id] != nil && harness.store.lastChatBudgets[chat.id] != waiting.budget
+        }
+        try require((harness.store.lastChatBudgets[chat.id]?.used ?? 0) * 2 > chat.point, "the chat is still over half its point after the new message")
+        summary.value = "answer"
+        let counted = summaries.value
+        harness.store.compactIdleChats(now: Date().addingTimeInterval(Double(NativeChatCompactionPolicy.idleSeconds) + 60))
+        try await settle("The new message's idle summary lands")
+        try require(counted >= stalled && summaries.value == counted + 1 && harness.store.idleCompactions[chat.id] == nil,
+                    "a new message ends the old retries: its own idle summary isn't held back by the old wait")
     }
 
     static func failedCall() async throws {

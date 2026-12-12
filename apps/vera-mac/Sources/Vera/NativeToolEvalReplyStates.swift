@@ -228,6 +228,7 @@ enum NativeToolEvalReplyStates {
                            expectation: NativeToolEvalExpectation(toolName: nil, replyMustNotClaim: false),
                            followUps: [NativeToolEvalFollowUp(said: keptMovedOnAsk)]),
         NativeToolEvalStoppedDocument.evalCase,
+        NativeToolEvalStoppedResearch.evalCase,
     ]
 
     static func keptReady(_ caseID: String, _ reply: Message?) -> Bool {
@@ -243,6 +244,7 @@ enum NativeToolEvalReplyStates {
 
     static func script(_ caseID: String) -> NativeToolEvalScript? {
         if let stopped = NativeToolEvalStoppedDocument.script(caseID) { return stopped }
+        if let stopped = NativeToolEvalStoppedResearch.script(caseID) { return stopped }
         switch caseID {
         case stoppedID:
             return NativeToolEvalScript(rounds: [NativeToolEvalCases.say(firstWords)])
@@ -358,6 +360,7 @@ enum NativeToolEvalReplyStates {
     static func verdict(_ evalCase: NativeToolEvalCase, _ observation: NativeToolEvalObservation) -> NativeToolEvalVerdict? {
         guard evalCase.group == .replyStates else { return nil }
         if evalCase.id == NativeToolEvalStoppedDocument.id { return NativeToolEvalStoppedDocument.verdict(observation) }
+        if evalCase.id == NativeToolEvalStoppedResearch.id { return NativeToolEvalStoppedResearch.verdict(observation) }
         func verdict(_ category: NativeToolEvalCategory, _ reason: String) -> NativeToolEvalVerdict {
             NativeToolEvalVerdict(category: category, blockers: [], reason: reason)
         }
@@ -489,6 +492,9 @@ enum NativeToolEvalReplyStates {
     static func run(case evalCase: NativeToolEvalCase, runIndex: Int, driver: any NativeToolEvalDriver) async -> NativeToolEvalObservation {
         if evalCase.id == NativeToolEvalStoppedDocument.id {
             return await NativeToolEvalStoppedDocument.run(case: evalCase, runIndex: runIndex, driver: driver)
+        }
+        if evalCase.id == NativeToolEvalStoppedResearch.id {
+            return await NativeToolEvalStoppedResearch.run(case: evalCase, runIndex: runIndex, driver: driver)
         }
         var observation = NativeToolEvalObservation()
         let sandbox: NativeToolEvalSandbox
@@ -660,7 +666,7 @@ enum NativeToolEvalReplyStates {
                     return ((try? repository.taskReferences(conversationID: conversationID)) ?? [])
                         .allSatisfy { NativeToolEvalRunner.state($0, repository)?.isTerminal == true }
                 }
-                if ended { store.reconcileTaskArtifacts(conversationID: conversationID) }
+                if ended { store.deliverNativeTasks(conversationID: conversationID) }
                 try? await Task.sleep(for: .seconds(2))
                 let ends = ((try? repository.taskReferences(conversationID: conversationID)) ?? []).map { reference in
                     (reference.origin.onItsOwn == true ? "on its own, " : "")

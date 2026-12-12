@@ -174,8 +174,12 @@ enum Shot {
             size = CGSize(width: 1180, height: 1500)
         } else if view == "image-placeholder" {
             size = CGSize(width: 1800, height: 640)
+        } else if view.hasPrefix("greeting-hello-") {
+            size = CGSize(width: 640, height: 200)
         } else if view.hasPrefix("image-reveal") {
             size = CGSize(width: 560, height: 420)
+        } else if view.hasPrefix("send-arrival-") {
+            size = CGSize(width: 760, height: 300)
         } else if view == "brand-gallery" || view.hasPrefix("chats-image-save") {
             size = CGSize(width: 900, height: 640)
         } else if view == "scheduled-editor" {
@@ -275,9 +279,30 @@ enum Shot {
             content = AnyView(ArtifactShotFixture.chatImage(variant: view)
                 .frame(width: size.width, height: size.height).background(Theme.conversationBackground)
                 .environment(\.renderSafe, true).environmentObject(store))
+        } else if view.hasPrefix("send-arrival-") {
+            let amount = Double(view.dropFirst("send-arrival-".count)).map { $0 / 100 } ?? 0
+            let sent = Message(role: .user, text: "Which of these would do best on a north-facing windowsill?")
+            content = AnyView(
+                VStack(alignment: .leading, spacing: 22) {
+                    MessageRow(message: Message(role: .assistant, text: "Basil, mint and chives all start well from seed indoors in March."))
+                    MessageRow(message: sent).modifier(SendArrivalModifier(sent.id, send: ComposerSend(), frozen: amount))
+                }
+                .padding(28).frame(width: size.width, height: size.height, alignment: .top)
+                .background(Theme.conversationBackground).environment(\.renderSafe, true).environmentObject(store))
         } else if view.hasPrefix("image-reveal-") {
             let amount = Double(view.dropFirst("image-reveal-".count)).map { $0 / 100 } ?? 0
             content = AnyView(ArtifactShotFixture.imageReveal(frames: [amount])
+                .frame(width: size.width, height: size.height).background(Theme.conversationBackground)
+                .environment(\.renderSafe, true).environmentObject(store))
+        } else if view.hasPrefix("greeting-hello-") {
+            let amount = Double(view.dropFirst("greeting-hello-".count)).map { $0 / 100 } ?? 0
+            let pose = TandemMotionLibrary.sequence(named: GreetingHello.sequence)
+                .map { TandemMotionLibrary.pose(in: $0, at: min(max(amount, 0), 1)) } ?? .rest
+            content = AnyView(
+                HStack(spacing: 14) {
+                    TandemLogoStage(pose: pose).frame(width: 56 * TandemLogoGeometry.aspectRatio, height: 56)
+                    Text("Good afternoon, Jordan").font(.system(size: 28, weight: .semibold)).foregroundStyle(Theme.warmTextPrimary)
+                }
                 .frame(width: size.width, height: size.height).background(Theme.conversationBackground)
                 .environment(\.renderSafe, true).environmentObject(store))
         } else if view == "image-placeholder" {

@@ -18,8 +18,33 @@ enum SourcesShownOnceSelftest {
 
     static func run() throws {
         try row()
+        try memories()
         try chips()
         try list()
+    }
+
+    static func memories() throws {
+        let remembered = NativeMemoryCitation.sources([NativeMemoryRanked(
+            record: SelfTest.memoryFixtureRecord("dog", title: "My dog", details: ["Name: Biscuit"], now: Date(timeIntervalSince1970: 2_000_000_000)),
+            score: 1, revision: 1)])
+        let alone = reply("Your dog is called Biscuit.", sources: remembered)
+        try require(AssistantBody.listedSources(alone).map(\.title) == ["Memory: My dog"],
+                    "a reply that used a saved memory shows it in the row even though the reply cites no number")
+        let mixed = reply("Cards are free for residents [1].", sources: found() + remembered)
+        try require(AssistantBody.listedSources(mixed).map(\.title) == ["Page 1", "Memory: My dog"],
+                    "the memory comes after the cited pages, and the row's count is everything that opens")
+        let cited = reply("Your dog is Biscuit [\(NativeMemoryCitation.offset)].", sources: remembered)
+        try require(AssistantBody.listedSources(cited).count == 1, "a memory the reply does cite is listed once")
+        try require(AssistantBody.listedSources(reply("Thanks!", sources: [])).isEmpty, "a reply that used no memory and cites nothing has no row")
+        let listedByHand = reply("Your dog is called Biscuit.\n\n## Sources\n- Memory: My dog", sources: remembered)
+        try require(AssistantBody.listedSources(listedByHand).map(\.title) == ["Memory: My dog"]
+                    && !AssistantBody.shownText(listedByHand).contains("## Sources"),
+                    "a sources list the reply wrote out itself is folded into the row, so the memory shows once")
+        let page = PulseSource(n: 1, title: "Kennel club guide", url: "https://kennel.example.org/names")
+        let mixedByHand = reply("Biscuit is a common name.\n\n## Sources\n- Kennel club guide\n- Memory: My dog", sources: [page] + remembered)
+        let mixedRow = AssistantBody.listedSources(mixedByHand).map(\.title)
+        try require(!AssistantBody.shownText(mixedByHand).contains("## Sources") && mixedRow == ["Kennel club guide", "Memory: My dog"],
+                    "a page the written list named stays in the row when that list is folded in: \(mixedRow)")
     }
 
     static func row() throws {

@@ -22,13 +22,17 @@ struct PrototypeConfiguration: Sendable {
     let endpoint: URL?
     let workspaceRoot: URL?
     let runtimeIdentity: String?
+    let previousWorkspaceRoots: [URL]
 
-    init(dataRoot: URL, endpoint: URL?, workspaceRoot: URL?, runtimeIdentity: String? = nil) throws {
+    init(dataRoot: URL, endpoint: URL?, workspaceRoot: URL?, runtimeIdentity: String? = nil, previousWorkspaceRoots: [URL] = []) throws {
         let root = dataRoot.standardizedFileURL.resolvingSymlinksInPath()
-        let live = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".vera").resolvingSymlinksInPath()
-        guard dataRoot.isFileURL, root.path != "/", root.path != live.path,
-              !root.path.hasPrefix(live.path + "/"), !live.path.hasPrefix(root.path + "/") else {
-            throw PrototypeError.configuration
+        let home = FileManager.default.homeDirectoryForCurrentUser
+        for name in [".tandem", ".vera"] {
+            let live = home.appendingPathComponent(name).resolvingSymlinksInPath()
+            guard dataRoot.isFileURL, root.path != "/", root.path != live.path,
+                  !root.path.hasPrefix(live.path + "/"), !live.path.hasPrefix(root.path + "/") else {
+                throw PrototypeError.configuration
+            }
         }
         if let endpoint {
             guard let parts = URLComponents(url: endpoint, resolvingAgainstBaseURL: false),
@@ -48,6 +52,7 @@ struct PrototypeConfiguration: Sendable {
         self.dataRoot = root
         self.endpoint = endpoint
         self.workspaceRoot = workspaceRoot?.standardizedFileURL.resolvingSymlinksInPath()
+        self.previousWorkspaceRoots = previousWorkspaceRoots.map(\.standardizedFileURL)
     }
 }
 
@@ -169,11 +174,15 @@ struct TaskArtifact: Decodable, Equatable, Sendable {
     let path: String
     let title: String
 
-    func resolved(in root: URL?) -> URL? {
+    func resolved(in root: URL?, previous: [URL] = []) -> URL? {
         guard kind == "file", let suppliedRoot = root, !path.isEmpty else { return nil }
         let root = suppliedRoot.standardizedFileURL.resolvingSymlinksInPath()
         guard suppliedRoot.standardizedFileURL.path == root.path else { return nil }
-        let candidate = (path.hasPrefix("/") ? URL(fileURLWithPath: path) : root.appendingPathComponent(path))
+        var written = path
+        if path.hasPrefix("/"), let earlier = previous.first(where: { path.hasPrefix($0.standardizedFileURL.path + "/") }) {
+            written = root.path + path.dropFirst(earlier.standardizedFileURL.path.count)
+        }
+        let candidate = (written.hasPrefix("/") ? URL(fileURLWithPath: written) : root.appendingPathComponent(written))
             .standardizedFileURL.resolvingSymlinksInPath()
         guard candidate.path.hasPrefix(root.path + "/"),
               let values = try? candidate.resourceValues(forKeys: [.isRegularFileKey]),

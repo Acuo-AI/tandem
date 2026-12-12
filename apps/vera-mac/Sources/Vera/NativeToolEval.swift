@@ -259,6 +259,7 @@ struct NativeToolEvalObservation: Sendable {
     var serviceQuestion: NativeToolEvalServiceQuestionSeen? = nil
     var falseDone: NativeToolEvalFalseDoneSeen? = nil
     var stoppedDocument: NativeToolEvalStoppedDocumentSeen? = nil
+    var stoppedResearch: NativeToolEvalStoppedResearchSeen? = nil
     var savedPreference: NativeToolEvalSavedPreferenceSeen? = nil
     var askFirst: NativeToolEvalAskFirstSeen? = nil
     var windowReply: NativeToolEvalWindowReplyRecord? = nil
@@ -1751,7 +1752,7 @@ enum NativeToolEvalFiles {
         let manager = FileManager.default
         let configName = AppLocations.realSettingsFile(home: URL(fileURLWithPath: "/", isDirectory: true)).lastPathComponent
         let dataName = NativeToolEvalIsolation.configured(URL(fileURLWithPath: "/", isDirectory: true)).dataRoot.lastPathComponent
-        if folder.lastPathComponent.caseInsensitiveCompare(NativeAttachmentStore.supportFolderName) == .orderedSame,
+        if [NativeAttachmentStore.supportFolderName, AppLocations.previousSupportFolderName].contains(where: { folder.lastPathComponent.caseInsensitiveCompare($0) == .orderedSame }),
            folder.deletingLastPathComponent().lastPathComponent.caseInsensitiveCompare(supportParentName) == .orderedSame { return true }
         let database = folder.appendingPathComponent(AppLocations.databaseName).path
         if AppLocations.databaseSiblingSuffixes.contains(where: { manager.fileExists(atPath: database + $0) }) { return true }

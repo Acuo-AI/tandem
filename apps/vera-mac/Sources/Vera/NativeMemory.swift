@@ -228,18 +228,19 @@ struct NativeMemoryEndpointConfig: Equatable, Sendable {
         endpoint: NativeMemoryEndpointSettings, memory: NativeMemorySettings, apiKey: String,
         environment: [String: String] = ProcessInfo.processInfo.environment
     ) -> NativeMemoryEndpointConfig? {
+        let settings = SettingsEnvironment(environment)
         func env(_ name: String) -> String? {
-            let value = environment[name]?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let value = settings[name]?.value.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             return value.isEmpty ? nil : value
         }
-        guard let base = NativeMemoryEndpointSettings.validBaseURL(env("VERA_MEMORY_BASE") ?? endpoint.baseURL) else { return nil }
-        let key = env("VERA_MEMORY_API_KEY") ?? apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let base = NativeMemoryEndpointSettings.validBaseURL(env("TANDEM_MEMORY_BASE") ?? endpoint.baseURL) else { return nil }
+        let key = env("TANDEM_MEMORY_API_KEY") ?? apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
         return NativeMemoryEndpointConfig(
             baseURL: base,
             apiKey: key.isEmpty ? nil : key,
-            embeddingsModel: env("VERA_MEMORY_EMBEDDINGS_MODEL") ?? memory.embeddingsModel.trimmingCharacters(in: .whitespacesAndNewlines),
-            extractionModel: env("VERA_MEMORY_EXTRACTION_MODEL") ?? memory.extractionModel.trimmingCharacters(in: .whitespacesAndNewlines),
-            rerankModel: env("VERA_MEMORY_RERANK_MODEL") ?? endpoint.rerankModel.trimmingCharacters(in: .whitespacesAndNewlines))
+            embeddingsModel: env("TANDEM_MEMORY_EMBEDDINGS_MODEL") ?? memory.embeddingsModel.trimmingCharacters(in: .whitespacesAndNewlines),
+            extractionModel: env("TANDEM_MEMORY_EXTRACTION_MODEL") ?? memory.extractionModel.trimmingCharacters(in: .whitespacesAndNewlines),
+            rerankModel: env("TANDEM_MEMORY_RERANK_MODEL") ?? endpoint.rerankModel.trimmingCharacters(in: .whitespacesAndNewlines))
     }
 }
 
@@ -440,14 +441,14 @@ enum NativeCareState: Sendable {
         }
     }
 
-    var symbol: String {
+    var icon: InterfaceIcon {
         switch self {
-        case .completed: "checkmark.circle"
-        case .planned: "calendar"
-        case .recommended: "lightbulb"
-        case .possible: "questionmark.circle"
-        case .notOccurred: "xmark.circle"
-        case .uncertain: "exclamationmark.triangle"
+        case .completed: .done
+        case .planned: .calendar
+        case .recommended: .idea
+        case .possible: .question
+        case .notOccurred: .refused
+        case .uncertain: .warning
         }
     }
 
