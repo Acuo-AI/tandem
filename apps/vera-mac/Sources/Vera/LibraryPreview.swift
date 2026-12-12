@@ -53,6 +53,7 @@ enum LibraryExcerpt {
         for raw in text.components(separatedBy: .newlines) {
             let line = raw.trimmingCharacters(in: .whitespaces)
             if line.hasPrefix("```") { fenced.toggle(); continue }
+            if !fenced, rule(line) { continue }
             var shown = fenced ? raw : stripped(line)
             if lines.isEmpty, !fenced, shown.isEmpty { continue }
             if lines.isEmpty, shown.caseInsensitiveCompare(title) == .orderedSame { continue }
@@ -65,15 +66,27 @@ enum LibraryExcerpt {
         return lines.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
+    static func rule(_ line: String) -> Bool {
+        line.range(of: #"^\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)*\|?$"#, options: .regularExpression) != nil
+            || line.range(of: #"^([-*_]\s*){3,}$"#, options: .regularExpression) != nil
+    }
+
     static func stripped(_ line: String) -> String {
+        if line.hasPrefix("|") {
+            let cells = line.split(separator: "|", omittingEmptySubsequences: false)
+                .map { stripped(String($0).trimmingCharacters(in: .whitespaces)) }
+                .filter { !$0.isEmpty }
+            return cells.joined(separator: " · ")
+        }
         var value = line
         while value.hasPrefix("#") { value.removeFirst() }
         if value.hasPrefix("> ") { value.removeFirst(2) }
         if value.hasPrefix("- ") || value.hasPrefix("* ") || value.hasPrefix("+ ") { value = "• " + value.dropFirst(2) }
+        if value.hasPrefix("• [ ] ") || value.hasPrefix("• [x] ") || value.hasPrefix("• [X] ") { value = "• " + value.dropFirst(6) }
         value = value.replacingOccurrences(of: #"!\[([^\]]*)\]\([^)]*\)"#, with: "$1", options: .regularExpression)
         value = value.replacingOccurrences(of: #"\[([^\]]+)\]\([^)]*\)"#, with: "$1", options: .regularExpression)
         value = value.replacingOccurrences(of: #"[ \t]*\[\d+(,\s*\d+)*\]"#, with: "", options: .regularExpression)
-        for mark in ["**", "__", "`"] { value = value.replacingOccurrences(of: mark, with: "") }
+        for mark in ["**", "__", "~~", "`"] { value = value.replacingOccurrences(of: mark, with: "") }
         return value.trimmingCharacters(in: .whitespaces)
     }
 }

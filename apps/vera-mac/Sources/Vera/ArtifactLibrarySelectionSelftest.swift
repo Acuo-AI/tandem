@@ -282,6 +282,9 @@ enum ArtifactLibrarySelectionSelftest {
         try check(LibraryExcerpt.plain("# Heating options\n\n## Summary\n- **Wood** stove [1]\n[Guide](https://example.org) here\nKeeps warm [2, 3].",
                                        title: "Heating options") == "Summary\n• Wood stove\nGuide here\nKeeps warm.",
                   "A preview shows the writing without its title or Markdown marks")
+        try check(LibraryExcerpt.plain("| Crop | Start indoors |\n| :--- | ---: |\n| **Tomatoes** | March |\n\n---\n- [x] ~~Order seeds~~",
+                                       title: "Planting calendar") == "Crop · Start indoors\nTomatoes · March\n\n• Order seeds",
+                  "A preview reads a table as its cells and drops rules and task boxes")
 
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("tandem-library-opened-\(UUID().uuidString.lowercased())", isDirectory: true)
