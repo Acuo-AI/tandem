@@ -124,10 +124,10 @@ A chat that has sat idle and is over half its point is compacted the same way, s
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `VERA_COMPACT_ROOM_DIVISOR` | `2` | The conversation's room is what the fixed part leaves, divided by this. |
-| `VERA_COMPACT_MOST_TOKENS` | `24000` | The conversation's room is capped at this many tokens. |
-| `VERA_COMPACT_IDLE_SECONDS` | `600` | How long a chat sits idle before it is compacted ahead of time. |
-| `VERA_COMPACT_KEPT_TOOL_RESULTS` | `3` | How many of the most recent tool results stay word for word. |
+| `TANDEM_COMPACT_ROOM_DIVISOR` | `2` | The conversation's room is what the fixed part leaves, divided by this. |
+| `TANDEM_COMPACT_MOST_TOKENS` | `24000` | The conversation's room is capped at this many tokens. |
+| `TANDEM_COMPACT_IDLE_SECONDS` | `600` | How long a chat sits idle before it is compacted ahead of time. |
+| `TANDEM_COMPACT_KEPT_TOOL_RESULTS` | `3` | How many of the most recent tool results stay word for word. |
 
 Values must be positive whole numbers; anything else uses the default.
 
@@ -201,7 +201,7 @@ A completed task's `result` contains `kind: "document_report"`, `title`, `markdo
 
 ## Inference admission
 
-The app arbitrates model admission in process. A foreground chat turn is admitted immediately. Background calls (research steps, automatic memory extraction) wait while a foreground turn is active on the same endpoint and for a short cooldown after it, two seconds by default, set with `VERA_FOREGROUND_COOLDOWN_SECONDS`. One background call runs at a time per endpoint, and each waits at most its requested window before giving up. The model request itself still goes directly from the Mac to its configured endpoint with its Keychain-owned credential. The engine's own `POST /inference/admission` routes remain for its workers; the app no longer calls them.
+The app arbitrates model admission in process. A foreground chat turn is admitted immediately. Background calls (research steps, automatic memory extraction) wait while a foreground turn is active on the same endpoint and for a short cooldown after it, two seconds by default, set with `TANDEM_FOREGROUND_COOLDOWN_SECONDS`. One background call runs at a time per endpoint, and each waits at most its requested window before giving up. The model request itself still goes directly from the Mac to its configured endpoint with its Keychain-owned credential. The engine's own `POST /inference/admission` routes remain for its workers; the app no longer calls them.
 
 Native chat constructors used by the app, including settings reloads and vision bridging, join foreground admission. Automatic native memory extraction joins the background class; explicit memory-change requests join foreground. Embeddings and reranking bypass this policy.
 
@@ -209,10 +209,10 @@ Research, document and companion work in the app asks the model for a streamed r
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| `VERA_BACKGROUND_CONNECT_SECONDS` | `10` | Connecting and sending the request. Reading the endpoint's key from the Keychain gets the same limit. If the read hangs, the request waits for the next check instead of holding the app, and only one read per endpoint is ever outstanding. |
-| `VERA_BACKGROUND_FIRST_REPLY_SECONDS` | `180` | From the request being sent to the first reply text, reasoning, tool call or finish. Response headers and empty opening events don't count, so a long prompt can be read in this window. |
-| `VERA_BACKGROUND_REPLY_IDLE_SECONDS` | `45` | Longest silence between response bytes once the reply has started. |
-| `VERA_BACKGROUND_REQUEST_SECONDS` | `600` | Ceiling for one whole request, and the longest it waits in line. |
+| `TANDEM_BACKGROUND_CONNECT_SECONDS` | `10` | Connecting and sending the request. Reading the endpoint's key from the Keychain gets the same limit. If the read hangs, the request waits for the next check instead of holding the app, and only one read per endpoint is ever outstanding. |
+| `TANDEM_BACKGROUND_FIRST_REPLY_SECONDS` | `180` | From the request being sent to the first reply text, reasoning, tool call or finish. Response headers and empty opening events don't count, so a long prompt can be read in this window. |
+| `TANDEM_BACKGROUND_REPLY_IDLE_SECONDS` | `45` | Longest silence between response bytes once the reply has started. |
+| `TANDEM_BACKGROUND_REQUEST_SECONDS` | `600` | Ceiling for one whole request, and the longest it waits in line. |
 
 Values must be positive numbers of seconds; anything else uses the default. A request that runs past any of these fails as a request that took too long. Each request logs one `native_generation_timing` line with the time to response headers, the first body byte, the first reply and the finish.
 
@@ -220,9 +220,9 @@ A chat reply's model requests have no total time limit. Each request, including 
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| `VERA_CHAT_CONNECT_SECONDS` | `10` | Connecting and sending the request. |
-| `VERA_CHAT_FIRST_LINE_SECONDS` | `120` | From the request being sent to the first line back of any kind. A reply that isn't streamed must start arriving in this window. |
-| `VERA_CHAT_QUIET_SECONDS` | `120` | Longest time with no line at all after the first one. Any line counts: reply text, thinking, part of a tool call, an empty event or a keep-alive. |
+| `TANDEM_CHAT_CONNECT_SECONDS` | `10` | Connecting and sending the request. |
+| `TANDEM_CHAT_FIRST_LINE_SECONDS` | `120` | From the request being sent to the first line back of any kind. A reply that isn't streamed must start arriving in this window. |
+| `TANDEM_CHAT_QUIET_SECONDS` | `120` | Longest time with no line at all after the first one. Any line counts: reply text, thinking, part of a tool call, an empty event or a keep-alive. |
 
 Values must be positive numbers of seconds; anything else uses the default. A reply otherwise ends when the model finishes, when you press Stop, at the provider's own output limit, or once its reply text, thinking and tool call text together pass 4 MiB. A reply that ends early keeps the text so far and can be retried.
 
@@ -230,7 +230,7 @@ Some servers end a reply that fills the model's context with an ordinary finish,
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| `VERA_CHAT_WINDOW_MARGIN_TOKENS` | `0` | Tokens short of the reported context size that still count as filling it. Raise it by one or two for a server whose reported usage counts a few special tokens differently. |
+| `TANDEM_CHAT_WINDOW_MARGIN_TOKENS` | `0` | Tokens short of the reported context size that still count as filling it. Raise it by one or two for a server whose reported usage counts a few special tokens differently. |
 
 Values must be positive whole numbers; anything else uses the default. While a chat reply is running, background calls on the same endpoint wait for it.
 
@@ -238,10 +238,10 @@ When a reply with no tool call says something was done, a quick check reads it a
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| `VERA_CLAIM_EARLIER_ACTIONS` | `20` | Most recent actions that really ran earlier in the chat. |
-| `VERA_CLAIM_ACTION_CHARACTERS` | `200` | Longest line for one earlier action. |
-| `VERA_CLAIM_EARLIER_MESSAGES` | `8` | Most recent earlier messages of yours. |
-| `VERA_CLAIM_MESSAGE_CHARACTERS` | `400` | Longest line for one earlier message. |
+| `TANDEM_CLAIM_EARLIER_ACTIONS` | `20` | Most recent actions that really ran earlier in the chat. |
+| `TANDEM_CLAIM_ACTION_CHARACTERS` | `200` | Longest line for one earlier action. |
+| `TANDEM_CLAIM_EARLIER_MESSAGES` | `8` | Most recent earlier messages of yours. |
+| `TANDEM_CLAIM_MESSAGE_CHARACTERS` | `400` | Longest line for one earlier message. |
 
 Counts must be whole numbers from 1 to 200 and lengths from 20 to 4000; anything else uses the default.
 
@@ -321,6 +321,8 @@ swift build -c release
 scripts/deploy.sh    # packages Tandem.app and installs it to /Applications
 ```
 
+Where this guide names a `TANDEM_` environment variable for the app, the older `VERA_` name still works, and the `TANDEM_` name wins if both are set.
+
 ### Stable signing for local builds
 
 `apps/vera-mac/scripts/package.sh` builds a bundle without installing or launching it. Packaging uses ad-hoc signing unless a local identity is configured. Repeated ad-hoc builds can require new Keychain access approval because their signing identity changes with the executable. A dedicated local certificate gives successive builds a stable designated requirement, but macOS can still use each build's code hash for the separate Keychain partition check. A local certificate does not guarantee that approval survives future builds. Recognized Apple-issued signing identities have different partition behavior and require a separate distribution and migration decision.
@@ -360,7 +362,7 @@ Settings, Models keeps the last successful discovery result, shows the active mo
 
 ### Search tab
 
-Settings, Search holds the SearXNG URL the app uses for web search, page reading and research. The same value can come from `search_base` in `~/.vera/config.json` or the `VERA_SEARXNG_BASE` environment variable. Use **Test search** to run a query against the URL before relying on it. The instance must have its JSON format enabled.
+Settings, Search holds the SearXNG URL the app uses for web search, page reading and research. The same value can come from `search_base` in `~/.vera/config.json` or the `TANDEM_SEARXNG_BASE` environment variable. Use **Test search** to run a query against the URL before relying on it. The instance must have its JSON format enabled.
 
 Saving a URL turns on Web search, Read web pages and Research and documents in Settings, Tools. While it is unset, the web search tool is not offered to the model, the model is told search is not set up, and research is refused with a plain explanation. Page reading only fetches public http and https pages. It refuses private, loopback, link-local and `.local` hosts, follows at most five redirects, and returns at most 8,000 characters by default (20,000 at most) labelled as untrusted page content.
 
@@ -411,7 +413,7 @@ Actions that need your permission appear inline as a card with two buttons, **De
 
 The **Ongoing work** panel on the right lists the work running on its own in the current chat, each with a title and its state. Selecting one scrolls to it in the conversation, and selecting a finished one goes to the message that holds its result. Once everything in it has finished or stopped, its title reads **Finished work**. **View all work** lists the work from every chat. Each row for work that can still be stopped has Stop. While work is queued or running, a card in the chat it started from says what it is doing and also has Stop. A finished result arrives in the conversation as a message and the card goes; a card stays when work needs your answer or was stopped. The canvas and the panel share the right column, so an open canvas piece takes precedence over the panel.
 
-A reply that used sources shows them once. Under a paragraph, each site it cites appears as one chip, however many pages from that site the paragraph cites. Under the reply, a **Sources** row counts and lists only the sources the reply actually cites, so a reply that cites nothing has no row. If the model also wrote its own sources list at the end of the reply, that list is hidden while the row is there, as long as at least half of its entries name the reply's own sources by address or title. A list about something else stays, for example sources you asked it to recommend. Copying a reply gives the text as the model wrote it. `VERA_SOURCES_OWN_SHARE_DIVISOR` (default `2`) sets that share: a written list is hidden when its matching entries times this number is at least its length.
+A reply that used sources shows them once. Under a paragraph, each site it cites appears as one chip, however many pages from that site the paragraph cites. Under the reply, a **Sources** row counts and lists only the sources the reply actually cites, so a reply that cites nothing has no row. If the model also wrote its own sources list at the end of the reply, that list is hidden while the row is there, as long as at least half of its entries name the reply's own sources by address or title. A list about something else stays, for example sources you asked it to recommend. Copying a reply gives the text as the model wrote it. `TANDEM_SOURCES_OWN_SHARE_DIVISOR` (default `2`) sets that share: a written list is hidden when its matching entries times this number is at least its length.
 
 ### Companion appearance
 
@@ -464,7 +466,7 @@ Not included: indexing file contents and App Sandbox entitlements.
 
 ### Library
 
-The **Library** destination in the rail lists everything the app produces: documents, research reports, generated images, file changes made in your folders (created, edited, moved and trashed files, but not folder creation) and canvas pieces. Opening one shows it natively, and Revise sends your change request back into the conversation it came from. A reply that produces the same kind of artifact becomes the next version, and every version stays viewable and savable.
+The **Library** destination in the rail lists everything the app produces: documents, research reports, generated images, file changes made in your folders (created, edited, moved and trashed files, but not folder creation) and canvas pieces. Opening one shows it natively, and Revise sends your change request back into the conversation it came from. A reply that produces the same kind of artifact becomes the next version, and every version stays viewable and savable. If you change a document yourself while a revision you asked for is still being written, your version stays the current one and the revision is kept one version back. A background document that's stopped, or can't be finished, after some of it was written is kept there too, with the text written so far.
 
 All artifacts live in one store in the app's local database next to the conversations. File bytes, such as images and document files, are kept in the app's attachments directory under Application Support, so artifacts survive a relaunch. The app does not remove files from the attachments directory when it starts.
 
@@ -545,7 +547,7 @@ When an action isn't run, the chat says why in one sentence, and a command that 
 
 When a send is aimed at an address you didn't type yourself, for example one that came from a web page, a message or a tool's output, Tandem asks first even if **Send on your behalf** is set to Allowed. Allowing that address from the menu on the confirmation's Allow button stops it asking for that address.
 
-Where a rule or setting decided it, **Change in Rules** opens Settings, Rules. Nothing is ever changed from inside the chat. Work your companion does in the background stops at the same point and shows **Needs you**: the card says the step was not run, shows the step for you to do, gives the reason and says what earlier steps in that work did. A stop isn't saved to Library. The model is told the same reason, so what it says matches what you see.
+Where a rule or setting decided it, **Change in Rules** opens Settings, Rules. Nothing is ever changed from inside the chat. Work your companion does in the background stops at the same point and shows **Needs you**: the card says the step was not run, shows the step for you to do, gives the reason and says what earlier steps in that work did. A stop like this isn't saved to Library. The model is told the same reason, so what it says matches what you see.
 
 ### Preferences
 
@@ -582,7 +584,7 @@ Apple Reminders is the first native tool surface. A standard tool-calling endpoi
 
 Each call renders as a pending, succeeded, or failed activity chip. Expand it to inspect the JSON request and result. Activity is stored with local conversation history without endpoint credentials or authorization headers. Unknown tools, disabled or unavailable tools, invalid JSON arguments, and calls past the loop limits do not execute. Their bounded error result is returned to the model. Tool execution is bounded to four rounds, eight total calls, and two actual web searches. A reached limit triggers one bounded synthesis without tools. If synthesis cannot answer, the transcript retains useful evidence as an unfinished answer with follow-up or retry controls. A tool failure, malformed stream, or endpoint outage also preserves received text and activity.
 
-Settings, Model also holds each model's capability profile and the optional vision bridge. The profile (accepts image input, supports tool calls, supports streaming replies, images per request) defaults from a bundled name-pattern table of known vision-model families and can be overridden per model; Use defaults clears an override. The profile is enforced at request time: a model marked without tool support receives no tool schemas, a model marked without streaming gets one complete non-streamed response, image history is trimmed to the per-request limit, and a model marked text-only never receives image parts, including images from earlier turns after a model switch. The vision bridge is any separate OpenAI-compatible vision endpoint (base URL ending in `/v1`, model id, optional keychain-stored API key; `VERA_VISION_BRIDGE_BASE`, `VERA_VISION_BRIDGE_MODEL`, and `VERA_VISION_BRIDGE_API_KEY` override the saved values). When the active model does not accept an attached image, a configured bridge describes it and the description enters the request as labeled context with the bridge model named on the turn; without a bridge the app asks whether to send the message without its attachment. Attachments only ever leave the machine toward the model endpoint or the bridge you configured.
+Settings, Model also holds each model's capability profile and the optional vision bridge. The profile (accepts image input, supports tool calls, supports streaming replies, images per request) defaults from a bundled name-pattern table of known vision-model families and can be overridden per model; Use defaults clears an override. The profile is enforced at request time: a model marked without tool support receives no tool schemas, a model marked without streaming gets one complete non-streamed response, image history is trimmed to the per-request limit, and a model marked text-only never receives image parts, including images from earlier turns after a model switch. The vision bridge is any separate OpenAI-compatible vision endpoint (base URL ending in `/v1`, model id, optional keychain-stored API key; `TANDEM_VISION_BRIDGE_BASE`, `TANDEM_VISION_BRIDGE_MODEL`, and `TANDEM_VISION_BRIDGE_API_KEY` override the saved values). When the active model does not accept an attached image, a configured bridge describes it and the description enters the request as labeled context with the bridge model named on the turn; without a bridge the app asks whether to send the message without its attachment. Attachments only ever leave the machine toward the model endpoint or the bridge you configured.
 
 Remote MCP tools use the explicit setup described in [connected service tools](MCP.md).
 
@@ -679,7 +681,7 @@ ride vera-api routes and activate once the vera-api base URL is configured.
 
 ### Native personal memory
 
-Settings, Memory controls the optional native personal-memory feature. It starts off after upgrade. Approved memory is stored only on this Mac, in the app's local database, and are organized in the Memory Library as **You**, **Topics**, **Areas**, and **People**. With embeddings unset, approved memory uses local lexical recall without model calls. A configured embeddings model enables semantic recall. A compatible chat model can create bounded proposals from completed turns and natural-language change requests. Missing or failed optional models leave ordinary chat usable. Generating proposals and embeddings sends the current turn and your existing memories to the memory endpoint, which is separate from the chat endpoint: Settings, Memory has its own base URL (an OpenAI-compatible `/v1` URL), an API key kept in the keychain, a Test button that lists the models it serves, and pickers for the embeddings, extraction and optional rerank models. `VERA_MEMORY_BASE`, `VERA_MEMORY_API_KEY`, `VERA_MEMORY_EMBEDDINGS_MODEL`, `VERA_MEMORY_EXTRACTION_MODEL` and `VERA_MEMORY_RERANK_MODEL` override the saved values. Switching chat profiles never moves memory. With no memory endpoint, recall uses local search only and the status says so. A llama.cpp server with an embeddings preset and a reranker preset (for example Qwen3-Embedding-0.6B and a Qwen3-Reranker GGUF converted with the reranker tensors) serves all three routes. The native persistent-workspace adapter shares this store and its memory controls; changing the internal runtime does not create a separate memory library.
+Settings, Memory controls the optional native personal-memory feature. It starts off after upgrade. Approved memory is stored only on this Mac, in the app's local database, and are organized in the Memory Library as **You**, **Topics**, **Areas**, and **People**. With embeddings unset, approved memory uses local lexical recall without model calls. A configured embeddings model enables semantic recall. A compatible chat model can create bounded proposals from completed turns and natural-language change requests. Missing or failed optional models leave ordinary chat usable. Generating proposals and embeddings sends the current turn and your existing memories to the memory endpoint, which is separate from the chat endpoint: Settings, Memory has its own base URL (an OpenAI-compatible `/v1` URL), an API key kept in the keychain, a Test button that lists the models it serves, and pickers for the embeddings, extraction and optional rerank models. `TANDEM_MEMORY_BASE`, `TANDEM_MEMORY_API_KEY`, `TANDEM_MEMORY_EMBEDDINGS_MODEL`, `TANDEM_MEMORY_EXTRACTION_MODEL` and `TANDEM_MEMORY_RERANK_MODEL` override the saved values. Switching chat profiles never moves memory. With no memory endpoint, recall uses local search only and the status says so. A llama.cpp server with an embeddings preset and a reranker preset (for example Qwen3-Embedding-0.6B and a Qwen3-Reranker GGUF converted with the reranker tensors) serves all three routes. The native persistent-workspace adapter shares this store and its memory controls; changing the internal runtime does not create a separate memory library.
 
 All generated changes wait in the Memory review queue. Tandem does not automatically create, update, merge, suppress, or prune approved memory. Episodic memory requires an absolute expiry date, stops appearing in recall after that date, and is removed by an automatic groom once the date has passed, with each removal recorded in the audit trail. A conversation can be excluded from suggestions through its sidebar menu.
 

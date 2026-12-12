@@ -86,6 +86,21 @@ src/components/Icon/svg/GlobeOffRealTimeSearch.tsx as interface-offline.svg
 src/components/Icon/svg/User.tsx as interface-person.svg
 src/components/Icon/svg/Cube.tsx as interface-model.svg
 src/components/Icon/svg/ArrowRotateCw.tsx as interface-refresh.svg
+src/components/Icon/svg/Calendar.tsx as interface-calendar.svg
+src/components/Icon/svg/Lightbulb.tsx as interface-idea.svg
+src/components/Icon/svg/Undo.tsx as interface-undo.svg
+src/components/Icon/svg/ExternalLink.tsx as interface-external.svg
+src/components/Icon/svg/ChevronUpDown.tsx as interface-sort.svg
+src/components/Icon/svg/Download.tsx as interface-download.svg
+src/components/Icon/svg/Key.tsx as interface-key.svg
+src/components/Icon/svg/PlayCircle.tsx as interface-resume.svg
+src/components/Icon/svg/Sleep.tsx as interface-missed.svg
+src/components/Icon/svg/Skip.tsx as interface-skipped.svg
+src/components/Icon/svg/Tag.tsx as interface-tag.svg
+src/components/Icon/svg/File.tsx as interface-file.svg
+src/components/Icon/svg/Music.tsx as interface-music.svg
+src/components/Icon/svg/Confetti.tsx as interface-celebrate.svg
+src/components/Icon/svg/ComposeCanvasEditStar.tsx as interface-canvas.svg
 
 MIT License
 

@@ -28,12 +28,12 @@ enum ScheduledSidebarLook {
     static let muted = Color(light: "#878787", dark: "#868686")
     static let selection = Color(light: "#DEDEDE", dark: "#303030")
 
-    static func symbol(_ control: NativeScheduleControl) -> String {
+    static func icon(_ control: NativeScheduleControl) -> InterfaceIcon {
         switch control {
-        case .pause: return "pause.circle"
-        case .resume, .resumeAssistant: return "play.circle"
-        case .runNow: return "arrow.clockwise"
-        case .edit: return "pencil"
+        case .pause: return .paused
+        case .resume, .resumeAssistant: return .resume
+        case .runNow: return .refresh
+        case .edit: return .edit
         }
     }
 }
@@ -203,8 +203,7 @@ struct ScheduledSidebar: View {
             HStack(spacing: 6) {
                 Text(section.title).font(.system(size: Look.rowSize))
                 if section.startsFolded || folded.contains(section) {
-                    Image(systemName: folded.contains(section) ? "chevron.right" : "chevron.down")
-                        .font(.system(size: 9, weight: .semibold))
+                    InterfaceIconView(icon: folded.contains(section) ? .next : .expand, size: InterfaceIconSize.mark)
                 }
             }
             .foregroundStyle(Look.muted)
@@ -238,12 +237,12 @@ struct ScheduledSidebar: View {
                 }
             } label: {
                 Label { CompanionNamedText(template: NativeScheduleControls.title(control)) } icon: {
-                    Image(systemName: ScheduledSidebarLook.symbol(control))
+                    InterfaceTabImage.image(ScheduledSidebarLook.icon(control))
                 }
             }
         }
         Button(role: .destructive) { confirmingDelete = schedule } label: {
-            Label("Delete", systemImage: "trash")
+            Label { Text("Delete") } icon: { InterfaceTabImage.image(.trash) }
         }
     }
 
@@ -287,7 +286,7 @@ struct ScheduledSidebarRow<Actions: View>: View {
         .overlay(alignment: .trailing) {
             if hovering && !renderSafe {
                 Menu { menu() } label: {
-                    Image(systemName: "ellipsis").font(.system(size: 13, weight: .medium)).foregroundStyle(Theme.textPrimary)
+                    InterfaceIconView(icon: .more, size: InterfaceIconSize.regular).foregroundStyle(Theme.textPrimary)
                         .frame(width: 24, height: 24)
                 }
                 .menuStyle(.borderlessButton).menuIndicator(.hidden).frame(width: 24)

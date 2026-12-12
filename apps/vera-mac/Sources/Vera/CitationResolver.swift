@@ -684,7 +684,7 @@ extension CitationResolver {
     }
 
     static let defaultOwnShareDivisor = 2
-    static let ownShareDivisorSetting = "VERA_SOURCES_OWN_SHARE_DIVISOR"
+    static let ownShareDivisorSetting = "TANDEM_SOURCES_OWN_SHARE_DIVISOR"
     static let ownShareDivisor = NativeChatBudget.configured(ownShareDivisorSetting, defaultOwnShareDivisor, ProcessInfo.processInfo.environment)
 
     static func mentions(_ url: String, in text: String) -> Bool {
@@ -780,7 +780,19 @@ extension CitationResolver {
         let body = withoutWrittenList(text, sources: sources, arriving: arriving)
         var listed = cited(body, sources: sources)
         if listed.isEmpty, body != text { listed = cited(text, sources: sources) }
-        return listed.isEmpty ? (text, []) : (body, listed)
+        let memories = sources.filter { source in
+            NativeMemoryCitation.recordID(source.url) != nil && !listed.contains { $0.n == source.n }
+        }
+        guard listed.isEmpty else { return (body, listed + memories) }
+        guard !memories.isEmpty else { return (text, []) }
+        let written = body == text ? [] : sources.filter { source in
+            NativeMemoryCitation.recordID(source.url) == nil && named(source, in: text) && !named(source, in: body)
+        }
+        return (body, written + memories)
+    }
+
+    static func named(_ source: PulseSource, in text: String) -> Bool {
+        (!source.title.isEmpty && text.contains(source.title)) || (!source.url.isEmpty && text.contains(source.url))
     }
 
     static func oncePerSite(_ sources: [PulseSource]) -> [PulseSource] {

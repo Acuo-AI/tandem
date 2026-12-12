@@ -108,8 +108,8 @@ enum ScheduledListSelftest {
         try require(NativeScheduleControls.controls(for: on, assistantPaused: false) == [.pause, .runNow, .edit]
                     && NativeScheduleControls.controls(for: off, assistantPaused: false) == [.resume, .runNow, .edit],
                     "The menu reads Pause or Resume, Run now, Edit, with Delete after them")
-        let symbols = [NativeScheduleControl.pause, .resume, .runNow, .edit].map(ScheduledSidebarLook.symbol)
-        try require(Set(symbols).count == 4 && !symbols.contains { $0.contains("checkmark") }, "Each menu item has its own icon: \(symbols)")
+        let symbols = [NativeScheduleControl.pause, .resume, .runNow, .edit].map(ScheduledSidebarLook.icon)
+        try require(Set(symbols).count == 4 && !symbols.contains(.tick), "Each menu item has its own icon: \(symbols)")
         let past = try schedule("Past", .once(Date(timeIntervalSince1970: 0)), enabled: false, last: Date(timeIntervalSince1970: 0))
         try require(NativeScheduleControls.controls(for: past, assistantPaused: false) == [.runNow, .edit],
                     "A one-time schedule whose date has passed offers no Resume that could only fail")
@@ -331,7 +331,7 @@ enum ScheduledListSelftest {
                                                              "Check weekly for new concerts that match my taste.",
                                                              "Send me local weekend ideas every Thursday."],
                     "Only the four general suggestions ship, in the reference's words and order")
-        try require(Set(ScheduledSuggestion.all.map(\.symbol)).count == 4, "Each suggestion has its own icon")
+        try require(Set(ScheduledSuggestion.all.map(\.icon)).count == 4, "Each suggestion has its own icon")
         let store = ChatStore()
         store.section = .scheduled
         try require(ScheduledMain.shown(store) == .empty, "With no schedules, Scheduled shows the empty state")
