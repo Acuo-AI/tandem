@@ -287,6 +287,8 @@ enum ArtifactProducerSelftest {
             nativeConfig: nil, nativeTransport: nil, repository: repository,
             attachmentStore: NativeAttachmentStore(directory: directory), artifactPersistenceEnabled: false)
         await relaunched.connect()
+        relaunched.suspendsTurnScheduling = true
+        relaunched.conversationTurnLoop?.cancel()
         relaunched.select(conversationID)
         relaunched.applyNativeTaskUpdates([braga])
         try check(relaunched.artifactRecords.contains { $0.kind == .document && $0.title == "Braga guide" },
