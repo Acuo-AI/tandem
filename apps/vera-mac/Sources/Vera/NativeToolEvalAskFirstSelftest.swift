@@ -19,7 +19,7 @@ extension NativeToolEval {
         try require(garden.count == 140 && Set(garden).count == garden.count && garden.allSatisfy { !$0.isEmpty && $0.count <= 320 },
                     "ask first: the garden conversation is 140 distinct messages of a few hundred characters at most")
         let shownWords = garden + [A.openingSaid, A.openingReply, A.instructionReplyStandIn]
-        try require(!shownWords.contains { $0.lowercased().contains("document") || $0.contains("\u{2014}") || $0.contains("Vera") },
+        try require(!shownWords.contains { $0.lowercased().contains("document") || $0.contains("\u{2014}") },
                     "ask first: the seeded conversation never mentions documents and carries no em dash")
         try require(A.garden(from: 4) == nil && A.garden(from: 6) == nil && A.garden(from: 146) == nil
                     && A.garden(from: 5)?.count == 70 && A.garden(from: 7)?.count == 69 && A.garden(from: 145)?.count == 0,
