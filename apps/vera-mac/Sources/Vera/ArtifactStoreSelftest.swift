@@ -280,6 +280,27 @@ enum ArtifactStoreSelftest {
         try check(pruningVersions.map(\.id) == [pruning.id, hand[0].id, behind.id, hand[1].id] && pruningVersions.map(\.ordinal) == [1, 2, 3, 4]
                   && (try repository.artifact(pruning.artifactID))?.title == "Pruning, mine",
                   "A revision written in the reply and saved late sits exactly one version back, however many versions the person made meanwhile: \(pruningVersions.map(\.sourceKey))")
+        var retried = ArtifactDraft(
+            kind: .document, title: "Pruning, revised again", conversationID: "conversation-p", originTitle: "Garden", messageID: nil,
+            sourceKey: "canvas:pruning:reply:plan", data: Data("# Pruning\n\nRoses, pears and plums.".utf8), mime: "text/markdown", fileExtension: "md")
+        retried.askedAt = inReply.askedAt
+        let again = try repository.recordArtifact(retried, revising: pruning.artifactID)
+        let retriedVersions = try repository.artifactVersions(pruning.artifactID)
+        try check(retriedVersions.map(\.id) == [pruning.id, hand[0].id, behind.id, again.id, hand[1].id]
+                  && (try repository.artifact(pruning.artifactID))?.title == "Pruning, mine",
+                  "The same revision written again with different text still sits under the person's newest version: \(retriedVersions.map(\.sourceKey))")
+        var blocks: [ArtifactVersion] = []
+        let request = Date()
+        for (index, text) in ["# Pruning\n\nFirst block.", "# Pruning\n\nSecond block."].enumerated() {
+            var block = ArtifactDraft(
+                kind: .document, title: "Pruning, block \(index + 1)", conversationID: "conversation-p", originTitle: "Garden", messageID: "reply-two-blocks",
+                sourceKey: "canvas:reply-two-blocks:\(index):plan", data: Data(text.utf8), mime: "text/markdown", fileExtension: "md")
+            block.askedAt = request
+            blocks.append(try repository.recordArtifact(block, revising: pruning.artifactID))
+        }
+        let blockVersions = try repository.artifactVersions(pruning.artifactID)
+        try check(blockVersions.suffix(3).map(\.id) == [hand[1].id, blocks[0].id, blocks[1].id],
+                  "Two documents written in one reply land in the order they were written, with the last one current: \(blockVersions.map(\.sourceKey))")
         var following = produced(ChatStore.taskArtifactSourceKey("following"), "# Watering\n\nEvery day.", order: finishedOrder, unfinished: false)
         following.askedAt = Date()
         let onTop = try repository.recordArtifact(following, revising: watering.artifactID)

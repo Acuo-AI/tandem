@@ -254,7 +254,8 @@ extension LocalChatRepository: ArtifactRepository {
                 return try Self.fetchArtifactVersion(db, sourceKey: draft.sourceKey) ?? updated
             }
             target = existing.artifactID
-            ordinal = last + 1
+            passed = try Self.crossed(db, artifactID: existing.artifactID, last: last, draft: draft)
+            ordinal = last + 1 - passed
         } else if let artifactID,
            let row = try Row.fetchOne(db, sql: "SELECT kind FROM artifacts WHERE id = ?", arguments: [artifactID]),
            (row["kind"] as String?) == draft.kind.rawValue {
@@ -262,12 +263,7 @@ extension LocalChatRepository: ArtifactRepository {
             let last = try Int.fetchOne(
                 db, sql: "SELECT MAX(ordinal) FROM artifact_versions WHERE artifact_id = ?",
                 arguments: [artifactID]) ?? 0
-            if let asked = draft.askedAt {
-                let base = try Int.fetchOne(
-                    db, sql: "SELECT COALESCE(MAX(ordinal), 0) FROM artifact_versions WHERE artifact_id = ? AND created_at <= ?",
-                    arguments: [artifactID, asked.timeIntervalSince1970]) ?? last
-                passed = last > base ? 1 : 0
-            }
+            passed = try Self.crossed(db, artifactID: artifactID, last: last, draft: draft)
             ordinal = last + 1 - passed
         }
         let detailsJSON = String(decoding: try nativeTaskEncoded(draft.details), as: UTF8.self)
@@ -328,6 +324,16 @@ extension LocalChatRepository: ArtifactRepository {
             try? FileManager.default.removeItem(at: fileURL)
             throw error
         }
+    }
+
+    static func crossed(_ db: Database, artifactID: String, last: Int, draft: ArtifactDraft) throws -> Int {
+        guard let asked = draft.askedAt,
+              let top = try Row.fetchOne(db, sql: "SELECT created_at, message_id FROM artifact_versions WHERE artifact_id = ? AND ordinal = ?",
+                                         arguments: [artifactID, last]) else { return 0 }
+        let made: Double = top["created_at"]
+        let from: String? = top["message_id"]
+        if let own = draft.messageID, own == from { return 0 }
+        return made > asked.timeIntervalSince1970 ? 1 : 0
     }
 
     static func revisionTarget(_ db: Database, messageID: String) throws -> String? {
