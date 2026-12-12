@@ -327,8 +327,13 @@ enum TasksStepsModel {
     }
 
     static func currentDetail(_ card: NativeTaskCardPresentation, state: TasksStep.State) -> CompanionLine? {
-        guard state != .waiting, state != .done, state != .upcoming, !card.milestone.isEmpty else { return nil }
+        guard state != .waiting, state != .done, state != .upcoming, addsToStatus(card) else { return nil }
         return card.milestoneLine
+    }
+
+    static func addsToStatus(_ card: NativeTaskCardPresentation) -> Bool {
+        !card.milestone.isEmpty && card.milestone != NativeTaskProjection.stoppedLine
+            && !NativeTaskCardView.repeatsStatus(card.milestone, status: card.statusTitle)
     }
 
     static func staged(_ titles: [String], current: Int, card: NativeTaskCardPresentation) -> [TasksStep] {
@@ -460,7 +465,7 @@ enum TasksStepsModel {
     static func detail(_ row: TasksRow) -> TasksDetail {
         let card = row.card
         let waits = waitsOn(card)
-        let summary: CompanionLine? = summaryText(row).map { CompanionLine.literal($0) } ?? (card.milestone.isEmpty ? nil : card.milestoneLine)
+        let summary: CompanionLine? = summaryText(row).map { CompanionLine.literal($0) } ?? (addsToStatus(card) ? card.milestoneLine : nil)
         let shownSummary = summary == waits ? nil : summary
         let plainSummary: String? = shownSummary.map { $0.plain(name: nil) }
         return TasksDetail(title: card.title, summary: shownSummary, state: card.statusTitle, icon: card.statusIcon,

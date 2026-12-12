@@ -181,6 +181,14 @@ enum TasksSelftest {
         try require(kept.folded == 0 && kept.shown.count == recorded.count + 1 && kept.steps.prefix(recorded.count).allSatisfy { $0.state == .done }
                     && kept.steps.last?.state == .stopped && kept.steps.last?.title == NativeTaskCardPresentation.workStopped,
                     "Stopped work keeps every step visible, its finished steps stay done and the stop is its own marker")
+        let stoppedDetail = TasksStepsModel.detail(stopped)
+        try require(stoppedDetail.summary == nil && stoppedDetail.steps.steps.last?.detail == nil,
+                    "Stopped work says it stopped once in the detail, with no line that only repeats it")
+        let runningWork = TasksList.row(try fixture.reference(conversationID: chat, title: "Running work", workerType: "companion", state: "running",
+                                                          checkpoint: ["steps": steps(recorded)]), order: 0)
+        let runningDetail = TasksStepsModel.detail(runningWork)
+        try require(runningDetail.summary == nil && runningDetail.steps.steps.last?.detail == nil,
+                    "Running work with no progress line of its own doesn't repeat that it's working")
 
         let failedWork = TasksList.row(try fixture.reference(conversationID: chat, title: "Failed work", workerType: "companion", state: "failed",
                                                              checkpoint: ["steps": steps(recorded)]), order: 0)
