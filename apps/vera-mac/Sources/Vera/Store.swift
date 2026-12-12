@@ -2267,7 +2267,7 @@ final class ChatStore: ObservableObject {
                 conversationTurns.append(turn)
                 conversationTurns.sort { $0.createdAt < $1.createdAt }
             }
-            if fromComposer { composerSend = ComposerSend(conversationID: id, count: composerSend.count + 1) }
+            if fromComposer { composerSend = ComposerSend(conversationID: id, count: composerSend.count + 1, messageID: user.id, at: Date()) }
             generating = true
             chatConfigurationError = nil
         } catch {
