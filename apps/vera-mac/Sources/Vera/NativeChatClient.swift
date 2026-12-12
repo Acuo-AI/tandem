@@ -79,6 +79,7 @@ struct NativeChatStreamSnapshot: Sendable, Equatable {
     let content: String
     let toolCalls: [NativeChatToolCall]
     let finishReason: String?
+    var usage: NativeChatUsage? = nil
 }
 
 protocol NativeChatTransport: Sendable {
@@ -91,11 +92,13 @@ protocol NativeChatTransport: Sendable {
         validateRequest: @escaping @Sendable () async throws -> Void
     ) -> AsyncThrowingStream<NativeChatStreamSnapshot, Error>
     func withThinkingOff() -> any NativeChatTransport
+    func askingUsage() -> any NativeChatTransport
     var contextClient: NativeChatClient? { get }
 }
 
 extension NativeChatTransport {
     func withThinkingOff() -> any NativeChatTransport { self }
+    func askingUsage() -> any NativeChatTransport { self }
     var contextClient: NativeChatClient? { nil }
 
     func stream(
@@ -126,6 +129,8 @@ struct NativeChatDeltaAccumulator: Sendable {
 
     private var content = ""
     private var builders: [Int: Builder] = [:]
+    private var keptFinishReason: String?
+    private var keptUsage: NativeChatUsage?
     private(set) var thinkingBytes = 0
     var secrets: [String] = []
 
@@ -137,9 +142,11 @@ struct NativeChatDeltaAccumulator: Sendable {
         if let error = object["error"] as? [String: Any] {
             throw NativeChatClient.ClientError.provider(error, secrets: secrets)
         }
-        guard let choice = (object["choices"] as? [[String: Any]])?.first else {
+        guard let choices = object["choices"] as? [[String: Any]] else {
             throw NativeChatClient.ClientError.malformedEvent
         }
+        if let usage = NativeChatUsage(object["usage"]) { keptUsage = usage }
+        guard let choice = choices.first else { return snapshot() }
         let delta = choice["delta"] as? [String: Any]
         if let fragment = delta?["content"] as? String { content += fragment }
         for key in ["reasoning_content", "reasoning"] {
@@ -159,15 +166,20 @@ struct NativeChatDeltaAccumulator: Sendable {
                 builders[index] = builder
             }
         }
-        let finishReason = choice["finish_reason"] as? String
+        if let reported = choice["finish_reason"] as? String, !reported.isEmpty { keptFinishReason = reported }
+        let current = snapshot()
+        if current.finishReason == "tool_calls", current.toolCalls.contains(where: { $0.id.isEmpty || $0.name.isEmpty }) {
+            throw NativeChatClient.ClientError.malformedEvent
+        }
+        return current
+    }
+
+    private func snapshot() -> NativeChatStreamSnapshot {
         let toolCalls = builders.keys.sorted().compactMap { index -> NativeChatToolCall? in
             guard let builder = builders[index] else { return nil }
             return NativeChatToolCall(id: builder.id, name: builder.name, arguments: builder.arguments)
         }
-        if finishReason == "tool_calls", toolCalls.contains(where: { $0.id.isEmpty || $0.name.isEmpty }) {
-            throw NativeChatClient.ClientError.malformedEvent
-        }
-        return NativeChatStreamSnapshot(content: content, toolCalls: toolCalls, finishReason: finishReason)
+        return NativeChatStreamSnapshot(content: content, toolCalls: toolCalls, finishReason: keptFinishReason, usage: keptUsage)
     }
 }
 
@@ -258,6 +270,7 @@ struct NativeChatClient: NativeChatTransport, Sendable {
     var session: URLSession = URLSession.shared
     var admission: NativeInferenceAdmission? = nil
     var thinkingOff = false
+    var asksUsage = false
     var limits: NativeChatTransportLimits = .configured
     var clock: NativeChatLimitClock = .continuous
 
@@ -268,6 +281,15 @@ struct NativeChatClient: NativeChatTransport, Sendable {
     }
 
     func withThinkingOff() -> any NativeChatTransport { withoutThinking() }
+
+    func withUsage() -> NativeChatClient {
+        var copy = self
+        copy.asksUsage = true
+        return copy
+    }
+
+    func askingUsage() -> any NativeChatTransport { withUsage() }
+    var usageAsked: Bool { asksUsage && config.streaming && !NativeChatUsageSupport.shared.refuses(config.baseURL) }
     var contextClient: NativeChatClient? { self }
 
     static func foreground(config: NativeChatConfig) -> NativeChatClient {
@@ -323,7 +345,7 @@ struct NativeChatClient: NativeChatTransport, Sendable {
     }
 
     func request(
-        messages: [NativeChatMessage], model: String, tools: [NativeToolSchema] = []
+        messages: [NativeChatMessage], model: String, tools: [NativeToolSchema] = [], askingUsage: Bool? = nil
     ) throws -> URLRequest {
         var payload: [String: Any] = [
             "model": model,
@@ -342,6 +364,9 @@ struct NativeChatClient: NativeChatTransport, Sendable {
             payload["chat_template_kwargs"] = kwargs
         } else if let kwargs = config.chatTemplateKwargsObject() {
             payload["chat_template_kwargs"] = kwargs
+        }
+        if askingUsage ?? usageAsked, config.streaming, payload["stream_options"] == nil {
+            payload["stream_options"] = ["include_usage": true]
         }
         if thinkingOff {
             if payload["reasoning_effort"] != nil { payload["reasoning_effort"] = "low" }
@@ -413,50 +438,15 @@ struct NativeChatClient: NativeChatTransport, Sendable {
                     try await admitted {
                         try await validateRequest()
                         try Task.checkCancellation()
-                        let request = try request(messages: messages, model: model, tools: tools)
-                        try await watched(request) { watch in
-                            let (bytes, response) = try await session.bytes(for: request, delegate: watch)
-                            watch.connected()
-                            let status = try statusCode(response)
-                            guard (200..<300).contains(status) else {
-                                var body = Data()
-                                for try await byte in bytes { body.append(byte) }
-                                throw ClientError.http(status, Self.errorDetail(body, secrets: redactionSecrets))
-                            }
-                            var decoder = ChatSSEDecoder()
-                            var chunk = Data()
-                            var accumulator = NativeChatDeltaAccumulator()
-                            accumulator.secrets = redactionSecrets
-                            var lastSnapshot = NativeChatStreamSnapshot(content: "", toolCalls: [], finishReason: nil)
-                            var completed = false
-                            for try await byte in bytes {
-                                try Task.checkCancellation()
-                                chunk.append(byte)
-                                if chunk.count >= 1024 || byte == 10 {
-                                    watch.line()
-                                    for payload in try decoder.feed(chunk) {
-                                        chunk.removeAll(keepingCapacity: true)
-                                        if payload == "[DONE]" { completed = true; break }
-                                        lastSnapshot = try accumulator.consume(payload)
-                                        try Self.checkHeld(lastSnapshot, thinking: accumulator.thinkingBytes)
-                                        continuation.yield(lastSnapshot)
-                                    }
-                                    chunk.removeAll(keepingCapacity: true)
-                                }
-                                if completed { break }
-                            }
-                            if !chunk.isEmpty {
-                                for payload in try decoder.feed(chunk, finishing: true) {
-                                    if payload == "[DONE]" { completed = true; break }
-                                    lastSnapshot = try accumulator.consume(payload)
-                                    try Self.checkHeld(lastSnapshot, thinking: accumulator.thinkingBytes)
-                                    continuation.yield(lastSnapshot)
-                                }
-                            }
-                            guard completed else { throw ClientError.interrupted }
-                            if !lastSnapshot.toolCalls.isEmpty, lastSnapshot.finishReason != "tool_calls" {
-                                throw ClientError.malformedEvent
-                            }
+                        let asked = usageAsked
+                        let first = try request(messages: messages, model: model, tools: tools, askingUsage: asked)
+                        do {
+                            try await streamed(first, asked: asked, into: continuation)
+                        } catch is NativeChatUsageRefused {
+                            NativeChatUsageSupport.shared.refuse(config.baseURL)
+                            try Task.checkCancellation()
+                            let plain = try request(messages: messages, model: model, tools: tools, askingUsage: false)
+                            try await streamed(plain, asked: false, into: continuation)
                         }
                     }
                     continuation.finish()
@@ -467,6 +457,56 @@ struct NativeChatClient: NativeChatTransport, Sendable {
                 }
             }
             continuation.onTermination = { _ in task.cancel() }
+        }
+    }
+
+    private func streamed(
+        _ request: URLRequest, asked: Bool, into continuation: AsyncThrowingStream<NativeChatStreamSnapshot, Error>.Continuation
+    ) async throws {
+        try await watched(request) { watch in
+            let (bytes, response) = try await session.bytes(for: request, delegate: watch)
+            watch.connected()
+            let status = try statusCode(response)
+            guard (200..<300).contains(status) else {
+                var body = Data()
+                for try await byte in bytes { body.append(byte) }
+                if asked, status == 400, NativeChatUsageSupport.refusal(body) { throw NativeChatUsageRefused() }
+                throw ClientError.http(status, Self.errorDetail(body, secrets: redactionSecrets))
+            }
+            var decoder = ChatSSEDecoder()
+            var chunk = Data()
+            var accumulator = NativeChatDeltaAccumulator()
+            accumulator.secrets = redactionSecrets
+            var lastSnapshot = NativeChatStreamSnapshot(content: "", toolCalls: [], finishReason: nil)
+            var completed = false
+            for try await byte in bytes {
+                try Task.checkCancellation()
+                chunk.append(byte)
+                if chunk.count >= 1024 || byte == 10 {
+                    watch.line()
+                    for payload in try decoder.feed(chunk) {
+                        chunk.removeAll(keepingCapacity: true)
+                        if payload == "[DONE]" { completed = true; break }
+                        lastSnapshot = try accumulator.consume(payload)
+                        try Self.checkHeld(lastSnapshot, thinking: accumulator.thinkingBytes)
+                        continuation.yield(lastSnapshot)
+                    }
+                    chunk.removeAll(keepingCapacity: true)
+                }
+                if completed { break }
+            }
+            if !chunk.isEmpty {
+                for payload in try decoder.feed(chunk, finishing: true) {
+                    if payload == "[DONE]" { completed = true; break }
+                    lastSnapshot = try accumulator.consume(payload)
+                    try Self.checkHeld(lastSnapshot, thinking: accumulator.thinkingBytes)
+                    continuation.yield(lastSnapshot)
+                }
+            }
+            guard completed else { throw ClientError.interrupted }
+            if !lastSnapshot.toolCalls.isEmpty, lastSnapshot.finishReason != "tool_calls" {
+                throw ClientError.malformedEvent
+            }
         }
     }
 
@@ -500,7 +540,7 @@ struct NativeChatClient: NativeChatTransport, Sendable {
            finishReason != "tool_calls" || calls.contains(where: { $0.id.isEmpty || $0.name.isEmpty }) {
             throw ClientError.invalidResponse
         }
-        return NativeChatStreamSnapshot(content: content, toolCalls: calls, finishReason: finishReason)
+        return NativeChatStreamSnapshot(content: content, toolCalls: calls, finishReason: finishReason, usage: NativeChatUsage(object["usage"]))
     }
 
     static func content(from payload: String) throws -> String? {
