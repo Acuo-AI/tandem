@@ -684,7 +684,7 @@ extension CitationResolver {
     }
 
     static let defaultOwnShareDivisor = 2
-    static let ownShareDivisorSetting = "VERA_SOURCES_OWN_SHARE_DIVISOR"
+    static let ownShareDivisorSetting = "TANDEM_SOURCES_OWN_SHARE_DIVISOR"
     static let ownShareDivisor = NativeChatBudget.configured(ownShareDivisorSetting, defaultOwnShareDivisor, ProcessInfo.processInfo.environment)
 
     static func mentions(_ url: String, in text: String) -> Bool {
