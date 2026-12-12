@@ -39,6 +39,7 @@ struct ShotView: View {
     var transcript: [Message]? = nil
     var width: CGFloat = 1180
     var documentEdits: DocumentEdits? = nil
+    var shotNow = Date()
 
     enum ShotChrome: Equatable { case window }
 
@@ -75,6 +76,7 @@ struct ShotView: View {
                     } else {
                         ScheduledMain()
                     }
+                case .tasks: TasksMain(now: shotNow)
                 case .artifacts:
                     ArtifactsView(initialSelection: artifactSelection, initialFilter: artifactFilter,
                                   initialSearch: artifactSearch, initialExportNotice: artifactNotice)
@@ -117,7 +119,7 @@ struct ShotView: View {
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity).background(Theme.bg)
-            .modifier(WindowStripPane(conversation: section == .vera || section == .chat || section == .scheduled))
+            .modifier(WindowStripPane(conversation: section == .vera || section == .chat || section == .scheduled || section == .tasks))
             .environment(\.conversationSidebar, ConversationSidebarControl(collapsed: collapsedSidebar, fullScreen: fullScreenShot) {})
         }
         .modifier(WindowStripChrome(sidebarWide: !collapsedSidebar, collapsed: collapsedSidebar, fullScreen: fullScreenShot, standIns: true,
