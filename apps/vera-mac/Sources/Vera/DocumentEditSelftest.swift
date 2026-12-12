@@ -94,6 +94,10 @@ enum DocumentEditSelftest {
         let kept = try saved(try repository.saveDocumentEdit(artifactID: plain.artifactID, text: "# Fern notes\n\nBright, indirect light.\n",
                                                              from: plain.id, force: false), "an edit without markers saves")
         try check(kept.details.sources == sources, "a document that cited none of its sources keeps all of them: \(kept.details.sources.map(\.n))")
+        let partly = try repository.recordArtifact(draft("# Ivy notes\n\nBright light [1].\n", key: "test:houseplants:partly"), revising: nil)
+        let worded = try saved(try repository.saveDocumentEdit(artifactID: partly.artifactID, text: "# Ivy notes\n\nBright, indirect light [1].\n",
+                                                               from: partly.id, force: false), "an edit of a partly cited document saves")
+        try check(worded.details.sources == sources, "a source that never had a marker stays when a word changes: \(worded.details.sources.map(\.n))")
 
         let picture = try repository.recordArtifact(ArtifactDraft(
             kind: .canvas, title: "Sketch", conversationID: nil, originTitle: nil, messageID: nil, sourceKey: "test:houseplants:canvas",
@@ -275,6 +279,62 @@ enum DocumentEditSelftest {
                     ?? (MenuAccessSelftest.send(button, "accessibilityHint") as? String) ?? "")
     }
 
+    static func press(_ label: String, _ pane: WorkDocumentPane, store: ChatStore, config: ConfigStore) -> Bool {
+        let root = pane.environmentObject(store).environmentObject(config).frame(width: 640, height: 240)
+        let hosting = NSHostingView(rootView: root)
+        hosting.frame = NSRect(x: 0, y: 0, width: 640, height: 240)
+        let window = NSWindow(contentRect: NSRect(x: -20000, y: -20000, width: 640, height: 240), styleMask: [.titled], backing: .buffered, defer: false)
+        window.contentView = hosting
+        window.orderFrontRegardless()
+        hosting.layoutSubtreeIfNeeded()
+        window.displayIfNeeded()
+        MenuAccessSelftest.settle()
+        hosting.layoutSubtreeIfNeeded()
+        defer {
+            window.orderOut(nil)
+            window.contentView = nil
+        }
+        guard let button = DocumentDownloadSelftest.buttonElements(window).first(where: {
+            (MenuAccessSelftest.send($0, "accessibilityLabel") as? String) == label
+        }) else { return false }
+        _ = button.perform(NSSelectorFromString("accessibilityPerformPress"))
+        MenuAccessSelftest.settle()
+        return true
+    }
+
+    static func pressed(document: WorkDocument, store: ChatStore, config: ConfigStore) throws {
+        let edits = DocumentEdits()
+        var saves: [(text: String, from: String, force: Bool)] = []
+        var outcome = DocumentEditOutcome.changed
+        let editing = DocumentEditing(access: .ready(artifactID: "a", versionID: "v"), artifactID: "a", save: { text, from, force in
+            saves.append((text, from, force))
+            return outcome
+        })
+        func pane() -> WorkDocumentPane { WorkDocumentPane(document: document, onClose: {}, editing: editing, edits: edits) }
+        try check(press(DocumentEditCopy.edit, pane(), store: store, config: config) && edits.held["a"]?.text == document.text
+                  && edits.held["a"]?.from == "v", "pressing Edit opens the editor on the document's text")
+        try check(press(DocumentEditCopy.cancel, pane(), store: store, config: config) && edits.held.isEmpty && saves.isEmpty,
+                  "pressing Cancel leaves the editor and saves nothing")
+        _ = press(DocumentEditCopy.edit, pane(), store: store, config: config)
+        edits.update(artifactID: "a", text: "Typed")
+        try check(press(DocumentEditCopy.save, pane(), store: store, config: config) && saves.count == 1 && saves[0].text == "Typed"
+                  && saves[0].from == "v" && !saves[0].force && edits.held["a"]?.changed == true && edits.held["a"]?.text == "Typed",
+                  "pressing Save on a document that changed keeps the text and asks: \(saves.count)")
+        outcome = .failed
+        try check(press(DocumentEditCopy.saveMine, pane(), store: store, config: config) && saves.count == 2 && saves[1].force
+                  && edits.held["a"]?.failed == true && edits.held["a"]?.text == "Typed", "a save that fails keeps the text and says so")
+        outcome = .saved(ArtifactVersion(id: "n", artifactID: "a", ordinal: 2, sourceKey: "edit:n", fileName: "n.md", mime: "text/markdown",
+                                         byteSize: 5, contentHash: "h", messageID: nil, details: ArtifactDetails(edited: true), createdAt: Date()))
+        try check(press(DocumentEditCopy.saveMine, pane(), store: store, config: config) && saves.count == 3 && edits.held.isEmpty,
+                  "saving mine as newest leaves the editor")
+        _ = press(DocumentEditCopy.edit, pane(), store: store, config: config)
+        edits.update(artifactID: "a", text: "  ")
+        _ = press(DocumentEditCopy.save, pane(), store: store, config: config)
+        try check(saves.count == 3 && edits.held["a"] != nil, "a blank editor saves nothing and keeps the editor open")
+        try check(press(DocumentEditCopy.discardMine, { edits.markChanged(artifactID: "a"); return pane() }(), store: store, config: config)
+                  && edits.held.isEmpty, "Discard mine leaves the editor")
+    }
+
     static func endedPanes(store: ChatStore, config: ConfigStore) throws {
         let shown = ChatStore()
         shown.conversations.insert(Conversation(id: "ended", title: "Plants", messages: [], updatedAt: Date()), at: 0)
@@ -336,7 +396,11 @@ enum DocumentEditSelftest {
         try endedPanes(store: store, config: config)
         let empty = WorkDocument(id: "e", title: title, text: "", sources: [], finished: true, status: "")
         let none = labels(WorkDocumentPane(document: empty, onClose: {}, editing: ready, edits: edits))
-        try check(!none.contains(DocumentEditCopy.edit), "a document with no text has no Edit: \(none)")
+        try check(none.contains(DocumentEditCopy.edit) && !none.contains(WorkDocumentPane.downloadTitle),
+                  "a document with no text yet still shows Edit, without Download: \(none)")
+        let blankWaiting = labels(WorkDocumentPane(document: empty, onClose: {}, editing: waiting, edits: edits))
+        try check(blankWaiting.contains(DocumentEditCopy.edit), "Edit shows before the first section is written: \(blankWaiting)")
+        try pressed(document: document, store: store, config: config)
 
         edits.begin(artifactID: "a", text: original, from: "v")
         let typing = labels(WorkDocumentPane(document: document, onClose: {}, editing: ready, edits: edits))

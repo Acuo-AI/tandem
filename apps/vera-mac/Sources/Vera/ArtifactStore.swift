@@ -361,9 +361,9 @@ extension LocalChatRepository: ArtifactRepository {
 
     static func keptSources(_ sources: [PulseSource], text: String, was: String?) -> [PulseSource] {
         let known = Set(sources.map(\.n))
-        guard let was, !CitationResolver.scan(was, known: known).refs.isEmpty else { return sources }
-        let cited = Set(CitationResolver.scan(text, known: known).refs)
-        return sources.filter { cited.contains($0.n) }.sorted { $0.n < $1.n }
+        guard let was else { return sources }
+        let removed = Set(CitationResolver.scan(was, known: known).refs).subtracting(CitationResolver.scan(text, known: known).refs)
+        return sources.filter { !removed.contains($0.n) }
     }
 
     static func crossed(_ db: Database, artifactID: String, last: Int, draft: ArtifactDraft) throws -> Int {

@@ -217,7 +217,7 @@ struct WorkDocumentPane: View {
             Rectangle().fill(Theme.hairline).frame(height: 1)
             DocumentDownloadStrip(notices: activeNotices, renderSafe: renderSafe, chooseAnother: { chooseAnother() })
             if let id = editID, let held {
-                DocumentEditStrip(held: held, saveMine: { save(force: true) }, discardMine: { edits.discard(artifactID: id) })
+                DocumentEditStrip(held: held, blank: blank, saveMine: { save(force: true) }, discardMine: { edits.discard(artifactID: id) })
                 DocumentEditor(title: document.title, text: heldText(id), fills: fills, renderSafe: renderSafe)
             } else {
                 rendered
@@ -343,9 +343,9 @@ struct WorkDocumentPane: View {
             Spacer()
             if held != nil {
                 editControls
-            } else if !document.text.isEmpty {
+            } else {
                 if let editing { editButton(editing.access) }
-                downloadMenu
+                if !document.text.isEmpty { downloadMenu }
             }
             if !fills {
                 Button(action: onClose) { InterfaceIconView(icon: .close, size: InterfaceIconSize.regular) }

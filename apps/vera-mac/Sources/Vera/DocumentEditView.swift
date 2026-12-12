@@ -36,6 +36,7 @@ struct DocumentEditor: View {
 
 struct DocumentEditStrip: View {
     let held: DocumentEdits.Held
+    var blank = false
     let saveMine: () -> Void
     let discardMine: () -> Void
 
@@ -52,7 +53,7 @@ struct DocumentEditStrip: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                     if held.changed {
                         HStack(spacing: 14) {
-                            control(DocumentEditCopy.saveMine, action: saveMine)
+                            control(DocumentEditCopy.saveMine, action: saveMine).disabled(blank)
                             control(DocumentEditCopy.discardMine, action: discardMine)
                         }
                         .fixedSize()
