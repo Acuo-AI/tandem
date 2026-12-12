@@ -7,6 +7,7 @@ struct NativeTaskLocalStatus: Error, Sendable {
 }
 
 final class NativeTaskEngineLock: @unchecked Sendable {
+    static let suffix = ".engine.lock"
     private static let registry = NSLock()
     nonisolated(unsafe) private static var owners: Set<String> = []
     private let lock = NSLock()
@@ -18,7 +19,7 @@ final class NativeTaskEngineLock: @unchecked Sendable {
     init(database: DatabaseQueue) {
         let databasePath = database.path
         let inMemory = databasePath.isEmpty || databasePath == ":memory:" || databasePath.hasPrefix("file::memory:")
-        path = inMemory ? nil : databasePath + ".engine.lock"
+        path = inMemory ? nil : databasePath + Self.suffix
         key = inMemory ? "memory:\(ObjectIdentifier(database).hashValue)" : "file:" + databasePath
     }
 

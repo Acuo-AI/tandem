@@ -19,10 +19,10 @@ final class PiExperimentRoot: @unchecked Sendable {
         var original = stat()
         if lstat(url.path, &original) == 0 { try piCheck((original.st_mode & S_IFMT) == S_IFDIR, .storage) }
         let path = try piCanonical(url)
-        let home = try piCanonical(FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".vera"))
+        let standards = try AppLocations.standardConfigFolders(home: FileManager.default.homeDirectoryForCurrentUser).map(piCanonical)
         var resolvedAssistant: URL?
         if AppLocations.settingInEffect { resolvedAssistant = try piCanonical(AppLocations.current.assistant) }
-        try piCheck(Self.allowsLocation(path, standardConfig: home, resolvedAssistant: resolvedAssistant), .storage)
+        try piCheck(standards.allSatisfy { Self.allowsLocation(path, standardConfig: $0, resolvedAssistant: resolvedAssistant) }, .storage)
         try FileManager.default.createDirectory(at: path, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         var info = stat()
         try piCheck(lstat(path.path, &info) == 0 && (info.st_mode & S_IFMT) == S_IFDIR && info.st_uid == getuid() && info.st_mode & 0o077 == 0, .storage)

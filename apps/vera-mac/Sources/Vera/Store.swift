@@ -457,7 +457,7 @@ final class ChatStore: ObservableObject {
         self.repository = repository
         self.repositoryInitializationError = repositoryError
         self.attachmentStore = attachmentStore
-        chatConfigurationError = repositoryError
+        chatConfigurationError = repositoryError ?? DataFolderMove.notice
         selectedID = conversations.first?.id
         prepareRuleRecords()
         loadChatCheckpoints()
@@ -636,7 +636,7 @@ final class ChatStore: ObservableObject {
         if let repository {
             do {
                 conversations = try repository.listConversations()
-                chatConfigurationError = nil
+                chatConfigurationError = DataFolderMove.notice
                 loadChatCheckpoints()
             } catch {
                 conversations = []
@@ -2267,7 +2267,7 @@ final class ChatStore: ObservableObject {
                 conversationTurns.append(turn)
                 conversationTurns.sort { $0.createdAt < $1.createdAt }
             }
-            if fromComposer { composerSend = ComposerSend(conversationID: id, count: composerSend.count + 1) }
+            if fromComposer { composerSend = ComposerSend(conversationID: id, count: composerSend.count + 1, messageID: user.id, at: Date()) }
             generating = true
             chatConfigurationError = nil
         } catch {
@@ -2469,6 +2469,7 @@ final class ChatStore: ObservableObject {
                             let outcome = resolver.decideUnderSpokenAsk(query, honoringLimitedUse: false)
                             return (outcome, resolver.why(query, decision: outcome.decision, resolution: outcome.resolution, honoringLimitedUse: false))
                         },
+                        said: typed.current,
                         didSave: { [weak self] reference in
                             await self?.reloadNativeTaskReferences()
                             await self?.linkDocumentHold(reference)

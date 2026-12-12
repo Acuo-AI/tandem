@@ -621,6 +621,7 @@ enum SelfTest {
         do { try SettingsIconsSelftest.run() } catch { print("SELFTEST ERROR: settings icons \(error)"); exit(1) }
         do { try CompanionUnreadCopySelftest.run() } catch { print("SELFTEST ERROR: quick ask new replies \(error)"); exit(1) }
         do { try ImageRevealSelftest.run() } catch { print("SELFTEST ERROR: image reveal \(error)"); exit(1) }
+        do { try await SendArrivalSelftest.run() } catch { print("SELFTEST ERROR: send arrival \(error)"); exit(1) }
         do { try GreetingLogoSelftest.run() } catch { print("SELFTEST ERROR: greeting logo \(error)"); exit(1) }
         do { try SourcesShownOnceSelftest.run() } catch { print("SELFTEST ERROR: sources shown once \(error)"); exit(1) }
         do { try ReplyWorkSelftest.run() } catch { print("SELFTEST ERROR: reply work line \(error)"); exit(1) }
@@ -739,6 +740,7 @@ enum SelfTest {
         runNativeMedia()
         do { try AppLocationsSelftest.run() } catch { print("SELFTEST ERROR: data locations \(error)"); exit(1) }
         do { try await OwnSettingsSelftest.run() } catch { print("SELFTEST ERROR: own settings \(error)"); exit(1) }
+        do { try DataFolderMoveSelftest.run() } catch { print("SELFTEST ERROR: data folder move \(error)"); exit(1) }
         do { try MemorySettingsCopySelftest.run() } catch { print("SELFTEST ERROR: memory settings copy \(error)"); exit(1) }
         do { try await MemoryScreenCopySelftest.run() } catch { print("SELFTEST ERROR: memory screen copy \(error)"); exit(1) }
         do { try SettingsPlainWordsSelftest.run() } catch { print("SELFTEST ERROR: settings plain words \(error)"); exit(1) }

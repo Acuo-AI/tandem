@@ -483,6 +483,7 @@ struct ChatPane: View {
                                    store.answerRuleOffer(answer, messageID: msg.id, blockID: blockID, config: config, confirmed: confirmed)
                                },
                                companionThread: store.isVeraThread(convo.id))
+                        .sendArrival(msg.id, send: store.composerSend)
                         .modifier(TranscriptHighlight(active: highlightedMessageID == msg.id && highlightVisible))
                         .id(msg.id)
                     if msg.role == .user, let marker = store.preferenceMarker(for: msg, in: convo.id) {
@@ -1951,6 +1952,7 @@ struct ComposerField: View {
         .background(RoundedRectangle(cornerRadius: ConversationMetrics.composerRadius, style: .continuous).fill(Theme.cardFill))
         .overlay(RoundedRectangle(cornerRadius: ConversationMetrics.composerRadius, style: .continuous)
             .stroke(dropTargeted ? Theme.accent : Theme.cardStroke, lineWidth: dropTargeted ? 2 : 1))
+        .composerSettle(store.composerSend)
         .onAppear {
             focused = true
             installPasteMonitor()

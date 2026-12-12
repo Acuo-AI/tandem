@@ -693,6 +693,7 @@ enum NativeToolEvalCompanion {
             observation.workSettled = outcome.settled
             if !outcome.stopped { observation.judgedTo = NativeToolEvalJudge.delivery }
             NativeToolEvalRunner.documents(&observation, repository: repository, conversationID: threadID)
+            NativeToolEvalDocumentPages.record(repository, conversationID: threadID, caseID: evalCase.id, run: runIndex)
         }
         store.suspendsTurnScheduling = true
         store.conversationTurnLoop?.cancel()

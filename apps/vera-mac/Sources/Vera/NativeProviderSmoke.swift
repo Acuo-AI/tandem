@@ -225,7 +225,7 @@ enum NativeProviderSmoke {
             defer { session.invalidateAndCancel() }
             let root = URL(string: profile.baseURL)!
             if arguments.contains("--access-status") {
-                guard let key = try KeychainNativeCredentialStore(allowsInteraction: false).readForStartup(for: profile.id), !key.isEmpty else {
+                guard let key = try AppLocations.credentialStore(allowsInteraction: false).readForStartup(for: profile.id), !key.isEmpty else {
                     throw Failure(reason: "Saved credential unavailable without a Keychain prompt")
                 }
                 var request = URLRequest(url: root.appendingPathComponent("key"))
@@ -241,7 +241,7 @@ enum NativeProviderSmoke {
             emit(["mode": "preflight", "model": id, "forecast_usd": selected.forecast, "max_requests": 3])
             guard arguments.contains("--live") else { exit(0) }
             let budget = try approvedBudget(value("--approved-budget-usd"), forecast: selected.forecast)
-            guard let key = try KeychainNativeCredentialStore(allowsInteraction: false).readForStartup(for: profile.id), !key.isEmpty else {
+            guard let key = try AppLocations.credentialStore(allowsInteraction: false).readForStartup(for: profile.id), !key.isEmpty else {
                 throw Failure(reason: "Saved credential unavailable without a Keychain prompt; no alternate key tried")
             }
             let client = NativeChatClient(config: NativeChatConfig(
