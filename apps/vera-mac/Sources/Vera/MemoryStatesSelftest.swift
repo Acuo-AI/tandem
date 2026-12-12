@@ -261,6 +261,7 @@ enum MemoryStatesFixture {
         manualStore.requestMemoryChange("Remember that I drink tea in the morning")
         try await NativeSessionFixture.eventually("A manual request hits the server error") { manualStore.memoryServiceState == .unreachable(0) }
         manual.suggest = .answering
+        manual.offers = true
         manualStore.requestMemoryChange("Remember that I drink tea in the morning")
         try await NativeSessionFixture.eventually("A manual request that works returns to Ready") { manualStore.memoryServiceState == .ready }
 
