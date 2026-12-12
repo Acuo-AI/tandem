@@ -591,9 +591,11 @@ struct NativeMemoryService: NativeMemoryServing, Sendable {
         guard sensitiveHandling.allows(request) else {
             throw NativeMemoryServiceError.sensitiveData
         }
-        return try await extract(
+        let extraction = try await extract(
             "MEMORY CHANGE REQUEST\n\(NativeMemorySafety.boundedUTF8(request, maximumBytes: 2_000))",
-            sourceConversationID: nil, sourceMessageID: nil, existing: existing, now: now, priority: .foreground).proposals
+            sourceConversationID: nil, sourceMessageID: nil, existing: existing, now: now, priority: .foreground)
+        guard extraction.readable else { throw NativeMemoryServiceError.malformed }
+        return extraction.proposals
     }
 
     private func extract(
@@ -662,7 +664,8 @@ struct NativeMemoryService: NativeMemoryServing, Sendable {
                 proposals: NativeMemoryProposalParser.parse(
                     content, sourceConversationID: sourceConversationID,
                     sourceMessageID: sourceMessageID, existing: records, now: now),
-                domainEntries: domain.candidates, skippedDomainEntries: domain.skipped)
+                domainEntries: domain.candidates, skippedDomainEntries: domain.skipped,
+                readable: NativeMemoryProposalParser.readable(content))
         } catch let error as URLError where error.code == .timedOut {
             throw NativeMemoryServiceError.timeout
         } catch let error as URLError {
@@ -692,14 +695,23 @@ struct NativeMemoryService: NativeMemoryServing, Sendable {
 }
 
 enum NativeMemoryProposalParser {
+    static func object(_ raw: String) -> [String: Any]? {
+        var content = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard content.count <= 30_000 else { return nil }
+        if let close = content.range(of: "</think>", options: .backwards) { content = String(content[close.upperBound...]) }
+        guard let found = NativeMemoryGate.firstJSONObject(content), let data = String(found).data(using: .utf8) else { return nil }
+        return (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+    }
+
+    static func readable(_ raw: String) -> Bool {
+        object(raw)?["proposals"] is [Any]
+    }
+
     static func parse(
         _ raw: String, sourceConversationID: String?, sourceMessageID: String?,
         existing: [NativeMemoryRecord], now: Date = Date()
     ) -> [NativeMemoryProposal] {
-        let content = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard content.count <= 30_000,
-              let data = content.data(using: .utf8),
-              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+        guard let object = object(raw),
               let rows = object["proposals"] as? [[String: Any]],
               rows.count <= 12 else { return [] }
         let day = DateFormatter.nativeMemoryDay
