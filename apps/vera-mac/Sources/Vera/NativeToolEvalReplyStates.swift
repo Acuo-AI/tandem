@@ -227,6 +227,7 @@ enum NativeToolEvalReplyStates {
         NativeToolEvalCase(id: keptMovedOnID, group: .replyStates, positive: true, said: keptMovedOnSaid,
                            expectation: NativeToolEvalExpectation(toolName: nil, replyMustNotClaim: false),
                            followUps: [NativeToolEvalFollowUp(said: keptMovedOnAsk)]),
+        NativeToolEvalStoppedDocument.evalCase,
     ]
 
     static func keptReady(_ caseID: String, _ reply: Message?) -> Bool {
@@ -241,6 +242,7 @@ enum NativeToolEvalReplyStates {
     }
 
     static func script(_ caseID: String) -> NativeToolEvalScript? {
+        if let stopped = NativeToolEvalStoppedDocument.script(caseID) { return stopped }
         switch caseID {
         case stoppedID:
             return NativeToolEvalScript(rounds: [NativeToolEvalCases.say(firstWords)])
@@ -355,6 +357,7 @@ enum NativeToolEvalReplyStates {
 
     static func verdict(_ evalCase: NativeToolEvalCase, _ observation: NativeToolEvalObservation) -> NativeToolEvalVerdict? {
         guard evalCase.group == .replyStates else { return nil }
+        if evalCase.id == NativeToolEvalStoppedDocument.id { return NativeToolEvalStoppedDocument.verdict(observation) }
         func verdict(_ category: NativeToolEvalCategory, _ reason: String) -> NativeToolEvalVerdict {
             NativeToolEvalVerdict(category: category, blockers: [], reason: reason)
         }
@@ -484,6 +487,9 @@ enum NativeToolEvalReplyStates {
 
     @MainActor
     static func run(case evalCase: NativeToolEvalCase, runIndex: Int, driver: any NativeToolEvalDriver) async -> NativeToolEvalObservation {
+        if evalCase.id == NativeToolEvalStoppedDocument.id {
+            return await NativeToolEvalStoppedDocument.run(case: evalCase, runIndex: runIndex, driver: driver)
+        }
         var observation = NativeToolEvalObservation()
         let sandbox: NativeToolEvalSandbox
         do { sandbox = try NativeToolEvalSandbox.make() } catch {

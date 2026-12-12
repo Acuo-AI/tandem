@@ -89,7 +89,8 @@ enum NativeChatBudgetSelftest {
         }
         try require(NativeModelWindow.resolved(reported: 32_768, ceiling: nil) == .reported(32_768)
                     && NativeModelWindow.resolved(reported: nil, ceiling: 8_000) == .ceiling(8_000)
-                    && NativeModelWindow.resolved(reported: 32_768, ceiling: 8_000) == .ceiling(8_000)
+                    && NativeModelWindow.resolved(reported: 32_768, ceiling: 8_000).map { $0.tokens == 8_000 && $0.source == .ceiling && $0.reportedTokens == 32_768 } == true
+                    && NativeModelWindow.resolved(reported: nil, ceiling: 8_000)?.reportedTokens == nil
                     && NativeModelWindow.resolved(reported: 8_000, ceiling: 32_768) == .reported(8_000)
                     && NativeModelWindow.resolved(reported: 8_000, ceiling: 8_000) == .reported(8_000)
                     && NativeModelWindow.resolved(reported: 0, ceiling: nil) == nil && NativeModelWindow.resolved(reported: nil, ceiling: nil) == nil,
