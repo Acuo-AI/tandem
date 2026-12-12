@@ -84,8 +84,8 @@ enum NativeDocumentQuestionsSelftest {
             if messages.first?.content == NativeRequestAuthorizer.waitingPrompt { return Talk.say(verdict.value) }
             if let claim = Rule.claimed(messages) { return claim }
             if Talk.answered(messages) { return Talk.say(Rule.onIt) }
-            if user == Rule.asked { return Talk.hand([Rule.document()]) }
-            if user == full { return Talk.hand([Talk.call(NativeTaskTools.toolName, fullArguments)]) }
+            if user.hasPrefix(Rule.asked) { return Talk.hand([Rule.document()]) }
+            if user.hasPrefix(full) { return Talk.hand([Talk.call(NativeTaskTools.toolName, fullArguments)]) }
             return Talk.say(replied)
         }
     }
@@ -131,7 +131,7 @@ enum NativeDocumentQuestionsSelftest {
     }
 
     static func systems(_ harness: Harness, said: String) -> [String] {
-        harness.transport.records.filter { $0.user == said && $0.messages.first?.content != NativeRequestAuthorizer.waitingPrompt }
+        harness.transport.records.filter { $0.user.hasPrefix(said) && $0.messages.first?.content != NativeRequestAuthorizer.waitingPrompt }
             .compactMap { record in record.messages.first { $0.role == "system" }?.content }
     }
 
@@ -145,12 +145,29 @@ enum NativeDocumentQuestionsSelftest {
         NativeResearchTaskRequest.documentTitle(fullTitle, objective: fullObjective)
     }
 
+    static func cardUp(_ harness: Harness, _ text: String, in id: String, line: Int = #line) async throws -> (UUID, NativeToolConfirmationRequest) {
+        let accepted: Bool = harness.store.sendText(text, conversationID: id, fromComposer: true)
+        try NativeTaskFixture.require(accepted, "The message is accepted: \(text)")
+        for _ in 0..<1500 where harness.store.turnConfirmations.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+        guard let (reply, request) = harness.store.turnConfirmations.first else {
+            let saved = (try? harness.repository.messages(conversationID: id)) ?? []
+            let last = saved.last.map { message in
+                "state \(message.state) text \(message.text.prefix(200)) failure \(message.failure ?? "none") activities "
+                    + message.toolActivities.map { "\($0.name) \($0.state) \($0.result?.prefix(300) ?? "none")" }.joined(separator: " | ")
+            } ?? "no message"
+            let turns = harness.store.conversationTurns.filter { $0.conversationID == id }.map { "\($0.state)" }.joined(separator: ",")
+            let users = harness.transport.records.suffix(4).map { "\($0.user.prefix(80)) / \($0.messages.first?.content.prefix(60) ?? "")" }.joined(separator: " || ")
+            throw fail("The card comes up (line \(line)): \(last); turns \(turns); calls \(users); error \(harness.store.chatConfigurationError ?? "none")")
+        }
+        return (reply, request)
+    }
+
     static func liveCard(_ require: Require) async throws {
         let harness = try harness()
         defer { harness.store.conversationTurnLoop?.cancel() }
         let rule = try Rule.plant(harness)
         let store = holds(harness)
-        let (allowReply, allowRequest) = try await Rule.cardUp(harness, full, in: harness.threadID)
+        let (allowReply, allowRequest) = try await cardUp(harness, full, in: harness.threadID)
         let opened = try store.waiting(conversationID: harness.threadID)
         try require(opened.count == 1 && opened[0].messageID == allowReply.uuidString && opened[0].request == ChatStore.documentArguments(allowRequest.request)
                     && opened[0].request == fullArguments && opened[0].ruleID == rule.id && opened[0].title == fullTitle,
@@ -161,7 +178,7 @@ enum NativeDocumentQuestionsSelftest {
         try require(allowed?.state == .allowed && allowed?.answeredBy == .card, "Allow on the card answers the kept question")
         try require(try Rule.references(harness).count == 1, "Allow on the card starts one document")
 
-        let (declineReply, declineRequest) = try await Rule.cardUp(harness, Rule.asked, in: harness.threadID)
+        let (declineReply, declineRequest) = try await cardUp(harness, Rule.asked, in: harness.threadID)
         guard let declined = try store.waiting(conversationID: harness.threadID).first(where: { $0.messageID == declineReply.uuidString }) else {
             throw fail("The second card keeps its question")
         }
@@ -171,7 +188,7 @@ enum NativeDocumentQuestionsSelftest {
         try require(answered?.state == .declined && answered?.answeredBy == .card, "Decline on the card answers the kept question")
         try require(try Rule.references(harness).count == 1, "Decline starts nothing")
 
-        let (stopReply, _) = try await Rule.cardUp(harness, Rule.asked, in: harness.threadID)
+        let (stopReply, _) = try await cardUp(harness, Rule.asked, in: harness.threadID)
         guard let stopping = try store.waiting(conversationID: harness.threadID).first(where: { $0.messageID == stopReply.uuidString }) else {
             throw fail("The third card keeps its question")
         }
@@ -179,7 +196,7 @@ enum NativeDocumentQuestionsSelftest {
         try await Rule.settled(harness)
         try require(try store.hold(id: stopping.id) == nil, "Stopping the reply removes its question")
 
-        let (retryReply, _) = try await Rule.cardUp(harness, Rule.asked, in: harness.threadID)
+        let (retryReply, _) = try await cardUp(harness, Rule.asked, in: harness.threadID)
         guard let retrying = try store.waiting(conversationID: harness.threadID).first(where: { $0.messageID == retryReply.uuidString }) else {
             throw fail("The fourth card keeps its question")
         }
@@ -200,7 +217,7 @@ enum NativeDocumentQuestionsSelftest {
         let first = try harness()
         defer { first.store.conversationTurnLoop?.cancel() }
         _ = try Rule.plant(first)
-        let (reply, live) = try await Rule.cardUp(first, full, in: first.threadID)
+        let (reply, live) = try await cardUp(first, full, in: first.threadID)
         drop(first)
         let again = try reopen(first)
         defer { again.store.conversationTurnLoop?.cancel() }
@@ -226,7 +243,7 @@ enum NativeDocumentQuestionsSelftest {
         let first = try harness()
         defer { first.store.conversationTurnLoop?.cancel() }
         _ = try Rule.plant(first)
-        let (reply, _) = try await Rule.cardUp(first, full, in: first.threadID)
+        let (reply, _) = try await cardUp(first, full, in: first.threadID)
         guard let hold = try holds(first).waiting().first else { throw fail("The question is kept") }
         drop(first)
         let again = try reopen(first)
@@ -287,12 +304,14 @@ enum NativeDocumentQuestionsSelftest {
                     "A new request answers nothing and the question still waits")
         try require(!systems(harness, said: other).contains { $0.contains(NativeDocumentQuestionNote.allowed) }, "The reply to a new request is told nothing")
 
-        verdict.value = authorized
         let third = try await CompanionAskedWorkFixture.send(harness, corn, typed: true)
+        try require(waitingChecks(harness) == 3 && store.hold(id: beans.id)?.state == .waiting,
+                    "A message that is not a yes is checked and answers nothing: \(waitingChecks(harness))")
+        verdict.value = authorized
         let cornHold = try store.open(NativeDocumentHold(conversationID: harness.threadID, messageID: third.id.uuidString, title: "Corn rows",
                                                      request: beanArguments, ruleID: rule.id))
         _ = try await CompanionAskedWorkFixture.send(harness, yes, typed: true)
-        try require(waitingChecks(harness) == 2, "With two questions waiting nothing is checked")
+        try require(waitingChecks(harness) == 3, "With two questions waiting nothing is checked: \(waitingChecks(harness))")
         try require(try store.hold(id: beans.id)?.state == .waiting && store.hold(id: cornHold.id)?.state == .waiting
                     && Rule.references(harness).count == 1, "With two questions waiting neither is answered")
     }
@@ -337,8 +356,11 @@ enum NativeDocumentQuestionsSelftest {
         decided.value = try nativeTaskEncoded(try NativeTaskDisplayFixture.snapshot(reference, id: remote, state: "queued"))
         guard let service = harness.store.nativeTaskService else { throw fail("The store can start work") }
         harness.store.nativeTaskTracker = NativeTaskTracker(repository: harness.repository, client: scripted, service: service, configuredBase: { api })
+        let projected = try harness.repository.taskProjection(id: reference.id)?.snapshot
+        let found = harness.store.waitingDocumentQuestions(conversationID: focused, besides: UUID()).count
+        try require(found == 1, "The paused question is found waiting: \(found) state \(projected.map { "\($0.state)" } ?? "none") kind \(projected?.checkpoint.pending?.kind ?? "none")")
         _ = try await CompanionAskedWorkFixture.send(harness, yes, conversationID: focused, typed: true)
-        try require(waitingChecks(harness) == 1, "The paused question is checked once")
+        try require(waitingChecks(harness) == 1, "The paused question is checked once: \(waitingChecks(harness))")
         let sent = await decisions.values
         let body = sent.first.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
         let reply = body?["reply"] as? [String: Any]
@@ -356,7 +378,7 @@ enum NativeDocumentQuestionsSelftest {
         defer { first.store.conversationTurnLoop?.cancel() }
         _ = try Rule.plant(first)
         let focused = try focusedChat(first)
-        let (reply, _) = try await Rule.cardUp(first, full, in: focused)
+        let (reply, _) = try await cardUp(first, full, in: focused)
         drop(first)
         let again = try reopen(first)
         defer { again.store.conversationTurnLoop?.cancel() }

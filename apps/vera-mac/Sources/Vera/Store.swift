@@ -2748,7 +2748,7 @@ final class ChatStore: ObservableObject {
                     }))
                 let preferenceOutcome = await capturePreference(for: turn, text: text, transport: nativeTransport, model: nativeConfig.model)
                 let spokenAskNote = settleSpokenAsk(preferenceOutcome, turn: turn, text: text, typedHere: typedHere, unread: askFirst, held: spokenHeld)
-                let documentNote = await answerWaitingDocumentQuestion(turn: turn, typedHere: typedHere, said: typed.said, authorizer: authorizer)
+                let documentNote = await answerWaitingDocumentQuestion(turn: turn, typedHere: typedHere || (!companionThread && CompanionTalkTools.typed(turn, typed, captured: true)), said: typed.said, authorizer: authorizer)
                 try await ensureTurnCurrent(turn)
                 var selectedMemories: [NativeMemoryRanked] = []
                 let retrieval = await retrieveApprovedMemory(text, history: turn.history.filter { $0.id != turn.userMessageID },

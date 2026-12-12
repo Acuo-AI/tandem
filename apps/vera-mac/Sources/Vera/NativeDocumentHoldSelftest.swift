@@ -55,9 +55,10 @@ enum NativeDocumentHoldSelftest {
     }
 
     static func withoutRule(_ require: Require) throws {
-        let (holds, _, _) = try store()
+        let (holds, _, clock) = try store()
         let settings = try holds.open(NativeDocumentHold(conversationID: "c1", messageID: "m-settings", title: "Garden plan"))
         try require(settings.ruleID == nil && settings.state == .waiting, "A question asked because of Settings needs no saved rule")
+        clock.advance(1)
         let spoken = try holds.open(NativeDocumentHold(conversationID: "c1", messageID: "m-spoken", title: "Seed list", ruleID: "spoken-file_edits"))
         try require(spoken.ruleID == "spoken-file_edits", "A question asked because of a saved rule keeps that rule")
         try require(try holds.waiting().map(\.id) == [settings.id, spoken.id], "Both questions wait")
