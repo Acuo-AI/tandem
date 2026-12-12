@@ -283,6 +283,9 @@ enum NativeOutputCheckSelftest {
         defer { watch.cancel() }
         let fixed = try await settled(store)
         try require(fixed.text == "Sure, here it is." && leaked.isEmpty, "The reply is corrected from its first character: \(fixed.text) \(leaked)")
+        try? await NativeSessionFixture.eventually("The reply is saved") {
+            (try? repository.messages(conversationID: store.selectedID ?? "").last)?.text == fixed.text
+        }
         let saved = try repository.messages(conversationID: store.selectedID ?? "").last
         try require(saved?.text == fixed.text, "What's saved is what was shown: \(saved?.text ?? "-")")
 
