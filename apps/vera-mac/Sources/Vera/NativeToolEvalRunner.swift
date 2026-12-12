@@ -1304,7 +1304,8 @@ enum NativeToolEvalRunner {
 
     static func makeStore(_ driver: any NativeToolEvalDriver, evalCase: NativeToolEvalCase, repository: LocalChatRepository,
                           capture: NativeToolEvalCapture, sandbox: NativeToolEvalSandbox, services: NativeMCPManager? = nil,
-                          serviceTools: Set<String>? = nil, extraTools: [NativeToolDefinition] = [], search: Bool = false) -> ChatStore {
+                          serviceTools: Set<String>? = nil, extraTools: [NativeToolDefinition] = [], search: Bool = false,
+                          research: Bool = false) -> ChatStore {
         let config = driver.config(for: evalCase)
         let searched: Set<String> = search ? [NativeWebTools.searchToolID, NativeWebTools.fetchToolID] : []
         let base = search ? searchRegistry() : registry()
@@ -1324,7 +1325,7 @@ enum NativeToolEvalRunner {
                               attachmentStore: NativeAttachmentStore(directory: sandbox.attachments),
                               nativeTaskConfiguration: driver.live ? workConfiguration(config, key: driver.key, options: driver.workOptions, setup: driver.setup) : nil,
                               nativeTaskClient: driver.live ? nil : fixtureWorkClient(),
-                              nativeSearchAvailable: { search },
+                              nativeSearchAvailable: { search || research },
                               artifactPersistenceEnabled: false)
         driver.setup.saveRules(store)
         if !evalCase.evaluator {
