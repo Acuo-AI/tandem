@@ -1700,6 +1700,30 @@ extension NativeTaskDeliverySelftest {
         try upgradeLeavesRevisionsAlone()
         try await retryKeepsOneDocument()
         try await unfinishedRevisionStaysApart()
+        try stoppedScheduledRunsStayApart()
+    }
+
+    static func stoppedScheduledRunsStayApart() throws {
+        let directory = try libraryScratch()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let repository = try LocalChatRepository(inMemory: true, artifactDirectory: directory)
+        let first = try work(repository, workerType: "document", title: "Morning notes", scheduled: true, scheduleID: "morning-notes")
+        let second = try work(repository, workerType: "document", title: "Morning notes", scheduled: true,
+                              conversationID: first.conversationID, scheduleID: "morning-notes")
+        for (run, drafts) in [(first, ["Monday's first section."]), (second, ["Tuesday's first section.", "Tuesday's second section."])] {
+            _ = try save(repository, run, try snapshot(run.reference, remote: run.remote, state: "canceled",
+                                                       checkpoint: plantingCheckpoint(drafts), canceled: true))
+            _ = try repository.deliverTaskMessages(id: run.reference.id)
+        }
+        let records = try repository.listArtifacts()
+        let monday = try libraryVersions(repository, first)
+        let tuesday = try libraryVersions(repository, second)
+        try require(records.count == 2 && monday.count == 1 && tuesday.count == 1 && monday.first?.artifactID != tuesday.first?.artifactID,
+                    "Two stopped runs of the same schedule are two Library entries: \(records.count)")
+        try require(libraryText(repository, monday.first)?.contains("Monday's first section.") == true
+                    && libraryText(repository, monday.first)?.contains("Tuesday") == false
+                    && libraryText(repository, tuesday.first)?.contains("Tuesday's second section.") == true,
+                    "Each stopped run's entry holds only what that run wrote")
     }
 
     static func unfinishedRevisionStaysApart() async throws {
