@@ -34,7 +34,7 @@ protocol TasksMarksRepository: Sendable {
     func setTaskArchived(id: UUID, at date: Date?) throws
     func setTaskDone(id: UUID, at date: Date?) throws
     func setTaskName(id: UUID, name: String?) throws -> [UUID: [NativeDisplayBlock]]
-    func deleteTask(id: UUID) throws -> TasksDeletion
+    func deleteTask(id: UUID, pressedAt: Date) throws -> TasksDeletion
 }
 
 enum TasksMarksStore {
@@ -120,6 +120,15 @@ enum TasksMarksStore {
         return titled
     }
 
+    static func deliveredSince(_ db: Database, id: UUID) throws -> [(id: UUID, at: Double)] {
+        guard try db.tableExists("native_task_deliveries") else { return [] }
+        return try Row.fetchAll(db, sql: "SELECT message_id, delivered_at FROM native_task_deliveries WHERE reference_id = ? AND message_id IS NOT NULL",
+                                arguments: [id.uuidString]).compactMap { row in
+            guard let text: String = row["message_id"], let message = UUID(uuidString: text) else { return nil }
+            return (message, row["delivered_at"] ?? 0)
+        }
+    }
+
     static func deliveredMessageIDs(_ db: Database, id: UUID) throws -> [UUID] {
         guard try db.tableExists("native_task_deliveries") else { return [] }
         return try String.fetchAll(db, sql: "SELECT message_id FROM native_task_deliveries WHERE reference_id = ? AND message_id IS NOT NULL",
@@ -146,7 +155,7 @@ enum TasksMarksStore {
         return changed
     }
 
-    static func delete(_ db: Database, id: UUID) throws -> TasksDeletion {
+    static func delete(_ db: Database, id: UUID, pressedAt: Date) throws -> TasksDeletion {
         var deletion = TasksDeletion()
         guard var reference = try LocalChatRepository.readTaskReference(db, id: id) else { return deletion }
         guard stopConfirmed(reference) else { throw TasksMarksError.stillRunning }
@@ -165,21 +174,29 @@ enum TasksMarksStore {
         if try db.tableExists("native_task_card_mirrors") {
             try db.execute(sql: "DELETE FROM native_task_card_mirrors WHERE reference_id = ?", arguments: [text])
         }
-        let delivered = try deliveredMessageIDs(db, id: id)
         let origin = reference.origin.assistantMessageID
-        for messageID in delivered where messageID != origin && !deletion.removedMessages.contains(messageID) {
-            guard try Row.fetchOne(db, sql: "SELECT id FROM messages WHERE id = ?", arguments: [messageID.uuidString]) != nil else { continue }
-            try db.execute(sql: "DELETE FROM messages WHERE id = ?", arguments: [messageID.uuidString])
-            deletion.removedMessages.insert(messageID)
+        let pressed = pressedAt.timeIntervalSince1970
+        var earlier: [UUID] = [origin]
+        for delivered in try deliveredSince(db, id: id) where delivered.id != origin && !deletion.removedMessages.contains(delivered.id) {
+            guard delivered.at >= pressed else { earlier.append(delivered.id); continue }
+            guard try Row.fetchOne(db, sql: "SELECT id FROM messages WHERE id = ?", arguments: [delivered.id.uuidString]) != nil else { continue }
+            try db.execute(sql: "DELETE FROM messages WHERE id = ?", arguments: [delivered.id.uuidString])
+            deletion.removedMessages.insert(delivered.id)
         }
-        if !deletion.removedMessages.contains(origin),
-           let row = try Row.fetchOne(db, sql: "SELECT display_blocks_json FROM messages WHERE id = ?", arguments: [origin.uuidString]) {
+        for messageID in earlier where !deletion.removedMessages.contains(messageID) {
+            guard let row = try Row.fetchOne(db, sql: "SELECT content, display_blocks_json FROM messages WHERE id = ?",
+                                             arguments: [messageID.uuidString]) else { continue }
             let shown = try blocks(row)
             let kept = shown.filter { !showsCard($0, id: id) }
-            if kept != shown {
+            guard kept != shown else { continue }
+            let content = (row["content"] as String?) ?? ""
+            if messageID != origin, kept.isEmpty, content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                try db.execute(sql: "DELETE FROM messages WHERE id = ?", arguments: [messageID.uuidString])
+                deletion.removedMessages.insert(messageID)
+            } else {
                 try db.execute(sql: "UPDATE messages SET display_blocks_json = ? WHERE id = ?",
-                               arguments: [try nativeTaskEncoded(kept), origin.uuidString])
-                deletion.changedMessages[origin] = kept
+                               arguments: [try nativeTaskEncoded(kept), messageID.uuidString])
+                deletion.changedMessages[messageID] = kept
             }
         }
         try LocalChatRepository.cleanOrphanedTask(db, reference: reference)
@@ -207,7 +224,7 @@ extension LocalChatRepository: TasksMarksRepository {
         }
     }
 
-    func deleteTask(id: UUID) throws -> TasksDeletion {
-        try database.write { db in try TasksMarksStore.delete(db, id: id) }
+    func deleteTask(id: UUID, pressedAt: Date) throws -> TasksDeletion {
+        try database.write { db in try TasksMarksStore.delete(db, id: id, pressedAt: pressedAt) }
     }
 }

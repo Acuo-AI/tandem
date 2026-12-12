@@ -313,17 +313,30 @@ enum TasksActionsSelftest {
 
     static func deletingDeliveredResult() throws {
         let repository = try Delivery.memoryRepository()
-        let finished = try Delivery.work(repository, title: "Quiet reading rooms", conversationID: chat)
-        _ = try Delivery.save(repository, finished, try Delivery.research(finished))
-        _ = try repository.deliverTaskMessages(id: finished.reference.id)
-        let arrived = try Delivery.delivered(repository, finished.conversationID).map(\.id)
-        try require(!arrived.isEmpty, "The finished result arrives in its chat before the delete")
-        let deletion = try repository.deleteTask(id: finished.reference.id)
-        let left = try Delivery.delivered(repository, finished.conversationID).map(\.id)
-        try require(Set(arrived).isSubset(of: deletion.removedMessages) && Set(left).isDisjoint(with: arrived),
-                    "A result that arrived just before a delete is removed with the work, not left in the chat")
-        _ = try repository.deliverTaskMessages(id: finished.reference.id)
-        try require(try Delivery.delivered(repository, finished.conversationID).map(\.id) == left,
+        let read = try Delivery.work(repository, title: "Quiet reading rooms", conversationID: chat)
+        _ = try Delivery.save(repository, read, try Delivery.research(read))
+        _ = try repository.deliverTaskMessages(id: read.reference.id)
+        let seen = try Delivery.delivered(repository, read.conversationID).filter { !$0.text.isEmpty }
+        try require(!seen.isEmpty, "The finished report arrives in its chat before anything is deleted")
+        _ = try repository.deleteTask(id: read.reference.id, pressedAt: Date())
+        let kept = try repository.messages(conversationID: read.conversationID)
+        try require(seen.allSatisfy { report in kept.contains { $0.id == report.id && $0.text == report.text } },
+                    "A report delivered before Delete was pressed stays in the chat as it was seen")
+        try require(kept.allSatisfy { message in !message.displayBlocks.contains { TasksMarksStore.showsCard($0, id: read.reference.id) } },
+                    "The deleted work's card is gone from the chat")
+
+        let racing = try Delivery.work(repository, title: "Reading room hours", conversationID: chat)
+        let pressed = Date()
+        _ = try Delivery.save(repository, racing, try Delivery.research(racing))
+        _ = try repository.deliverTaskMessages(id: racing.reference.id)
+        let late = try Delivery.delivered(repository, racing.conversationID).filter { $0.delivery?.referenceID == racing.reference.id.uuidString }.map(\.id)
+        let deletion = try repository.deleteTask(id: racing.reference.id, pressedAt: pressed)
+        let after = try repository.messages(conversationID: racing.conversationID).map(\.id)
+        try require(!late.isEmpty && Set(late).isSubset(of: deletion.removedMessages) && Set(after).isDisjoint(with: late),
+                    "A result that arrives after Delete was pressed is removed with the work")
+        let before = try repository.messages(conversationID: racing.conversationID).map(\.id)
+        _ = try repository.deliverTaskMessages(id: racing.reference.id)
+        try require(try repository.messages(conversationID: racing.conversationID).map(\.id) == before,
                     "Nothing from deleted work is delivered afterwards")
     }
 
@@ -389,7 +402,7 @@ enum TasksActionsSelftest {
         let queued = try Delivery.work(repository, workerType: "document", title: "Spring reading plan", conversationID: chat)
 
         do {
-            _ = try repository.deleteTask(id: queued.reference.id)
+            _ = try repository.deleteTask(id: queued.reference.id, pressedAt: Date())
             throw NativeTaskFixture.Failure.assertion("Work that hasn't confirmed its stop can't be deleted")
         } catch TasksMarksError.stillRunning {}
         try require(try !outbox(repository, queued.reference.id).orphaned && !(try savedCards(repository, id: queued.reference.id)).isEmpty,

@@ -311,6 +311,7 @@ extension ChatStore {
             setTaskProblem(id, TasksActions.saveFailed)
             return false
         }
+        let pressedAt = Date()
         setTaskBusy(id, true)
         defer { setTaskBusy(id, false) }
         if let reference = (try? nativeTaskRepository?.taskReference(id: id)) ?? nil, !TasksMarksStore.stopConfirmed(reference) {
@@ -318,7 +319,7 @@ extension ChatStore {
         }
         let deletion: TasksDeletion
         do {
-            deletion = try repository.deleteTask(id: id)
+            deletion = try repository.deleteTask(id: id, pressedAt: pressedAt)
         } catch TasksMarksError.stillRunning {
             nativeTaskStopFailures.insert(id.uuidString)
             return false
