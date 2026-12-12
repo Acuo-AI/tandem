@@ -342,6 +342,7 @@ final class ChatStore: ObservableObject {
     var lastChatBudgets: [String: NativeChatBudget] = [:]
     var chatIdleLoop: Task<Void, Never>?
     @Published var turnConfirmations: [UUID: NativeToolConfirmationRequest] = [:]
+    @Published var restoredDocumentQuestions: [UUID: NativeToolConfirmationRequest] = [:]
     var turnConfirmationTokens: [UUID: UUID] = [:]
     var turnExecutions: [UUID: NativeTurnExecution] = [:]
     let ruleOfferSession = RuleOfferSession()
@@ -1852,6 +1853,7 @@ final class ChatStore: ObservableObject {
             chatConfigurationError = "The conversation couldn't be deleted: \(error.localizedDescription)"
             return
         }
+        pruneDocumentQuestions()
         let idx = conversations.firstIndex { $0.id == id }
         conversations.removeAll { $0.id == id }
         drafts.removeValue(forKey: id)
@@ -2746,6 +2748,7 @@ final class ChatStore: ObservableObject {
                     }))
                 let preferenceOutcome = await capturePreference(for: turn, text: text, transport: nativeTransport, model: nativeConfig.model)
                 let spokenAskNote = settleSpokenAsk(preferenceOutcome, turn: turn, text: text, typedHere: typedHere, unread: askFirst, held: spokenHeld)
+                let documentNote = await answerWaitingDocumentQuestion(turn: turn, typedHere: typedHere, said: typed.said, authorizer: authorizer)
                 try await ensureTurnCurrent(turn)
                 var selectedMemories: [NativeMemoryRanked] = []
                 let retrieval = await retrieveApprovedMemory(text, history: turn.history.filter { $0.id != turn.userMessageID },
@@ -2783,7 +2786,7 @@ final class ChatStore: ObservableObject {
                         (groundingAssembly?.sources ?? []) + NativeMemoryCitation.sources(selectedMemories)
                 }
                 let preferences = activePreferenceStatements()
-                let preferenceNote = spokenAskNote ?? currentPreferenceNote(preferenceOutcome, turn: turn)
+                let preferenceNote = NativeDocumentQuestionNote.joined(documentNote, spokenAskNote ?? currentPreferenceNote(preferenceOutcome, turn: turn))
                 let contextInput = NativeContextInput(
                     persona: persona, userScope: scopes.userScope, preferences: preferences,
                     conversationInstructions: scopes.instructions, projectName: turn.projectName,

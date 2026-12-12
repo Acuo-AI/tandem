@@ -19,14 +19,15 @@ struct NativeDocumentHold: Equatable, Identifiable, Sendable {
     var scheduleID: String?
     var messageID: String?
     var title: String
-    var ruleID: String
+    var request: [String: NativeJSONValue]?
+    var ruleID: String?
     var state: State
     var answeredBy: AnsweredBy?
     var createdAt: Date
     var answeredAt: Date?
 
     init(id: String = UUID().uuidString.lowercased(), conversationID: String, taskID: String? = nil, scheduleID: String? = nil,
-         messageID: String? = nil, title: String, ruleID: String, state: State = .waiting, answeredBy: AnsweredBy? = nil,
+         messageID: String? = nil, title: String, request: [String: NativeJSONValue]? = nil, ruleID: String? = nil, state: State = .waiting, answeredBy: AnsweredBy? = nil,
          createdAt: Date = Date(), answeredAt: Date? = nil) {
         self.id = id
         self.conversationID = conversationID
@@ -34,6 +35,7 @@ struct NativeDocumentHold: Equatable, Identifiable, Sendable {
         self.scheduleID = scheduleID
         self.messageID = messageID
         self.title = title
+        self.request = request
         self.ruleID = ruleID
         self.state = state
         self.answeredBy = answeredBy
@@ -62,7 +64,8 @@ struct NativeDocumentHoldStore: Sendable {
                 schedule_id TEXT,
                 message_id TEXT,
                 title TEXT NOT NULL,
-                rule_id TEXT NOT NULL,
+                request TEXT,
+                rule_id TEXT,
                 state TEXT NOT NULL CHECK(state IN ('waiting', 'allowed', 'declined')),
                 answered_by TEXT CHECK(answered_by IS NULL OR answered_by IN ('card', 'typed')),
                 created_at DOUBLE NOT NULL,
@@ -73,21 +76,37 @@ struct NativeDocumentHoldStore: Sendable {
             CREATE UNIQUE INDEX native_document_holds_task ON native_document_holds(task_id) WHERE task_id IS NOT NULL;
             CREATE UNIQUE INDEX native_document_holds_message ON native_document_holds(message_id) WHERE message_id IS NOT NULL;
             CREATE INDEX native_document_holds_state ON native_document_holds(state, created_at);
+            CREATE INDEX native_document_holds_conversation ON native_document_holds(conversation_id, state, created_at);
             """)
     }
 
-    private static let columns = "id, conversation_id, task_id, schedule_id, message_id, title, rule_id, state, answered_by, created_at, answered_at"
+    private static let columns = "id, conversation_id, task_id, schedule_id, message_id, title, request, rule_id, state, answered_by, created_at, answered_at"
+
+    static func encoded(_ request: [String: NativeJSONValue]?) throws -> String? {
+        guard let request else { return nil }
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+        return String(decoding: try encoder.encode(request), as: UTF8.self)
+    }
+
+    static func decoded(_ text: String?) -> [String: NativeJSONValue]?? {
+        guard let text else { return .some(nil) }
+        guard let request = try? JSONDecoder().decode([String: NativeJSONValue].self, from: Data(text.utf8)) else { return nil }
+        return .some(request)
+    }
 
     private static func decode(_ row: Row) -> NativeDocumentHold? {
+        let rawRequest: String? = row["request"]
         guard let id: String = row["id"], let conversationID: String = row["conversation_id"], let title: String = row["title"],
-              let ruleID: String = row["rule_id"], let state = NativeDocumentHold.State(rawValue: row["state"] ?? "") else { return nil }
+              let state = NativeDocumentHold.State(rawValue: row["state"] ?? ""), let request = decoded(rawRequest) else { return nil }
+        let ruleID: String? = row["rule_id"]
         let rawBy: String? = row["answered_by"]
         let answeredBy = rawBy.flatMap(NativeDocumentHold.AnsweredBy.init(rawValue:))
         if rawBy != nil && answeredBy == nil { return nil }
         let created: Double = row["created_at"] ?? 0
         let answered: Double? = row["answered_at"]
         return NativeDocumentHold(id: id, conversationID: conversationID, taskID: row["task_id"], scheduleID: row["schedule_id"],
-                                  messageID: row["message_id"], title: title, ruleID: ruleID, state: state, answeredBy: answeredBy,
+                                  messageID: row["message_id"], title: title, request: request, ruleID: ruleID, state: state, answeredBy: answeredBy,
                                   createdAt: Date(timeIntervalSince1970: created), answeredAt: answered.map(Date.init(timeIntervalSince1970:)))
     }
 
@@ -97,8 +116,9 @@ struct NativeDocumentHoldStore: Sendable {
             return found
         }
         if let messageID = hold.messageID,
-           let found = try Row.fetchOne(db, sql: "SELECT \(columns) FROM native_document_holds WHERE message_id = ?", arguments: [messageID]).flatMap(decode) {
-            return found
+           let row = try Row.fetchOne(db, sql: "SELECT \(columns) FROM native_document_holds WHERE message_id = ?", arguments: [messageID]) {
+            if let found = decode(row), found.state == .waiting { return found }
+            try db.execute(sql: "DELETE FROM native_document_holds WHERE message_id = ?", arguments: [messageID])
         }
         return nil
     }
@@ -106,12 +126,13 @@ struct NativeDocumentHoldStore: Sendable {
     @discardableResult
     func open(_ hold: NativeDocumentHold) throws -> NativeDocumentHold {
         let stamp = now()
+        let request = try Self.encoded(hold.request)
         return try database.write { db in
             if let found = try Self.existing(db, for: hold) { return found }
             try db.execute(sql: """
                 INSERT INTO native_document_holds(\(Self.columns))
-                VALUES(?, ?, ?, ?, ?, ?, ?, 'waiting', NULL, ?, NULL)
-                """, arguments: [hold.id, hold.conversationID, hold.taskID, hold.scheduleID, hold.messageID, hold.title, hold.ruleID,
+                VALUES(?, ?, ?, ?, ?, ?, ?, ?, 'waiting', NULL, ?, NULL)
+                """, arguments: [hold.id, hold.conversationID, hold.taskID, hold.scheduleID, hold.messageID, hold.title, request, hold.ruleID,
                                  stamp.timeIntervalSince1970])
             guard let stored = try Row.fetchOne(db, sql: "SELECT \(Self.columns) FROM native_document_holds WHERE id = ?", arguments: [hold.id])
                 .flatMap(Self.decode) else { throw NativeRuleRecordError.notFound }
@@ -132,6 +153,15 @@ struct NativeDocumentHoldStore: Sendable {
         }
     }
 
+    func waiting(conversationID: String) throws -> [NativeDocumentHold] {
+        try database.read { db in
+            try Row.fetchAll(db, sql: """
+                SELECT \(Self.columns) FROM native_document_holds WHERE conversation_id = ? AND state = 'waiting' ORDER BY created_at, id
+                """, arguments: [conversationID])
+                .compactMap(Self.decode)
+        }
+    }
+
     @discardableResult
     func answer(id: String, allow: Bool, by answeredBy: NativeDocumentHold.AnsweredBy) throws -> Bool {
         let stamp = now().timeIntervalSince1970
@@ -146,10 +176,21 @@ struct NativeDocumentHoldStore: Sendable {
     }
 
     @discardableResult
-    func remove(conversationID: String) throws -> Int {
+    func remove(messageID: String) throws -> Int {
         try database.write { db in
-            try db.execute(sql: "DELETE FROM native_document_holds WHERE conversation_id = ?", arguments: [conversationID])
+            try db.execute(sql: "DELETE FROM native_document_holds WHERE message_id = ?", arguments: [messageID])
             return db.changesCount
         }
+    }
+
+    @discardableResult
+    static func remove(_ db: Database, conversationID: String) throws -> Int {
+        try db.execute(sql: "DELETE FROM native_document_holds WHERE conversation_id = ?", arguments: [conversationID])
+        return db.changesCount
+    }
+
+    @discardableResult
+    func remove(conversationID: String) throws -> Int {
+        try database.write { db in try Self.remove(db, conversationID: conversationID) }
     }
 }

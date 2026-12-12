@@ -209,6 +209,7 @@ extension ChatStore {
 
     func resumeConversationTurns() {
         reloadConversationTurns()
+        restoreDocumentQuestions()
         scheduleConversationTurns()
         if conversationTurnLoop == nil {
             conversationTurnLoop = Task { [weak self] in
@@ -489,6 +490,7 @@ extension ChatStore {
             chatConfigurationError = "This answer couldn't be stopped. Try again."
             return
         }
+        if ender == .person { forgetDocumentQuestion(messageID) }
         if message.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && message.artifacts.isEmpty { revertPreferenceCapture(turn) }
         recordCanvasArtifacts(message.artifacts, conversationID: turn.conversationID, messageID: messageID.uuidString,
                               sources: message.sources, revising: artifactRevisionTarget(messageID: turn.userMessageID.uuidString))
@@ -518,6 +520,7 @@ extension ChatStore {
         }
         do {
             try turnRepository?.retryTurn(turn.id, profile: turnProfile(for: turn.history.last?.routeNote))
+            forgetDocumentQuestion(messageID)
             conversations[location.conversation].messages[location.reply].state = .streaming
             conversations[location.conversation].messages[location.reply].failure = nil
             markAnsweredAsk(conversation: location.conversation, reply: location.reply)
@@ -642,6 +645,7 @@ extension ChatStore {
                     request.covers = NativeCardChoices.covers(subject)
                 }
                 turnConfirmations[turn.assistantMessageID] = request
+                openDocumentQuestion(request, turn: turn)
                 pendingToolConfirmation = turnConfirmations[turn.assistantMessageID]
                 setTurnStatus("Waiting for your approval", turn: turn)
             }
@@ -738,6 +742,7 @@ extension ChatStore {
         if let request {
             execution.answers[request.id] = NativeCardAnswer(kind: decision.approves && !owned ? .decline : decision, byPerson: byPerson)
         }
+        if byPerson { settleDocumentQuestion(request, messageID: messageID, decision: decision, owned: owned) }
         continuation.resume(returning: decision.approves && owned)
     }
 }

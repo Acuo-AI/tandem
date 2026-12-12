@@ -31,6 +31,6 @@ enum NativeSpokenAskCard {
                          authorizer: NativeRequestAuthorizer) async throws -> NativeSpokenAskQuestion? {
         guard pending.count == 1, let question = pending.first else { return nil }
         guard !said.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
-        return try await authorizer.confirms(said: said, action: question.description, earlier: earlier) ? question : nil
+        return try await authorizer.answersYes(said: said, question: question.description) ? question : nil
     }
 }

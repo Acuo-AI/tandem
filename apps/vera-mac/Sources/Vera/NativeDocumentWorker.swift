@@ -66,6 +66,7 @@ struct NativeDocumentCheckpoint: Codable, Equatable, Sendable {
     var tightenPages: Int?
     var tightenWords: Int?
     var stopDelivers: Bool?
+    var documentAllowed: Bool?
 
     private enum CodingKeys: String, CodingKey {
         case phase, outline, drafts, revisions, retry, attempt, errors, note, shrinks, condensed, unrevised, oversize
@@ -97,6 +98,7 @@ struct NativeDocumentCheckpoint: Codable, Equatable, Sendable {
         case tightenPages = "tighten_pages"
         case tightenWords = "tighten_words"
         case stopDelivers = "stop_delivers"
+        case documentAllowed = "document_allowed"
     }
 
     var stepKey: String {
@@ -166,6 +168,7 @@ struct NativeDocumentCheckpoint: Codable, Equatable, Sendable {
         tightenPages = try container.decodeIfPresent(Int.self, forKey: .tightenPages)
         tightenWords = try container.decodeIfPresent(Int.self, forKey: .tightenWords)
         stopDelivers = try container.decodeIfPresent(Bool.self, forKey: .stopDelivers)
+        documentAllowed = try container.decodeIfPresent(Bool.self, forKey: .documentAllowed)
     }
 
     func encoded() throws -> Data {
@@ -220,8 +223,10 @@ enum NativeDocumentWorker {
                 return try guarded(try finishTightening(&checkpoint, payload: payload, identity: identity, sections: nil, rules: identity.outputRules()), task: task, reading: payload.words != nil)
             }
             if payload.words != nil, NativeAskedRequest.crowded(failure) {
+                let allowed = checkpoint.documentAllowed
                 checkpoint = NativeDocumentCheckpoint()
                 checkpoint.messageLeftOut = true
+                checkpoint.documentAllowed = allowed
                 return try progress(checkpoint)
             }
             if failure.code == NativeRulePrompt.changedCode { return try progress(checkpoint) }
@@ -982,6 +987,46 @@ enum NativeDocumentWorker {
                                     data: try NativeTaskStore.canonical(["message": message]))
     }
 
+    static let declinedMessage = "You declined this document, so nothing was written."
+    static let notAllowedMessage = "Creating documents is set to Not allowed, so nothing was written."
+    static let declinedReason = "document_declined"
+    static let notAllowedReason = "documents_not_allowed"
+    static let approveChoice = "approve"
+    static let declineChoice = "decline"
+
+    static func askQuestion(_ payload: NativeResearchTaskPayload) -> String {
+        var arguments: [String: NativeJSONValue] = ["worker_type": .string("document"), "objective": .string(payload.query)]
+        if let title = payload.title { arguments["title"] = .string(title) }
+        return (NativeTaskTools.summary(arguments) ?? "Write the document") + "?"
+    }
+
+    static func asksFirst(_ task: NativeTaskRecord, checkpoint: NativeDocumentCheckpoint) -> Bool {
+        checkpoint.documentAllowed == nil && !checkpoint.retry && NativeRunOrigin(payload: task.payload).scheduleID != nil
+            && checkpoint.phase == NativeDocumentPhase.outline.rawValue && checkpoint.outline.isEmpty && checkpoint.condensed == nil
+            && checkpoint.drafts.isEmpty && checkpoint.revisions.isEmpty && checkpoint.bulletCount == nil
+    }
+
+    private static func askedFirst(_ task: NativeTaskRecord, payload: NativeResearchTaskPayload, checkpoint: inout NativeDocumentCheckpoint,
+                                   identity: NativeWorkerIdentity) throws -> NativeTaskStepResult? {
+        guard let ask = identity.documentAsk, asksFirst(task, checkpoint: checkpoint) else { return nil }
+        let decided = ask()
+        if decided.decision == .handOff { return try fail(&checkpoint, code: notAllowedReason, message: notAllowedMessage) }
+        let reply = task.decisionReply.flatMap { try? NativeTaskStore.object($0) }
+        let answer = reply?["action"] as? String
+        if answer == declineChoice { return try fail(&checkpoint, code: declinedReason, message: declinedMessage) }
+        guard decided.decision == .ask else { return nil }
+        if answer == approveChoice {
+            checkpoint.documentAllowed = true
+            return nil
+        }
+        let question = askQuestion(payload)
+        var shown = data(checkpoint)
+        shown["message"] = question
+        return NativeTaskStepResult(state: .needsDecision, checkpoint: try checkpoint.encoded(), event: "progress",
+            data: try NativeTaskStore.canonical(shown),
+            decision: try NativeTaskStore.canonical(["prompt": question, "choices": [declineChoice, approveChoice]]))
+    }
+
     private static func run(_ task: NativeTaskRecord, payload: NativeResearchTaskPayload, checkpoint: inout NativeDocumentCheckpoint,
                             exchange: NativeTaskGenerationExchange, identity: NativeWorkerIdentity) async throws -> NativeTaskStepResult {
         checkpoint.nativeUnavailable = nil
@@ -989,6 +1034,7 @@ enum NativeDocumentWorker {
         guard let binding = payload.nativeBinding else {
             return .failed(checkpoint: try checkpoint.encoded(), reason: "binding_missing")
         }
+        if let asked = try askedFirst(task, payload: payload, checkpoint: &checkpoint, identity: identity) { return asked }
         let policy = Policy(binding)
         if let rules = identity.rules, !NativeRulePrompt.fits([NativeTaskGenerationMessage(role: "system", content: rules),
                                                                NativeTaskGenerationMessage(role: "user", content: payload.query)],
@@ -1340,6 +1386,7 @@ enum NativeDocumentWorker {
         if reading, written.drafts.isEmpty {
             kept = NativeDocumentCheckpoint()
             kept.messageLeftOut = true
+            kept.documentAllowed = written.documentAllowed
             return try Self.progress(kept)
         }
         kept.oversize = [whole, NativeTaskStore.maximumSnapshotBytes]

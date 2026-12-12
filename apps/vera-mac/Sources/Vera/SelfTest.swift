@@ -626,6 +626,10 @@ enum SelfTest {
         do { try await NativeSpokenAskReadSelftest.run() } catch { print("SELFTEST ERROR: rules said in conversation, read with each message \(error)"); exit(1) }
         do { try await NativeSpokenAskCompanionSelftest.run() } catch { print("SELFTEST ERROR: rules said in conversation, companion \(error)"); exit(1) }
         do { try await NativeDocumentRuleSelftest.run() } catch { print("SELFTEST ERROR: asking before creating documents \(error)"); exit(1) }
+        do { try NativeDocumentHoldSelftest.run() } catch { print("SELFTEST ERROR: document questions kept across relaunch \(error)"); exit(1) }
+        do { try await NativeScheduledDocumentAskSelftest.run() } catch { print("SELFTEST ERROR: asking before scheduled documents \(error)"); exit(1) }
+        do { try await NativeDocumentSaveSelftest.run() } catch { print("SELFTEST ERROR: asking before saving documents \(error)"); exit(1) }
+        do { try await NativeDocumentQuestionsSelftest.run() } catch { print("SELFTEST ERROR: document questions after reopening and typed answers \(error)"); exit(1) }
         do { try await runNativeMemoryRetrieval() } catch { print("SELFTEST ERROR: native memory retrieval \(error)"); exit(1) }
         do { try await runSettingsToolsCopy() } catch { print("SELFTEST ERROR: settings tools copy \(error)"); exit(1) }
         do { try await runNativeToolContract() } catch { print("SELFTEST ERROR: native tool contract \(error)"); exit(1) }

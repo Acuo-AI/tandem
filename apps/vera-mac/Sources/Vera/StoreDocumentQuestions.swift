@@ -1,0 +1,227 @@
+import Foundation
+
+struct NativeWaitingDocumentQuestion: Sendable {
+    enum Source: Sendable {
+        case hold(NativeDocumentHold, messageID: UUID)
+        case work(id: UUID, decisionID: String)
+    }
+
+    let question: NativeSpokenAskQuestion
+    let source: Source
+}
+
+enum NativeDocumentQuestionNote {
+    static let allowed = "The person said yes to the waiting question, and the document has been allowed. Tell them so in a few words. Do not start it again."
+    static let workLead = "Save the document"
+
+    static func joined(_ first: String?, _ second: String?) -> String? {
+        let notes = [first, second].compactMap { $0 }
+        return notes.isEmpty ? nil : notes.joined(separator: " ")
+    }
+}
+
+extension ChatStore {
+    var documentHoldStore: NativeDocumentHoldStore? {
+        (repository as? LocalChatRepository).map { NativeDocumentHoldStore(database: $0.database) }
+    }
+
+    nonisolated static func documentArguments(_ request: String) -> [String: NativeJSONValue]? {
+        guard let data = request.data(using: .utf8) else { return nil }
+        return try? NativeJSONValue.piRead(data).piObject
+    }
+
+    nonisolated static func heldDocumentTitle(_ arguments: [String: NativeJSONValue]) -> String {
+        if case .string(let title)? = arguments["title"], !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return title }
+        if case .string(let objective)? = arguments["objective"] { return objective }
+        return ""
+    }
+
+    nonisolated static func heldDocumentRequest(_ arguments: [String: NativeJSONValue]) -> NativeResearchTaskRequest? {
+        guard NativeTaskTools.createsDocument(arguments), case .string(let objective)? = arguments["objective"] else { return nil }
+        var deliverables: [String] = []
+        if case .array(let values)? = arguments["deliverables"] {
+            deliverables = values.compactMap { value -> String? in if case .string(let text) = value { text } else { nil } }
+        }
+        var title: String?
+        if case .string(let text)? = arguments["title"] { title = NativeResearchTaskRequest.documentTitle(text, objective: objective) }
+        var length: String?
+        if case .string(let text)? = arguments["length"] { length = text }
+        return try? NativeResearchTaskRequest(objective: objective, deliverables: deliverables, workerType: "document", title: title, length: length)
+    }
+
+    nonisolated static func asksAboutDocument(_ request: NativeToolConfirmationRequest) -> Bool {
+        request.subject?.action == .documents && request.toolID == NativeTaskTools.toolID && request.name == NativeTaskTools.toolName
+            && documentArguments(request.request).map(NativeTaskTools.createsDocument) == true
+    }
+
+    func openDocumentQuestion(_ request: NativeToolConfirmationRequest, turn: NativeConversationTurn) {
+        guard Self.asksAboutDocument(request), let subject = request.subject, let arguments = Self.documentArguments(request.request),
+              let holds = documentHoldStore else { return }
+        var ruleID: String?
+        if subject.spokenAsk {
+            let resolver = nativeRuleSource.resolver(for: turn.conversationID, requestText: "")
+            ruleID = NativeSpokenAsk.standing(for: .documents, in: resolver.records, context: resolver.context, at: resolver.now)?.id
+        }
+        _ = try? holds.open(NativeDocumentHold(conversationID: turn.conversationID, messageID: turn.assistantMessageID.uuidString,
+                                               title: Self.heldDocumentTitle(arguments), request: arguments, ruleID: ruleID))
+    }
+
+    func waitingDocumentHold(_ messageID: UUID) -> NativeDocumentHold? {
+        guard let holds = documentHoldStore, let waiting = try? holds.waiting() else { return nil }
+        return waiting.first { $0.taskID == nil && $0.messageID.flatMap(UUID.init(uuidString:)) == messageID }
+    }
+
+    func settleDocumentQuestion(_ request: NativeToolConfirmationRequest?, messageID: UUID, decision: NativeCardChoiceKind, owned: Bool) {
+        guard let request, Self.asksAboutDocument(request), !(decision.approves && !owned), let hold = waitingDocumentHold(messageID) else { return }
+        _ = try? documentHoldStore?.answer(id: hold.id, allow: decision.approves, by: .card)
+    }
+
+    func forgetDocumentQuestion(_ messageID: UUID) {
+        if restoredDocumentQuestions[messageID] != nil { restoredDocumentQuestions[messageID] = nil }
+        _ = try? documentHoldStore?.remove(messageID: messageID.uuidString)
+    }
+
+    func pruneDocumentQuestions() {
+        guard !restoredDocumentQuestions.isEmpty else { return }
+        let waiting = Set(((try? documentHoldStore?.waiting()) ?? []).compactMap { $0.messageID.flatMap(UUID.init(uuidString:)) })
+        let kept = restoredDocumentQuestions.filter { waiting.contains($0.key) }
+        if kept != restoredDocumentQuestions { restoredDocumentQuestions = kept }
+    }
+
+    func restoreDocumentQuestions() {
+        guard let holds = documentHoldStore, let waiting = try? holds.waiting() else { return }
+        var restored: [UUID: NativeToolConfirmationRequest] = [:]
+        var stored: [String: [Message]] = [:]
+        for hold in waiting where hold.taskID == nil {
+            guard let messageID = hold.messageID.flatMap(UUID.init(uuidString:)), turnConfirmations[messageID] == nil,
+                  !turnExecutions.values.contains(where: { $0.record.assistantMessageID == messageID }) else { continue }
+            if stored[hold.conversationID] == nil {
+                stored[hold.conversationID] = (try? repository?.messages(conversationID: hold.conversationID)) ?? []
+            }
+            guard let message = stored[hold.conversationID]?.first(where: { $0.id == messageID }),
+                  let request = restoredDocumentQuestion(hold, message: message) else { continue }
+            restored[messageID] = request
+        }
+        if restoredDocumentQuestions != restored { restoredDocumentQuestions = restored }
+    }
+
+    func restoredDocumentQuestion(_ hold: NativeDocumentHold, message: Message) -> NativeToolConfirmationRequest? {
+        guard let arguments = hold.request, NativeTaskTools.createsDocument(arguments) else { return nil }
+        let saved = message.toolActivities.last { activity in
+            activity.toolID == NativeTaskTools.toolID && activity.name == NativeTaskTools.toolName && Self.documentArguments(activity.request) == arguments
+        }
+        let activity = saved ?? NativeToolActivity(id: "document-" + hold.id, toolID: NativeTaskTools.toolID, name: NativeTaskTools.toolName,
+                                                   title: NativeTaskTools.title, round: 1,
+                                                   request: (try? NativeDocumentHoldStore.encoded(arguments)) ?? "{}",
+                                                   result: nil, state: .pending, confirmationRequired: true)
+        var definition = NativeToolDefinition(id: NativeTaskTools.toolID, name: NativeTaskTools.toolName, title: NativeTaskTools.title,
+                                              description: NativeTaskTools.description, parameters: .object([:]), confirmation: .none,
+                                              isAvailable: { true }, execute: { _ in .null })
+        definition.summary = { NativeTaskTools.summary($0) }
+        var subject = ChatStore.cardSubject(for: activity, definitions: [definition],
+                                            spoken: nativeRuleSource.resolver(for: hold.conversationID, requestText: ""))
+        if subject?.action != .documents {
+            let words = NativeTaskTools.summary(arguments) ?? definition.wantsPhrase
+            let document = NativeCardSubject(action: .documents, toolID: NativeTaskTools.toolID, toolTitle: NativeActionClass.documents.title,
+                                             phrase: words.prefix(1).lowercased() + words.dropFirst())
+            subject = hold.ruleID == nil ? document : NativeSpokenAskCard.subject(document)
+        }
+        guard let subject else { return nil }
+        var request = NativeToolConfirmationRequest(activity: activity)
+        request.subject = subject
+        request.choices = NativeCardChoices.offered(subject, place: .chat(conversationID: hold.conversationID))
+        request.covers = NativeCardChoices.covers(subject)
+        return request
+    }
+
+    func answerRestoredDocumentQuestion(_ messageID: UUID, decision: NativeCardChoiceKind) {
+        guard let request = restoredDocumentQuestions.removeValue(forKey: messageID), let holds = documentHoldStore,
+              let hold = waitingDocumentHold(messageID) else { return }
+        var chosen = decision
+        if !request.choices.contains(where: { $0.kind == chosen }) { chosen = chosen.approves ? .allowOnce : .decline }
+        guard (try? holds.answer(id: hold.id, allow: chosen.approves, by: .card)) == true else { return }
+        if chosen.saves, let subject = request.subject, let turn = conversationTurns.first(where: { $0.assistantMessageID == messageID }) {
+            chosen = saveCardChoice(chosen, request: request, subject: subject, messageID: messageID, turn: turn)
+        }
+        guard chosen.approves else { return }
+        Task { [weak self] in await self?.startHeldDocument(hold, messageID: messageID) }
+    }
+
+    func heldDocumentOrigin(_ hold: NativeDocumentHold, messageID: UUID) -> NativeTaskOrigin? {
+        if let turn = conversationTurns.first(where: { $0.assistantMessageID == messageID }) {
+            return NativeTaskOrigin(conversationID: hold.conversationID, userMessageID: turn.userMessageID, assistantMessageID: messageID)
+        }
+        let messages = (try? repository?.messages(conversationID: hold.conversationID)) ?? []
+        guard let index = messages.firstIndex(where: { $0.id == messageID }),
+              let user = messages[..<index].last(where: { $0.role == .user }) else { return nil }
+        return NativeTaskOrigin(conversationID: hold.conversationID, userMessageID: user.id, assistantMessageID: messageID)
+    }
+
+    @discardableResult
+    func startHeldDocument(_ hold: NativeDocumentHold, messageID: UUID) async -> Bool {
+        let resolver = nativeRuleSource.resolver(for: hold.conversationID, requestText: "")
+        if resolver.decideUnderSpokenAsk(NativeCompanionWorker.documentQuery, honoringLimitedUse: false).decision == .handOff {
+            chatConfigurationError = NativeDocumentWorker.notAllowedMessage
+            return false
+        }
+        let asked = askedWorkProfile()
+        guard let service = nativeTaskService, nativeTaskEngine.base != nil, asked.usable, let arguments = hold.request,
+              let request = Self.heldDocumentRequest(arguments), let origin = heldDocumentOrigin(hold, messageID: messageID) else {
+            chatConfigurationError = NativeTaskTools.notStarted
+            return false
+        }
+        let sized = await NativeModelContext.reported(asked.profile)
+        do {
+            _ = try await service.submit(origin: origin, request: request, profile: sized)
+        } catch {
+            chatConfigurationError = NativeTaskTools.notStarted
+            return false
+        }
+        reloadNativeTaskReferences()
+        return true
+    }
+
+    func waitingDocumentQuestions(conversationID: String, besides current: UUID) -> [NativeWaitingDocumentQuestion] {
+        var found: [NativeWaitingDocumentQuestion] = []
+        for hold in (try? documentHoldStore?.waiting(conversationID: conversationID)) ?? [] where hold.taskID == nil {
+            guard let raw = hold.messageID, let messageID = UUID(uuidString: raw), messageID != current, turnConfirmations[messageID] == nil,
+                  let arguments = hold.request else { continue }
+            let question = NativeSpokenAskQuestion(id: hold.id, action: .documents, description: NativeTaskTools.summary(arguments) ?? hold.title,
+                                                   askedAt: hold.createdAt, messageID: raw)
+            found.append(NativeWaitingDocumentQuestion(question: question, source: .hold(hold, messageID: messageID)))
+        }
+        let projections = nativeTaskRepository as? any NativeTaskProjectionRepository
+        let references = nativeTaskRepository.flatMap { try? $0.taskReferences(conversationID: conversationID) } ?? []
+        for reference in references where !reference.cancelRequested {
+            let projected = (try? projections?.taskProjection(id: reference.id))?.snapshot
+            guard let snapshot = projected ?? reference.snapshot, snapshot.state == .needsDecision,
+                  let pending = snapshot.checkpoint.pending, pending.kind == NativeCompanionWorker.documentKind,
+                  let decision = snapshot.decision, decision.accepts(NativeCardChoiceKind.allowOnce.rawValue) else { continue }
+            let description = NativeDocumentQuestionNote.workLead + (pending.title.map { " " + $0 } ?? "")
+            let question = NativeSpokenAskQuestion(id: decision.id, action: .documents, description: description,
+                                                   askedAt: Date(timeIntervalSince1970: snapshot.updatedAt),
+                                                   messageID: reference.origin.assistantMessageID.uuidString)
+            found.append(NativeWaitingDocumentQuestion(question: question, source: .work(id: reference.id, decisionID: decision.id)))
+        }
+        return found
+    }
+
+    func answerWaitingDocumentQuestion(turn: NativeConversationTurn, typedHere: Bool, said: String,
+                                       authorizer: NativeRequestAuthorizer) async -> String? {
+        guard typedHere else { return nil }
+        let waiting = waitingDocumentQuestions(conversationID: turn.conversationID, besides: turn.assistantMessageID)
+        guard waiting.count == 1, let only = waiting.first else { return nil }
+        guard let agreed = try? await NativeSpokenAskCard.typedYes(said: said, earlier: nil, pending: [only.question], authorizer: authorizer),
+              agreed == only.question, turnOwned(turn) else { return nil }
+        switch only.source {
+        case .hold(let hold, let messageID):
+            guard (try? documentHoldStore?.answer(id: hold.id, allow: true, by: .typed)) == true else { return nil }
+            if restoredDocumentQuestions[messageID] != nil { restoredDocumentQuestions[messageID] = nil }
+            return await startHeldDocument(hold, messageID: messageID) ? NativeDocumentQuestionNote.allowed : nil
+        case .work(let id, let decisionID):
+            guard let tracker = nativeTaskTracker,
+                  await tracker.decide(id, choice: NativeCardChoiceKind.allowOnce.rawValue, expecting: decisionID) else { return nil }
+            return NativeDocumentQuestionNote.allowed
+        }
+    }
+}
