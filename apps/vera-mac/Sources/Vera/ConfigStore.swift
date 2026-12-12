@@ -98,11 +98,11 @@ final class ConfigStore: ObservableObject {
     }
 
     static let envNames: [String: String] = [
-        "model_base": "VERA_MODEL_BASE", "model_api_key": "VERA_MODEL_API_KEY",
-        "model": "VERA_MODEL", "completions_url": "VERA_COMPLETIONS_URL",
-        "vera_api_base": "VERA_API_BASE",
-        "owner_name": "VERA_OWNER_NAME", "assistant_name": "VERA_ASSISTANT_NAME",
-        "chat_template_kwargs": "VERA_CHAT_TEMPLATE_KWARGS",
+        "model_base": "TANDEM_MODEL_BASE", "model_api_key": "TANDEM_MODEL_API_KEY",
+        "model": "TANDEM_MODEL", "completions_url": "VERA_COMPLETIONS_URL",
+        "vera_api_base": "TANDEM_API_BASE",
+        "owner_name": "TANDEM_OWNER_NAME", "assistant_name": "TANDEM_ASSISTANT_NAME",
+        "chat_template_kwargs": "TANDEM_CHAT_TEMPLATE_KWARGS",
         NativeImageTools.configKey: NativeImageTools.envName,
         NativeWebSearch.configKey: NativeWebSearch.envName,
     ]
@@ -130,7 +130,7 @@ final class ConfigStore: ObservableObject {
         var keys: [String: String] = [:]
         var unavailable: Set<String> = []
         let memoryEndpointWanted = settings.memoryEndpoint.isConfigured
-            || Self.memoryEnvironment["VERA_MEMORY_BASE"]?.isEmpty == false
+            || SettingsEnvironment(Self.memoryEnvironment)["TANDEM_MEMORY_BASE"] != nil
         let startupCredentialIDs = settings.profiles.map(\.id) + [Self.visionBridgeCredentialID]
             + (memoryEndpointWanted ? [Self.memoryCredentialID] : [])
         for id in Set(startupCredentialIDs) {
@@ -454,11 +454,11 @@ final class ConfigStore: ObservableObject {
         }
     }
 
-    /// The active environment override for a key, if one is set (it wins over the file value).
-    func envOverride(_ key: String) -> String? {
+    func envOverride(_ key: String) -> SettingsEnvironmentValue? {
         guard let name = Self.envNames[key] else { return nil }
-        let env = ProcessInfo.processInfo.environment
-        if let v = env[name], !v.isEmpty { return name }
+        let environment = ProcessInfo.processInfo.environment
+        guard SettingsEnvironment.olderNames[name] == nil else { return SettingsEnvironment(environment)[name] }
+        if let v = environment[name], !v.isEmpty { return SettingsEnvironmentValue(value: v, name: name, current: name) }
         return nil
     }
 
@@ -691,25 +691,25 @@ final class ConfigStore: ObservableObject {
     }
 
     var nativeResolved: NativeChatConfig? {
-        let env = ProcessInfo.processInfo.environment
+        let env = SettingsEnvironment()
         let profile = nativeSettings.activeProfile
-        let rawBase = env["VERA_MODEL_BASE"]?.nilIfBlank ?? profile?.baseURL.nilIfBlank
-        let model = env["VERA_MODEL"]?.nilIfBlank ?? profile?.selectedModel.nilIfBlank
+        let rawBase = env["TANDEM_MODEL_BASE"]?.value.nilIfBlank ?? profile?.baseURL.nilIfBlank
+        let model = env["TANDEM_MODEL"]?.value.nilIfBlank ?? profile?.selectedModel.nilIfBlank
         guard let rawBase,
               let base = URL(string: rawBase),
               base.scheme == "http" || base.scheme == "https",
               base.lastPathComponent == "v1",
               let model else { return nil }
-        let apiKey = env["VERA_MODEL_API_KEY"]?.nilIfBlank
+        let apiKey = env["TANDEM_MODEL_API_KEY"]?.value.nilIfBlank
             ?? profile.flatMap { nativeAPIKeys[$0.id]?.nilIfBlank }
-        let kwargs = env["VERA_CHAT_TEMPLATE_KWARGS"]?.nilIfBlank
+        let kwargs = env["TANDEM_CHAT_TEMPLATE_KWARGS"]?.value.nilIfBlank
             ?? self["chat_template_kwargs"].nilIfBlank
         let capability = nativeSettings.resolveCapabilities(model: model).profile
         let options = NativeChatRequestOptions.resolve(
             overrides: nativeSettings.parameterOverrides(profileID: profile?.id, model: model),
             profile: capability,
             savedTemplateKwargs: self["chat_template_kwargs"].nilIfBlank,
-            environmentTemplateKwargs: env["VERA_CHAT_TEMPLATE_KWARGS"]?.nilIfBlank)
+            environmentTemplateKwargs: env["TANDEM_CHAT_TEMPLATE_KWARGS"]?.value.nilIfBlank)
         return NativeChatConfig(
             baseURL: base, apiKey: apiKey, model: model, chatTemplateKwargs: kwargs,
             streaming: capability.supportsStreaming && (options.streamingOverride ?? true),
@@ -744,7 +744,7 @@ final class ConfigStore: ObservableObject {
 
     private var memoryEndpointEffectivelyConfigured: Bool {
         nativeSettings.memoryEndpoint.isConfigured
-            || NativeMemoryEndpointSettings.validBaseURL(Self.memoryEnvironment["VERA_MEMORY_BASE"]) != nil
+            || NativeMemoryEndpointSettings.validBaseURL(SettingsEnvironment(Self.memoryEnvironment)["TANDEM_MEMORY_BASE"]?.value) != nil
     }
 
     var nativeMemoryService: NativeMemoryService? {
@@ -793,8 +793,8 @@ final class ConfigStore: ObservableObject {
         nativeSettings.memoryEndpoint.lastDiscoveryAt = Date()
     }
 
-    var memoryEndpointEnvironmentOverride: String? {
-        (Self.memoryEnvironment["VERA_MEMORY_BASE"]?.isEmpty == false) ? "VERA_MEMORY_BASE" : nil
+    var memoryEndpointEnvironmentOverride: SettingsEnvironmentValue? {
+        SettingsEnvironment(Self.memoryEnvironment)["TANDEM_MEMORY_BASE"]
     }
 
     func activeProfileBinding(_ keyPath: WritableKeyPath<NativeEndpointProfile, String>) -> Binding<String> {
@@ -1161,14 +1161,14 @@ final class ConfigStore: ObservableObject {
 
     /// The person's name — drives the greeting and the sidebar chip. Nil when unset.
     var ownerName: String? {
-        let env = ProcessInfo.processInfo.environment["VERA_OWNER_NAME"]
+        let env = SettingsEnvironment()["TANDEM_OWNER_NAME"]?.value
         let v = (env?.isEmpty == false ? env : nil) ?? (raw["owner_name"] as? String)
         let trimmed = v?.trimmingCharacters(in: .whitespaces)
         return (trimmed?.isEmpty == false) ? trimmed : nil
     }
 
     var suppliedAssistantName: String? {
-        let env = ProcessInfo.processInfo.environment["VERA_ASSISTANT_NAME"]
+        let env = SettingsEnvironment()["TANDEM_ASSISTANT_NAME"]?.value
         let v = (env?.isEmpty == false ? env : nil) ?? (raw["assistant_name"] as? String)
         let trimmed = v?.trimmingCharacters(in: .whitespaces) ?? ""
         return trimmed.isEmpty ? nil : trimmed

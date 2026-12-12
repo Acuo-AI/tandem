@@ -340,6 +340,7 @@ final class ChatStore: ObservableObject {
     var compactionPolicy = NativeChatCompactionPolicy.standard
     var compactionContexts: [UUID: NativeChatCompactionContext] = [:]
     var lastChatBudgets: [String: NativeChatBudget] = [:]
+    var idleCompactions: [String: NativeIdleCompaction] = [:]
     var chatIdleLoop: Task<Void, Never>?
     @Published var turnConfirmations: [UUID: NativeToolConfirmationRequest] = [:]
     @Published var restoredDocumentQuestions: [UUID: NativeToolConfirmationRequest] = [:]
@@ -1056,6 +1057,13 @@ final class ChatStore: ObservableObject {
         return !conversation.memoryExcluded
     }
 
+    nonisolated static func settledQuietly(_ state: NativeMemoryServiceState) -> Bool {
+        switch state {
+        case .ready, .pendingReview, .notice: return true
+        case .off, .setupRequired, .indexing, .maintenanceNeeded, .unreachable, .retrievalUnavailable, .failed: return false
+        }
+    }
+
     func requestMemoryChange(_ request: String) {
         let trimmed = request.trimmingCharacters(in: .whitespacesAndNewlines)
         let sensitiveHandling = nativeMemorySettings.sensitiveHandling
@@ -1075,12 +1083,15 @@ final class ChatStore: ObservableObject {
                 let proposals = try await service.proposal(
                     request: trimmed, sensitiveHandling: sensitiveHandling,
                     existing: { try memoryRepository.extractionMemories() }, now: Date())
-                try await saveMemoryProposals(
+                let saved = try await saveMemoryProposals(
                     proposals, service: service, repository: memoryRepository,
                     flagged: NativeMemorySensitiveHandling.needsReview(trimmed),
                     allowed: { self.nativeMemorySettings.enabled })
                 memoryAnswered(.suggest)
                 reloadNativeMemory()
+                if saved == 0, nativeMemorySettings.enabled, Self.settledQuietly(memoryServiceState) {
+                    memoryServiceState = .notice(MemoryScreenCopy.noChangeSuggested)
+                }
             } catch {
                 memoryServiceState = memoryFailureState(error, .suggest)
             }
@@ -1611,16 +1622,18 @@ final class ChatStore: ObservableObject {
         }
     }
 
+    @discardableResult
     private func saveMemoryProposals(
         _ proposals: [NativeMemoryProposal], service: any NativeMemoryServing,
         repository: any NativeMemoryRepository, flagged: Bool = false, sourceText: String? = nil,
         allowed: () -> Bool
-    ) async throws {
-        guard nativeMemorySettings.enabled, allowed() else { return }
+    ) async throws -> Int {
+        var saved = 0
+        guard nativeMemorySettings.enabled, allowed() else { return saved }
         let existing = try repository.approvedMemories()
         let pending = try repository.pendingProposals().filter { $0.domain == nil && $0.sourceMessageID != nil }
         for proposal in proposals where NativeMemorySafety.proposalIsSafe(proposal) {
-            guard nativeMemorySettings.enabled, allowed() else { return }
+            guard nativeMemorySettings.enabled, allowed() else { return saved }
             var reconciled = proposal
             if proposal.kind == .create, existing.contains(where: { $0.embedding != nil }) {
                 var embedding: [Double]?
@@ -1631,7 +1644,7 @@ final class ChatStore: ObservableObject {
                     memoryAddressFailed(error as? NativeMemoryServiceError, .embed)
                 }
                 if let embedding {
-                    guard nativeMemorySettings.enabled, allowed() else { return }
+                    guard nativeMemorySettings.enabled, allowed() else { return saved }
                     reconciled = NativeMemoryReconciliation.reconcile(
                         proposal, candidateEmbedding: embedding, existing: existing)
                 }
@@ -1640,7 +1653,7 @@ final class ChatStore: ObservableObject {
             if reconciled.sourceMessageID != nil, let sourceText {
                 reconciled.sourceVersion = LocalChatRepository.memorySourceVersion(sourceText)
             }
-            guard nativeMemorySettings.enabled, allowed() else { return }
+            guard nativeMemorySettings.enabled, allowed() else { return saved }
             if reconciled.sourceMessageID != nil, let match = pending.first(where: {
                 $0.kind == reconciled.kind && $0.title == reconciled.title && $0.summary == reconciled.summary
                     && $0.details == reconciled.details && $0.group == reconciled.group && $0.category == reconciled.category
@@ -1649,6 +1662,7 @@ final class ChatStore: ObservableObject {
                     && $0.sourceConversationID == reconciled.sourceConversationID && $0.sourceMessageID == reconciled.sourceMessageID
                     && $0.projectID == reconciled.projectID
             }) {
+                saved += 1
                 if match.sourceVersion == reconciled.sourceVersion { continue }
                 reconciled.id = match.id
                 reconciled.createdAt = match.createdAt
@@ -1657,7 +1671,9 @@ final class ChatStore: ObservableObject {
                 continue
             }
             try repository.saveProposal(reconciled)
+            saved += 1
         }
+        return saved
     }
 
     func newConversation() {

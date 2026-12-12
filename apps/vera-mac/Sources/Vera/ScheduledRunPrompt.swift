@@ -73,7 +73,7 @@ struct ScheduledRunPrompt: View {
                             Button { expanded = true } label: {
                                 HStack(spacing: 4) {
                                     Text(Self.showMore)
-                                    Image(systemName: "chevron.down").font(.system(size: 10, weight: .semibold))
+                                    InterfaceIconView(icon: .expand, size: InterfaceIconSize.mark)
                                 }
                                 .font(.system(size: ConversationMetrics.bodySize, weight: .medium))
                                 .foregroundStyle(Theme.warmTextPrimary)
@@ -256,9 +256,7 @@ struct ScheduledRunWorkedLine: View {
     private var isListOpen: Bool { listOpen ?? listStartsOpen }
 
     private func chevron(_ down: Bool) -> some View {
-        Image(systemName: down ? "chevron.down" : "chevron.right")
-            .font(.system(size: Look.chevron, weight: .medium))
-            .frame(width: Look.chevron, height: Look.chevron)
+        InterfaceIconView(icon: down ? .expand : .next, size: Look.chevron)
     }
 
     var body: some View {

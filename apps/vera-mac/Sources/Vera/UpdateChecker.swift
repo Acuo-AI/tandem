@@ -8,7 +8,7 @@ enum AppVersion {
     }
 
     static var isSelfBuilt: Bool {
-        current == "0.0.0-dev" || ProcessInfo.processInfo.environment["VERA_NO_UPDATE"] == "1"
+        current == "0.0.0-dev" || SettingsEnvironment()["TANDEM_NO_UPDATE"]?.value == "1"
     }
 }
 

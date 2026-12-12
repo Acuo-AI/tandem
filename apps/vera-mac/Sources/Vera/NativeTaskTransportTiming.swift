@@ -7,10 +7,10 @@ struct NativeTaskTransportLimits: Sendable, Equatable {
     static let defaultReplyIdleSeconds: Double = 45
     static let defaultRequestSeconds: Double = 600
     static let stepOtherWorkSeconds: Double = 120
-    static let connectAndSendSetting = "VERA_BACKGROUND_CONNECT_SECONDS"
-    static let firstReplySetting = "VERA_BACKGROUND_FIRST_REPLY_SECONDS"
-    static let replyIdleSetting = "VERA_BACKGROUND_REPLY_IDLE_SECONDS"
-    static let requestSetting = "VERA_BACKGROUND_REQUEST_SECONDS"
+    static let connectAndSendSetting = "TANDEM_BACKGROUND_CONNECT_SECONDS"
+    static let firstReplySetting = "TANDEM_BACKGROUND_FIRST_REPLY_SECONDS"
+    static let replyIdleSetting = "TANDEM_BACKGROUND_REPLY_IDLE_SECONDS"
+    static let requestSetting = "TANDEM_BACKGROUND_REQUEST_SECONDS"
     static let configured = NativeTaskTransportLimits(environment: ProcessInfo.processInfo.environment)
 
     var connectAndSend: Double
@@ -27,8 +27,9 @@ struct NativeTaskTransportLimits: Sendable, Equatable {
     }
 
     init(environment: [String: String]) {
+        let settings = SettingsEnvironment(environment)
         func seconds(_ name: String, _ fallback: Double) -> Double {
-            guard let raw = environment[name]?.trimmingCharacters(in: .whitespacesAndNewlines),
+            guard let raw = settings[name]?.value.trimmingCharacters(in: .whitespacesAndNewlines),
                   let value = Double(raw), value.isFinite, value > 0, value <= 86400 else { return fallback }
             return value
         }

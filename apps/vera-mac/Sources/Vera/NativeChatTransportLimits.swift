@@ -6,9 +6,9 @@ struct NativeChatTransportLimits: Sendable, Equatable {
     static let defaultFirstLineSeconds: Double = 120
     static let defaultQuietSeconds: Double = 120
     static let transportMarginSeconds: Double = 30
-    static let connectSetting = "VERA_CHAT_CONNECT_SECONDS"
-    static let firstLineSetting = "VERA_CHAT_FIRST_LINE_SECONDS"
-    static let quietSetting = "VERA_CHAT_QUIET_SECONDS"
+    static let connectSetting = "TANDEM_CHAT_CONNECT_SECONDS"
+    static let firstLineSetting = "TANDEM_CHAT_FIRST_LINE_SECONDS"
+    static let quietSetting = "TANDEM_CHAT_QUIET_SECONDS"
     static let configured = NativeChatTransportLimits(environment: ProcessInfo.processInfo.environment)
 
     var connect: Double
@@ -23,8 +23,9 @@ struct NativeChatTransportLimits: Sendable, Equatable {
     }
 
     init(environment: [String: String]) {
+        let settings = SettingsEnvironment(environment)
         func seconds(_ name: String, _ fallback: Double) -> Double {
-            guard let raw = environment[name]?.trimmingCharacters(in: .whitespacesAndNewlines),
+            guard let raw = settings[name]?.value.trimmingCharacters(in: .whitespacesAndNewlines),
                   let value = Double(raw), value.isFinite, value > 0, value <= 86400 else { return fallback }
             return value
         }

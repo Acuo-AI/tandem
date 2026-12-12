@@ -1011,7 +1011,7 @@ enum NativeMemoryGate {
         return counts
     }
 
-    static func firstJSONObject(_ text: String) -> Substring? {
+    nonisolated static func firstJSONObject(_ text: String) -> Substring? {
         guard let start = text.firstIndex(of: "{") else { return nil }
         var depth = 0
         var quoted = false
