@@ -1116,11 +1116,13 @@ struct NativeMemoryShotSurface: View {
     private let rows = NativeMemoryRecord.shotLibrary
     private let now = Date(timeIntervalSince1970: 1_785_600_000 + 3 * 86_400)
 
+    private static let sampleRequest = "Remember that I prefer morning meetings"
+    private static let sampleName = "Response style"
+
     var body: some View {
         HStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 14) {
                 HStack { VeraMark(size: 20); Text("Tandem").font(.system(size: 15, weight: .semibold)) }
-                Label { Text("Pulse") } icon: { InterfaceIconView(icon: .pulse, size: InterfaceIconSize.small) }
                 Label { Text(MemoryScreenCopy.title) } icon: { InterfaceIconView(icon: .memory, size: InterfaceIconSize.small) }
                     .foregroundStyle(Theme.accent)
                 Divider().overlay(Theme.hairline)
@@ -1245,7 +1247,7 @@ struct NativeMemoryShotSurface: View {
 
     private var changeBox: some View {
         HStack {
-            Text(variant == "memory-change" ? "Remember that I prefer morning meetings" : MemoryScreenCopy.changePlaceholder(name: nil))
+            Text(variant == "memory-change" ? Self.sampleRequest : MemoryScreenCopy.changePlaceholder(name: nil))
                 .font(.system(size: 11))
                 .foregroundStyle(variant == "memory-change" ? Theme.textPrimary : Theme.textSecondary)
             Spacer()
@@ -1268,7 +1270,7 @@ struct NativeMemoryShotSurface: View {
         case "memory-detail":
             VStack(alignment: .leading, spacing: 14) {
                 HStack {
-                    Text("Response style").font(.system(size: 18, weight: .semibold))
+                    Text(Self.sampleName).font(.system(size: 18, weight: .semibold))
                     Spacer()
                     Text(MemoryScreenCopy.edit).foregroundStyle(Theme.accent)
                     Text(MemoryScreenCopy.done).foregroundStyle(Theme.accent)
