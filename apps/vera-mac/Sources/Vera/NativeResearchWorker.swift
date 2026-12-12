@@ -139,6 +139,7 @@ struct NativeWorkerIdentity: Sendable {
     var typed: String?
     var ruledOut: String?
     var readRules: (@Sendable () throws -> String?)?
+    var documentAsk: (@Sendable () -> NativeDocumentAsk)?
 
     func rulesGuard(_ binding: NativeTaskAdmissionBinding) -> (@Sendable ([NativeTaskGenerationMessage]) throws -> [NativeTaskGenerationMessage])? {
         guard let readRules else { return nil }
@@ -188,6 +189,11 @@ final class NativeWorkerIdentitySource: @unchecked Sendable {
             guard let source, let conversationID else { throw NativeRulePromptUnavailable() }
             return try NativeRulePrompt.section(source, conversationID: conversationID, taskID: taskID, scheduleID: scheduleID)
         }
+    }
+
+    func documentAsk(conversationID: String?, taskID: String, scheduleID: String?) -> (@Sendable () -> NativeDocumentAsk)? {
+        guard let source = lock.withLock({ ruleSource }) else { return nil }
+        return { NativeDocumentAsk.decide(source, conversationID: conversationID, taskID: taskID, scheduleID: scheduleID) }
     }
 
     var current: NativeWorkerIdentity {

@@ -464,12 +464,14 @@ struct ChatPane: View {
                 ForEach(visible) { msg in
                     let confirmation = store.turnConfirmations[msg.id]
                     let confirmationToken = store.turnConfirmationTokens[msg.id]
+                    let restored = confirmation == nil ? store.restoredDocumentQuestions[msg.id] : nil
                     MessageRow(message: msg, nativeActions: true,
                                onAnswer: { id, sel, other in store.submitAsk(messageID: id, selections: sel, other: other) },
                                onOpenArtifact: { store.openArtifact($0) },
                                attachmentStore: store.attachmentStore,
-                               pendingConfirmation: confirmation,
+                               pendingConfirmation: confirmation ?? restored,
                                onToolDecision: { decision, confirmed in
+                                   if restored != nil { return store.answerRestoredDocumentQuestion(msg.id, decision: decision) }
                                    store.resolveTurnConfirmation(msg.id, decision: decision,
                                        requestID: confirmation?.id, token: confirmationToken, confirmed: confirmed)
                                },

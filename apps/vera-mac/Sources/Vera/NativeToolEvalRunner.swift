@@ -1379,6 +1379,9 @@ enum NativeToolEvalRunner {
         if evalCase.group == .savedPreference {
             return await NativeToolEvalSavedPreference.run(case: evalCase, runIndex: runIndex, driver: driver)
         }
+        if evalCase.group == .askFirstDocuments {
+            return await NativeToolEvalAskFirst.run(case: evalCase, runIndex: runIndex, driver: driver, deliveryDeadline: deliveryDeadline)
+        }
         if evalCase.thread == .companion {
             return await NativeToolEvalCompanion.run(case: evalCase, runIndex: runIndex, driver: driver, deliveryDeadline: deliveryDeadline)
         }

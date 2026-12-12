@@ -342,6 +342,7 @@ final class ChatStore: ObservableObject {
     var lastChatBudgets: [String: NativeChatBudget] = [:]
     var chatIdleLoop: Task<Void, Never>?
     @Published var turnConfirmations: [UUID: NativeToolConfirmationRequest] = [:]
+    @Published var restoredDocumentQuestions: [UUID: NativeToolConfirmationRequest] = [:]
     var turnConfirmationTokens: [UUID: UUID] = [:]
     var turnExecutions: [UUID: NativeTurnExecution] = [:]
     let ruleOfferSession = RuleOfferSession()
@@ -1852,6 +1853,7 @@ final class ChatStore: ObservableObject {
             chatConfigurationError = "The conversation couldn't be deleted: \(error.localizedDescription)"
             return
         }
+        pruneDocumentQuestions()
         let idx = conversations.firstIndex { $0.id == id }
         conversations.removeAll { $0.id == id }
         drafts.removeValue(forKey: id)
@@ -2459,7 +2461,10 @@ final class ChatStore: ObservableObject {
                             let outcome = resolver.decideUnderSpokenAsk(query, honoringLimitedUse: false)
                             return (outcome, resolver.why(query, decision: outcome.decision, resolution: outcome.resolution, honoringLimitedUse: false))
                         },
-                        didSave: { [weak self] _ in await self?.reloadNativeTaskReferences() }),
+                        didSave: { [weak self] reference in
+                            await self?.reloadNativeTaskReferences()
+                            await self?.linkDocumentHold(reference)
+                        }),
                 ])
             }
         }
@@ -2606,6 +2611,7 @@ final class ChatStore: ObservableObject {
         let trusted = turn.companionEvent == nil ? NativeTrustedRequest.typed(typed, messageID: turn.userMessageID, conversationID: id) : nil
         let restrictions = trusted.map { NativeRestrictionCheck(authorizer: authorizer, messageID: $0.messageID, text: $0.text, cache: requestRestrictionCache) }
         let capture = composerSentTurns.removeValue(forKey: turn.id)
+        let firstTyped = turn.claims == 1
         let typedHere = CompanionTalkTools.typed(turn, typed, captured: capture != nil)
         let askFirst = NativeAskFirstMark()
         let spokenHeld = NativeSpokenAskHeld()
@@ -2643,7 +2649,9 @@ final class ChatStore: ObservableObject {
                 let subject = ChatStore.cardSubject(for: activity, definitions: turnRegistry.definitions,
                                                     spoken: spokenRules.resolver(for: turn.conversationID, requestText: ""), asks: askFirst.isSet)
                 await self.noteRuleOfferWhy(activity, turn: turn, definitions: turnRegistry.definitions, typed: typed)
-                return await self.awaitTurnConfirmation(activity, turn: turn, subject: subject)
+                var start: NativeDocumentHoldStart?
+                if subject?.action == .documents { start = await self.documentStart(activity, turn: turn, said: typed.said, restrictions: restrictions) }
+                return await self.awaitTurnConfirmation(activity, turn: turn, subject: subject, start: start)
             },
             authorizer: authorizer, request: trusted, restrictions: restrictions,
             effects: chatEffectHook(for: turn, definitions: turnRegistry.definitions, typed: typed, askFirst: askFirst),
@@ -2746,6 +2754,7 @@ final class ChatStore: ObservableObject {
                     }))
                 let preferenceOutcome = await capturePreference(for: turn, text: text, transport: nativeTransport, model: nativeConfig.model)
                 let spokenAskNote = settleSpokenAsk(preferenceOutcome, turn: turn, text: text, typedHere: typedHere, unread: askFirst, held: spokenHeld)
+                let documentNote = await answerWaitingDocumentQuestion(turn: turn, typedHere: CompanionTalkTools.typed(turn, typed, captured: firstTyped), said: typed.said, authorizer: authorizer)
                 try await ensureTurnCurrent(turn)
                 var selectedMemories: [NativeMemoryRanked] = []
                 let retrieval = await retrieveApprovedMemory(text, history: turn.history.filter { $0.id != turn.userMessageID },
@@ -2783,7 +2792,7 @@ final class ChatStore: ObservableObject {
                         (groundingAssembly?.sources ?? []) + NativeMemoryCitation.sources(selectedMemories)
                 }
                 let preferences = activePreferenceStatements()
-                let preferenceNote = spokenAskNote ?? currentPreferenceNote(preferenceOutcome, turn: turn)
+                let preferenceNote = NativeDocumentQuestionNote.joined(documentNote, spokenAskNote ?? currentPreferenceNote(preferenceOutcome, turn: turn))
                 let contextInput = NativeContextInput(
                     persona: persona, userScope: scopes.userScope, preferences: preferences,
                     conversationInstructions: scopes.instructions, projectName: turn.projectName,

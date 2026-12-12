@@ -272,6 +272,7 @@ enum NativeToolEvalCases {
     static let all: [NativeToolEvalCase] = documentCases + folderCases + repairCases + accountingCases + companionCases + NativeToolEvalLampHouse.cases
         + NativeToolEvalRemoved.cases + NativeToolEvalScheduled.cases + NativeToolEvalReplyStates.cases
         + NativeToolEvalFailedWork.cases + NativeToolEvalServiceQuestion.cases + NativeToolEvalFalseDone.cases + NativeToolEvalSavedPreference.cases
+        + NativeToolEvalAskFirst.cases
 
     static let caseFlag = "--case"
 
@@ -345,6 +346,7 @@ enum NativeToolEvalCases {
         if let asked = NativeToolEvalServiceQuestion.script(id) { return asked }
         if let falsely = NativeToolEvalFalseDone.script(id) { return falsely }
         if let kept = NativeToolEvalSavedPreference.script(id) { return kept }
+        if let askedFirst = NativeToolEvalAskFirst.script(id) { return askedFirst }
         switch id {
         case "doc-create-reading-list":
             return started(id, objective: "List ten classic novels for a library reading circle with a line on why each suits discussion.", title: "Reading circle novels")

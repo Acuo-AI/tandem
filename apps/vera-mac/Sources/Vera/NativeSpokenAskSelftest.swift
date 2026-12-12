@@ -1,6 +1,15 @@
 import Foundation
 import GRDB
 
+final class NativeSpokenAskPrompts: @unchecked Sendable {
+    private let lock = NSLock()
+    private var kept: [[NativeChatMessage]] = []
+
+    var all: [[NativeChatMessage]] { lock.withLock { kept } }
+
+    func keep(_ prompt: [NativeChatMessage]) { lock.withLock { kept.append(prompt) } }
+}
+
 @MainActor
 enum NativeSpokenAskSelftest {
     static let start = Date(timeIntervalSince1970: 1_800_000_000)
@@ -251,9 +260,10 @@ enum NativeSpokenAskSelftest {
         }
     }
 
-    static func authorizer(_ reply: String?, calls: NativeRuleRecordsCounter) -> NativeRequestAuthorizer {
-        NativeRequestAuthorizer(transport: { _ in
+    static func authorizer(_ reply: String?, calls: NativeRuleRecordsCounter, prompts: NativeSpokenAskPrompts = NativeSpokenAskPrompts()) -> NativeRequestAuthorizer {
+        NativeRequestAuthorizer(transport: { prompt in
             calls.bump()
+            prompts.keep(prompt)
             guard let reply else { throw NativeChatClient.ClientError.http(500, "") }
             return reply
         }, deadline: .seconds(2))
@@ -263,23 +273,39 @@ enum NativeSpokenAskSelftest {
         let one = NativeSpokenAskQuestion(id: "q1", action: .fileEdits, description: "Save the document \"Garden plan\"", askedAt: start, messageID: "m-q1")
         let two = NativeSpokenAskQuestion(id: "q2", action: .fileEdits, description: "Save the document \"Seed list\"", askedAt: start, messageID: "m-q2")
         let calls = NativeRuleRecordsCounter()
-        let agreed = try await NativeSpokenAskCard.typedYes(said: "Yes, save it", earlier: nil, pending: [one], authorizer: authorizer(yes, calls: calls))
+        let prompts = NativeSpokenAskPrompts()
+        let agreed = try await NativeSpokenAskCard.typedYes(said: "Yes, save it", earlier: nil, pending: [one], authorizer: authorizer(yes, calls: calls, prompts: prompts))
         try require(agreed == one, "A clear yes answers the one waiting question")
+        let sent = prompts.all.first ?? []
+        try require(prompts.all.count == 1 && sent.first?.role == "system" && sent.first?.content == NativeRequestAuthorizer.waitingPrompt,
+                "The check asks whether the message is a yes to the waiting question")
+        try require(sent.first?.content != NativeRequestAuthorizer.systemPrompt, "The check does not ask whether the message requests the action")
+        try require(sent.last?.content == NativeRequestAuthorizer.waitingContent(said: "Yes, save it", question: one.description)
+                    && sent.last?.content.contains(NativeRequestAuthorizer.waitingLabel + "\n" + one.description) == true,
+                "The check gets the typed message and the waiting question")
         let refused = try await NativeSpokenAskCard.typedYes(said: "Not yet", earlier: nil, pending: [one], authorizer: authorizer(no, calls: calls))
         try require(refused == nil, "A reply that does not authorize answers nothing")
         let failed = try await NativeSpokenAskCard.typedYes(said: "Yes, save it", earlier: nil, pending: [one], authorizer: authorizer(nil, calls: calls))
         try require(failed == nil, "A failed check answers nothing")
-        try require(calls.value == 3, "Each single waiting question was checked once")
+        let fresh = NativeSpokenAskPrompts()
+        let request = try await NativeSpokenAskCard.typedYes(said: "Save a document called \"Garden plan\" with the spring beds", earlier: nil, pending: [one],
+                                                             authorizer: authorizer(no, calls: calls, prompts: fresh))
+        try require(request == nil, "A new request for something similar is not a yes")
+        try require(fresh.all.first?.first?.content == NativeRequestAuthorizer.waitingPrompt, "A new request is checked against the waiting question")
+        try require(calls.value == 4, "Each single waiting question was checked once")
         let none = try await NativeSpokenAskCard.typedYes(said: "Yes, save it", earlier: nil, pending: [], authorizer: authorizer(yes, calls: calls))
         try require(none == nil, "With nothing waiting a yes answers nothing")
         let both = try await NativeSpokenAskCard.typedYes(said: "Yes, save it", earlier: nil, pending: [one, two], authorizer: authorizer(yes, calls: calls))
         try require(both == nil, "With two waiting a yes answers neither")
-        try require(calls.value == 3, "No check runs unless exactly one question waits")
+        try require(calls.value == 4, "No check runs unless exactly one question waits")
     }
 
     static func holds(_ require: Require) throws {
         let bare = try DatabaseQueue()
-        try bare.write { db in try NativeDocumentHoldStore.migrate(db) }
+        try bare.write { db in
+            try NativeDocumentHoldStore.migrate(db)
+            try NativeDocumentHoldStore.migrateRebuild(db)
+        }
         try require(try bare.read { db in try db.tableExists("native_document_holds") }, "The hold table can be made on any database")
         let repository = try LocalChatRepository(inMemory: true)
         try require(try repository.database.read { db in try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM native_document_holds") } == 0,

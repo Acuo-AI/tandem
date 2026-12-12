@@ -29,6 +29,10 @@ enum Shot {
             DocumentAskShot.render(view: view, to: path, appearance: appearance)
             return
         }
+        if DocumentSaveShot.views.contains(view) {
+            DocumentSaveShot.render(view: view, to: path, appearance: appearance)
+            return
+        }
         if SourcesOnceShot.views.contains(view) {
             SourcesOnceShot.render(view: view, to: path, appearance: appearance)
             return
