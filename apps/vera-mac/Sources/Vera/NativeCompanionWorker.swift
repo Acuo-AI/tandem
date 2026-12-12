@@ -71,6 +71,12 @@ struct NativeCompanionPending: Codable, Equatable, Hashable, Sendable {
     var title: String?
     var coverage: String?
     var picks: Bool? = nil
+    var held: NativeCompanionHeld? = nil
+}
+
+struct NativeCompanionHeld: Codable, Equatable, Hashable, Sendable {
+    var result: String? = nil
+    var revision: String? = nil
 }
 
 struct NativeCompanionCheckpoint: Codable, Equatable, Sendable {
@@ -152,6 +158,8 @@ struct NativeCompanionCheckpoint: Codable, Equatable, Sendable {
     }
 
     func workBytes() throws -> Int { try withoutTracking().written().count }
+
+    func whollyFits(_ limit: Int) throws -> Bool { try written().count <= limit }
 
     var outstandingCalls: [NativeTaskGenerationToolCall] {
         guard let index = transcript.lastIndex(where: { $0.role == "assistant" }), let calls = transcript[index].toolCalls else { return [] }
@@ -305,6 +313,24 @@ enum NativeCompanionWorker {
     static let declinedAnswer = "The person declined this. Do not try it again."
     static let alreadyHappenedAnswer = "Not run: this already happened earlier in this work. Do not repeat it."
     static let alreadyHappenedReason = "It already happened earlier in this work."
+    static let documentKind = "document"
+    static let documentQuery = NativeRuleQuery(action: .documents, toolID: NativeTaskTools.toolID)
+
+    static func documentPhrase(_ title: String?) -> String {
+        "save the document" + (title.map { " " + $0 } ?? "")
+    }
+
+    static func documentStep(_ title: String?) -> String {
+        let phrase = documentPhrase(title)
+        return phrase.prefix(1).uppercased() + phrase.dropFirst()
+    }
+
+    static func summaryLine(_ result: [String: Any]) -> String {
+        let line = CompanionSavedText.sanitized((result["summary"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines))
+        guard NativeCompanionShape.hasStructure(line) else { return line }
+        let plain = ((try? AttributedString(markdown: line)).map { String($0.characters) } ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        return NativeCompanionShape.hasStructure(plain) ? "" : plain
+    }
 
     enum Earlier: Equatable {
         case free
@@ -1242,8 +1268,122 @@ struct NativeCompanionRun {
         let unresolved = checkpoint.effects.filter { $0.settled != true || $0.reason == NativeCompanionWorker.alreadyHappenedReason }
         let notices = [NativeReadOnlyRun.undone(unresolved.filter { $0.outcome == NativeReadOnlyRun.outcome }.map(\.title)),
                        NativeCompanionWorker.notRunLine(unresolved), correction].compactMap { $0 }
-        return try NativeCompanionWorker.report(checkpoint, assignment: dot.assignment, text: text, keep: checkpoint.keep, stop: stop, notices: shown ? notices : [],
-                                                usedNoTool: usedNoTool && checkpoint.keep != true, inReply: dot.inReply)
+        let finished = try NativeCompanionWorker.report(checkpoint, assignment: dot.assignment, text: text, keep: checkpoint.keep, stop: stop, notices: shown ? notices : [],
+                                                        usedNoTool: usedNoTool && checkpoint.keep != true, inReply: dot.inReply)
+        guard stop == nil, !dot.inReply, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return finished }
+        return try savingDocument(&checkpoint, finished: finished)
+    }
+
+    func savingDocument(_ checkpoint: inout NativeCompanionCheckpoint, finished: NativeTaskStepResult) throws -> NativeTaskStepResult {
+        guard finished.state == .completed, let saved = finished.result, let result = try? NativeTaskStore.object(saved),
+              result["shape"] as? String == NativeCompanionShape.document else { return finished }
+        let standing = authority()
+        guard standing.resolver.revision >= 0 || standing.resolver.failed else { return finished }
+        let outcome = standing.resolver.decideUnderSpokenAsk(NativeCompanionWorker.documentQuery, honoringLimitedUse: false)
+        switch outcome.decision {
+        case .act:
+            return finished
+        case .handOff:
+            return try documentRefused(checkpoint, result: result, title: documentTitle(result), why: documentWhy(standing.resolver, outcome))
+        case .ask:
+            let title = documentTitle(result)
+            let subject = documentSubject(title, spoken: outcome.rule != nil)
+            var pending = NativeCompanionPending(kind: NativeCompanionWorker.documentKind, title: title, coverage: NativeCardChoices.signature(subject))
+            pending.held = try hold(checkpoint, pending: pending, result: saved)
+            checkpoint.pending = pending
+            return try NativeCompanionWorker.decide(checkpoint, documentPrompt(subject), approvalChoices(subject, authority: standing),
+                                                    extra: documentExtra(subject, authority: standing))
+        }
+    }
+
+    func hold(_ checkpoint: NativeCompanionCheckpoint, pending: NativeCompanionPending, result saved: Data) throws -> NativeCompanionHeld {
+        let inline = NativeCompanionHeld(result: String(decoding: saved, as: UTF8.self))
+        var trial = checkpoint
+        trial.pending = pending
+        trial.pending?.held = inline
+        if try trial.whollyFits(NativeCompanionCheckpoint.checkpointCeiling) { return inline }
+        return NativeCompanionHeld(revision: try NativeDSHStateStore(database: environment.tasks.database).save(saved, task: task))
+    }
+
+    func heldResult(_ held: NativeCompanionHeld?) -> Data? {
+        if let result = held?.result { return Data(result.utf8) }
+        guard let revision = held?.revision else { return nil }
+        return try? NativeDSHStateStore(database: environment.tasks.database).load(revision, taskID: task.id)
+    }
+
+    func documentTitle(_ result: [String: Any]) -> String? {
+        let named = NativeTaskDelivery.firstHeading(result["report"] as? String ?? "") ?? (result["title"] as? String ?? "")
+        return NativeToolRepair.quoted(named)
+    }
+
+    func documentSubject(_ title: String?, spoken: Bool) -> NativeCardSubject {
+        let subject = NativeCardSubject(action: .documents, toolID: NativeTaskTools.toolID, toolTitle: NativeActionClass.documents.title,
+                                        phrase: NativeCompanionWorker.documentPhrase(title))
+        return spoken ? NativeSpokenAskCard.subject(subject) : subject
+    }
+
+    func documentPrompt(_ subject: NativeCardSubject) -> String {
+        CompanionSavedText.marker + CompanionSavedText.sanitized(NativeCardChoices.sentence(actor: "", subject: subject, title: NativeActionClass.documents.title))
+    }
+
+    func documentExtra(_ subject: NativeCardSubject, authority: NativeCompanionWorkerAuthority) -> [String: Any] {
+        var extra: [String: Any] = [:]
+        let offered = NativeCardChoices.offered(subject, place: cardPlace(authority))
+        if offered.contains(where: { $0.kind.saves && $0.kind.approves }), let scope = NativeCardChoices.scope(subject) { extra["covers"] = scope }
+        if let never = offered.first(where: { $0.kind == .never }) { extra["never"] = never.title }
+        return extra
+    }
+
+    func documentWhy(_ resolver: NativeRuleResolver, _ outcome: NativeSpokenAskOutcome) -> NativeRuleWhy {
+        resolver.why(NativeCompanionWorker.documentQuery, decision: outcome.decision, resolution: outcome.resolution, honoringLimitedUse: false)
+            ?? NativeRuleWhy(kind: .unsaved, action: .documents, handsOff: true)
+    }
+
+    func documentRefused(_ checkpoint: NativeCompanionCheckpoint, result: [String: Any], title: String?, why: NativeRuleWhy) throws -> NativeTaskStepResult {
+        let line = NativeCompanionWorker.summaryLine(result)
+        let refusal = NativeCompanionWorker.handOffText(title: NativeCompanionWorker.documentStep(title), why: why, places: places)
+        return try NativeCompanionWorker.report(checkpoint, assignment: dot.assignment, text: line.isEmpty ? refusal : line + "\n\n" + refusal,
+                                                keep: false, summary: line.isEmpty ? nil : line, why: why)
+    }
+
+    func documentDeclined(_ checkpoint: NativeCompanionCheckpoint, result: [String: Any]) throws -> NativeTaskStepResult {
+        try NativeCompanionWorker.report(checkpoint, assignment: dot.assignment, text: NativeCompanionWorker.summaryLine(result), keep: false)
+    }
+
+    func documentAnswer(_ pending: NativeCompanionPending, action: String?, _ checkpoint: inout NativeCompanionCheckpoint) async throws -> NativeTaskStepResult {
+        guard let saved = heldResult(pending.held), let result = try? NativeTaskStore.object(saved) else {
+            return try NativeCompanionWorker.fail(&checkpoint, code: "request_conflict", message: "The saved approval no longer matches this work.")
+        }
+        let standing = authority()
+        let outcome = standing.resolver.decideUnderSpokenAsk(NativeCompanionWorker.documentQuery, honoringLimitedUse: false)
+        if outcome.decision == .handOff {
+            return try documentRefused(checkpoint, result: result, title: pending.title, why: documentWhy(standing.resolver, outcome))
+        }
+        let shown = documentSubject(pending.title, spoken: outcome.rule != nil)
+        let offered = approvalChoices(shown, authority: standing)
+        let chosen = action.flatMap(NativeCardChoices.kind(wire:))
+        let honored = action.map { offered.contains($0) } ?? false
+        let unchanged = NativeCardChoices.signature(shown) == pending.coverage
+        func askAgain(_ checkpoint: inout NativeCompanionCheckpoint) throws -> NativeTaskStepResult {
+            var again = pending
+            again.coverage = NativeCardChoices.signature(shown)
+            checkpoint.pending = again
+            return try NativeCompanionWorker.decide(checkpoint, documentPrompt(shown), offered, extra: documentExtra(shown, authority: standing))
+        }
+        guard action != nil else { return try askAgain(&checkpoint) }
+        if let chosen, chosen.approves, honored {
+            guard unchanged || !chosen.saves else { return try askAgain(&checkpoint) }
+            if chosen.saves {
+                let drafts = NativeCardChoices.records(chosen, subject: shown, place: cardPlace(standing), originMessageID: nil)
+                if !drafts.isEmpty { _ = await environment.saveRules(drafts) }
+            }
+            return NativeTaskStepResult(state: .completed, checkpoint: try checkpoint.encoded(), result: saved, event: "completed")
+        }
+        if chosen == .never, honored, unchanged {
+            let drafts = NativeCardChoices.records(.never, subject: shown, place: cardPlace(standing), originMessageID: nil)
+            if !drafts.isEmpty { _ = await environment.saveRules(drafts) }
+        }
+        return try documentDeclined(checkpoint, result: result)
     }
 
     func classify(_ checkpoint: NativeCompanionCheckpoint) async throws -> Bool {
@@ -1990,6 +2130,8 @@ struct NativeCompanionRun {
                 return try NativeCompanionWorker.decide(checkpoint, "\(CompanionSavedText.marker) can't tell whether this happened: \(CompanionSavedText.sanitized(title)). Please check, then say what you found.",
                                                   ["it_happened", "it_did_not", "stop"])
             }
+        case NativeCompanionWorker.documentKind:
+            return try await documentAnswer(pending, action: action, &checkpoint)
         default:
             return nil
         }

@@ -95,6 +95,7 @@ struct NativeConversationTurn: Codable, Sendable, Identifiable {
     var companionEvent: NativeCompanionEvent?
     var preferenceEligible: Bool?
     var stoppedByPerson: Bool?
+    var claims: Int?
     var keptExchange: NativeKeptExchange? = .text
 
     static func processBirth(_ pid: Int32) -> String? {
@@ -383,6 +384,7 @@ extension LocalChatRepository: NativeConversationTurnRepository {
             }
             turn.state = .running
             turn.attempt = attempt
+            turn.claims = (turn.claims ?? 0) + 1
             turn.ownerPID = getpid()
             turn.ownerBirth = NativeConversationTurn.processBirth(getpid())
             try Self.writeTurn(turn, db: db)

@@ -1378,7 +1378,7 @@ struct NativeToolLoop: Sendable {
                                             answer = picked
                                         } else {
                                             guard let activity = activities.first(where: { $0.id == call.id }),
-                                                  try await Self.awaitConfirmation({ await confirm(activity) }) else {
+                                                  try await Self.awaitConfirmation({ await NativeToolCallContext.$sameToolOrdinal.withValue(ordinal) { await confirm(activity) } }) else {
                                                 throw NativeToolError.failed(Self.declinedMessage)
                                             }
                                         }

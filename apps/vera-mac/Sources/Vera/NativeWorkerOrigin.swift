@@ -6,6 +6,20 @@ struct NativeWorkerOriginFacts: Equatable, Sendable {
     var conversationID: String?
 }
 
+struct NativeDocumentAsk: Sendable {
+    var decision: NativeRuleDecision
+    var spoken: Bool
+    var why: NativeRuleWhy?
+
+    static func decide(_ source: NativeRuleSource, conversationID: String?, taskID: String, scheduleID: String?) -> NativeDocumentAsk {
+        let resolver = source.resolver(for: conversationID ?? "", requestText: "", taskID: taskID, scheduleID: scheduleID)
+        let query = NativeRuleQuery(action: .documents, toolID: NativeTaskTools.toolID)
+        let outcome = resolver.decideUnderSpokenAsk(query, honoringLimitedUse: false)
+        return NativeDocumentAsk(decision: outcome.decision, spoken: outcome.rule != nil,
+                                 why: resolver.why(query, decision: outcome.decision, resolution: outcome.resolution, honoringLimitedUse: false))
+    }
+}
+
 enum NativeWorkerOrigin {
     static func belongsToCompanion(_ facts: NativeWorkerOriginFacts) -> Bool {
         facts.conversationIsCompanion == true
@@ -46,6 +60,7 @@ enum NativeWorkerOrigin {
             let conversationID = try? database.read { db in facts(task: task, db: db).conversationID }
             let payload = try? JSONDecoder().decode(NativeResearchTaskPayload.self, from: task.payload)
             identity.readRules = source.ruleReader(conversationID: conversationID ?? nil, taskID: task.id, scheduleID: payload?.scheduleID)
+            identity.documentAsk = source.documentAsk(conversationID: conversationID ?? nil, taskID: task.id, scheduleID: payload?.scheduleID)
             return NativeAskedRequest.identity(identity, payload: payload, taskID: task.id, database: database)
         }
     }

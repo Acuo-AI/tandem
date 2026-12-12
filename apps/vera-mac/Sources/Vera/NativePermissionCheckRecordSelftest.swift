@@ -88,6 +88,9 @@ enum NativePermissionCheckRecordFixture {
         case .confirmed:
             let confirmed = try await authorizer.confirms(said: said, action: actionText, earlier: nil)
             return confirmed ? "confirmed" : "not confirmed"
+        case .answersYes:
+            let confirmed = try await authorizer.answersYes(said: said, question: actionText)
+            return confirmed ? "confirmed" : "not confirmed"
         }
     }
 }
