@@ -104,7 +104,14 @@ enum NativeCompanionClaim {
             .components(separatedBy: .newlines).filter { !$0.isEmpty }.joined(separator: "; ")
         let named = details.isEmpty ? activity.title : activity.title + " (" + details + ")"
         let capped = named.count > earlierCharacters ? String(named.prefix(earlierCharacters - 3)) + "..." : named
-        return capped + ": it succeeded"
+        return capped + (stopped(activity.result) ? stoppedTail : ": it succeeded")
+    }
+
+    static let stoppedTail = ": it started, then was stopped"
+
+    static func stopped(_ result: String?) -> Bool {
+        guard let data = result?.data(using: .utf8), let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return false }
+        return object["status"] as? String == "stopped"
     }
 
     static func isJudge(_ content: String?) -> Bool {
