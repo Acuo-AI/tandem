@@ -10,6 +10,30 @@ enum ArtifactShotFixture {
         var filter: ArtifactKindFilter = .all
         var search = ""
         var notice: ArtifactExportNotice? = nil
+        var sort: LibrarySort = .lastOpened
+        var layout: LibraryLayout? = nil
+    }
+
+    static func spread(_ repository: LocalChatRepository, now: Date = Date()) {
+        let hour: Double = 3600
+        let ages: [(String, made: Double, changed: Double, opened: Double?)] = [
+            ("Greenhouse heating options", 50 * hour, 23 * hour, 2 * hour),
+            ("Planting calendar", 9 * 24 * hour, 9 * 24 * hour, 26 * hour),
+            ("Greenhouse at dusk", 3 * 24 * hour, 3 * 24 * hour, nil),
+            ("beds.md", 5 * 24 * hour, 5 * 24 * hour, nil),
+            ("old-seed-list.txt", 12 * 24 * hour, 12 * 24 * hour, nil),
+            ("Heater controller notes", 30 * 24 * hour, 4 * 24 * hour, nil),
+            ("Cold frame timing", 40 * 24 * hour, 40 * 24 * hour, 20 * 24 * hour),
+            ("Seed order", 60 * 24 * hour, 60 * 24 * hour, nil),
+        ]
+        try? repository.database.write { db in
+            for (title, made, changed, opened) in ages {
+                try db.execute(
+                    sql: "UPDATE artifacts SET created_at = ?, updated_at = ?, opened_at = ? WHERE title = ?",
+                    arguments: [now.timeIntervalSince1970 - made, now.timeIntervalSince1970 - changed,
+                                opened.map { now.timeIntervalSince1970 - $0 }, title])
+            }
+        }
     }
 
     static func store(variant: String) -> Seeded {
@@ -81,6 +105,7 @@ enum ArtifactShotFixture {
             kind: .document, title: "Seed order", conversationID: conversation.id,
             originTitle: conversation.title, messageID: nil, sourceKey: "shot:doc:ambiguous", data: Data(ambiguousText.utf8),
             mime: "text/markdown", fileExtension: "md"))
+        spread(repository)
         store.reloadArtifacts()
         let selection: String?
         switch variant.replacingOccurrences(of: "-narrow", with: "") {
@@ -93,8 +118,11 @@ enum ArtifactShotFixture {
         default: selection = document?.artifactID
         }
         switch variant {
-        case "artifacts-filter-images": return Seeded(store: store, selection: selection, filter: .image)
-        case "artifacts-no-results": return Seeded(store: store, selection: selection, search: "zucchini trellis")
+        case "artifacts-grid", "artifacts-grid-narrow": return Seeded(store: store, selection: nil, layout: .grid)
+        case "artifacts-list", "artifacts-list-narrow": return Seeded(store: store, selection: nil, layout: .list)
+        case "artifacts-sort-name": return Seeded(store: store, selection: nil, sort: .name, layout: .list)
+        case "artifacts-filter-images": return Seeded(store: store, selection: nil, filter: .image, layout: .grid)
+        case "artifacts-no-results": return Seeded(store: store, selection: nil, search: "zucchini trellis", layout: .grid)
         case "artifacts-saved":
             return Seeded(store: store, selection: selection,
                           notice: .saved(id: UUID(), title: "Greenhouse heating options", fileName: "Greenhouse heating options.md"))

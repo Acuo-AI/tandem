@@ -81,6 +81,9 @@ enum InterfaceIcon: String, CaseIterable, Sendable {
     case radioOff
     case tick
     case pauseMark
+    case filter
+    case grid
+    case list
 
     var resource: String {
         switch self {
@@ -163,6 +166,9 @@ enum InterfaceIcon: String, CaseIterable, Sendable {
         case .radioOff: "interface-radio-off"
         case .pauseMark: "interface-pause-mark"
         case .tick: "interface-tick"
+        case .filter: "interface-filter"
+        case .grid: "interface-grid"
+        case .list: "interface-list"
         }
     }
 

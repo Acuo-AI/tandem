@@ -12,12 +12,12 @@ extension ArtifactKind {
         }
     }
 
-    var symbol: String {
+    var icon: InterfaceIcon {
         switch self {
-        case .document: return "doc.text"
-        case .image: return "photo"
-        case .fileChange: return "doc.badge.ellipsis"
-        case .canvas: return "rectangle.and.pencil.and.ellipsis"
+        case .document: return .document
+        case .image: return .image
+        case .fileChange: return .file
+        case .canvas: return .canvas
         }
     }
 }
@@ -96,6 +96,8 @@ struct ArtifactLibrarySelection: Equatable {
         didSet { if conversationFilter == nil { holdsCompanionFilter = false } }
     }
     var holdsCompanionFilter = false
+    var openedID: String?
+    var sort: LibrarySort = .lastOpened
 
     func companionID(_ current: String?) -> String? {
         holdsCompanionFilter ? conversationFilter : current
@@ -226,17 +228,27 @@ extension ChatStore {
 struct ArtifactsView: View {
     @EnvironmentObject var store: ChatStore
     @Environment(\.renderSafe) private var renderSafe
+    @AppStorage(LibraryLayout.preferenceKey) private var storedLayout = LibraryLayout.grid.rawValue
     @State private var state: ArtifactLibrarySelection
     @State private var exportNotice: ArtifactExportNotice?
     @State private var noticeDismissal: Task<Void, Never>?
+    @State private var revising: ArtifactRecord?
+    @State private var copies = CopyFeedback()
+    private let shotLayout: LibraryLayout?
 
     init(initialSelection: String? = nil, conversationFilter: String? = nil,
          initialFilter: ArtifactKindFilter = .all, initialSearch: String = "",
-         initialExportNotice: ArtifactExportNotice? = nil) {
+         initialExportNotice: ArtifactExportNotice? = nil, initialSort: LibrarySort = .lastOpened,
+         initialLayout: LibraryLayout? = nil) {
         _state = State(initialValue: ArtifactLibrarySelection(
             selectedID: initialSelection, search: initialSearch, filter: initialFilter,
-            conversationFilter: conversationFilter))
+            conversationFilter: conversationFilter, openedID: initialSelection, sort: initialSort))
         _exportNotice = State(initialValue: initialExportNotice)
+        shotLayout = initialLayout
+    }
+
+    private var layout: LibraryLayout {
+        shotLayout ?? LibraryLayout(rawValue: storedLayout) ?? .grid
     }
 
     private var conversationFilterTitle: CompanionLine? {
@@ -247,44 +259,71 @@ struct ArtifactsView: View {
         return store.conversations.first { $0.id == conversationFilter }.map { (conversation: Conversation) -> CompanionLine in .literal("From \(conversation.title)") }
     }
 
-    private var filtered: [ArtifactRecord] {
-        state.visible(store.artifactRecords, companionName: store.companionName, companionThreadID: store.veraThreadID)
+    private var browsed: [ArtifactRecord] {
+        state.browsed(store.artifactRecords, companionName: store.companionName, companionThreadID: store.veraThreadID)
     }
 
-    private var selected: ArtifactRecord? {
-        state.resolved(in: store.artifactRecords, companionName: store.companionName, companionThreadID: store.veraThreadID)
+    private var opened: ArtifactRecord? {
+        state.opened(in: store.artifactRecords)
+    }
+
+    private var handlers: LibraryItemHandlers {
+        LibraryItemHandlers(
+            open: { openItem($0.id) },
+            revise: { record in
+                openItem(record.id)
+                revising = record
+            },
+            save: { record, version, name in beginExport(record, version, name) },
+            copy: { record, version in copy(record, version) })
     }
 
     var body: some View {
-        Group {
-            if store.artifactRecords.isEmpty {
-                DestinationPlaceholder(section: .artifacts)
+        VStack(spacing: 0) {
+            if let exportNotice {
+                ArtifactExportStrip(
+                    notice: exportNotice, renderSafe: renderSafe,
+                    chooseAnother: { chooseAnotherLocation() }, dismiss: { dismissNotice() })
+            }
+            if let opened {
+                ArtifactDetail(record: opened, onBack: { state.closeItem() }, onSaveAs: beginExport,
+                               onRevise: { revising = opened })
+                    .id(opened.id)
             } else {
-                HStack(spacing: 0) {
-                    listColumn.frame(width: 300)
-                    Rectangle().fill(Theme.hairline).frame(width: 1)
-                    detailColumn.frame(maxWidth: .infinity, maxHeight: .infinity)
-                }
+                browser
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Theme.bg)
+        .sheet(item: $revising) { record in
+            ArtifactReviseSheet { change in store.reviseArtifact(record, change: change) }
+        }
         .onAppear {
             if !renderSafe { store.reloadArtifacts() }
             consumeRequests()
-            state.reconcile(store.artifactRecords, companionName: store.companionName, companionThreadID: store.veraThreadID)
+            settle(store.artifactRecords)
         }
         .onChange(of: store.requestedArtifactID) { _, _ in consumeRequests() }
         .onChange(of: store.pendingLibraryConversationID) { _, _ in consumeRequests() }
-        .onChange(of: state.search) { _, _ in state.reconcile(store.artifactRecords, companionName: store.companionName, companionThreadID: store.veraThreadID) }
-        .onChange(of: state.filter) { _, _ in state.reconcile(store.artifactRecords, companionName: store.companionName, companionThreadID: store.veraThreadID) }
-        .onChange(of: state.conversationFilter) { _, _ in state.reconcile(store.artifactRecords, companionName: store.companionName, companionThreadID: store.veraThreadID) }
-        .onChange(of: store.artifactRecords) { _, records in state.reconcile(records, companionName: store.companionName, companionThreadID: store.veraThreadID) }
+        .onChange(of: state.search) { _, _ in settle(store.artifactRecords) }
+        .onChange(of: state.filter) { _, _ in settle(store.artifactRecords) }
+        .onChange(of: state.conversationFilter) { _, _ in settle(store.artifactRecords) }
+        .onChange(of: store.artifactRecords) { _, records in settle(records) }
         .onChange(of: store.veraThreadID) { old, new in
             state.companionThreadChanged(from: old, to: new)
             state.reconcile(store.artifactRecords, companionName: store.companionName, companionThreadID: new)
         }
         .onChange(of: store.companionName) { _, name in state.reconcile(store.artifactRecords, companionName: name, companionThreadID: store.veraThreadID) }
+    }
+
+    private func settle(_ records: [ArtifactRecord]) {
+        state.reconcile(records, companionName: store.companionName, companionThreadID: store.veraThreadID)
+        if state.openedID != nil, state.opened(in: records) == nil { state.closeItem() }
+    }
+
+    private func openItem(_ id: String) {
+        guard state.openItem(id, in: store.artifactRecords) else { return }
+        store.markArtifactOpened(id)
     }
 
     private func consumeRequests() {
@@ -295,84 +334,75 @@ struct ArtifactsView: View {
         store.requestedArtifactID = nil
         state.apply(conversation: conversation, open: id, in: store.artifactRecords, companionName: store.companionName,
                     companionThreadID: store.veraThreadID)
+        if let id {
+            openItem(id)
+        } else {
+            state.closeItem()
+        }
     }
 
-    private var listColumn: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            searchField
-            WrappingLayout(spacing: 6) {
-                ForEach(ArtifactKindFilter.allCases) { option in
-                    ArtifactFilterPill(title: option.title, selected: option == state.filter) { state.filter = option }
-                }
-            }
+    private var browser: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            LibraryHeader(state: $state, layout: layout, showsControls: !store.artifactRecords.isEmpty,
+                          setLayout: { storedLayout = $0.rawValue })
             if let title = conversationFilterTitle {
-                Button {
-                    state.conversationFilter = nil
-                } label: {
-                    HStack(spacing: 6) {
-                        CompanionLineText(line: title).font(.system(size: 12, weight: .medium))
-                        Image(systemName: "xmark").font(.system(size: 9, weight: .bold))
-                    }
-                    .padding(.horizontal, 10).padding(.vertical, 5)
-                    .background(Capsule().fill(Theme.surfaceSelected))
-                }
-                .buttonStyle(.plain)
-                .help("Showing only results from this conversation")
-                .accessibilityLabel("\(title.plain(name: store.companionName)). Clear filter")
+                conversationChip(title)
+                    .padding(.top, 12)
             }
-            if filtered.isEmpty {
-                Spacer(minLength: 0)
+            if store.artifactRecords.isEmpty {
+                line(ArtifactLibrarySelection.emptyLine)
+            } else if browsed.isEmpty {
+                line(ArtifactLibrarySelection.noMatchLine)
             } else {
                 ShotSafeScroll(renderSafe: renderSafe) {
-                    VStack(spacing: 2) {
-                        ForEach(filtered) { record in
-                            ArtifactRow(record: record, origin: store.artifactOriginLine(record, tail: " · \(ArtifactDateLabel.text(record.updatedAt))"),
-                                        selected: record.id == selected?.id)
-                                .contentShape(Rectangle())
-                                .onTapGesture { state.selectedID = record.id }
-                                .accessibilityAddTraits(.isButton)
-                                .accessibilityAction { state.selectedID = record.id }
+                    Group {
+                        switch layout {
+                        case .grid: LibraryGrid(records: browsed, handlers: handlers)
+                        case .list: LibraryList(records: browsed, handlers: handlers)
                         }
                     }
-                    .padding(.bottom, 12)
+                    .padding(.top, 22).padding(.bottom, 28)
+                    .frame(maxWidth: LibraryHeader.contentWidth)
+                    .frame(maxWidth: .infinity)
+                    .padding(.horizontal, LibraryHeader.gutter)
                 }
             }
         }
-        .padding(.horizontal, 12).padding(.top, 20)
-        .frame(maxHeight: .infinity, alignment: .top)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
 
-    private var searchField: some View {
-        HStack(spacing: 6) {
-            Image(systemName: "magnifyingglass").font(.system(size: 12)).foregroundStyle(Theme.textSecondary)
-            if renderSafe {
-                Text(state.search.isEmpty ? "Search your Library" : state.search).font(.system(size: 13))
-                    .foregroundStyle(state.search.isEmpty ? Theme.textSecondary : Theme.textPrimary)
-                Spacer(minLength: 0)
-            } else {
-                TextField("Search your Library", text: $state.search).textFieldStyle(.plain).font(.system(size: 13))
-                    .accessibilityLabel("Search your Library")
+    private func line(_ text: String) -> some View {
+        Text(text).font(.system(size: 13)).foregroundStyle(Theme.textSecondary)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private func conversationChip(_ title: CompanionLine) -> some View {
+        HStack {
+            Button {
+                state.conversationFilter = nil
+            } label: {
+                HStack(spacing: 6) {
+                    CompanionLineText(line: title).font(.system(size: 12, weight: .medium)).lineLimit(1)
+                    InterfaceIconView(icon: .close, size: InterfaceIconSize.mark)
+                }
+                .padding(.horizontal, 10).padding(.vertical, 5)
+                .background(Capsule().fill(Theme.surfaceSelected))
             }
+            .buttonStyle(.plain)
+            .help("Showing only results from this conversation")
+            .accessibilityLabel("\(title.plain(name: store.companionName)). Clear filter")
+            Spacer(minLength: 0)
         }
-        .padding(.horizontal, 10).padding(.vertical, 7)
-        .background(Theme.surface)
-        .clipShape(RoundedRectangle(cornerRadius: 8))
-        .overlay(RoundedRectangle(cornerRadius: 8).stroke(Theme.hairline, lineWidth: 1))
+        .frame(maxWidth: LibraryHeader.contentWidth)
+        .frame(maxWidth: .infinity)
+        .padding(.horizontal, LibraryHeader.gutter)
     }
 
-    private var detailColumn: some View {
-        VStack(spacing: 0) {
-            if let exportNotice {
-                ArtifactExportStrip(
-                    notice: exportNotice, renderSafe: renderSafe,
-                    chooseAnother: { chooseAnotherLocation() }, dismiss: { dismissNotice() })
-            }
-            if let selected {
-                ArtifactDetail(record: selected, onSaveAs: beginExport).id(selected.id)
-            } else {
-                Text("Nothing matches your search or filters.").font(.system(size: 13)).foregroundStyle(Theme.textSecondary)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-            }
+    private func copy(_ record: ArtifactRecord, _ version: ArtifactVersion) {
+        let store = store
+        let kind = record.kind
+        copies.copy(version.id) {
+            ArtifactCopy.source(kind: kind, version: version, data: { store.artifactData($0) }, text: { store.artifactText($0) })
         }
     }
 
@@ -481,66 +511,26 @@ struct ArtifactExportStrip: View {
     }
 }
 
-private struct ArtifactFilterPill: View {
-    let title: String
-    let selected: Bool
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            Text(title).font(.system(size: 11, weight: .medium))
-                .foregroundStyle(selected ? Theme.textPrimary : Theme.textSecondary)
-                .padding(.horizontal, 9).padding(.vertical, 4)
-                .background(selected ? Theme.surfaceSelected : Theme.surface)
-                .clipShape(Capsule())
-                .overlay(Capsule().stroke(Theme.hairline, lineWidth: 1))
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Show \(title.lowercased())")
-        .accessibilityAddTraits(selected ? [.isSelected] : [])
-    }
-}
-
-private struct ArtifactRow: View {
-    let record: ArtifactRecord
-    let origin: CompanionLine
-    let selected: Bool
-
-    var body: some View {
-        HStack(alignment: .top, spacing: 10) {
-            Image(systemName: record.kind.symbol).font(.system(size: 13)).foregroundStyle(Theme.accent)
-                .frame(width: 18).padding(.top, 1)
-            VStack(alignment: .leading, spacing: 3) {
-                Text(record.title).font(.system(size: 13, weight: .medium)).lineLimit(1)
-                CompanionLineText(line: origin)
-                    .font(.system(size: 11)).foregroundStyle(Theme.textSecondary).lineLimit(1)
-            }
-            Spacer(minLength: 0)
-        }
-        .padding(.horizontal, 10).padding(.vertical, 8)
-        .background(selected ? Theme.surfaceSelected : Color.clear)
-        .clipShape(RoundedRectangle(cornerRadius: 8))
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(record.kind.label), \(record.title)")
-        .accessibilityAddTraits(selected ? [.isSelected] : [])
-    }
-}
-
 private struct ArtifactDetail: View {
     @EnvironmentObject var store: ChatStore
     @Environment(\.renderSafe) private var renderSafe
     let record: ArtifactRecord
+    let onBack: () -> Void
     let onSaveAs: (ArtifactRecord, ArtifactVersion, String) -> Void
+    let onRevise: () -> Void
     @State private var chosenVersionID: String?
-    @State private var revising = false
     @State private var copies = CopyFeedback()
+
+    static let backTitle = "Library"
 
     var body: some View {
         let versions = store.artifactVersions(record.id)
         let version = versions.first { $0.id == chosenVersionID } ?? versions.last
         VStack(alignment: .leading, spacing: 0) {
+            back
+                .padding(.horizontal, 16).padding(.top, 14)
             header(versions: versions, version: version)
-                .padding(.horizontal, 24).padding(.top, 22).padding(.bottom, 14)
+                .padding(.horizontal, 24).padding(.top, 10).padding(.bottom, 14)
             Rectangle().fill(Theme.hairline).frame(height: 1)
             if let version {
                 ShotSafeScroll(renderSafe: renderSafe) {
@@ -554,13 +544,30 @@ private struct ArtifactDetail: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .sheet(isPresented: $revising) {
-            ArtifactReviseSheet { change in store.reviseArtifact(record, change: change) }
-        }
         .onChange(of: version?.id) { _, shown in
             if let shown { copies.clear(except: shown) } else { copies.clear() }
         }
         .onDisappear { copies.clear() }
+    }
+
+    @ViewBuilder
+    private var back: some View {
+        let label = HStack(spacing: 4) {
+            InterfaceIconView(icon: .back, size: InterfaceIconSize.small)
+            Text(Self.backTitle).font(.system(size: 12, weight: .medium))
+        }
+        .foregroundStyle(Theme.textSecondary)
+        .padding(.horizontal, 8).padding(.vertical, 5)
+        .contentShape(Rectangle())
+        if renderSafe {
+            label
+        } else {
+            Button(action: onBack) { label }
+                .buttonStyle(.plain)
+                .keyboardShortcut(.cancelAction)
+                .help("Back to your Library")
+                .accessibilityLabel("Back to your Library")
+        }
     }
 
     private func header(versions: [ArtifactVersion], version: ArtifactVersion?) -> some View {
@@ -614,38 +621,10 @@ private struct ArtifactDetail: View {
         }
     }
 
-    private struct ActionItem: Identifiable {
-        let id: String
-        let symbol: String
-        let run: () -> Void
-    }
-
-    private func actionItems(version: ArtifactVersion) -> [ActionItem] {
-        let reveal = revealURL(version)
-        let titles = ArtifactLibrarySelection.actionTitles(
-            conversationExists: store.artifactConversationExists(record),
-            contentKept: ArtifactLibrarySelection.contentKept(kind: record.kind, details: version.details),
-            canReveal: reveal != nil)
-        return titles.map { title in
-            switch title {
-            case ArtifactLibrarySelection.openTitle:
-                ActionItem(id: title, symbol: "bubble.left.and.text.bubble.right") { store.openArtifactConversation(record) }
-            case ArtifactLibrarySelection.reviseTitle:
-                ActionItem(id: title, symbol: "pencil") { revising = true }
-            case ArtifactLibrarySelection.saveTitle:
-                ActionItem(id: title, symbol: "square.and.arrow.down") { onSaveAs(record, version, suggestedName(version)) }
-            case ArtifactLibrarySelection.revealTitle:
-                ActionItem(id: title, symbol: "folder") {
-                    if let reveal { NSWorkspace.shared.activateFileViewerSelecting([reveal]) }
-                }
-            default:
-                ActionItem(id: title, symbol: "doc.on.doc") { copy(version) }
-            }
-        }
-    }
-
     private func actions(version: ArtifactVersion) -> some View {
-        let items = actionItems(version: version)
+        let items = store.libraryActions(
+            record, version: version, revise: onRevise,
+            save: { onSaveAs(record, version, $0) }, copy: { copy(version) })
         return HStack(spacing: 14) {
             ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
                 if renderSafe {
@@ -654,7 +633,8 @@ private struct ArtifactDetail: View {
                             .padding(.horizontal, 10).padding(.vertical, 4)
                             .background(Theme.accent).clipShape(RoundedRectangle(cornerRadius: 6))
                     } else {
-                        Label(item.id, systemImage: item.symbol).font(.system(size: 12)).foregroundStyle(Theme.accent)
+                        Label { Text(item.id) } icon: { InterfaceIconView(icon: item.icon, size: InterfaceIconSize.small) }
+                            .font(.system(size: 12)).foregroundStyle(Theme.accent)
                     }
                 } else if index == 0 {
                     Button(item.id, action: item.run)
@@ -662,39 +642,15 @@ private struct ArtifactDetail: View {
                         .accessibilityLabel(item.id)
                         .modifier(ArtifactCopyMark(feedback: copies, id: version.id, shows: item.id == ArtifactLibrarySelection.copyTitle))
                 } else {
-                    Button(action: item.run) { Label(item.id, systemImage: item.symbol) }
-                        .buttonStyle(.borderless).font(.system(size: 12))
-                        .accessibilityLabel(item.id)
-                        .modifier(ArtifactCopyMark(feedback: copies, id: version.id, shows: item.id == ArtifactLibrarySelection.copyTitle))
+                    Button(action: item.run) {
+                        Label { Text(item.id) } icon: { InterfaceIconView(icon: item.icon, size: InterfaceIconSize.small) }
+                    }
+                    .buttonStyle(.borderless).font(.system(size: 12))
+                    .accessibilityLabel(item.id)
+                    .modifier(ArtifactCopyMark(feedback: copies, id: version.id, shows: item.id == ArtifactLibrarySelection.copyTitle))
                 }
             }
         }
-    }
-
-    private func revealURL(_ version: ArtifactVersion) -> URL? {
-        switch record.kind {
-        case .image:
-            return store.artifactFileURL(version)
-        case .fileChange:
-            let details = version.details
-            let candidates = details.changeKind == .trashed
-                ? [details.movedFrom, details.filePath] : [details.filePath, details.movedFrom]
-            guard let path = candidates.compactMap({ $0 }).first(where: { FileManager.default.fileExists(atPath: $0) }) else {
-                return nil
-            }
-            return URL(fileURLWithPath: path)
-        case .document, .canvas:
-            return nil
-        }
-    }
-
-    private func suggestedName(_ version: ArtifactVersion) -> String {
-        if record.kind == .fileChange, let path = version.details.filePath {
-            let name = URL(fileURLWithPath: path).lastPathComponent
-            if !name.isEmpty { return name }
-        }
-        return ArtifactExporter.fileName(title: record.title, fallback: record.kind.label,
-                                         extension: URL(fileURLWithPath: version.fileName).pathExtension)
     }
 
     private func copy(_ version: ArtifactVersion) {

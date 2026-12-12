@@ -15,6 +15,7 @@ struct ArtifactRecord: Identifiable, Hashable, Codable, Sendable {
     var createdAt: Date
     var updatedAt: Date
     var versionCount: Int
+    var openedAt: Date? = nil
 }
 
 struct ArtifactVersion: Identifiable, Hashable, Codable, Sendable {
@@ -107,6 +108,7 @@ protocol ArtifactRepository: Sendable {
     func revisionTarget(messageID: String) throws -> String?
     func setRevisionTarget(messageID: String, artifactID: String) throws
     func clearRevisionTarget(messageID: String) throws
+    func markArtifactOpened(_ id: String, at date: Date) throws
 }
 
 extension LocalChatRepository: ArtifactRepository {
@@ -146,8 +148,20 @@ extension LocalChatRepository: ArtifactRepository {
             """)
     }
 
+    static let openedMigration = "artifactOpenedV56"
+
+    static func migrateArtifactOpened(_ db: Database) throws {
+        try db.execute(sql: "ALTER TABLE artifacts ADD COLUMN opened_at DOUBLE")
+    }
+
+    func markArtifactOpened(_ id: String, at date: Date) throws {
+        try database.write { db in
+            try db.execute(sql: "UPDATE artifacts SET opened_at = ? WHERE id = ?", arguments: [date.timeIntervalSince1970, id])
+        }
+    }
+
     private static let artifactSelect = """
-        SELECT a.id, a.kind, a.title, a.conversation_id, a.origin_title, a.created_at, a.updated_at,
+        SELECT a.id, a.kind, a.title, a.conversation_id, a.origin_title, a.created_at, a.updated_at, a.opened_at,
             (SELECT COUNT(*) FROM artifact_versions v WHERE v.artifact_id = a.id) AS version_count
         FROM artifacts a
         """
@@ -377,7 +391,8 @@ extension LocalChatRepository: ArtifactRepository {
             conversationID: row["conversation_id"], originTitle: row["origin_title"],
             createdAt: Date(timeIntervalSince1970: row["created_at"]),
             updatedAt: Date(timeIntervalSince1970: row["updated_at"]),
-            versionCount: row["version_count"])
+            versionCount: row["version_count"],
+            openedAt: (row["opened_at"] as Double?).map { Date(timeIntervalSince1970: $0) })
     }
 
     private static func decodeArtifactVersion(_ row: Row) -> ArtifactVersion? {

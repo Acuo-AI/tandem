@@ -15,6 +15,12 @@ extension ChatStore {
         taskPieceIDs = (try? artifactRepository?.artifactIDs(sourceKeyPrefix: Self.taskArtifactSourceKey(""))) ?? [:]
     }
 
+    func markArtifactOpened(_ id: String, at date: Date = Date()) {
+        guard let artifactRepository, (try? artifactRepository.markArtifactOpened(id, at: date)) != nil,
+              let index = artifactRecords.firstIndex(where: { $0.id == id }) else { return }
+        artifactRecords[index].openedAt = date
+    }
+
     func artifactVersions(_ artifactID: String) -> [ArtifactVersion] {
         (try? artifactRepository?.artifactVersions(artifactID)) ?? []
     }

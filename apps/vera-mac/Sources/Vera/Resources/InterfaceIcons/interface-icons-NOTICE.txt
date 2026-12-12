@@ -81,6 +81,9 @@ src/components/Icon/svg/RadioSelected.tsx as interface-radio-on.svg
 src/components/Icon/svg/EmptyCircle.tsx as interface-radio-off.svg
 src/components/Icon/svg/PauseSm.tsx as interface-pause-mark.svg
 src/components/Icon/svg/Check.tsx as interface-tick.svg
+src/components/Icon/svg/Filter.tsx as interface-filter.svg
+src/components/Icon/svg/VideoGrid.tsx as interface-grid.svg
+src/components/Icon/svg/VideoList.tsx as interface-list.svg
 
 MIT License
 
