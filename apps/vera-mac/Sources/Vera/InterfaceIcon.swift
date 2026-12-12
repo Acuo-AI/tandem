@@ -97,6 +97,7 @@ enum InterfaceIcon: String, CaseIterable, Sendable {
     case missed
     case skipped
     case tag
+    case file
     case music
     case celebrate
     case canvas
@@ -198,6 +199,7 @@ enum InterfaceIcon: String, CaseIterable, Sendable {
         case .missed: "interface-missed"
         case .skipped: "interface-skipped"
         case .tag: "interface-tag"
+        case .file: "interface-file"
         case .music: "interface-music"
         case .celebrate: "interface-celebrate"
         case .canvas: "interface-canvas"

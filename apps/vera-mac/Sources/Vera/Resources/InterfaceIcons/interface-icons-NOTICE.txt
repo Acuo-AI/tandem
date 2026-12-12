@@ -97,6 +97,7 @@ src/components/Icon/svg/PlayCircle.tsx as interface-resume.svg
 src/components/Icon/svg/Sleep.tsx as interface-missed.svg
 src/components/Icon/svg/Skip.tsx as interface-skipped.svg
 src/components/Icon/svg/Tag.tsx as interface-tag.svg
+src/components/Icon/svg/File.tsx as interface-file.svg
 src/components/Icon/svg/Music.tsx as interface-music.svg
 src/components/Icon/svg/Confetti.tsx as interface-celebrate.svg
 src/components/Icon/svg/ComposeCanvasEditStar.tsx as interface-canvas.svg

@@ -812,7 +812,7 @@ struct IntegrationsInstallSheet: View {
         HStack(spacing: 5) {
             Text(verbatim: draft.count).font(.system(size: 13, weight: .medium))
             InterfaceIconView(icon: .info, size: InterfaceIconSize.small).foregroundStyle(Theme.textSecondary)
-                .help(Self.ruleNote).accessibilityLabel(Self.ruleNote)
+                .help(Self.ruleNote).accessibilityElement(children: .ignore).accessibilityLabel(Self.ruleNote)
         }
         ShotSafeScroll(renderSafe: renderSafe) {
             VStack(alignment: .leading, spacing: 10) {
@@ -1279,7 +1279,7 @@ private struct IntegrationsField<Content: View>: View {
                 Text(label).font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.textSecondary)
                 if let help {
                     InterfaceIconView(icon: .info, size: InterfaceIconSize.small).foregroundStyle(Theme.textSecondary)
-                        .help(help).accessibilityLabel(help)
+                        .help(help).accessibilityElement(children: .ignore).accessibilityLabel(help)
                 }
             }
             content()

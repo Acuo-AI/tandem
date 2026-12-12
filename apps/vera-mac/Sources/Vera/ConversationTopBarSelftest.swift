@@ -164,6 +164,7 @@ extension SelfTest {
         .missed: IconGeometry(bytes: 2208, hash: 12317463800173384696),
         .skipped: IconGeometry(bytes: 326, hash: 14719823673505904522),
         .tag: IconGeometry(bytes: 311, hash: 11088890113063388893),
+        .file: IconGeometry(bytes: 230, hash: 10190351854847504044),
         .music: IconGeometry(bytes: 1609, hash: 7316065800381993710),
         .celebrate: IconGeometry(bytes: 1019, hash: 3189284977531773427),
         .canvas: IconGeometry(bytes: 1922, hash: 14181508296408980369),

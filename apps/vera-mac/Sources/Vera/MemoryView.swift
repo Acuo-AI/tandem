@@ -983,11 +983,10 @@ struct NativeMemoryShotSurface: View {
         HStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 14) {
                 HStack { VeraMark(size: 20); Text("Tandem").font(.system(size: 15, weight: .semibold)) }
-                Label { Text("Pulse") } icon: { InterfaceIconView(icon: .pulse, size: InterfaceIconSize.regular) }
-                Label { Text("Memory") } icon: { InterfaceIconView(icon: .memory, size: InterfaceIconSize.regular) }.foregroundStyle(Theme.accent)
-                Divider().overlay(Theme.hairline)
-                Text("CHATS").font(.system(size: 10, weight: .bold)).foregroundStyle(Theme.textSecondary)
-                Text("New chat").font(.system(size: 12))
+                ForEach(SidebarDestination.primary + SidebarDestination.secondary) { destination in
+                    Label { Text(destination.title) } icon: { InterfaceIconView(icon: destination.glyph, size: InterfaceIconSize.regular) }
+                        .foregroundStyle(destination == .memory ? Theme.accent : Theme.textPrimary)
+                }
                 Spacer()
             }
             .padding(18).frame(width: 238).frame(maxHeight: .infinity, alignment: .topLeading)

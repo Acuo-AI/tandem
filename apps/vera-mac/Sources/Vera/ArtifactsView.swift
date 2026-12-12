@@ -16,7 +16,7 @@ extension ArtifactKind {
         switch self {
         case .document: return .document
         case .image: return .image
-        case .fileChange: return .edit
+        case .fileChange: return .file
         case .canvas: return .canvas
         }
     }
