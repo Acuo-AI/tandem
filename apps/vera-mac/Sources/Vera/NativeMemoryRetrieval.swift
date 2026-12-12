@@ -22,6 +22,9 @@ enum NativeMemoryRetrievalLimits {
     static let variantLetters = 3
     static let wordLettersSetting = "VERA_MEMORY_WORD_LETTERS"
     static let similarityFloor = configured(similarityFloorSetting, defaultSimilarityFloor, ProcessInfo.processInfo.environment)
+    static let defaultSimilarityMargin = 0.15
+    static let similarityMarginSetting = "VERA_MEMORY_SIMILARITY_MARGIN"
+    static let similarityMargin = configured(similarityMarginSetting, defaultSimilarityMargin, ProcessInfo.processInfo.environment)
     static let wordLetters = NativeChatBudget.configured(wordLettersSetting, defaultWordLetters, ProcessInfo.processInfo.environment)
     static let wordEndings = ["s", "es", "ed", "ing"]
     static let commonWords: Set<String> = [
@@ -141,6 +144,7 @@ struct NativeMemoryCandidate: Sendable {
     var fused: Double = 0
     var rerank: Double?
     var found: [NativeMemoryRecord] = []
+    var typical: Double? = nil
 
     var documentText: String {
         let detail = record.details.joined(separator: "; ")
@@ -209,6 +213,7 @@ enum NativeMemoryRetrieval {
             var entry = merged[candidate.record.id] ?? candidate
             entry.semanticRank = candidate.semanticRank
             entry.cosine = candidate.cosine
+            entry.typical = candidate.typical
             if merged[candidate.record.id] == nil { order.append(candidate.record.id) }
             merged[candidate.record.id] = entry
         }
@@ -247,6 +252,7 @@ enum NativeMemoryRetrieval {
                     if let held = result.firstIndex(where: { $0.record.id == authority.id }) {
                         result[held].found.append(candidate.record)
                         if let cosine = candidate.cosine { result[held].cosine = max(result[held].cosine ?? cosine, cosine) }
+                        result[held].typical = result[held].typical ?? candidate.typical
                     }
                     continue
                 }
@@ -259,6 +265,7 @@ enum NativeMemoryRetrieval {
                 guard seen.insert(candidate.record.id).inserted else {
                     if let cosine = candidate.cosine, let held = result.firstIndex(where: { $0.record.id == candidate.record.id }) {
                         result[held].cosine = max(result[held].cosine ?? cosine, cosine)
+                        result[held].typical = result[held].typical ?? candidate.typical
                     }
                     continue
                 }
@@ -342,12 +349,21 @@ enum NativeMemoryRetrieval {
     }
 
     static func relevant(_ ordered: [NativeMemoryCandidate], current: String, previous: String?,
-                         similarityFloor: Double = NativeMemoryRetrievalLimits.similarityFloor) -> [NativeMemoryCandidate] {
+                         similarityFloor: Double = NativeMemoryRetrievalLimits.similarityFloor,
+                         similarityMargin: Double = NativeMemoryRetrievalLimits.similarityMargin) -> [NativeMemoryCandidate] {
         let asked = words(current).union(previous.map { words($0) } ?? [])
-        return ordered.filter { candidate in
-            if let cosine = candidate.cosine, cosine >= similarityFloor { return true }
-            return shares(asked, with: candidate)
-        }
+        return ordered.indices.filter { index in
+            if shares(asked, with: ordered[index]) { return true }
+            guard let cosine = ordered[index].cosine, cosine >= similarityFloor, let typical = ordered[index].typical else { return false }
+            return cosine - typical >= similarityMargin
+        }.map { ordered[$0] }
+    }
+
+    static func median(_ values: [Double]) -> Double? {
+        let sorted = values.sorted()
+        guard !sorted.isEmpty else { return nil }
+        let middle = sorted.count / 2
+        return sorted.count % 2 == 1 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2
     }
 
     static func previous(_ history: [NativeTurnHistoryMessage]) -> String? {

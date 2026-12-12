@@ -1992,6 +1992,9 @@ enum NativeToolEval {
             }
             return await NativeToolEvalCompaction.live(driver: driver, arguments: arguments, out: out)
         }
+        if arguments.contains(NativeToolEvalMemoryWalk.flag) {
+            return await NativeToolEvalMemoryWalk.live(driver: driver, arguments: arguments, out: out)
+        }
         if arguments.contains(NativeToolEvalQuestions.flag) {
             return await NativeToolEvalQuestions.live(driver: driver, arguments: arguments, out: out)
         }
