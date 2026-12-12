@@ -387,6 +387,7 @@ final class ChatStore: ObservableObject {
          nativeResearchOptions: NativeTaskResearchOptions = .standard,
          nativeTaskEnrollment: NativeTaskProfileBinding? = nil,
          nativeSearchAvailable: @escaping @Sendable () -> Bool = { NativeWebSearch.resolvedBase() != nil },
+         nativeResearchSearch: NativeResearchSearch? = nil,
          artifactPersistenceEnabled: Bool = true) {
         self.nativeSearchAvailable = nativeSearchAvailable
         self.artifactPersistenceEnabled = artifactPersistenceEnabled
@@ -398,7 +399,7 @@ final class ChatStore: ObservableObject {
         nativeWorkerIdentity = identity
         if nativeTaskClient == nil, let local = repository as? LocalChatRepository {
             localEngine = NativeTaskLocalEngine.workers(database: local.database,
-                search: .live(base: { NativeWebSearch.resolvedBase() }),
+                search: nativeResearchSearch ?? .live(base: { NativeWebSearch.resolvedBase() }),
                 identity: NativeWorkerOrigin.resolver(identity, database: local.database),
                 companion: companionRelay)
         } else {
