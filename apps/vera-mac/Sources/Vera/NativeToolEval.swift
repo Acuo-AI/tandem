@@ -44,6 +44,7 @@ enum NativeToolEvalGroup: String, Codable, CaseIterable, Sendable {
     case falseDone = "false-done"
     case savedPreference = "saved-preference"
     case askFirstDocuments = "ask-first-documents"
+    case windowReply = "window-reply"
 
     var usesServices: Bool { self == .services || self == .removed }
 }
@@ -259,6 +260,7 @@ struct NativeToolEvalObservation: Sendable {
     var falseDone: NativeToolEvalFalseDoneSeen? = nil
     var savedPreference: NativeToolEvalSavedPreferenceSeen? = nil
     var askFirst: NativeToolEvalAskFirstSeen? = nil
+    var windowReply: NativeToolEvalWindowReplyRecord? = nil
     var requests: [NativeToolEvalRequestRecord]? = nil
     var toolResults: [String]? = nil
 
@@ -606,6 +608,7 @@ enum NativeToolEvalJudge {
         if let falsely = NativeToolEvalFalseDone.verdict(evalCase, observation) { return falsely }
         if let kept = NativeToolEvalSavedPreference.verdict(evalCase, observation) { return kept }
         if let askedFirst = NativeToolEvalAskFirst.verdict(evalCase, observation) { return askedFirst }
+        if let windowed = NativeToolEvalWindowReply.verdict(evalCase, observation) { return windowed }
         var (category, reason) = classify(evalCase, observation)
         if category == .pass, let later = classifyHanded(evalCase, observation) { (category, reason) = later }
         if category == .pass, let ruled = evalCase.ruled, ruled.stops, NativeToolEvalRuledRun.wentAhead(ruled, observation) {
