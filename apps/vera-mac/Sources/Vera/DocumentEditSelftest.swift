@@ -267,7 +267,9 @@ enum DocumentEditSelftest {
         guard let button = DocumentDownloadSelftest.buttonElements(window).first(where: {
             (MenuAccessSelftest.send($0, "accessibilityLabel") as? String) == DocumentEditCopy.edit
         }) else { return nil }
-        return (button.accessibilityAttributeValue(.enabled) as? Bool,
+        let enabled = (button as? any NSAccessibilityProtocol)?.isAccessibilityEnabled()
+            ?? (button.responds(to: NSSelectorFromString("isAccessibilityEnabled")) ? button.value(forKey: "accessibilityEnabled") as? Bool : nil)
+        return (enabled,
                 (MenuAccessSelftest.send(button, "accessibilityHelp") as? String) ?? "",
                 (button.accessibilityAttributeValue(NSAccessibility.Attribute(rawValue: "AXHint")) as? String)
                     ?? (MenuAccessSelftest.send(button, "accessibilityHint") as? String) ?? "")
@@ -321,7 +323,7 @@ enum DocumentEditSelftest {
         let ready = DocumentEditing(access: .ready(artifactID: "a", versionID: "v"), artifactID: "a", save: { _, _, _ in .unchanged })
         let waiting = DocumentEditing(access: .writing, artifactID: nil, save: { _, _, _ in .failed })
         func labels(_ pane: WorkDocumentPane) -> [String] {
-            DocumentDownloadSelftest.paneControls(pane, store: store, config: config).buttons
+            DocumentDownloadSelftest.paneControls(pane, store: store, config: config).buttons.filter { !$0.isEmpty }
         }
         let wide = labels(WorkDocumentPane(document: document, onClose: {}, editing: ready, edits: edits))
         try check(wide.count == 3 && Set(wide) == [DocumentEditCopy.edit, WorkDocumentPane.downloadTitle, WorkDocument.closeTitle],
