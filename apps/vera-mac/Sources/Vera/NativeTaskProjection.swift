@@ -143,6 +143,8 @@ enum NativeTaskProjection {
             case "input_limit" where scheduled: card.milestone = "What the schedule asks for is too large. Edit the schedule to ask for less."
             case "input_limit": card.milestone = document ? "The brief, inputs or outline are too large. Start a new document with a shorter brief." : "The research input is too large. Start a smaller research request."
             case "request_conflict": card.milestone = "The saved request could not be resumed safely. \(again)."
+            case NativeDocumentWorker.declinedReason where document: card.milestone = NativeDocumentWorker.declinedMessage
+            case NativeDocumentWorker.notAllowedReason where document: card.milestone = NativeDocumentWorker.notAllowedMessage
             case "profile_changed" where document: card.milestone = NativeTaskWorkerFailures.modelChangedMessage
             case "progress_too_large": card.milestone = NativeDocumentWorker.progressTooLargeMessage
             case "plan_too_large":

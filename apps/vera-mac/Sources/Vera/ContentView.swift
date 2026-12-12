@@ -464,12 +464,14 @@ struct ChatPane: View {
                 ForEach(visible) { msg in
                     let confirmation = store.turnConfirmations[msg.id]
                     let confirmationToken = store.turnConfirmationTokens[msg.id]
+                    let restored = confirmation == nil ? store.restoredDocumentQuestions[msg.id] : nil
                     MessageRow(message: msg, nativeActions: true,
                                onAnswer: { id, sel, other in store.submitAsk(messageID: id, selections: sel, other: other) },
                                onOpenArtifact: { store.openArtifact($0) },
                                attachmentStore: store.attachmentStore,
-                               pendingConfirmation: confirmation,
+                               pendingConfirmation: confirmation ?? restored,
                                onToolDecision: { decision, confirmed in
+                                   if restored != nil { return store.answerRestoredDocumentQuestion(msg.id, decision: decision) }
                                    store.resolveTurnConfirmation(msg.id, decision: decision,
                                        requestID: confirmation?.id, token: confirmationToken, confirmed: confirmed)
                                },
@@ -1084,8 +1086,8 @@ struct MessageRow: View {
                     }
                     ForEach(NativeTaskTranscript.visibleActivities(in: message, companionThread: companionThread)) { activity in
                         let awaiting = pendingConfirmation?.id == activity.id
-                        if NativeToolActivityPresentation.forActivity(activity) == .imagePlaceholder {
-                            ImageGenerationPlaceholder(activity: activity,
+                        if ImageReveal.drawn(activity) {
+                            ImageRevealView(activity: activity, store: attachmentStore,
                                 onCancel: nativeActions ? { store.cancelToolRun(message.id) } : nil)
                         }
                         if let pendingConfirmation, awaiting {
@@ -1123,7 +1125,7 @@ struct MessageRow: View {
                     }
                     AssistantBody(message: drawn, section: .extras, companionThread: companionThread, nativeActions: nativeActions, onAnswer: onAnswer, onOpenArtifact: onOpenArtifact)
                     NativeWeatherAttributionView(activities: message.toolActivities)
-                    ForEach(message.attachments.filter(\.isImage)) { attachment in
+                    ForEach(ImageReveal.loose(message.attachments, activities: NativeTaskTranscript.visibleActivities(in: message, companionThread: companionThread))) { attachment in
                         GeneratedImageView(attachment: attachment, store: attachmentStore)
                     }
                     if nativeActions && !message.displayBlocks.isEmpty {
