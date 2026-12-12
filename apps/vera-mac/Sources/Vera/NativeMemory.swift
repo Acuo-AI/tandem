@@ -440,14 +440,14 @@ enum NativeCareState: Sendable {
         }
     }
 
-    var symbol: String {
+    var icon: InterfaceIcon {
         switch self {
-        case .completed: "checkmark.circle"
-        case .planned: "calendar"
-        case .recommended: "lightbulb"
-        case .possible: "questionmark.circle"
-        case .notOccurred: "xmark.circle"
-        case .uncertain: "exclamationmark.triangle"
+        case .completed: .done
+        case .planned: .calendar
+        case .recommended: .idea
+        case .possible: .question
+        case .notOccurred: .refused
+        case .uncertain: .warning
         }
     }
 

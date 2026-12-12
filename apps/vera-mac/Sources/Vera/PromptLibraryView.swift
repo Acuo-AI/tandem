@@ -22,7 +22,7 @@ struct PromptLibraryView: View {
                 reveal: reveal,
                 onEditPreferences: onEditPreferences)
         } else {
-            Label("Local storage is unavailable, so prompts cannot be edited.", systemImage: "exclamationmark.triangle")
+            Label { Text("Local storage is unavailable, so prompts cannot be edited.") } icon: { InterfaceIconView(icon: .warning, size: InterfaceIconSize.small) }
                 .font(.system(size: 12)).foregroundStyle(.orange)
         }
     }
@@ -69,7 +69,7 @@ struct PromptLibraryArea: View {
                     Divider()
                     Button("Import from file") { importDocument() }
                 } label: {
-                    Label("Add", systemImage: "plus")
+                    Label { Text("Add") } icon: { InterfaceIconView(icon: .add, size: InterfaceIconSize.regular) }
                 }
                 .menuStyle(.borderlessButton).fixedSize()
                 Button("View full prompt") { showFullPrompt = true }
@@ -124,11 +124,13 @@ struct PromptLibraryArea: View {
                     onSelectActive(profile.id)
                     note("\(profile.name) is now the active persona.")
                 } label: {
-                    Image(systemName: profile.id == activePersonaID ? "largecircle.fill.circle" : "circle")
+                    InterfaceIconView(icon: profile.id == activePersonaID ? .radioOn : .radioOff, size: InterfaceIconSize.regular)
                         .foregroundStyle(profile.id == activePersonaID ? Theme.accent : Theme.textSecondary)
                 }
                 .buttonStyle(.plain)
                 .help(profile.id == activePersonaID ? "Active persona" : "Make this the active persona")
+                .accessibilityLabel(profile.id == activePersonaID ? "Active persona" : "Make this the active persona")
+                .accessibilityAddTraits(profile.id == activePersonaID ? .isSelected : [])
             }
             Button {
                 select(.profile(profile.id))
@@ -609,7 +611,7 @@ struct PromptLibraryShotView: View {
                 Text("PROMPT LIBRARY").font(.system(size: 10, weight: .semibold)).tracking(0.5)
                     .foregroundStyle(Theme.textSecondary)
                 Spacer()
-                Label("Add", systemImage: "plus").font(.system(size: 12, weight: .medium))
+                Label { Text("Add") } icon: { InterfaceIconView(icon: .add, size: InterfaceIconSize.small) }.font(.system(size: 12, weight: .medium))
                     .padding(.horizontal, 10).padding(.vertical, 4)
                     .background(Theme.surfaceHover).clipShape(RoundedRectangle(cornerRadius: 6))
                 Text("View full prompt").font(.system(size: 12, weight: .medium))
@@ -672,7 +674,7 @@ struct PromptLibraryShotView: View {
     private func entry(_ name: String, _ scope: String, active: Bool?, selected: Bool) -> AnyView {
         AnyView(HStack(spacing: 8) {
             if let active {
-                Image(systemName: active ? "largecircle.fill.circle" : "circle")
+                InterfaceIconView(icon: active ? .radioOn : .radioOff, size: InterfaceIconSize.regular)
                     .foregroundStyle(active ? Theme.accent : Theme.textSecondary)
             }
             Text(name).font(.system(size: 12, weight: selected ? .semibold : .regular))

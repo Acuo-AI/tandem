@@ -12,12 +12,12 @@ extension ArtifactKind {
         }
     }
 
-    var symbol: String {
+    var icon: InterfaceIcon {
         switch self {
-        case .document: return "doc.text"
-        case .image: return "photo"
-        case .fileChange: return "doc.badge.ellipsis"
-        case .canvas: return "rectangle.and.pencil.and.ellipsis"
+        case .document: return .document
+        case .image: return .image
+        case .fileChange: return .file
+        case .canvas: return .canvas
         }
     }
 }
@@ -311,7 +311,7 @@ struct ArtifactsView: View {
                 } label: {
                     HStack(spacing: 6) {
                         CompanionLineText(line: title).font(.system(size: 12, weight: .medium))
-                        Image(systemName: "xmark").font(.system(size: 9, weight: .bold))
+                        InterfaceIconView(icon: .close, size: InterfaceIconSize.mark)
                     }
                     .padding(.horizontal, 10).padding(.vertical, 5)
                     .background(Capsule().fill(Theme.surfaceSelected))
@@ -344,7 +344,7 @@ struct ArtifactsView: View {
 
     private var searchField: some View {
         HStack(spacing: 6) {
-            Image(systemName: "magnifyingglass").font(.system(size: 12)).foregroundStyle(Theme.textSecondary)
+            InterfaceIconView(icon: .search, size: InterfaceIconSize.small).foregroundStyle(Theme.textSecondary)
             if renderSafe {
                 Text(state.search.isEmpty ? "Search your Library" : state.search).font(.system(size: 13))
                     .foregroundStyle(state.search.isEmpty ? Theme.textSecondary : Theme.textPrimary)
@@ -436,8 +436,7 @@ struct ArtifactExportStrip: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(alignment: .center, spacing: 10) {
-                Image(systemName: notice.isSaved ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
-                    .font(.system(size: 12))
+                InterfaceIconView(icon: notice.isSaved ? .done : .warning, size: InterfaceIconSize.small)
                     .foregroundStyle(notice.isSaved ? Theme.accent : Color.orange)
                     .accessibilityHidden(true)
                 Text(notice.message).font(.system(size: 12)).foregroundStyle(Theme.textPrimary)
@@ -456,10 +455,10 @@ struct ArtifactExportStrip: View {
         HStack(spacing: 14) {
             if notice.canChooseLocation { control("Save somewhere else…", action: chooseAnother) }
             if renderSafe {
-                Image(systemName: "xmark").font(.system(size: 10, weight: .semibold)).foregroundStyle(Theme.textSecondary)
+                InterfaceIconView(icon: .close, size: InterfaceIconSize.mark).foregroundStyle(Theme.textSecondary)
             } else {
                 Button(action: dismiss) {
-                    Image(systemName: "xmark").font(.system(size: 10, weight: .semibold))
+                    InterfaceIconView(icon: .close, size: InterfaceIconSize.mark)
                 }
                 .buttonStyle(.borderless)
                 .foregroundStyle(Theme.textSecondary)
@@ -508,7 +507,7 @@ private struct ArtifactRow: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
-            Image(systemName: record.kind.symbol).font(.system(size: 13)).foregroundStyle(Theme.accent)
+            InterfaceIconView(icon: record.kind.icon, size: InterfaceIconSize.regular).foregroundStyle(Theme.accent)
                 .frame(width: 18).padding(.top, 1)
             VStack(alignment: .leading, spacing: 3) {
                 Text(record.title).font(.system(size: 13, weight: .medium)).lineLimit(1)
@@ -588,7 +587,7 @@ private struct ArtifactDetail: View {
         if renderSafe {
             HStack(spacing: 4) {
                 Text(label).font(.system(size: 12))
-                Image(systemName: "chevron.up.chevron.down").font(.system(size: 9))
+                InterfaceIconView(icon: .sort, size: InterfaceIconSize.mark)
             }
             .foregroundStyle(Theme.textSecondary)
         } else {
@@ -598,7 +597,7 @@ private struct ArtifactDetail: View {
                         chosenVersionID = item.id
                     } label: {
                         if item.id == current.id {
-                            Label("Version \(item.ordinal)", systemImage: "checkmark")
+                            Label { Text("Version \(item.ordinal)") } icon: { InterfaceTabImage.image(.tick) }
                         } else {
                             Text("Version \(item.ordinal)")
                         }
@@ -616,7 +615,7 @@ private struct ArtifactDetail: View {
 
     private struct ActionItem: Identifiable {
         let id: String
-        let symbol: String
+        let icon: InterfaceIcon
         let run: () -> Void
     }
 
@@ -629,17 +628,17 @@ private struct ArtifactDetail: View {
         return titles.map { title in
             switch title {
             case ArtifactLibrarySelection.openTitle:
-                ActionItem(id: title, symbol: "bubble.left.and.text.bubble.right") { store.openArtifactConversation(record) }
+                ActionItem(id: title, icon: .chat) { store.openArtifactConversation(record) }
             case ArtifactLibrarySelection.reviseTitle:
-                ActionItem(id: title, symbol: "pencil") { revising = true }
+                ActionItem(id: title, icon: .edit) { revising = true }
             case ArtifactLibrarySelection.saveTitle:
-                ActionItem(id: title, symbol: "square.and.arrow.down") { onSaveAs(record, version, suggestedName(version)) }
+                ActionItem(id: title, icon: .download) { onSaveAs(record, version, suggestedName(version)) }
             case ArtifactLibrarySelection.revealTitle:
-                ActionItem(id: title, symbol: "folder") {
+                ActionItem(id: title, icon: .folder) {
                     if let reveal { NSWorkspace.shared.activateFileViewerSelecting([reveal]) }
                 }
             default:
-                ActionItem(id: title, symbol: "doc.on.doc") { copy(version) }
+                ActionItem(id: title, icon: .copy) { copy(version) }
             }
         }
     }
@@ -654,7 +653,7 @@ private struct ArtifactDetail: View {
                             .padding(.horizontal, 10).padding(.vertical, 4)
                             .background(Theme.accent).clipShape(RoundedRectangle(cornerRadius: 6))
                     } else {
-                        Label(item.id, systemImage: item.symbol).font(.system(size: 12)).foregroundStyle(Theme.accent)
+                        Label { Text(item.id) } icon: { InterfaceIconView(icon: item.icon, size: InterfaceIconSize.small) }.font(.system(size: 12)).foregroundStyle(Theme.accent)
                     }
                 } else if index == 0 {
                     Button(item.id, action: item.run)
@@ -662,7 +661,7 @@ private struct ArtifactDetail: View {
                         .accessibilityLabel(item.id)
                         .modifier(ArtifactCopyMark(feedback: copies, id: version.id, shows: item.id == ArtifactLibrarySelection.copyTitle))
                 } else {
-                    Button(action: item.run) { Label(item.id, systemImage: item.symbol) }
+                    Button(action: item.run) { Label { Text(item.id) } icon: { InterfaceIconView(icon: item.icon, size: InterfaceIconSize.small) } }
                         .buttonStyle(.borderless).font(.system(size: 12))
                         .accessibilityLabel(item.id)
                         .modifier(ArtifactCopyMark(feedback: copies, id: version.id, shows: item.id == ArtifactLibrarySelection.copyTitle))

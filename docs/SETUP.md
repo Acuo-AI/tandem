@@ -224,7 +224,15 @@ A chat reply's model requests have no total time limit. Each request, including 
 | `VERA_CHAT_FIRST_LINE_SECONDS` | `120` | From the request being sent to the first line back of any kind. A reply that isn't streamed must start arriving in this window. |
 | `VERA_CHAT_QUIET_SECONDS` | `120` | Longest time with no line at all after the first one. Any line counts: reply text, thinking, part of a tool call, an empty event or a keep-alive. |
 
-Values must be positive numbers of seconds; anything else uses the default. A reply otherwise ends when the model finishes, when you press Stop, at the provider's own output limit, or once its reply text, thinking and tool call text together pass 4 MiB. A reply that ends early keeps the text so far and can be retried. While a chat reply is running, background calls on the same endpoint wait for it.
+Values must be positive numbers of seconds; anything else uses the default. A reply otherwise ends when the model finishes, when you press Stop, at the provider's own output limit, or once its reply text, thinking and tool call text together pass 4 MiB. A reply that ends early keeps the text so far and can be retried.
+
+Some servers end a reply that fills the model's context with an ordinary finish, so it looks complete when it was cut off. Chat replies ask the server to report how many tokens the request and reply used. When it does, and the two add up to the context size the server itself reports, the reply is treated as one that didn't finish. A server that refuses the usage request is asked again without it, and isn't asked for the rest of the session. Without reported usage, or when the context size only comes from your Context length ceiling, a reply is judged by how the server says it finished, so a cut can be missed but a finished reply is never marked.
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `VERA_CHAT_WINDOW_MARGIN_TOKENS` | `0` | Tokens short of the reported context size that still count as filling it. Raise it by one or two for a server whose reported usage counts a few special tokens differently. |
+
+Values must be positive whole numbers; anything else uses the default. While a chat reply is running, background calls on the same endpoint wait for it.
 
 When a reply with no tool call says something was done, a quick check reads it alongside a short history of the chat. These settings bound that history.
 

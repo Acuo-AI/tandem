@@ -86,6 +86,21 @@ enum InterfaceIcon: String, CaseIterable, Sendable {
     case person
     case model
     case refresh
+    case calendar
+    case idea
+    case undo
+    case external
+    case sort
+    case download
+    case key
+    case resume
+    case missed
+    case skipped
+    case tag
+    case file
+    case music
+    case celebrate
+    case canvas
 
     var resource: String {
         switch self {
@@ -173,6 +188,21 @@ enum InterfaceIcon: String, CaseIterable, Sendable {
         case .person: "interface-person"
         case .model: "interface-model"
         case .refresh: "interface-refresh"
+        case .calendar: "interface-calendar"
+        case .idea: "interface-idea"
+        case .undo: "interface-undo"
+        case .external: "interface-external"
+        case .sort: "interface-sort"
+        case .download: "interface-download"
+        case .key: "interface-key"
+        case .resume: "interface-resume"
+        case .missed: "interface-missed"
+        case .skipped: "interface-skipped"
+        case .tag: "interface-tag"
+        case .file: "interface-file"
+        case .music: "interface-music"
+        case .celebrate: "interface-celebrate"
+        case .canvas: "interface-canvas"
         }
     }
 
