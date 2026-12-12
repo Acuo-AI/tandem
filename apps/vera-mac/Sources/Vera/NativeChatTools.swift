@@ -1001,6 +1001,7 @@ struct NativeToolLoop: Sendable {
                                     await release(arrived)
                                     continuation.yield(working(arrived, activities))
                                 }
+                                last = NativeChatWindowReach.marked(last, requestBytes: fit.budget.used, windowTokens: context)
                                 break
                             } catch is NativeRulePromptChanged where refreshes < NativeRulePrompt.maximumRefreshes {
                                 refreshes += 1

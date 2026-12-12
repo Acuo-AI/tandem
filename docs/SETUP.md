@@ -224,7 +224,15 @@ A chat reply's model requests have no total time limit. Each request, including 
 | `VERA_CHAT_FIRST_LINE_SECONDS` | `120` | From the request being sent to the first line back of any kind. A reply that isn't streamed must start arriving in this window. |
 | `VERA_CHAT_QUIET_SECONDS` | `120` | Longest time with no line at all after the first one. Any line counts: reply text, thinking, part of a tool call, an empty event or a keep-alive. |
 
-Values must be positive numbers of seconds; anything else uses the default. A reply otherwise ends when the model finishes, when you press Stop, at the provider's own output limit, or once its reply text, thinking and tool call text together pass 4 MiB. A reply that ends early keeps the text so far and can be retried. While a chat reply is running, background calls on the same endpoint wait for it.
+Values must be positive numbers of seconds; anything else uses the default. A reply otherwise ends when the model finishes, when you press Stop, at the provider's own output limit, or once its reply text, thinking and tool call text together pass 4 MiB. A reply that ends early keeps the text so far and can be retried.
+
+Some servers end a reply that fills the model's context with an ordinary finish, so it looks complete when it was cut off. When the model's context size is known and the request plus the reply comes within a margin of it, the reply is treated as one that didn't finish. If the server reports how many tokens the request and reply used, those numbers are used; otherwise both are estimated the same way the context panel estimates them. When the context size isn't known, nothing changes.
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `VERA_CHAT_WINDOW_MARGIN_TOKENS` | `256` | How close, in tokens, the request plus the reply must come to the model's context size to count as cut off. |
+
+Values must be positive whole numbers; anything else uses the default. While a chat reply is running, background calls on the same endpoint wait for it.
 
 When a reply with no tool call says something was done, a quick check reads it alongside a short history of the chat. These settings bound that history.
 

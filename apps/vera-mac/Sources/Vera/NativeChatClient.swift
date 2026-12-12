@@ -79,6 +79,7 @@ struct NativeChatStreamSnapshot: Sendable, Equatable {
     let content: String
     let toolCalls: [NativeChatToolCall]
     let finishReason: String?
+    var usage: NativeChatUsage? = nil
 }
 
 protocol NativeChatTransport: Sendable {
@@ -127,6 +128,7 @@ struct NativeChatDeltaAccumulator: Sendable {
     private var content = ""
     private var builders: [Int: Builder] = [:]
     private var keptFinishReason: String?
+    private var keptUsage: NativeChatUsage?
     private(set) var thinkingBytes = 0
     var secrets: [String] = []
 
@@ -141,6 +143,7 @@ struct NativeChatDeltaAccumulator: Sendable {
         guard let choices = object["choices"] as? [[String: Any]] else {
             throw NativeChatClient.ClientError.malformedEvent
         }
+        if let usage = NativeChatUsage(object["usage"]) { keptUsage = usage }
         guard let choice = choices.first else { return snapshot() }
         let delta = choice["delta"] as? [String: Any]
         if let fragment = delta?["content"] as? String { content += fragment }
@@ -174,7 +177,7 @@ struct NativeChatDeltaAccumulator: Sendable {
             guard let builder = builders[index] else { return nil }
             return NativeChatToolCall(id: builder.id, name: builder.name, arguments: builder.arguments)
         }
-        return NativeChatStreamSnapshot(content: content, toolCalls: toolCalls, finishReason: keptFinishReason)
+        return NativeChatStreamSnapshot(content: content, toolCalls: toolCalls, finishReason: keptFinishReason, usage: keptUsage)
     }
 }
 
@@ -507,7 +510,7 @@ struct NativeChatClient: NativeChatTransport, Sendable {
            finishReason != "tool_calls" || calls.contains(where: { $0.id.isEmpty || $0.name.isEmpty }) {
             throw ClientError.invalidResponse
         }
-        return NativeChatStreamSnapshot(content: content, toolCalls: calls, finishReason: finishReason)
+        return NativeChatStreamSnapshot(content: content, toolCalls: calls, finishReason: finishReason, usage: NativeChatUsage(object["usage"]))
     }
 
     static func content(from payload: String) throws -> String? {
