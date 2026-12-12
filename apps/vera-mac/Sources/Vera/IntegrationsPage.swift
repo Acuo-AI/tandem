@@ -58,7 +58,7 @@ struct IntegrationsPagePills: View {
 
     var body: some View {
         HStack(spacing: 4) {
-            ForEach([IntegrationsTab.catalogue, .personal]) { option in
+            ForEach(IntegrationsTab.allCases) { option in
                 let selected = option == selection
                 Button { selection = option } label: {
                     Text(option.title).font(.system(size: 13, weight: .medium))
@@ -166,6 +166,36 @@ struct IntegrationsPagePlus: View {
         .buttonStyle(.plain)
         .help("Install")
         .accessibilityLabel("Install \(name)")
+    }
+}
+
+struct IntegrationsPageAdded: View {
+    let name: String
+
+    var body: some View {
+        Image(systemName: "checkmark").font(.system(size: 12, weight: .medium)).foregroundStyle(Theme.textSecondary)
+            .frame(width: 22, height: 28)
+            .help(IntegrationsPageModel.added)
+            .accessibilityElement()
+            .accessibilityLabel("\(name), \(IntegrationsPageModel.added)")
+    }
+}
+
+struct IntegrationsPageReconnect: View {
+    @Environment(\.renderSafe) private var renderSafe
+    let name: String
+    let action: () -> Void
+
+    var body: some View {
+        let label = Text(IntegrationsPageModel.reconnect).font(.system(size: 12, weight: .medium)).foregroundStyle(Theme.textPrimary)
+            .padding(.horizontal, 10).padding(.vertical, 4)
+            .overlay(Capsule().stroke(Theme.hairline, lineWidth: 1))
+            .contentShape(Capsule())
+        if renderSafe { label } else {
+            Button(action: action) { label }.buttonStyle(.plain)
+                .help(IntegrationsPageModel.reconnect)
+                .accessibilityLabel("\(IntegrationsPageModel.reconnect) \(name)")
+        }
     }
 }
 

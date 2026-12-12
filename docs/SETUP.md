@@ -281,7 +281,7 @@ Two conventions:
 - **Endpoints are `*_BASE`, credentials are `*_KEY`.** Older names still work; the config report flags them with their replacement.
 - **Unset means off, visibly.** A capability without its endpoint reports itself as not configured. It never fakes output and never affects other capabilities.
 
-Integrations (Home Assistant and the rest) can be set in `.env` for headless installs; the Plugins store in Settings in step 3 is the recommended path.
+Integrations (Home Assistant and the rest) can be set in `.env` for headless installs; **Plugins** in the app is the recommended path.
 
 ### The household roster
 

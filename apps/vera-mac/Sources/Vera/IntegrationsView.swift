@@ -2,14 +2,14 @@ import SwiftUI
 import AppKit
 
 enum IntegrationsTab: String, CaseIterable, Identifiable, Hashable {
-    case personal, catalogue
+    case all, connectors
 
     var id: Self { self }
 
     var title: String {
         switch self {
-        case .personal: return "Personal"
-        case .catalogue: return "Public"
+        case .all: return "All"
+        case .connectors: return "Connectors"
         }
     }
 }
@@ -44,7 +44,7 @@ enum IntegrationsText {
     }
 
     static let tokenNote = "Kept in your Mac's keychain until you disconnect or remove this service, or change its address."
-    static let disconnectNote = "Disconnecting removes the saved token."
+    static let disconnectNote = "Turning it off removes the saved token."
     static let tokenSaved = "Token saved"
 
     static func footer(_ authentication: NativeMCPServerConfiguration.Authentication, reports: Bool = false) -> String {
@@ -170,7 +170,7 @@ struct IntegrationsView: View {
     private let initialTab: IntegrationsTab
     private let initialSearch: String
 
-    init(initialTab: IntegrationsTab = .catalogue, initialSearch: String = "") {
+    init(initialTab: IntegrationsTab = .all, initialSearch: String = "") {
         self.initialTab = initialTab
         self.initialSearch = initialSearch
     }
@@ -203,6 +203,7 @@ private struct IntegrationsDestination: View {
     @State private var tab: IntegrationsTab
     @State private var search: String
     @State private var closed: Set<String> = []
+    @State private var unfolded: Set<String> = []
     @State private var detail: IntegrationsDetailTarget?
     @State private var installing: NativeMCPStarterEntry?
     @State private var managing: IntegrationsManageTarget?
@@ -228,10 +229,10 @@ private struct IntegrationsDestination: View {
                     IntegrationsPageHeader(search: $search, stacked: width < IntegrationsPageModel.headerRowWidth) { installing = .own }
                     IntegrationsPagePills(selection: $tab)
                     if let removeError { IntegrationsNotice(text: removeError) }
-                    switch tab {
-                    case .catalogue: publicPage(columns)
-                    case .personal: personalPage(columns)
+                    if let error = config.nativeMCPConfigurationError ?? manager.configurationError {
+                        IntegrationsNotice(text: error)
                     }
+                    page(columns)
                 }
                 .frame(width: width, alignment: .leading)
                 .padding(.top, 72).padding(.bottom, 40)
@@ -241,9 +242,7 @@ private struct IntegrationsDestination: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Theme.bg)
         .sheet(item: $installing) { entry in
-            IntegrationsInstallSheet(draft: NativeMCPInstallDraft(entry: entry)) { _ in
-                if entry.isOwn { tab = .personal }
-            }
+            IntegrationsInstallSheet(draft: NativeMCPInstallDraft(entry: entry)) { _ in }
         }
         .sheet(item: $managing) { target in
             IntegrationsManageSheet(target: target) { _ in }
@@ -267,41 +266,50 @@ private struct IntegrationsDestination: View {
     }
 
     @ViewBuilder
-    private func publicPage(_ columns: Int) -> some View {
-        if let catalogue {
-            let sections = IntegrationsPageModel.sections(catalogue.matching(query: search, category: nil))
-            if sections.isEmpty {
-                noMatch
-            } else {
-                ForEach(sections) { section in
-                    let open = !closed.contains(section.title)
-                    IntegrationsPageSection(title: section.title, open: open) {
-                        if open { closed.insert(section.title) } else { closed.remove(section.title) }
-                    } content: {
-                        IntegrationsPageGrid(columns: columns) {
-                            ForEach(section.entries) { entryRow($0) }
-                        }
+    private func page(_ columns: Int) -> some View {
+        let installed = IntegrationsPageModel.matching(manager.servers, entries: entries, query: search)
+        let sections = catalogue.map { IntegrationsPageModel.sections($0.matching(query: search, category: nil)) } ?? []
+        let searching = !search.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        if searching && installed.isEmpty && sections.isEmpty {
+            noMatch
+        } else {
+            if !installed.isEmpty {
+                section(IntegrationsPageModel.installedTitle) {
+                    IntegrationsPageGrid(columns: columns) {
+                        ForEach(installed) { serverRow($0) }
                     }
                 }
+            } else if !searching {
+                installedEmpty
             }
-        } else {
-            Text("The list could not be loaded.").font(.system(size: 13)).foregroundStyle(Theme.textSecondary)
+            ForEach(sections) { catalogueSection($0, columns: columns) }
+            if catalogue == nil {
+                Text("The list could not be loaded.").font(.system(size: 13)).foregroundStyle(Theme.textSecondary)
+            }
         }
     }
 
-    @ViewBuilder
-    private func personalPage(_ columns: Int) -> some View {
-        if let error = config.nativeMCPConfigurationError ?? manager.configurationError {
-            IntegrationsNotice(text: error)
-        }
-        let matches = IntegrationsPageModel.matching(manager.servers, entries: entries, query: search)
-        if manager.servers.isEmpty {
-            personalEmpty
-        } else if matches.isEmpty {
-            noMatch
-        } else {
-            IntegrationsPageGrid(columns: columns) {
-                ForEach(matches) { serverRow($0) }
+    private func section<Content: View>(_ title: String, @ViewBuilder content: @escaping () -> Content) -> some View {
+        let open = !closed.contains(title)
+        return IntegrationsPageSection(title: title, open: open) {
+            if open { closed.insert(title) } else { closed.remove(title) }
+        } content: { content() }
+    }
+
+    private func catalogueSection(_ catalogued: IntegrationsPageModel.Section, columns: Int) -> some View {
+        let expanded = unfolded.contains(catalogued.title)
+        return section(catalogued.title) {
+            VStack(alignment: .leading, spacing: 4) {
+                IntegrationsPageGrid(columns: columns) {
+                    ForEach(IntegrationsPageModel.shown(catalogued, expanded: expanded)) { entryRow($0) }
+                }
+                if IntegrationsPageModel.folds(catalogued) {
+                    Button(expanded ? IntegrationsPageModel.showFewer : IntegrationsPageModel.seeAll) {
+                        if expanded { unfolded.remove(catalogued.title) } else { unfolded.insert(catalogued.title) }
+                    }
+                    .buttonStyle(.borderless).font(.system(size: 12)).foregroundStyle(Theme.accent)
+                    .accessibilityLabel("\(expanded ? IntegrationsPageModel.showFewer : IntegrationsPageModel.seeAll), \(catalogued.title)")
+                }
             }
         }
     }
@@ -310,47 +318,43 @@ private struct IntegrationsDestination: View {
         Text(IntegrationsPageModel.noMatch).font(.system(size: 13)).foregroundStyle(Theme.textSecondary)
     }
 
-    private var personalEmpty: some View {
-        VStack(spacing: 12) {
-            Image(systemName: AppSection.integrations.icon).font(.system(size: 30, weight: .light))
-                .foregroundStyle(Theme.textSecondary)
-            Text(IntegrationsPageModel.emptyTitle).font(.system(size: 20, weight: .semibold))
-            Text(IntegrationsPageModel.emptyDetail)
-                .font(.system(size: 13)).foregroundStyle(Theme.textSecondary)
-                .multilineTextAlignment(.center).frame(maxWidth: 380)
-            IntegrationsAction(title: "Add your own…", symbol: "plus", prominent: true) {
-                installing = .own
-            }
-            .padding(.top, 6)
+    private var installedEmpty: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(IntegrationsPageModel.installedTitle).font(.system(size: 13, weight: .medium)).accessibilityAddTraits(.isHeader)
+            Text(IntegrationsPageModel.emptyTitle).font(.system(size: 13)).foregroundStyle(Theme.textSecondary)
         }
-        .frame(maxWidth: .infinity)
-        .padding(.top, 60)
     }
 
     private func entryRow(_ entry: NativeMCPStarterEntry) -> some View {
         let servers = IntegrationsPageModel.installed(entry, in: manager.servers)
-        let state = servers.count == 1 ? servers.first.map { manager.shownState($0) } : nil
         return IntegrationsPageRow(icon: entry.icon, name: entry.name, line: entry.description,
-                                   state: servers.isEmpty ? nil : state ?? "Installed") {
+                                   state: servers.isEmpty ? nil : IntegrationsPageModel.added) {
             detail = servers.count == 1 ? servers.first.map { .server($0.id) } : .entry(entry)
         } trailing: {
             switch IntegrationsPageModel.trailing(entry, in: manager.servers) {
             case .install: IntegrationsPagePlus(name: entry.name) { installing = entry }
-            case .menu: menu(entry.name, servers)
+            case .added: IntegrationsPageAdded(name: entry.name)
             }
         }
     }
 
     private func serverRow(_ server: NativeMCPServerState) -> some View {
         let entry = IntegrationsPageModel.entry(for: server, in: entries)
-        let state = manager.shownState(server)
+        let connection = manager.connection(server)
+        let state = IntegrationsPageModel.state(server, shown: manager.shownState(server), connection: connection)
+        let broken = IntegrationsPageModel.broken(server, connection)
         return IntegrationsPageRow(icon: entry?.icon, name: server.configuration.name,
-                                   line: IntegrationsPageModel.line(server, state: state, entry: entry),
-                                   lineHelp: server.connected || server.status == "Not connected" || server.status == state ? nil : server.status,
+                                   line: IntegrationsPageModel.line(kind: IntegrationsPageModel.connectorKind, state: state),
+                                   lineHelp: broken ? server.status : nil,
                                    state: state) {
             detail = .server(server.id)
         } trailing: {
-            menu(server.configuration.name, [server])
+            HStack(spacing: 6) {
+                if broken {
+                    IntegrationsPageReconnect(name: server.configuration.name) { reconnect(server.id) }
+                }
+                menu(server.configuration.name, [server])
+            }
         }
     }
 
@@ -363,9 +367,15 @@ private struct IntegrationsDestination: View {
         return IntegrationsPageMenu(name: name, items: items, perform: perform)
     }
 
+    private func reconnect(_ id: String) {
+        guard let server = manager.servers.first(where: { $0.id == id }) else { return }
+        perform(server.configuration.authentication == .oauth ? .signIn : .connect, id)
+    }
+
     private func perform(_ action: IntegrationsPageModel.MenuAction, _ id: String) {
         removeError = nil
         switch action {
+        case .open: detail = .server(id)
         case .manage: managing = IntegrationsManageTarget(id: id)
         case .connect:
             if manager.asksForToken(id) { detail = .server(id) } else { Task { await manager.connect(id) } }
@@ -589,25 +599,27 @@ struct IntegrationsDetailSheet: View {
 
     private func reconnects(_ server: NativeMCPServerState) -> Bool { manager.reconnects(server) }
 
-    @ViewBuilder
     private func primaryAction(_ server: NativeMCPServerState, progress: String?) -> some View {
+        let connection = manager.connection(server)
         let saved = manager.hasSavedToken(server.id)
-        if server.connected || server.connecting || progress != nil || reconnects(server) {
-            let pending = !manager.keeps(server) && (server.connecting || progress != nil)
-            IntegrationsAction(title: pending ? "Cancel connection" : "Disconnect", symbol: "xmark", prominent: true, help: saved ? IntegrationsText.disconnectNote : nil) {
-                enteredTokens.removeValue(forKey: server.id)
-                manager.endConnection(server.id)
-            }
-        } else if server.configuration.authentication == .oauth {
-            IntegrationsAction(title: "Sign in", symbol: "person.badge.key", prominent: true) {
-                oauthReview = manager.beginOAuthReview(server.id)
-            }
-        } else {
-            IntegrationsAction(title: "Connect", symbol: "link", prominent: true) {
-                let token = enteredTokens.removeValue(forKey: server.id).flatMap { $0.isEmpty ? nil : $0 }
-                Task { await manager.connect(server.id, token: token) }
-            }
+        let pending = connection.action == .cancel
+        let spoken = "\(server.configuration.name), \(connection.on ? "on" : "off")"
+        return IntegrationsSwitch(isOn: Binding(get: { connection.on }, set: { turnOn($0, server) }), label: spoken)
+            .help(pending ? IntegrationsPageModel.MenuAction.cancel.title : connection.on && saved ? IntegrationsText.disconnectNote : "")
+    }
+
+    private func turnOn(_ on: Bool, _ server: NativeMCPServerState) {
+        guard on else {
+            enteredTokens.removeValue(forKey: server.id)
+            manager.endConnection(server.id)
+            return
         }
+        if server.configuration.authentication == .oauth {
+            oauthReview = manager.beginOAuthReview(server.id)
+            return
+        }
+        let token = enteredTokens.removeValue(forKey: server.id).flatMap { $0.isEmpty ? nil : $0 }
+        Task { await manager.connect(server.id, token: token) }
     }
 
     private func toolRow(_ tool: NativeMCPToolRecord, label: IntegrationsRowLabel?, warning: String?, described: Bool = false) -> some View {

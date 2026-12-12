@@ -75,7 +75,7 @@ struct ShotView: View {
                                   initialSearch: artifactSearch, initialExportNotice: artifactNotice)
                 case .projects: ProjectsView(initialSelection: projectSelection)
                 case .integrations:
-                    IntegrationsView(initialTab: integrationsSeed?.tab ?? .personal,
+                    IntegrationsView(initialTab: integrationsSeed?.tab ?? .all,
                                      initialSearch: integrationsSeed?.search ?? "")
                 case .vera, .chat:
                     if let document = store.shownWorkDocument, documentWidth == nil {

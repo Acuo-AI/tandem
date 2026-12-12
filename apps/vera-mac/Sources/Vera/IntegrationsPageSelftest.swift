@@ -27,6 +27,15 @@ enum IntegrationsPageSelftest {
         try require(IntegrationsPageModel.sections(catalog.matching(query: "no such thing", category: nil)).isEmpty, "A search with no match leaves no sections")
         let bundled = try NativeMCPStarterCatalog.bundled()
         try require(IntegrationsPageModel.sections(bundled.entries).flatMap(\.entries).count == bundled.entries.count, "Every listed plugin is in a section")
+        let many = (0..<8).map { index in
+            "{\"id\": \"m\(index)\", \"name\": \"Many \(index)\", \"publisher\": \"Example\", \"description\": \"One of many.\", \"category\": \"Many\", \"url\": \"https://m\(index).example.com/mcp\", \"authentication\": \"none\", \"source_url\": \"https://example.com/m\"}"
+        }
+        let crowded = IntegrationsPageModel.sections(try NativeMCPStarterCatalog.load(Data("{\"entries\": [\(many.joined(separator: ","))]}".utf8)).entries)
+        guard let group = crowded.first else { throw NativeToolError.failed("The crowded group is missing") }
+        try require(IntegrationsPageModel.folds(group) && IntegrationsPageModel.shown(group, expanded: false).count == IntegrationsPageModel.foldAfter, "A long group folds behind See all")
+        try require(IntegrationsPageModel.shown(group, expanded: true).count == 8, "See all shows the whole group")
+        try require(!sections.contains { IntegrationsPageModel.folds($0) }, "A short group never offers See all")
+        try require(IntegrationsTab.allCases.map(\.title) == ["All", "Connectors"], "The tabs are the kinds the app lists")
         let atMinimum = 920 - VeraSidebar.expandedWidth - 64
         try require(IntegrationsPageModel.columns(for: atMinimum) == 1, "The grid is one column at the smallest window")
         let collapsed = min(920 - VeraSidebar.collapsedWidth - 64, IntegrationsPageModel.contentWidth)
@@ -44,29 +53,41 @@ enum IntegrationsPageSelftest {
             throw NativeToolError.failed("The fixture services are missing")
         }
         guard let listed = IntegrationsPageModel.entry(for: code, in: entries) else { throw NativeToolError.failed("The installed entry is missing") }
-        try require(IntegrationsPageModel.trailing(listed, in: manager.servers) == .menu, "An installed entry shows three dots")
+        try require(IntegrationsPageModel.trailing(listed, in: manager.servers) == .added, "An installed entry shows a check in the list")
         try require(entries.filter { $0.id != listed.id }.allSatisfy { IntegrationsPageModel.trailing($0, in: [code, own]) == .install }, "An entry that isn't installed shows a plus")
         try require(IntegrationsPageModel.entry(for: own, in: entries) == nil, "A service the person added has no listing")
         try require(manager.shownState(code) == "Reconnecting" && manager.shownState(off) == "Not connected" && manager.shownState(own) == "Connected", "Each row knows its state")
-        try require(IntegrationsPageModel.line(code, state: "Reconnecting", entry: listed) == "Reconnecting", "A row that isn't connected shows its state instead of its description")
+        try require(IntegrationsPageModel.line(kind: IntegrationsPageModel.connectorKind, state: "Reconnecting") == "Connector · Reconnecting", "An installed row shows its kind and its state")
+        try require(!IntegrationsPageModel.broken(code, manager.connection(code)), "A service that is reconnecting is not shown as broken")
+        try require(!IntegrationsPageModel.broken(off, manager.connection(off)), "A service that is simply off is not shown as broken")
+        var failed = off
+        failed.status = NativeMCPAuthority.tokenNeeded
+        failed.refused = true
+        try require(IntegrationsPageModel.broken(failed, manager.connection(failed)), "A refused connection is broken and offers Reconnect")
+        try require(IntegrationsPageModel.state(failed, shown: "Not connected", connection: manager.connection(failed)) == IntegrationsPageModel.failed, "A broken row says it couldn't connect")
+        var unsaved = off
+        unsaved.status = NativeMCPManager.disconnectUnsaved
+        try require(!IntegrationsPageModel.broken(unsaved, manager.connection(unsaved)), "A turned-off service whose choice couldn't be saved is not a broken connection")
         let locked = NativeMCPServerConfiguration.load(["native_mcp_servers": [IntegrationsShotFixture.codeRow.merging(["url": "https://api.githubcopilot.com", "address_saved": true]) { $1 }]]).0
-        try require(locked.first.map { IntegrationsPageModel.trailing(listed, in: [NativeMCPServerState(configuration: $0)]) } == .menu, "A service whose address is locked still counts as installed")
+        try require(locked.first.map { IntegrationsPageModel.trailing(listed, in: [NativeMCPServerState(configuration: $0)]) } == .added, "A service whose address is locked still counts as installed")
         var connected = code
         connected.connected = true
-        try require(IntegrationsPageModel.line(connected, state: "Connected", entry: listed) == listed.description, "A connected row shows its description")
-        try require(IntegrationsPageModel.line(own, state: "Connected", entry: nil) == "by Cognition (Devin)", "A connected row with no description shows its publisher, never its state")
+        connected.status = "Connected"
+        try require(!IntegrationsPageModel.broken(connected, manager.connection(connected)), "A connected service is not broken")
         let house = IntegrationsShotFixture.store(variant: "integrations-listed").config.nativeMCP
         let home = house.servers.first { $0.id == IntegrationsShotFixture.reportsID }
         try require(home.flatMap { IntegrationsPageModel.entry(for: $0, in: entries) }?.icon != nil, "A service installed from the list keeps its icon")
         func found(_ query: String) -> [String] { IntegrationsPageModel.matching(manager.servers, entries: entries, query: query).map(\.id) }
-        try require(found("").count == 3 && found("deepwiki") == [own.id] && found("COGNITION") == [own.id], "Personal search reads the name and the publisher")
-        try require(found("pull requests") == [code.id] && found("no such thing").isEmpty, "Personal search reads the description")
+        try require(found("").count == 3 && found("deepwiki") == [own.id] && found("COGNITION") == [own.id], "Installed search reads the name and the publisher")
+        try require(found("pull requests") == [code.id] && found("no such thing").isEmpty, "Installed search reads the description")
+        try require(found(listed.category) == [code.id], "Installed search reads the group a listed service belongs to")
     }
 
     private static func actions(_ require: (Bool, String) throws -> Void) async throws {
         typealias Connection = IntegrationsPageModel.Connection
-        try require(IntegrationsPageModel.menu(Connection(authentication: .bearer)) == [.manage, .connect, .remove], "A service that isn't connected offers Connect")
-        try require(IntegrationsPageModel.menu(Connection(authentication: .oauth)) == [.manage, .signIn, .remove], "An account service offers Sign in")
+        try require(IntegrationsPageModel.menu(Connection(authentication: .bearer)) == [.open, .manage, .connect, .remove], "A service that is off offers Turn on")
+        try require(IntegrationsPageModel.menu(Connection(authentication: .oauth)) == [.open, .manage, .signIn, .remove], "An account service offers Sign in")
+        try require(!Connection(authentication: .bearer).on && Connection(authentication: .bearer, reconnecting: true).on && Connection(authentication: .oauth, signingIn: true).on, "The switch is on while connected, connecting, signing in or reconnecting")
         try require(Connection(authentication: .none, connected: true).action == .disconnect, "A connected service offers Disconnect")
         try require(Connection(authentication: .bearer, reconnecting: true, kept: true).action == .disconnect, "A reconnecting service offers Disconnect")
         try require(Connection(authentication: .bearer, connecting: true).action == .cancel, "A first connection can be canceled")
@@ -90,7 +111,7 @@ enum IntegrationsPageSelftest {
         let named = CompanionSentence.plain(IntegrationsPageModel.subtitle, name: "Wren")
         let unnamed = CompanionSentence.plain(IntegrationsPageModel.subtitle, name: nil)
         try require(named.contains("Wren") && unnamed.contains(CompanionSentence.unnamedSubject), "The line under the title names the companion")
-        let shown = [named, unnamed, IntegrationsPageModel.noMatch, IntegrationsPageModel.emptyTitle, IntegrationsPageModel.emptyDetail, IntegrationsText.removeQuestion("Example")]
+        let shown = [named, unnamed, IntegrationsPageModel.noMatch, IntegrationsPageModel.emptyTitle, IntegrationsPageModel.installedTitle, IntegrationsPageModel.seeAll, IntegrationsPageModel.showFewer, IntegrationsPageModel.reconnect, IntegrationsPageModel.failed, IntegrationsPageModel.added, IntegrationsText.disconnectNote, IntegrationsText.removeQuestion("Example")]
             + IntegrationsPageModel.MenuAction.allCases.map(\.title) + IntegrationsTab.allCases.map(\.title)
         let banned = ["ver" + "a", "ta" + "sk", "back" + "ground", "work" + "er", "ag" + "ent", "she", "her", "he", "him", "his", "\u{2014}"]
         for text in shown {
