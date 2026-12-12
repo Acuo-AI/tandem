@@ -125,14 +125,15 @@ enum NativeInterruptedHistory {
 
     static func creators(_ activities: [NativeToolActivity], count: Int) -> [Int]? {
         let starts = activities.indices.filter { activities[$0].toolID == NativeTaskTools.toolID }
-        let succeeded = starts.filter { activities[$0].state == .succeeded }
-        let began = succeeded.filter { startedWork(activities[$0].result) }
-        return [began, succeeded, starts].first { $0.count == count }
+        let began = starts.filter { activities[$0].state == .succeeded && startedWork(activities[$0].result) }
+        return [began, starts].first { $0.count == count }
     }
 
     static func startedWork(_ result: String?) -> Bool {
         guard let data = result?.data(using: .utf8), let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return false }
-        return object["started"] as? Bool == true
+        if object["started"] as? Bool == true { return true }
+        guard let message = object["message"] as? String else { return false }
+        return message == NativeTaskTools.acknowledged || message == NativeTaskTools.startTheRest
     }
 
     static func without(_ messages: [NativeChatMessage], note: String?) -> [NativeChatMessage] {

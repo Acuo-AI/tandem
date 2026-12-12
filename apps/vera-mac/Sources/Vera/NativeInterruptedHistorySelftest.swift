@@ -355,7 +355,11 @@ enum NativeInterruptedHistorySelftest {
                     "when two calls both say they started work and only one piece exists, neither is guessed at")
         try require(try results([fixed, again], states: ["canceled", "canceled"]) == [NativeInterruptedHistory.stoppedLater, NativeInterruptedHistory.stoppedLater],
                     "two calls that each made work are each told it was stopped")
-        let pending = start("call-35", round: 2, result: "{\"message\":\"Saved.\",\"started\":false}", state: .succeeded)
+        let pending = start("call-35", round: 2, result: "{\"message\":\"" + NativeTaskTools.acknowledged + "\",\"started\":false}", state: .succeeded)
+        let noOp = start("call-36", round: 1, result: "{\"message\":\"" + NativeTaskTools.writeItHere + "\",\"started\":false}", state: .succeeded)
+        let unconfirmed = start("call-37", round: 2, result: "{\"error\":\"not confirmed\"}", state: .failed)
+        try require(try results([noOp, unconfirmed], states: ["canceled"]) == ["{\"message\":\"" + NativeTaskTools.writeItHere + "\",\"started\":false}", "{\"error\":\"not confirmed\"}"],
+                    "a call that created no work is never rewritten, and an unclear match leaves both results as they were")
         try require(try results([failed, pending], states: ["canceled"]) == [refused, NativeInterruptedHistory.stoppedLater],
                     "a start saved before it was confirmed is still the one that made the work")
     }
