@@ -2680,8 +2680,8 @@ final class ChatStore: ObservableObject {
         turnExecutions[turn.id]?.task = Task {
             let revisionKey = turn.userMessageID.uuidString
             let revisionTarget = artifactRevisionTarget(messageID: revisionKey)
-            if let revisionTarget {
-                setArtifactRevisionTarget(messageID: turn.assistantMessageID.uuidString, artifactID: revisionTarget)
+            if revisionTarget != nil {
+                carryArtifactRevisionTarget(from: revisionKey, to: turn.assistantMessageID.uuidString)
             }
             let revisionNote = revisionTarget.flatMap { artifactRevisionNote(target: $0) }
             defer {

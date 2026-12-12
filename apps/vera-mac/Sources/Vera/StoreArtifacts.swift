@@ -115,10 +115,13 @@ extension ChatStore {
         guard let artifactRepository, !artifacts.isEmpty else { return }
         let origin = artifactOriginTitle(conversationID: conversationID)
         let revisingDocument = target.flatMap { try? artifactRepository.artifact($0) }?.kind == .document
+        let asked = target == nil ? nil : (try? artifactRepository.revisionAsked(messageID: messageID)) ?? nil
         for (index, artifact) in artifacts.enumerated() {
-            recordArtifact(Self.canvasArtifactDraft(
+            var draft = Self.canvasArtifactDraft(
                 artifact, sourceKey: "canvas:\(messageID):\(index):\(artifact.id)", conversationID: conversationID,
-                originTitle: origin, messageID: messageID, asDocument: revisingDocument, sources: sources), revising: target)
+                originTitle: origin, messageID: messageID, asDocument: revisingDocument, sources: sources)
+            draft.askedAt = asked
+            recordArtifact(draft, revising: target)
         }
     }
 
@@ -215,6 +218,10 @@ extension ChatStore {
 
     func setArtifactRevisionTarget(messageID: String, artifactID: String) {
         try? artifactRepository?.setRevisionTarget(messageID: messageID, artifactID: artifactID)
+    }
+
+    func carryArtifactRevisionTarget(from messageID: String, to other: String) {
+        try? artifactRepository?.carryRevisionTarget(from: messageID, to: other)
     }
 
     func clearArtifactRevisionTarget(messageID: String) {

@@ -129,6 +129,8 @@ protocol ArtifactRepository: Sendable {
     func revisionTarget(messageID: String) throws -> String?
     func setRevisionTarget(messageID: String, artifactID: String) throws
     func clearRevisionTarget(messageID: String) throws
+    func carryRevisionTarget(from messageID: String, to other: String) throws
+    func revisionAsked(messageID: String) throws -> Date?
 }
 
 extension LocalChatRepository: ArtifactRepository {
@@ -260,11 +262,11 @@ extension LocalChatRepository: ArtifactRepository {
             let last = try Int.fetchOne(
                 db, sql: "SELECT MAX(ordinal) FROM artifact_versions WHERE artifact_id = ?",
                 arguments: [artifactID]) ?? 0
-            if draft.details.producerOrder != nil, let asked = draft.askedAt {
+            if let asked = draft.askedAt {
                 let base = try Int.fetchOne(
                     db, sql: "SELECT COALESCE(MAX(ordinal), 0) FROM artifact_versions WHERE artifact_id = ? AND created_at <= ?",
                     arguments: [artifactID, asked.timeIntervalSince1970]) ?? last
-                passed = max(0, last - base)
+                passed = last > base ? 1 : 0
             }
             ordinal = last + 1 - passed
         }
@@ -357,6 +359,22 @@ extension LocalChatRepository: ArtifactRepository {
                     """,
                 arguments: [messageID, artifactID, Date().timeIntervalSince1970])
         }
+    }
+
+    func carryRevisionTarget(from messageID: String, to other: String) throws {
+        try database.write { db in
+            try db.execute(
+                sql: """
+                    INSERT INTO artifact_revision_targets (message_id, artifact_id, created_at)
+                    SELECT ?, artifact_id, created_at FROM artifact_revision_targets WHERE message_id = ?
+                    ON CONFLICT(message_id) DO UPDATE SET artifact_id = excluded.artifact_id, created_at = excluded.created_at
+                    """,
+                arguments: [other, messageID])
+        }
+    }
+
+    func revisionAsked(messageID: String) throws -> Date? {
+        try database.read { db in try Self.revisionAsked(db, messageID: messageID) }
     }
 
     func clearRevisionTarget(messageID: String) throws {

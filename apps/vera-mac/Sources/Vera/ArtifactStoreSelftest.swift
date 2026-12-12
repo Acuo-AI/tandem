@@ -261,6 +261,25 @@ enum ArtifactStoreSelftest {
         try check(crossedVersions.map(\.id) == [watering.id, under.id, mine.id] && crossedVersions.map(\.ordinal) == [1, 2, 3]
                   && crossedEntry?.title == "Watering, mine" && crossedEntry?.updatedAt == heldAfterMine,
                   "A revision asked for before a person's own version and saved after it is kept one version back, and the person's version stays current: \(crossedVersions.map(\.sourceKey))")
+        var reopening = produced(ChatStore.taskArtifactSourceKey("twice-opening"), "# Pruning\n\nRoses.", order: finishedOrder, unfinished: false)
+        reopening.producedAt = Date().addingTimeInterval(-600)
+        let pruning = try repository.recordArtifact(reopening, revising: nil)
+        var hand: [ArtifactVersion] = []
+        for (index, text) in ["# Pruning\n\nRoses, by hand.", "# Pruning\n\nRoses and apples, by hand."].enumerated() {
+            hand.append(try repository.recordArtifact(ArtifactDraft(
+                kind: .document, title: "Pruning, mine", conversationID: "conversation-p", originTitle: "Garden", messageID: nil,
+                sourceKey: "canvas:pruning:\(index):mine", data: Data(text.utf8), mime: "text/markdown", fileExtension: "md"),
+                revising: pruning.artifactID))
+        }
+        var inReply = ArtifactDraft(
+            kind: .document, title: "Pruning, revised", conversationID: "conversation-p", originTitle: "Garden", messageID: nil,
+            sourceKey: "canvas:pruning:reply:plan", data: Data("# Pruning\n\nRoses and pears.".utf8), mime: "text/markdown", fileExtension: "md")
+        inReply.askedAt = Date().addingTimeInterval(-300)
+        let behind = try repository.recordArtifact(inReply, revising: pruning.artifactID)
+        let pruningVersions = try repository.artifactVersions(pruning.artifactID)
+        try check(pruningVersions.map(\.id) == [pruning.id, hand[0].id, behind.id, hand[1].id] && pruningVersions.map(\.ordinal) == [1, 2, 3, 4]
+                  && (try repository.artifact(pruning.artifactID))?.title == "Pruning, mine",
+                  "A revision written in the reply and saved late sits exactly one version back, however many versions the person made meanwhile: \(pruningVersions.map(\.sourceKey))")
         var following = produced(ChatStore.taskArtifactSourceKey("following"), "# Watering\n\nEvery day.", order: finishedOrder, unfinished: false)
         following.askedAt = Date()
         let onTop = try repository.recordArtifact(following, revising: watering.artifactID)
