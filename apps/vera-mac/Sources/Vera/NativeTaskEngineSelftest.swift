@@ -52,8 +52,10 @@ struct NativeTaskEngineHarness {
                           brokerRepository: (any NativeTaskGenerationRepository)? = nil,
                           isProfileAvailable: @escaping @Sendable (NativeTaskProfileBinding) async -> Bool = { _ in true },
                           profileState: (@Sendable (NativeTaskProfileBinding) async -> NativeTaskProfileState)? = nil,
+                          arbiter shared: NativeInferenceArbiter? = nil,
+                          queueSeconds: Double = NativeTaskTransportLimits.configured.request,
                           complete: @escaping @Sendable (NativeTaskGenerationJob) async throws -> NativeTaskGenerationCompletion) throws -> NativeTaskEngineHarness {
-        let arbiter = NativeInferenceArbiter(cooldown: 0)
+        let arbiter = shared ?? NativeInferenceArbiter(cooldown: 0)
         let search = customSearch ?? NativeResearchSearch { query, _ in
             await counter.bump("search")
             return [NativeResearchSource(n: 0, title: "Fictional moon guide", url: "https://fictional.test/\(query.count)",
@@ -64,7 +66,7 @@ struct NativeTaskEngineHarness {
             NativeWorkerOrigin.identity(NativeWorkerIdentity(assistantName: "Nova", ownerName: "Jordan"), task: task, database: database)
         }
         let engine = NativeTaskLocalEngine(database: repository.database, admission: { .local(arbiter) }, pollSeconds: 0.05,
-            workers: { exchange in
+            queueSeconds: queueSeconds, workers: { exchange in
                 return ["research": NativeResearchWorker.make(exchange: exchange, search: search, identity: identity),
                         "document": NativeDocumentWorker.make(exchange: exchange, identity: identity),
                         "companion": NativeTaskLocalEngine.companionPlaceholder()].merging(extra(exchange)) { _, injected in injected }
@@ -193,6 +195,7 @@ extension SelfTest {
         try await taskScheduleCheckIns()
         try await taskArbiterContract()
         try await taskDotGeneration()
+        try await NativeTaskWaitingSelftest.run()
         print("  task engine OK (store, dispatcher, exchange, router, cards end to end, cancel, automatic retry, retry, unsafe failure pause, cut off request pause, relaunch, gather resume, documents, document retry, request limits, scheduled runs, check-ins, check-in claim once, check-in mirror, live check-in card, stale waiting run, admission, dot tool generation)")
     }
 
@@ -742,10 +745,11 @@ extension SelfTest {
         store.postScheduleCheckIns()
         store.postScheduleCheckIns()
         let messages = try repository.messages(conversationID: conversationID)
-        try require(messages.count == before + 1, "One check-in is posted for a waiting run: \(messages.count - before)")
-        let checkIn = messages.last!
-        try require(checkIn.role == .assistant && checkIn.text.contains(decision.prompt), "The check-in quotes the question: \(checkIn.text)")
-        try require(checkIn.displayBlocks.contains { if case .taskCard = $0 { return true }; return false }, "The check-in carries the task card")
+        try require(messages.count == before, "In the run's own chat no second message is posted, since its reply already carries the card: \(messages.count - before)")
+        try require(messages.filter { message in message.displayBlocks.contains { if case .taskCard = $0 { return true }; return false } }.map(\.id) == [own.id],
+                    "The chat shows one question card, on the run's reply")
+        try require((store.conversations.first { $0.id == conversationID }?.updatedAt ?? .distantPast) >= scheduleChat.updatedAt,
+                    "The chat is marked as updated when the question is raised")
         try require(try scheduleStore.run(run.id)?.checkInKey == ChatStore.checkInKey(taskReferenceID: reference.id.uuidString, decision: decision),
                     "The run remembers the posted check-in")
 
@@ -755,18 +759,19 @@ extension SelfTest {
         reopenedStore.nativeScheduleStore = NativeScheduleStore(database: reopened.database)
         reopenedStore.reloadSchedules()
         reopenedStore.postScheduleCheckIns()
-        try require(try reopened.messages(conversationID: conversationID).count == before + 1, "A relaunch never posts the same check-in again")
+        try require(try reopened.messages(conversationID: conversationID).count == before, "A relaunch posts nothing either")
         let mirrored = try await repository.database.read { db in
             try String.fetchAll(db, sql: "SELECT message_id FROM native_task_card_mirrors WHERE reference_id = ?", arguments: [reference.id.uuidString])
         }
-        try require(mirrored == [checkIn.id.uuidString], "The posted check-in is registered as a card mirror: \(mirrored)")
+        try require(mirrored.isEmpty, "Nothing is registered as a second copy of the card: \(mirrored)")
 
         let atomicRun = NativeScheduleRun(scheduleID: schedule.id, scheduledFor: Date().addingTimeInterval(60), startedAt: Date(), outcome: .running,
                                           conversationID: conversationID, taskReferenceID: reference.id.uuidString)
         try scheduleStore.saveRun(atomicRun)
         var draft = Message(role: .assistant, text: "A fixture check-in", state: .complete)
-        draft.displayBlocks = checkIn.displayBlocks
+        draft.displayBlocks = own.displayBlocks
         let atomic = draft
+        let checkIn = atomic
         let firstPost = try repository.postScheduleCheckIn(atomic, conversationID: conversationID, runID: atomicRun.id, key: "atomic-key",
                                                            referenceID: reference.id, decisionID: decision.id)
         let secondPost = try repository.postScheduleCheckIn(atomic, conversationID: conversationID, runID: atomicRun.id, key: "atomic-key",
@@ -776,7 +781,7 @@ extension SelfTest {
         try require(!wrongDecision, "A post for a decision the task is not paused on is refused inside the transaction")
         try require(firstPost && !secondPost, "The same check-in key posts once and then refuses")
         let afterAtomic = try repository.messages(conversationID: conversationID)
-        try require(afterAtomic.count == before + 2 && afterAtomic.filter { $0.id == atomic.id }.count == 1, "A refused post adds no message")
+        try require(afterAtomic.count == before + 1 && afterAtomic.filter { $0.id == atomic.id }.count == 1, "A refused post adds no message")
         let atomicMirror = try await repository.database.read { db in
             try String.fetchOne(db, sql: "SELECT reference_id FROM native_task_card_mirrors WHERE message_id = ?", arguments: [atomic.id.uuidString])
         }
@@ -805,7 +810,7 @@ extension SelfTest {
         try require(liveCheckIn != nil && liveCheckIn.flatMap(cardStatus) == nil, "The check-in in memory drops its card once the task finishes")
         let movedOn = try repository.postScheduleCheckIn(atomic, conversationID: conversationID, runID: atomicRun.id, key: "moved-on",
                                                          referenceID: reference.id, decisionID: decision.id)
-        try require(!movedOn && (try repository.messages(conversationID: conversationID)).count == before + 3,
+        try require(!movedOn && (try repository.messages(conversationID: conversationID)).count == before + 2,
                     "A post whose task completed between the read and the write is refused and adds nothing")
         let waitingBlocks = try nativeTaskEncoded(checkIn.displayBlocks)
         try await repository.database.write { db in

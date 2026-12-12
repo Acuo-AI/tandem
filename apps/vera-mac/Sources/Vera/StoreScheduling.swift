@@ -116,6 +116,19 @@ extension ChatStore {
             let key = Self.checkInKey(taskReferenceID: referenceID, decision: decision)
             guard run.checkInKey != key, let schedule = schedules.first(where: { $0.id == run.scheduleID }) else { continue }
             let conversationID = schedule.isCompanionWork ? (veraThreadID ?? runConversationID) : runConversationID
+            if !schedule.isCompanionWork, conversationID == reference.origin.conversationID {
+                guard (try? local.claimScheduleCheckIn(runID: run.id, key: key, referenceID: uuid, decisionID: decision.id)) == true else { continue }
+                if let index = conversations.firstIndex(where: { $0.id == conversationID }) {
+                    conversations[index].updatedAt = Date()
+                    try? repository.saveConversation(conversations[index])
+                } else if var stored = try? repository.listConversations().first(where: { $0.id == conversationID }) {
+                    stored.updatedAt = Date()
+                    try? repository.saveConversation(stored)
+                    conversations.insert(stored, at: 0)
+                }
+                posted = true
+                continue
+            }
             guard let display = try? NativeTaskProjection.display(reference: reference, snapshot: snapshot) else { continue }
             var message = Message(role: .assistant,
                                   text: schedule.checkInSentence(CompanionSavedText.plain(Self.checkInQuestion(decision.prompt, companion: conversationID == veraThreadID), name: companionName, appWritten: reference.request.workerType == "companion")),
@@ -167,7 +180,7 @@ extension ChatStore {
             case .needsDecision:
                 let prompt = snapshot?.decision.map { SavedWording.question($0.prompt) } ?? NativeScheduler.waitingNote
                 status = .waiting(reference.request.workerType == "companion" ? prompt : CompanionSavedText.sanitized(prompt))
-            case .blocked: status = .blocked(NativeScheduler.blockedNote)
+            case .blocked: status = .blocked(NativeScheduler.blockedLine(reference: reference, snapshot: snapshot))
             default: status = .active
             }
             let terminal = status == .completed || status == .failed || status == .stopped
@@ -220,6 +233,19 @@ extension ChatStore {
         return reference.snapshot?.checkpoint.steps ?? []
     }
 
+    func scheduledResultOutcome(_ message: Message) -> NativeScheduleOutcome? {
+        guard let delivery = message.delivery, delivery.kind == NativeDeliveredMessage.result,
+              !message.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        let id = delivery.referenceID.lowercased()
+        if let reference = nativeTaskReferences.first(where: { $0.id.uuidString.lowercased() == id }),
+           reference.snapshot?.state == .failed {
+            return .failed
+        }
+        guard let run = scheduleRuns.values.flatMap({ $0 }).first(where: { $0.taskReferenceID?.lowercased() == id }),
+              run.outcome.isSettled, run.outcome != .completed else { return nil }
+        return run.outcome
+    }
+
     func scheduledStepIcon(_ service: String?) -> String? {
         guard let service else { return nil }
         let entries = (try? IntegrationsCatalogue.loaded.get())?.entries ?? []
@@ -229,8 +255,16 @@ extension ChatStore {
         return entries.first { NativeToolRepair.plain($0.name) == service }?.icon
     }
 
+    func scheduledResultManual(_ message: Message) -> Bool {
+        guard let id = message.delivery?.referenceID.lowercased(),
+              let reference = nativeTaskReferences.first(where: { $0.id.uuidString.lowercased() == id }),
+              let conversation = conversations.first(where: { $0.id == reference.origin.conversationID }),
+              let prompt = conversation.messages.first(where: { $0.id == reference.origin.userMessageID }) else { return false }
+        return prompt.contentType == .runOrigin && prompt.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
     func scheduledResultWorked(_ message: Message) -> TimeInterval? {
-        guard let start = scheduledResultStart(message), let referenceID = message.delivery?.referenceID else { return nil }
+        guard !scheduledResultManual(message), let start = scheduledResultStart(message), let referenceID = message.delivery?.referenceID else { return nil }
         guard let end = scheduleRunEnds[referenceID.lowercased()] else { return nil }
         return end >= start ? end.timeIntervalSince(start) : nil
     }
@@ -259,6 +293,39 @@ extension ChatStore {
             scheduleError = error.localizedDescription
             return nil
         }
+    }
+
+    func createAndStart(_ draft: NativeScheduleDraft) -> NativeSchedule? {
+        guard let created = createSchedule(draft) else { return nil }
+        let opened = openScheduleChat(created)
+        reloadSchedules()
+        if let scheduler = nativeScheduler {
+            Task { [weak self] in
+                _ = await scheduler.runNow(created.id, opening: !opened)
+                self?.reloadSchedules()
+            }
+        }
+        return schedules.first { $0.id == created.id } ?? created
+    }
+
+    func openScheduleChat(_ schedule: NativeSchedule) -> Bool {
+        guard schedule.owner != .dot, let repository, let conversationID = scheduleConversation(schedule),
+              !isVeraThread(conversationID) else { return false }
+        let message = Message(role: .user, text: Self.openingText(schedule))
+        guard let ordinal = try? repository.messages(conversationID: conversationID).count,
+              (try? repository.saveMessage(message, conversationID: conversationID, ordinal: ordinal)) != nil else { return false }
+        if let index = conversations.firstIndex(where: { $0.id == conversationID }) {
+            conversations[index].messages.append(message)
+            conversations[index].updatedAt = Date()
+            conversations[index].isPersisted = true
+            try? repository.saveConversation(conversations[index])
+        }
+        return true
+    }
+
+    static func openingText(_ schedule: NativeSchedule) -> String {
+        let repeats = ScheduledList.repeats(schedule.cadence) ?? schedule.cadence.summary(timeZone: schedule.timeZone)
+        return schedule.instruction + "\n\nSchedule: " + repeats
     }
 
     func scheduleFromChat(_ draft: NativeScheduleDraft) throws -> NativeSchedule {
@@ -431,7 +498,7 @@ extension ChatStore {
         guard let conversationID = scheduleConversation(schedule) else {
             return .failed("The chat for this schedule couldn't be created.")
         }
-        var user = Message(role: .user, text: schedule.instruction)
+        var user = Message(role: .user, text: run.manual ? "" : schedule.instruction)
         user.contentType = .runOrigin
         var reply = Message(role: .assistant, text: "", state: .complete, modelID: nativeConfig.model)
         reply.contentType = .runOrigin
@@ -445,16 +512,20 @@ extension ChatStore {
         if schedule.owner == .dot && !isVeraThread(conversationID) {
             return .skipped("\(CompanionSavedText.marker) started over before this ran.")
         }
+        let opening: [Message] = run.opening && schedule.owner != .dot && !isVeraThread(conversationID)
+            ? [Message(role: .user, text: Self.openingText(schedule))] : []
         do {
-            let ordinal = try repository.messages(conversationID: conversationID).count
-            try repository.saveMessage(user, conversationID: conversationID, ordinal: ordinal)
-            try repository.saveMessage(reply, conversationID: conversationID, ordinal: ordinal + 1)
+            var ordinal = try repository.messages(conversationID: conversationID).count
+            for message in opening + [user, reply] {
+                try repository.saveMessage(message, conversationID: conversationID, ordinal: ordinal)
+                ordinal += 1
+            }
         } catch {
             return .failed("The run couldn't be saved: \(error.localizedDescription)")
         }
         if let index = conversations.firstIndex(where: { $0.id == conversationID }) {
             if !conversations[index].messages.isEmpty || selectedID == conversationID {
-                conversations[index].messages.append(contentsOf: [user, reply])
+                conversations[index].messages.append(contentsOf: opening + [user, reply])
             }
             conversations[index].updatedAt = Date()
             conversations[index].isPersisted = true

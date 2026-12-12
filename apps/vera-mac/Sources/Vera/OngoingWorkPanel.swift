@@ -53,8 +53,17 @@ enum OngoingWork {
     static let readyToOpen = "Ready to open"
     static let ongoingTitle = "Ongoing work"
     static let finishedTitle = "Finished or stopped"
+    static let allFinishedTitle = "Finished work"
     static let nothingOngoing = "Nothing running right now."
     static let waitingRetry = "Waiting for you to retry"
+
+    static func allFinished(_ items: [OngoingWorkItem]) -> Bool {
+        !items.isEmpty && !items.contains(where: \.isOngoing)
+    }
+
+    static func panelTitle(_ items: [OngoingWorkItem]) -> String {
+        allFinished(items) ? allFinishedTitle : ongoingTitle
+    }
 
     static func split(_ items: [OngoingWorkItem]) -> (ongoing: [OngoingWorkItem], finished: [OngoingWorkItem]) {
         (items.filter(\.isOngoing), items.filter { !$0.isOngoing })
@@ -237,6 +246,7 @@ struct OngoingWorkGlyph: View {
 struct OngoingWorkCard: View {
     let item: OngoingWorkItem
     var onStop: (() -> Void)? = nil
+    var stopFailed = false
     let action: () -> Void
 
     private var stopTitle: String? { onStop == nil ? nil : item.stopTitle }
@@ -252,7 +262,7 @@ struct OngoingWorkCard: View {
                             .foregroundStyle(Theme.warmTextPrimary)
                             .lineLimit(2)
                             .multilineTextAlignment(.leading)
-                        Text(item.state)
+                        Text(stopFailed ? ChatStore.workLine(item.state, id: item.id, failed: [item.id]) : item.state)
                             .font(.system(size: 12))
                             .foregroundStyle(Theme.warmTextSecondary)
                             .lineLimit(1)
@@ -297,7 +307,7 @@ struct OngoingWorkPanel: View {
                                       connected: store.connectedNativeTaskIDs)
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 12) {
-                Text(OngoingWork.ongoingTitle)
+                Text(OngoingWork.panelTitle(items))
                     .font(.system(size: 20, weight: .semibold))
                     .foregroundStyle(Theme.warmTextPrimary)
                     .accessibilityAddTraits(.isHeader)
@@ -342,8 +352,11 @@ struct OngoingWorkPanel: View {
 
     private func sections(_ items: [OngoingWorkItem]) -> some View {
         let parts = OngoingWork.split(items)
+        let allFinished = OngoingWork.allFinished(items)
         return VStack(alignment: .leading, spacing: 0) {
-            if parts.ongoing.isEmpty {
+            if allFinished {
+                EmptyView()
+            } else if parts.ongoing.isEmpty {
                 Text(OngoingWork.nothingOngoing)
                     .font(.system(size: 13))
                     .foregroundStyle(Theme.warmTextSecondary)
@@ -351,7 +364,9 @@ struct OngoingWorkPanel: View {
             } else {
                 list(parts.ongoing)
             }
-            if !parts.finished.isEmpty {
+            if allFinished {
+                list(parts.finished)
+            } else if !parts.finished.isEmpty {
                 Text(OngoingWork.finishedTitle)
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(Theme.warmTextSecondary)
@@ -365,7 +380,8 @@ struct OngoingWorkPanel: View {
     private func list(_ items: [OngoingWorkItem]) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             ForEach(items) { item in
-                OngoingWorkCard(item: item, onStop: { store.stopOngoingWork(item) }) { if let reference = item.reference { onSelect(reference) } }
+                OngoingWorkCard(item: item, onStop: { store.stopOngoingWork(item) },
+                                stopFailed: store.nativeTaskStopFailures.contains(item.id)) { if let reference = item.reference { onSelect(reference) } }
             }
         }
         .padding(.horizontal, 24).padding(.bottom, 8)
@@ -424,7 +440,7 @@ struct OngoingWorkAllSheet: View {
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(Theme.warmTextPrimary)
                     .lineLimit(2)
-                Text(item.state)
+                Text(ChatStore.workLine(item.state, id: item.id, failed: store.nativeTaskStopFailures))
                     .font(.system(size: 12))
                     .foregroundStyle(Theme.warmTextSecondary)
                     .lineLimit(1)

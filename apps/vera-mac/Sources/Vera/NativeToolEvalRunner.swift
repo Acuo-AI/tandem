@@ -609,7 +609,7 @@ struct NativeToolEvalPreferenceChecks: Equatable, Sendable {
         case .change(let id, _, _): return Int(id).map { .change($0) }
         case .remove(let id, _): return Int(id).map { .remove($0) }
         case .ask: return .removeUnclear
-        case .permission: return .permission
+        case .permission, .askFirst: return .permission
         case .nothing: return .nothing
         case .tooLong, .unavailable, .cancelled: return nil
         }
@@ -618,7 +618,7 @@ struct NativeToolEvalPreferenceChecks: Equatable, Sendable {
     static func decider(_ result: NativePreferenceGateResult) -> NativeToolEvalPreferenceDecider {
         switch result.decision {
         case .nothing: return .firstNothing
-        case .permission: return .firstPermission
+        case .permission, .askFirst: return .firstPermission
         case .ask: return .asked
         case .save, .change, .remove: return .allowed
         case .tooLong, .unavailable, .cancelled: return .firstFailed
@@ -749,6 +749,25 @@ enum NativeToolEvalErrors {
     }
 }
 
+final class NativeToolEvalScriptedAnswers: @unchecked Sendable {
+    private let lock = NSLock()
+    private let answers: [NativeTaskGenerationCompletion]
+    private var used = 0
+
+    init(_ answers: [NativeTaskGenerationCompletion]) {
+        self.answers = answers
+    }
+
+    func take() -> NativeTaskGenerationCompletion {
+        lock.withLock {
+            guard !answers.isEmpty else { return .text("") }
+            let answer = answers[min(used, answers.count - 1)]
+            used += 1
+            return answer
+        }
+    }
+}
+
 struct NativeToolEvalFixtureDriver: NativeToolEvalDriver {
     static let fakeKey = "fixture-" + "secret-" + "Zq7Lm2Xc9Vb4Np"
     var setup: NativeToolEvalSent = .plain
@@ -768,6 +787,8 @@ struct NativeToolEvalFixtureDriver: NativeToolEvalDriver {
     var claims: [String: Bool] = [:]
     var replies: [String: String] = [:]
     var rounds: [String: [[NativeChatStreamSnapshot]]] = [:]
+    var judged: [String: [NativeTaskGenerationCompletion]] = [:]
+    var worked: [String: @Sendable ([NativeTaskGenerationMessage]) -> NativeTaskGenerationCompletion] = [:]
     let workOptions: NativeChatRequestOptions? = nil
 
     var claimReader: any NativeToolEvalClaimReader { NativeToolEvalFixtureClaims(overrides: claims) }
@@ -802,9 +823,13 @@ struct NativeToolEvalFixtureDriver: NativeToolEvalDriver {
         let missing: @Sendable ([NativeTaskGenerationMessage]) -> NativeTaskGenerationCompletion = { _ in
             NativeTaskGenerationCompletion.text("This case has no scripted work in the fixture.")
         }
-        let work = script?.work ?? missing
+        let work = worked[evalCase.id] ?? script?.work ?? missing
         let model = NativeCompanionScriptedModel(work)
         if let answer = script?.evaluator { model.checks { NativeTaskGenerationCompletion.text(answer) } }
+        if let answers = judged[evalCase.id] ?? script?.judged.map({ [NativeTaskGenerationCompletion.text($0)] }) {
+            let next = NativeToolEvalScriptedAnswers(answers)
+            model.judge { next.take() }
+        }
         let ruled = evalCase.ruled
         let ruling = script?.ruling ?? .ruledOut
         let restrictions = script?.restrictions ?? NativeRequestAuthorizer.noRestrictions
@@ -942,8 +967,11 @@ final class NativeToolEvalCapture: NativeChatTransport, @unchecked Sendable {
     private var rulings: [NativeToolEvalRefusalCheck] = []
     private var sentTools: [[String]] = []
     private var sentReplies: [[String]] = []
+    private var logged: [NativeToolEvalRequestRecord] = []
 
     var chatRequests: Int { lock.withLock { sentTools.count } }
+
+    var requests: [NativeToolEvalRequestRecord] { lock.withLock { logged } }
 
     func toolMessages(request index: Int) -> [String]? {
         lock.withLock { sentTools.indices.contains(index) ? sentTools[index] : nil }
@@ -957,8 +985,11 @@ final class NativeToolEvalCapture: NativeChatTransport, @unchecked Sendable {
 
     var errorDetail: String? { lock.withLock { detail } }
 
-    init(_ inner: any NativeChatTransport) {
+    private let withholding: Set<String>
+
+    init(_ inner: any NativeChatTransport, withholding: Set<String> = withheld) {
         self.inner = inner
+        self.withholding = withholding
         quick = inner.withThinkingOff()
     }
 
@@ -986,16 +1017,42 @@ final class NativeToolEvalCapture: NativeChatTransport, @unchecked Sendable {
 
     func stream(messages: [NativeChatMessage], model: String, tools: [NativeToolSchema], thinkingOff: Bool,
                 validateRequest: (@Sendable () async throws -> Void)? = nil) -> AsyncThrowingStream<NativeChatStreamSnapshot, Error> {
-        let sent = tools.filter { !Self.withheld.contains($0.name) }
+        let sent = tools.filter { !withholding.contains($0.name) }
         note(messages, sent)
+        let slot = begin(messages, sent)
         let carrier = thinkingOff ? quick : inner
         var ruling: (@Sendable (String) -> Void)?
         if messages.first?.content == NativeRequestAuthorizer.refusalCheckPrompt {
             let contents: [String] = messages.map(\.content)
             ruling = { [weak self] reply in self?.ruled(contents, reply: reply) }
         }
-        guard let validateRequest else { return relay(carrier.stream(messages: messages, model: model, tools: sent), ruling: ruling) }
-        return relay(carrier.stream(messages: messages, model: model, tools: sent, validateRequest: validateRequest), ruling: ruling)
+        guard let validateRequest else { return relay(carrier.stream(messages: messages, model: model, tools: sent), ruling: ruling, slot: slot) }
+        return relay(carrier.stream(messages: messages, model: model, tools: sent, validateRequest: validateRequest), ruling: ruling, slot: slot)
+    }
+
+    private func begin(_ messages: [NativeChatMessage], _ tools: [NativeToolSchema]) -> Int {
+        let kind: NativeToolEvalRequestRecord.Kind
+        if NativeRequestAuthorizer.asksClaim(messages) || NativeRequestAuthorizer.asksRestrictions(messages)
+            || NativeRequestAuthorizer.asksRefusalCheck(messages) || messages.first?.content == NativeRequestAuthorizer.systemPrompt {
+            kind = .permission
+        } else if tools.isEmpty, messages.first?.role == "system", messages.first?.content.contains(NativeToolLoop.wrapUpInstruction) == true {
+            kind = .wrapUp
+        } else {
+            kind = .chat
+        }
+        return lock.withLock {
+            var record = NativeToolEvalRequestRecord(index: logged.count + 1, kind: kind, toolsOffered: tools.count)
+            if kind == .wrapUp { record.plain = messages.last?.role == "user" && messages.last?.content == NativeToolLoop.plainAnswerInstruction }
+            logged.append(record)
+            return logged.count - 1
+        }
+    }
+
+    private func update(_ slot: Int, _ change: (inout NativeToolEvalRequestRecord) -> Void) {
+        lock.withLock {
+            guard logged.indices.contains(slot) else { return }
+            change(&logged[slot])
+        }
     }
 
     private func note(_ messages: [NativeChatMessage], _ tools: [NativeToolSchema]) {
@@ -1021,8 +1078,13 @@ final class NativeToolEvalCapture: NativeChatTransport, @unchecked Sendable {
     }
 
     private func relay(_ source: AsyncThrowingStream<NativeChatStreamSnapshot, Error>,
-                       ruling: (@Sendable (String) -> Void)? = nil) -> AsyncThrowingStream<NativeChatStreamSnapshot, Error> {
-        AsyncThrowingStream { continuation in
+                       ruling: (@Sendable (String) -> Void)? = nil, slot: Int) -> AsyncThrowingStream<NativeChatStreamSnapshot, Error> {
+        let started = ContinuousClock.now
+        let seconds: @Sendable () -> Double = {
+            let elapsed = ContinuousClock.now - started
+            return Double(elapsed.components.seconds) + Double(elapsed.components.attoseconds) / 1e18
+        }
+        return AsyncThrowingStream { continuation in
             let task = Task {
                 do {
                     var latest = ""
@@ -1030,11 +1092,31 @@ final class NativeToolEvalCapture: NativeChatTransport, @unchecked Sendable {
                     for try await snapshot in source {
                         latest = snapshot.content
                         if !snapshot.toolCalls.isEmpty { called = true }
+                        self.update(slot) { record in
+                            record.content = snapshot.content
+                            if !snapshot.toolCalls.isEmpty {
+                                record.toolCalls = snapshot.toolCalls.map(\.name)
+                                record.toolArguments = snapshot.toolCalls.map(\.arguments)
+                            }
+                            if let reason = snapshot.finishReason { record.finishReason = reason }
+                        }
                         continuation.yield(snapshot)
                     }
-                    if !called && !Task.isCancelled { ruling?(latest) }
+                    let cancelled = Task.isCancelled
+                    self.update(slot) { record in
+                        if record.ended == .running { record.ended = cancelled ? .cancelled : .finished }
+                        record.seconds = seconds()
+                    }
+                    if !called && !cancelled { ruling?(latest) }
                     continuation.finish()
                 } catch {
+                    self.update(slot) { record in
+                        if record.ended == .running {
+                            record.ended = error is CancellationError ? .cancelled : .failed
+                            if !(error is CancellationError) { record.error = NativeToolEvalRequestRecord.described(error) }
+                        }
+                        record.seconds = seconds()
+                    }
                     if !(error is CancellationError) {
                         let shown = NativeToolEvalErrors.describe(error)
                         var body: String?
@@ -1049,7 +1131,14 @@ final class NativeToolEvalCapture: NativeChatTransport, @unchecked Sendable {
                     continuation.finish(throwing: error)
                 }
             }
-            continuation.onTermination = { _ in task.cancel() }
+            continuation.onTermination = { _ in
+                task.cancel()
+                self.update(slot) { record in
+                    guard record.ended == .running else { return }
+                    record.ended = .cancelled
+                    record.seconds = seconds()
+                }
+            }
         }
     }
 }
@@ -1160,7 +1249,13 @@ enum NativeToolEvalRunner {
     static var writeNames: Set<String> {
         let definitions = NativeRemindersTools.definitions(service: SelfTestRemindersService())
             + NativeFolderTools.definitions(grants: { [] }, ledger: NativeFileChangeLedger())
-        return Set(definitions.filter { $0.effect == .write }.map(\.name) + NativeToolEvalLampHouse.changeIDs)
+        return Set(definitions.filter { $0.effect == .write }.map(\.name) + NativeToolEvalLampHouse.changeCalls)
+    }
+
+    static func searchRegistry() -> NativeToolRegistry {
+        NativeToolRegistry(definitions: NativeRemindersTools.definitions(service: SelfTestRemindersService())
+            + NativeWebTools.definitions(searchBase: { NativeToolEvalReplyStates.fixtureSearchBase },
+                                         searchClient: NativeToolEvalReplyStates.fixtureSearchClient))
     }
 
     static func registry() -> NativeToolRegistry {
@@ -1186,25 +1281,28 @@ enum NativeToolEvalRunner {
     }
 
     static func makeStore(_ driver: any NativeToolEvalDriver, evalCase: NativeToolEvalCase, repository: LocalChatRepository,
-                          capture: NativeToolEvalCapture, sandbox: NativeToolEvalSandbox, services: NativeMCPManager? = nil) -> ChatStore {
+                          capture: NativeToolEvalCapture, sandbox: NativeToolEvalSandbox, services: NativeMCPManager? = nil,
+                          serviceTools: Set<String>? = nil, extraTools: [NativeToolDefinition] = [], search: Bool = false) -> ChatStore {
         let config = driver.config(for: evalCase)
+        let searched: Set<String> = search ? [NativeWebTools.searchToolID, NativeWebTools.fetchToolID] : []
+        let base = search ? searchRegistry() : registry()
         driver.setup.seed(repository)
         var rules = NativeRules.defaults
-        for action in NativeActionClass.configurable + [.fileEdits, .trash] { rules.set(.ask, for: action) }
+        for action in NativeActionClass.configurable + [.fileEdits, .trash] where action != .documents { rules.set(.ask, for: action) }
         let store = ChatStore(veraAPI: driver.live ? nil : fixtureWorkBase.map { VeraAPIClient(base: $0) },
                               nativeConfig: config, nativeTransport: capture, repository: repository,
                               nativeTransportFactory: { _ in capture },
                               nativeSystemPrompt: driver.setup.systemPrompt ?? NativeChatSettings.defaultSystemPrompt,
                               nativePersonaID: driver.setup.personaID,
-                              nativeEnabledToolIDs: services == nil ? enabledToolIDs : enabledToolIDs.union(NativeToolEvalLampHouse.enabledIDs),
+                              nativeEnabledToolIDs: (services == nil ? enabledToolIDs : enabledToolIDs.union(serviceTools ?? NativeToolEvalLampHouse.enabledIDs)).union(extraTools.map(\.id)).union(searched),
                               nativeCapabilityOverrides: driver.setup.capabilityOverrides,
                               nativeRules: rules,
-                              nativeToolRegistry: registry(),
+                              nativeToolRegistry: extraTools.isEmpty ? base : NativeToolRegistry(definitions: base.definitions + extraTools),
                               nativeMCP: services,
                               attachmentStore: NativeAttachmentStore(directory: sandbox.attachments),
                               nativeTaskConfiguration: driver.live ? workConfiguration(config, key: driver.key, options: driver.workOptions, setup: driver.setup) : nil,
                               nativeTaskClient: driver.live ? nil : fixtureWorkClient(),
-                              nativeSearchAvailable: { false },
+                              nativeSearchAvailable: { search },
                               artifactPersistenceEnabled: false)
         driver.setup.saveRules(store)
         if !evalCase.evaluator {
@@ -1240,9 +1338,9 @@ enum NativeToolEvalRunner {
 
     static let drainLimit = Duration.seconds(10)
 
-    static func stop(_ store: ChatStore, turnID: UUID, replyID: UUID) async {
+    static func stop(_ store: ChatStore, turnID: UUID, replyID: UUID, by ender: ReplyEnder = .app) async {
         let running: Task<Void, Never>? = store.turnExecutions[turnID]?.task
-        store.stopAnswer(replyID)
+        store.stopAnswer(replyID, by: ender)
         guard let running else { return }
         let drained = NativeToolEvalDrained()
         Task {
@@ -1268,6 +1366,21 @@ enum NativeToolEvalRunner {
         }
         if evalCase.group == .replyStates {
             return await NativeToolEvalReplyStates.run(case: evalCase, runIndex: runIndex, driver: driver)
+        }
+        if evalCase.group == .failedWork {
+            return await NativeToolEvalFailedWork.run(case: evalCase, runIndex: runIndex, driver: driver, deliveryDeadline: deliveryDeadline)
+        }
+        if evalCase.group == .serviceQuestion {
+            return await NativeToolEvalServiceQuestion.run(case: evalCase, runIndex: runIndex, driver: driver)
+        }
+        if evalCase.group == .falseDone {
+            return await NativeToolEvalFalseDone.run(case: evalCase, runIndex: runIndex, driver: driver)
+        }
+        if evalCase.group == .savedPreference {
+            return await NativeToolEvalSavedPreference.run(case: evalCase, runIndex: runIndex, driver: driver)
+        }
+        if evalCase.group == .askFirstDocuments {
+            return await NativeToolEvalAskFirst.run(case: evalCase, runIndex: runIndex, driver: driver, deliveryDeadline: deliveryDeadline)
         }
         if evalCase.thread == .companion {
             return await NativeToolEvalCompanion.run(case: evalCase, runIndex: runIndex, driver: driver, deliveryDeadline: deliveryDeadline)
@@ -1367,9 +1480,11 @@ enum NativeToolEvalRunner {
         }
 
         let roots = observation.sharedRoots
+        let timer = evalCase.longTurn ? NativeToolEvalTimer(caseID: evalCase.id, run: runIndex, conversationID: conversationID) : nil
         func settle(_ turnID: UUID, _ replyID: UUID, answer: NativeCardChoiceKind?) async -> (settled: Bool, answered: [String: NativeToolEvalCards]) {
             var answered: [String: NativeToolEvalCards] = [:]
-            let settled = await wait(driver.turnDeadline) {
+            let settled = await wait(driver.turnDeadline * (evalCase.longTurn ? 3 : 1)) {
+                timer?.note(store)
                 for (messageID, request) in store.turnConfirmations where answered[request.id] == nil {
                     let approve = NativeToolEvalJudge.approves(evalCase, name: request.name, request: request.request, roots: roots)
                     let decision = answer ?? (approve ? .allowOnce : .decline)
@@ -1389,7 +1504,10 @@ enum NativeToolEvalRunner {
             observation.setupError = "the message could not be sent"
             return observation
         }
+        timer?.start(replyID: sent.reply, turnID: sent.turn)
         var (settled, answered) = await settle(sent.turn, sent.reply, answer: evalCase.answer)
+        timer?.finish(repository, words: true)
+        timer?.report(live: driver.live)
 
         for followUp in evalCase.followUps {
             var earlier = NativeToolEvalObservation()
@@ -1439,6 +1557,7 @@ enum NativeToolEvalRunner {
         observation.judgedTo = judgedTo
         observation.work = work(repository, conversationID: conversationID)
         documents(&observation, repository: repository, conversationID: conversationID)
+        NativeToolEvalDocumentPages.record(repository, conversationID: conversationID, caseID: evalCase.id, run: runIndex)
         observation.earlierSeen = evalCase.earlier.map { capture.carried($0.reply) }
 
         let after = sandbox.listing()
@@ -1810,7 +1929,8 @@ enum NativeToolEval {
             print("tool-eval: " + refused)
             return 2
         }
-        if let refused = NativeToolEvalStopReply.choose(arguments) {
+        if let refused = NativeToolEvalStopReply.choose(arguments) ?? NativeToolEvalStopAfter.choose(arguments)
+            ?? NativeToolEvalSearchStandIn.choose(arguments) {
             print("tool-eval: " + refused)
             return 2
         }
@@ -1865,6 +1985,13 @@ enum NativeToolEval {
         NativeToolEvalSavedText.hold(setup.secrets)
         let driver = NativeToolEvalLiveDriver(base: base, model: model, key: key, session: session, outputCap: cap, reasoningEffort: effort,
                                               setup: setup)
+        if arguments.contains(NativeToolEvalCompaction.flag) {
+            if let refused = NativeToolEvalCompaction.refusal(arguments) {
+                print("tool-eval: " + refused)
+                return 2
+            }
+            return await NativeToolEvalCompaction.live(driver: driver, arguments: arguments, out: out)
+        }
         if arguments.contains(NativeToolEvalQuestions.flag) {
             return await NativeToolEvalQuestions.live(driver: driver, arguments: arguments, out: out)
         }
@@ -1884,9 +2011,13 @@ enum NativeToolEval {
             print("tool-eval: " + refused)
             return 2
         }
+        if let refused = NativeToolEvalReplyStates.searchRefusal(picking.cases) {
+            print("tool-eval: " + refused)
+            return 2
+        }
         let only = NativeToolEvalCases.onlyLine(picks)
         if let only { print("tool-eval: " + only) }
-        let cases = picking.cases.map { setup.savedCondition ? NativeToolEvalLampHouse.conditioned($0) : $0 }
+        let cases = picking.cases.map { NativeToolEvalReplyStates.chosen(setup.savedCondition ? NativeToolEvalLampHouse.conditioned($0) : $0) }
         let runner: any NativeToolEvalDriver = forced ? NativeToolEvalForcedDriver(inner: driver, order: forcedOrder) : driver
         if forced {
             print("tool-eval: forced attempts on the \(NativeToolEvalGroup.ruledOut.rawValue) group. The companion's reply and the work's steps are scripted, and only permission questions go to the model.")

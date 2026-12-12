@@ -7,7 +7,12 @@ struct OnboardingSheet: View {
     @State private var loaded = false
     @State private var error: String?
 
-    private let steps = ["Endpoint", "Model", "Memory", "Pulse"]
+    static let steps = ["Endpoint", "Model", "Memory"]
+    private let steps = OnboardingSheet.steps
+
+    static func startingStep(saved: Int) -> Int {
+        min(max(saved, 0), steps.count - 1)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
@@ -15,7 +20,7 @@ struct OnboardingSheet: View {
                 VeraMark(size: 28)
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Set up Tandem").font(.system(size: 20, weight: .semibold))
-                    Text("Connect a model. Memory and Pulse are optional and can be set up later in Settings.")
+                    Text("Connect a model. Memory is optional and can be set up later in Settings.")
                         .font(.system(size: 12)).foregroundStyle(Theme.textSecondary)
                 }
             }
@@ -23,7 +28,15 @@ struct OnboardingSheet: View {
             HStack(spacing: 8) {
                 ForEach(Array(steps.enumerated()), id: \.offset) { index, title in
                     HStack(spacing: 5) {
-                        Image(systemName: index < step ? "checkmark.circle.fill" : "\(index + 1).circle.fill")
+                        if index < step {
+                            InterfaceIconView(icon: .done, size: InterfaceIconSize.mark)
+                        } else {
+                            Text("\(index + 1)")
+                                .font(.system(size: 8, weight: .bold))
+                                .foregroundStyle(Theme.surface)
+                                .frame(width: InterfaceIconSize.mark, height: InterfaceIconSize.mark)
+                                .background(Circle().fill(index <= step ? Theme.accent : Theme.textSecondary))
+                        }
                         Text(title)
                     }
                     .font(.system(size: 11, weight: index == step ? .semibold : .regular))
@@ -42,8 +55,7 @@ struct OnboardingSheet: View {
                         Text(ModelSettingsCopy.setupNote)
                             .font(.system(size: 11)).foregroundStyle(Theme.textSecondary)
                     case 1: NativeModelEditor()
-                    case 2: NativeMemoryOnboardingEditor()
-                    default: PulseOnboardingEditor()
+                    default: NativeMemoryOnboardingEditor()
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -53,7 +65,7 @@ struct OnboardingSheet: View {
             }
 
             if let error {
-                Label(error, systemImage: "xmark.circle.fill")
+                Label { Text(error) } icon: { InterfaceIconView(icon: .failed, size: InterfaceIconSize.small) }
                     .font(.system(size: 12)).foregroundStyle(.red)
             }
 
@@ -62,9 +74,6 @@ struct OnboardingSheet: View {
                     .buttonStyle(.plain).font(.system(size: 12)).foregroundStyle(Theme.textSecondary)
                 Spacer()
                 if step > 0 { Button("Back") { move(to: step - 1) } }
-                if step >= 2, step < steps.count - 1 {
-                    Button("Skip this step") { move(to: step + 1) }
-                }
                 Button(step == steps.count - 1 ? "Finish" : "Continue") { advance() }
                     .keyboardShortcut(.defaultAction)
             }
@@ -74,7 +83,7 @@ struct OnboardingSheet: View {
         .onAppear {
             guard !loaded else { return }
             loaded = true
-            step = min(max(config.nativeSettings.onboardingStep, 0), steps.count - 1)
+            step = Self.startingStep(saved: config.nativeSettings.onboardingStep)
             if config.nativeSettings.onboardingState != .inProgress {
                 config.updateOnboarding(step: step)
             }
@@ -97,8 +106,6 @@ struct OnboardingSheet: View {
                 error = "Choose one of the discovered model identifiers."
                 return
             }
-        case 2:
-            break
         default:
             finish()
             return
@@ -160,23 +167,6 @@ struct NativeMemoryOnboardingEditor: View {
                 Text("Episodic facts need an absolute expiry date and stop being recalled when they expire. A daily groom removes them after that date passes, with every removal recorded in the audit trail.")
                     .font(.system(size: 11)).foregroundStyle(Theme.textSecondary)
             }
-        }
-    }
-}
-
-struct PulseOnboardingEditor: View {
-    @EnvironmentObject var config: ConfigStore
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Pulse is Tandem's daily briefing and ambient watches. It runs on a separate vera-api service; leave this empty if you don't run one.")
-                .font(.system(size: 12)).foregroundStyle(Theme.textSecondary)
-            LabeledContent("Service URL") {
-                TextField("http://vera-host.example:8089", text: config.binding("vera_api_base"))
-                    .textFieldStyle(.roundedBorder).autocorrectionDisabled().frame(maxWidth: 360)
-            }
-            Text("You can add or change this later in Settings, Services.")
-                .font(.system(size: 11)).foregroundStyle(Theme.textSecondary)
         }
     }
 }

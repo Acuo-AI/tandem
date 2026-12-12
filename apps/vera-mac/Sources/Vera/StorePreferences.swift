@@ -41,6 +41,8 @@ final class NativeStepPreferences: @unchecked Sendable {
             return last
         }
     }
+
+    var latest: [String] { lock.withLock { last } }
 }
 
 extension ChatStore {
@@ -94,7 +96,7 @@ extension ChatStore {
         case .saved, .changed, .removed:
             preferencesRevision += 1
             refreshPreferenceMarkers(conversationID: turn.conversationID)
-        case .none, .failed, .full, .tooLong, .unavailable, .removalFailed, .changeFailed, .unclear, .unchanged, .permission: break
+        case .none, .failed, .full, .tooLong, .unavailable, .removalFailed, .changeFailed, .unclear, .unchanged, .permission, .askFirst: break
         }
         return outcome
     }

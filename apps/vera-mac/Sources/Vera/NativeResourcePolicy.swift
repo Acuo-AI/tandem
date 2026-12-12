@@ -93,7 +93,7 @@ struct NativeResourcePolicy: Equatable, Hashable, Sendable {
         "legacyPromptBytes": "Documents started before this policy keep the prompt size they started with.",
         "legacyResearchReportCharacters": "Research started before this policy keeps the report size it started with.",
         "legacySourceCharacters": "Research started before this policy keeps the source size it started with.",
-        "companionReportScalars": "The longest report companion work saves, kept well inside the local store's result size.",
+        "companionReportScalars": "Where a finished report used to be cut. A report is now saved whole up to the local store's result size, and checks are written against this size.",
         "companionNoteScalars": "A companion's note about one action is one short line.",
         "companionStepScalars": "The longest description of the step companion work stopped on.",
         "companionCheckpointReserveBytes": "Room kept free in companion work's saved progress for the next step's bookkeeping.",
@@ -275,9 +275,12 @@ final class NativeModelContext {
         return profile
     }
 
+    static func window(base: URL, model: String, ceiling: Int?) -> NativeModelWindow? {
+        NativeModelWindow.resolved(reported: shared.tokens(base: base, model: model), ceiling: ceiling)
+    }
+
     static func room(base: URL, model: String, ceiling: Int?) -> Int? {
-        let found = [shared.tokens(base: base, model: model), ceiling].compactMap { $0 }.filter { $0 > 0 }
-        return found.min()
+        window(base: base, model: model, ceiling: ceiling)?.tokens
     }
 
     func tokens(base: URL, model: String) -> Int? { known[Self.key(base, model)] }

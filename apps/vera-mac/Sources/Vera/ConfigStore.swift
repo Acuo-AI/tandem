@@ -32,7 +32,16 @@ final class ConfigStore: ObservableObject {
     @Published private(set) var raw: [String: Any]
     @Published var showOnboarding: Bool
     @Published var nativeSettings: NativeChatSettings {
-        didSet { nativeMCP.setEnabled(nativeSettings.enabledToolIDs) }
+        didSet {
+            nativeMCP.setEnabled(nativeSettings.enabledToolIDs)
+            if followsSavedProfiles { NativeSavedProfiles.follow(nativeSettings.profiles) }
+        }
+    }
+    private var followsSavedProfiles = false
+
+    func followSavedProfiles() {
+        followsSavedProfiles = true
+        NativeSavedProfiles.follow(nativeSettings.profiles)
     }
     let nativeMCP: NativeMCPManager
     private let nativeMCPAddresses: NativeMCPAddressBook
@@ -1020,6 +1029,14 @@ final class ConfigStore: ObservableObject {
         guard choice != .handOff else { leaveToMe(item, store: store); return }
         guard nativeSettings.rules.choice(for: action) != choice else { return }
         changeRules(store: store) { $0.set(choice, for: action) }
+    }
+
+    func setCompactAt(_ tokens: Int?, store: ChatStore) {
+        var settings = nativeSettings
+        settings.compactAt = tokens.flatMap { $0 > 0 ? $0 : nil }
+        nativeSettings = settings
+        try? save()
+        store.compactAt = settings.compactAt
     }
 
     @discardableResult

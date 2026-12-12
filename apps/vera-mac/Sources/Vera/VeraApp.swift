@@ -28,7 +28,6 @@ struct VeraApp: App {
     @StateObject private var store: ChatStore
     @StateObject private var config: ConfigStore
     @StateObject private var updates = UpdateChecker()
-    @StateObject private var engine = EngineManager()
     @StateObject private var presence: TandemLogoPresence
     @StateObject private var companionPresence: CompanionPresence
     @StateObject private var companion: CompanionCoordinator
@@ -91,7 +90,9 @@ struct VeraApp: App {
         storeInstance.followSavedCompanionName(of: configInstance)
         storeInstance.followServiceRemovals(of: configInstance)
         storeInstance.followServiceSettings(of: configInstance)
+        if live { configInstance.followSavedProfiles() }
         storeInstance.asksForCompanionName = live
+        storeInstance.compactAt = configInstance.nativeSettings.compactAt
         storeInstance.asksForSystemAccess = live
         storeInstance.companionNameResolver = { configInstance.suppliedAssistantName }
         storeInstance.companionNameWriter = { name in
@@ -128,7 +129,6 @@ struct VeraApp: App {
                 .environmentObject(store)
                 .environmentObject(config)
                 .environmentObject(updates)
-                .environmentObject(engine)
                 .environmentObject(presence)
                 .environment(\.companionName, store.companionDisplayName)
                 .environment(\.companionAppearance, config.companionAppearance)
@@ -138,7 +138,6 @@ struct VeraApp: App {
                 .preferredColorScheme(config.colorSchemeOverride)
                 .task { if Self.live { updates.start() } }
                 .task { if NativePiNativeContext.candidate == nil { presence.start(); companionPresence.start() } }
-                .task { if Self.live { await engine.reconcileOnLaunch() } }
                 .task { if Self.live { companion.start() } }
                 .task { if Self.live { store.askForCompanionNameAtLaunch(settingUp: config.showOnboarding) } }
                 .task { IdleMeasure.watch(store) }
@@ -177,7 +176,6 @@ struct VeraApp: App {
                 .environmentObject(config)
                 .environmentObject(store)
                 .environmentObject(updates)
-                .environmentObject(engine)
                 .environmentObject(presence)
                 .environment(\.companionName, store.companionDisplayName)
                 .environment(\.companionAppearance, config.companionAppearance)

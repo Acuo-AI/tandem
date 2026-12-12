@@ -4,28 +4,58 @@ import SwiftUI
 struct CompanionTranscriptPosition: Codable, Equatable {
     var messageID: UUID?
     var followsLatest = true
+    var newest: UUID?
+    var answered: Int?
 }
 
 @MainActor
 final class CompanionTranscriptContinuity: ObservableObject {
-    @Published private(set) var position = CompanionTranscriptPosition()
+    private(set) var position = CompanionTranscriptPosition()
     private(set) var restoring = true
     private var conversationID: String?
     private var userScrolled = false
     private var firstVisible: UUID?
+    private var newest: UUID?
+    private var answered = 0
+    private var open = false
     private let defaults: UserDefaults
+    static let whileOpen = MemoryPreferences()
 
-    init(defaults: UserDefaults = AppLocations.preferences) { self.defaults = defaults }
+    init(defaults: UserDefaults = CompanionTranscriptContinuity.whileOpen) { self.defaults = defaults }
 
-    func begin(conversationID: String, messages: [UUID]) -> UUID? {
+    func begin(conversationID: String, messages: [UUID], answered: Int = 0) -> UUID? {
         self.conversationID = conversationID
+        open = true
         restoring = true
         userScrolled = false
         firstVisible = nil
-        let data = defaults.data(forKey: key(conversationID))
-        position = data.flatMap { try? JSONDecoder().decode(CompanionTranscriptPosition.self, from: $0) } ?? CompanionTranscriptPosition()
-        if !position.followsLatest && !messages.contains(where: { $0 == position.messageID }) { position = CompanionTranscriptPosition() }
+        newest = messages.last
+        self.answered = answered
+        position = stored(conversationID) ?? CompanionTranscriptPosition()
+        if !position.followsLatest, position.newest != newest || position.answered != answered || !messages.contains(where: { $0 == position.messageID }) {
+            position = CompanionTranscriptPosition()
+            save()
+        }
         return position.followsLatest ? nil : position.messageID
+    }
+
+    func left() {
+        open = false
+    }
+
+    func seen(newest id: UUID?, answered count: Int = 0, conversationID: String) {
+        guard open, self.conversationID == conversationID else { return }
+        newest = id
+        answered = count
+        if !position.followsLatest {
+            position.newest = id
+            position.answered = count
+        }
+        guard var kept = stored(conversationID), !kept.followsLatest, kept.newest != id || kept.answered != count else { return }
+        kept.newest = id
+        kept.answered = count
+        guard let data = try? JSONEncoder().encode(kept) else { return }
+        defaults.set(data, forKey: key(conversationID))
     }
 
     func finishRestoring(conversationID: String) {
@@ -65,8 +95,14 @@ final class CompanionTranscriptContinuity: ObservableObject {
 
     private func key(_ id: String) -> String { "companion.transcript.position." + id }
 
+    private func stored(_ id: String) -> CompanionTranscriptPosition? {
+        defaults.data(forKey: key(id)).flatMap { try? JSONDecoder().decode(CompanionTranscriptPosition.self, from: $0) }
+    }
+
     private func save() {
-        guard let conversationID, let data = try? JSONEncoder().encode(position) else { return }
+        position.newest = position.followsLatest ? nil : newest
+        position.answered = position.followsLatest ? nil : answered
+        guard let conversationID, stored(conversationID) != position, let data = try? JSONEncoder().encode(position) else { return }
         defaults.set(data, forKey: key(conversationID))
     }
 }

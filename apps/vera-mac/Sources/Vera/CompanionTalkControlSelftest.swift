@@ -18,7 +18,7 @@ final class CompanionTalkTransport: NativeChatTransport, @unchecked Sendable {
     func stream(messages: [NativeChatMessage], model: String, tools: [NativeToolSchema]) -> AsyncThrowingStream<NativeChatStreamSnapshot, Error> {
         if NativeRequestAuthorizer.asksRestrictions(messages) { return NativeRequestAuthorizer.answered(NativeRequestAuthorizer.noRestrictions) }
         if NativeCompanionClaim.isJudge(messages.first?.content) { return NativeRequestAuthorizer.answered(NativeRequestAuthorizer.plainClaim(messages)) }
-        let user = messages.last(where: { $0.role == "user" })?.content ?? ""
+        let user = NativePreferenceBeside.said(messages.last(where: { $0.role == "user" })?.content ?? "")
         lock.withLock { captured.append(Record(user: user, messages: messages, tools: tools)) }
         let reply = self.reply
         return AsyncThrowingStream { continuation in
@@ -967,7 +967,7 @@ enum CompanionTalkControlFixture {
                 if CompanionAskedWorkTransport.answered(messages) { return CompanionAskedWorkTransport.say("Done.") }
                 guard user == ask else { return CompanionAskedWorkTransport.say("Fine.") }
                 let research = CompanionAskedWorkTransport.call(NativeTaskTools.toolName, [
-                    "worker_type": .string("research"), "objective": .string("Research seed storage"),
+                    "worker_type": .string("research"), "objective": .string("Research seed storage"), NativeTaskTools.placeKey: .string(NativeTaskTools.asDocument),
                     "deliverables": .array([.string("Three findings")]),
                 ])
                 let stopping = stop(handle(messages, "libraries"))

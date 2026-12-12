@@ -41,6 +41,11 @@ actor NativeScheduler {
     static let waitingNote = "Waiting for your answer."
     static let blockedNote = "Open Tandem with the saved model profile so this run can continue."
 
+    static func blockedLine(reference: NativeTaskReference, snapshot: NativeTaskSnapshot?) -> String {
+        guard let checkpoint = snapshot?.checkpoint, NativeTaskWaiting.waits(checkpoint, profile: reference.profile) else { return blockedNote }
+        return NativeTaskWaiting.line
+    }
+
     let store: NativeScheduleStore
     let now: @Sendable () -> Date
     let grace: TimeInterval
@@ -137,10 +142,12 @@ actor NativeScheduler {
         return changed
     }
 
-    func runNow(_ id: String) async -> NativeScheduleRun? {
+    func runNow(_ id: String, opening: Bool = false) async -> NativeScheduleRun? {
         guard let schedule = try? store.get(id), !firing.contains(id), !hasActiveRun(id) else { return nil }
-        let run = NativeScheduleRun(scheduleID: id, scheduledFor: now(), startedAt: now(), outcome: .running)
+        var run = NativeScheduleRun(scheduleID: id, scheduledFor: now(), startedAt: now(), outcome: .running)
         guard (try? store.saveRun(run)) != nil else { return nil }
+        run.manual = true
+        run.opening = opening
         return await start(schedule, run: run)
     }
 

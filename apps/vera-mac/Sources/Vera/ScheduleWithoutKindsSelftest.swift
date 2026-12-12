@@ -358,8 +358,8 @@ extension SelfTest {
                     originMessages.count > originBefore ? originMessages.last?.text : nil)
         }
         let research = try checkIn(workerType: "research")
-        try require(research.threadText == nil && research.originText == "The scheduled \"Bed check\" stopped to ask: Which bed?",
-                    "An older research schedule's question still posts in its own chat: \(research)")
+        try require(research.threadText == nil && research.originText == nil,
+                    "An older research schedule's question posts no second message, since its own chat already shows the card: \(research)")
         let companion = try checkIn(workerType: NativeSchedule.companionWorkerType)
         try require(companion.originText == nil && companion.threadText?.hasPrefix("The scheduled \"Bed check\" stopped to ask: ") == true,
                     "A companion run's question from its own chat posts in the companion's conversation: \(companion)")
@@ -640,17 +640,18 @@ extension SelfTest {
                 for checkpoint in [[:], progress] {
                     let message = NativeTaskDelivery.resultMessage(reference: reference, snapshot: try made("failed", checkpoint: checkpoint), scheduled: scheduled)
                     let carded = !scheduled && workerType == "document" && !checkpoint.isEmpty
-                    try require((message?.text.isEmpty == true) == carded && NativeTaskDeliverySelftest.hasCard(message) == carded,
-                                "Only a document from a chat that wrote sections arrives as its card: \(message?.text ?? "none")")
+                    try require(message?.text.isEmpty == true && NativeTaskDeliverySelftest.hasCard(message) == carded,
+                                "No words are written for a failure, and only a document from a chat that wrote sections arrives as its card: \(message?.text ?? "none")")
                     let delivered = message.map { $0.delivery?.modelWords(shown: $0.text) ?? $0.text } ?? ""
                     if scheduled {
                         try require(!delivered.isEmpty && plain(delivered) && !delivered.lowercased().contains("looking into"),
                                     "A scheduled \(workerType) failure is delivered without a kind of work: \(delivered)")
                     } else {
-                        let opening = workerType == "document" ? "I couldn't finish the check the frost forecast." : "I couldn't finish looking into check the frost forecast."
-                        let tail = checkpoint.isEmpty ? "" : workerType == "document" ? " I'd written 2 of 3 sections."
-                            : " Here's what I'd read so far:\n\n- [Frost outlook](https://example.com/frost)"
-                        try require(delivered == opening + tail, "A \(workerType) failure from a chat is delivered as before: \(delivered)")
+                        let expected = workerType == "document"
+                            ? (checkpoint.isEmpty ? "Writing couldn't finish." : "Writing couldn't finish. Saved 2 sections of 3.")
+                            : (checkpoint.isEmpty ? "Research couldn't finish."
+                               : "Research couldn't finish. The gathered sources are saved.\n\n" + NativeTaskDelivery.savedSourcesLabel + "\n- Frost outlook: https://example.com/frost")
+                        try require(delivered == expected, "A \(workerType) failure from a chat reaches the model as its card's words: \(delivered)")
                     }
                 }
                 for prompt in decisionPrompts {
@@ -678,10 +679,10 @@ extension SelfTest {
                 if workerType == "document" {
                     for phase in NativeDocumentPhase.allCases {
                         let name = phase.rawValue
-                        steps.append((["phase": name], [.condense: "Condensing the material so it fits.", .assemble: "Putting the document together."][phase] ?? "Planning the outline."))
+                        steps.append((["phase": name], [.condense: "Condensing the material so it fits.", .tighten: NativeTaskProjection.tighteningLine, .assemble: "Putting the document together."][phase] ?? "Planning the outline."))
                         steps.append((["phase": name, "outline": outline, "drafts": ["Frost is likely."]],
                                       [.condense: "Condensing the material so it fits.", .draft: "Drafting section 2 of 3.", .revise: "Revising section 1 of 3.",
-                                       .assemble: "Putting the document together."][phase] ?? "Planning the outline."))
+                                       .tighten: NativeTaskProjection.tighteningLine, .assemble: "Putting the document together."][phase] ?? "Planning the outline."))
                         if [.draft, .revise].contains(phase) {
                             let ordinary: String = phase == .draft ? "Drafting section 2 of 3." : "Revising section 1 of 3."
                             let step: String = "\(name):1:0"

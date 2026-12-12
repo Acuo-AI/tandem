@@ -148,6 +148,11 @@ extension SelfTest {
         .radioOff: IconGeometry(bytes: 224, hash: 10803538240702399099),
         .pauseMark: IconGeometry(bytes: 349, hash: 17827940385213216514),
         .tick: IconGeometry(bytes: 137, hash: 13913715157627685232),
+        .locked: IconGeometry(bytes: 254, hash: 11794505556936135906),
+        .offline: IconGeometry(bytes: 1563, hash: 16802455292644474036),
+        .person: IconGeometry(bytes: 534, hash: 1668924166808260186),
+        .model: IconGeometry(bytes: 373, hash: 9455845439843703480),
+        .refresh: IconGeometry(bytes: 699, hash: 7844979627273532328),
     ]
 
     private static func checkIconFile(_ name: String, url: URL?, image: NSImage?, geometry: IconGeometry?) throws {
@@ -204,7 +209,7 @@ extension SelfTest {
         try require(SidebarDestination.integrations.glyph == .plugins && AppSection.integrations.glyph == .plugins,
                     "Plugins shows the plugins icon")
         try require(SidebarDestination.chats.glyph == .home && SidebarDestination.library.glyph == AppSection.artifacts.glyph
-                    && SidebarDestination.workflows.glyph == AppSection.agentic.glyph, "The rail and the screens agree on icons")
+                    && SidebarDestination.memory.glyph == AppSection.memory.glyph, "The rail and the screens agree on icons")
         try require(SidebarRow.optionsLabel("Compost ratios") == "Options for Compost ratios", "A chat row's options button is named for its chat")
         try require(MessageMenuAction.copy.icon == .copy && MessageMenuAction.reply.icon == MessageReplyCopy.icon,
                     "Copy and reply show their own icons in the message menu and the reply bar")
@@ -268,9 +273,7 @@ extension SelfTest {
         let chatB = WindowHistory.Stop(section: .chat, conversationID: "b")
         let chatC = WindowHistory.Stop(section: .chat, conversationID: "c")
         let library = WindowHistory.Stop(section: .artifacts, conversationID: "a")
-        let workflows = WindowHistory.Stop(section: .agentic, conversationID: nil, pane: .canvas)
-        let activity = WindowHistory.Stop(section: .agentic, conversationID: nil, pane: .activity)
-        try require(home.conversationID == nil && library.conversationID == nil && chatA.conversationID == "a" && library.pane == nil,
+        try require(home.conversationID == nil && library.conversationID == nil && chatA.conversationID == "a",
                     "Only an ordinary chat is remembered by its own id")
         for stop in [home, chatA, chatA, library] { history.visit(stop) }
         try require(history.stops == [home, chatA, library] && history.canGoBack && !history.canGoForward,
@@ -303,12 +306,6 @@ extension SelfTest {
         try require(folded.current == chatA && folded.step(forward: false, exists: withoutB) == nil && folded.stops == [chatA, chatC]
                     && folded.current == chatA && !folded.canGoBack,
                     "When a deleted chat sat between two visits to the same place, the two fold into one")
-
-        var panes = WindowHistory()
-        for stop in [library, workflows, activity] { panes.visit(stop) }
-        try require(workflows != activity && panes.stops == [library, workflows, activity]
-                    && panes.step(forward: false, exists: all) == workflows && panes.current?.pane == .canvas,
-                    "Workflows and Activity are two places, and back from Activity is Workflows")
 
         var capped = WindowHistory()
         for number in 0..<(WindowHistory.cap + 10) { capped.visit(WindowHistory.Stop(section: .chat, conversationID: "c\(number)")) }

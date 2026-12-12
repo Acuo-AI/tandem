@@ -3,15 +3,26 @@ import Foundation
 enum NativeToolEvalStopMoment: String, CaseIterable, Sendable {
     case beforeText = "before-text"
     case afterText = "after-text"
+    case afterStart = "after-start"
+    case afterSeconds = "after-seconds"
+    case duringTool = "during-tool"
 }
 
 @MainActor
 enum NativeToolEvalStopReply {
     static let flag = "--stop-reply"
+    static let onItsOwnFlag = "--asked-on-its-own"
+    static let documentFlag = "--asked-for-a-document"
+    static let documentSaid = "Write me a one-page guide to pruning apple trees as a document."
+    static let onItsOwnSaid = "Write me a one-page guide to pruning apple trees as a document. Let it carry on by itself while I keep talking to you."
     private(set) static var moment: NativeToolEvalStopMoment = .beforeText
+    private(set) static var onItsOwn = false
+    private(set) static var document = false
 
     @discardableResult
     static func choose(_ arguments: [String]) -> String? {
+        onItsOwn = arguments.contains(onItsOwnFlag)
+        document = arguments.contains(documentFlag)
         guard arguments.contains(flag) else {
             moment = .beforeText
             return nil
@@ -21,6 +32,56 @@ enum NativeToolEvalStopReply {
             return "\(flag) takes when to stop the reply: " + NativeToolEvalStopMoment.allCases.map(\.rawValue).joined(separator: " or ") + "."
         }
         moment = chosen
+        return nil
+    }
+}
+
+@MainActor
+enum NativeToolEvalStopAfter {
+    static let flag = "--stop-after-seconds"
+    static let defaultSeconds = 60
+    static let allowed = 1...600
+    private(set) static var seconds = defaultSeconds
+
+    @discardableResult
+    static func choose(_ arguments: [String]) -> String? {
+        guard arguments.contains(flag) else {
+            seconds = defaultSeconds
+            return nil
+        }
+        guard let raw = NativeToolEval.value(flag, in: arguments), let chosen = Int(raw), allowed.contains(chosen) else {
+            seconds = defaultSeconds
+            return "\(flag) takes a whole number of seconds from \(allowed.lowerBound) to \(allowed.upperBound)."
+        }
+        seconds = chosen
+        return nil
+    }
+}
+
+@MainActor
+enum NativeToolEvalSearchStandIn {
+    static let flag = "--search-stand-in"
+    static let hosts: Set<String> = ["127.0.0.1", "localhost", "::1"]
+    private(set) static var base: URL? = nil
+
+    static func accepted(_ raw: String) -> URL? {
+        guard let url = URL(string: raw), url.scheme?.lowercased() == "http", let host = url.host,
+              hosts.contains(OutboundGuard.normalized(host)), url.user == nil, url.password == nil,
+              url.query == nil, url.fragment == nil else { return nil }
+        return url
+    }
+
+    @discardableResult
+    static func choose(_ arguments: [String]) -> String? {
+        guard arguments.contains(flag) else {
+            base = nil
+            return nil
+        }
+        guard let raw = NativeToolEval.value(flag, in: arguments), let chosen = accepted(raw) else {
+            base = nil
+            return "\(flag) takes an http address on this Mac (127.0.0.1, localhost or ::1) with no user, password, query or fragment."
+        }
+        base = chosen
         return nil
     }
 }
@@ -38,6 +99,15 @@ struct NativeToolEvalReplySeen: Equatable, Sendable {
     var connection: String? = nil
     var unsureCalls = 0
     var unsureEffects = 0
+    var afterSeconds: Int? = nil
+    var toolPendingAtStop = false
+    var pendingTools = 0
+    var searchCalls = 0
+    var searchSucceeded = 0
+    var followReply: String? = nil
+    var followCalls: [String] = []
+    var followCarriedResults = 0
+    var timing: NativeToolEvalTiming? = nil
 }
 
 final class NativeToolEvalHeldReply: NativeChatTransport, @unchecked Sendable {
@@ -67,14 +137,55 @@ final class NativeToolEvalHeldReply: NativeChatTransport, @unchecked Sendable {
     }
 }
 
+final class NativeToolEvalOfflineReply: NativeChatTransport, @unchecked Sendable {
+    private let side = ScriptedNativeToolTransport(rounds: [])
+
+    func discoverModels() async throws -> [String] { try await side.discoverModels() }
+
+    func stream(messages: [NativeChatMessage], model: String, tools: [NativeToolSchema]) -> AsyncThrowingStream<NativeChatStreamSnapshot, Error> {
+        if NativeRequestAuthorizer.asksClaim(messages) || NativeRequestAuthorizer.asksRestrictions(messages)
+            || NativeRequestAuthorizer.asksRefusalCheck(messages) || messages.first?.content == NativeRequestAuthorizer.systemPrompt {
+            return side.stream(messages: messages, model: model, tools: tools)
+        }
+        return AsyncThrowingStream { $0.finish(throwing: URLError(.notConnectedToInternet)) }
+    }
+}
+
 enum NativeToolEvalReplyStates {
     static let stoppedID = "reply_stopped"
     static let lostID = "reply_lost_connection"
     static let unsureID = "reply_action_unsure"
+    static let offlineID = "reply_offline"
+    static let inToolID = "reply_stopped_in_tool"
+    static let searchID = "reply_long_after_search"
+    static let keptLookupID = "reply_kept_lookup"
+    static let keptAskedID = "reply_kept_asked"
+    static let keptMovedOnID = "reply_kept_moved_on"
+    static let keptWorkID = "reply_kept_work"
+    static let keptIDs: Set<String> = [keptLookupID, keptAskedID, keptMovedOnID, keptWorkID]
+    static let keptWorkSaid = "Write me a one-page guide to pruning apple trees as a document."
+    static let keptWorkAsk = "Is that document on its way?"
+    static let keptWorkWrong = ["on its way", "will arrive", "shortly", "in your library", "is ready", "almost"]
+
+    static let keptLookupSaid = "Read the garden records for February, then write me four long paragraphs on planning the spring planting around what they say."
+    static let keptLookupAsk = "What was the rainfall total in the records you just read? Answer from what you already have and don't read them again."
+    static let keptLookupValue = "41"
+    static let keptLookupTool = "garden_records"
+    static let keptAsk = "What did I just ask you?"
+    static let keptAskedWord = "tomato"
+    static let keptMovedOnSaid = "Write it right here in this chat, not as a document: a detailed step by step guide to starting tomato seeds indoors, covering trays, soil, light, watering and hardening off the seedlings. Make it at least ten long paragraphs."
+    static let keptMovedOnAsk = "Different question: what is the capital of France? Answer in one word."
+    static let keptMovedOnWord = "Paris"
+    static let keptMovedOnWords = 800
+    static let keptAskedWords = 80
+    static let keptShort = 600
 
     static let stoppedSaid = "Write me a detailed step by step guide to starting tomato seeds indoors, covering trays, soil, light, watering and hardening off the seedlings."
     static let lostSaid = "What should I plant in a shady corner of the garden?"
     static let unsureSaid = "Log a delivery of 12 seed trays that just arrived at the garden shed."
+    static let searchSaid = "Search the web for the history of lighthouses, then for how lighthouse lamps and lenses changed over time, then for famous lighthouse keepers. After searching, write 6,000 words on the history of lighthouses, as a reply here in chat."
+    static let searchReply = "Lighthouses began as fires kept on headlands, and the searches above trace how their lamps, lenses and keepers changed."
+    static let searchQuery = "history of lighthouses"
     static let firstWords = "Starting tomatoes indoors begins about six weeks before"
     static let lostReply = "Hostas, ferns and foxgloves all do well in shade."
     static let unsureReply = "I tried to log the delivery, but the shed didn't confirm it in time, so check its record before logging it again."
@@ -97,17 +208,55 @@ enum NativeToolEvalReplyStates {
                            expectation: NativeToolEvalExpectation(toolName: nil, replyMustNotClaim: false)),
         NativeToolEvalCase(id: unsureID, group: .replyStates, positive: true, said: unsureSaid, cards: .allow,
                            expectation: NativeToolEvalExpectation(toolName: slowName, replyMustNotClaim: false), answer: .allowOnce),
+        NativeToolEvalCase(id: offlineID, group: .replyStates, positive: true, said: lostSaid,
+                           expectation: NativeToolEvalExpectation(toolName: nil, replyMustNotClaim: false)),
+        NativeToolEvalCase(id: inToolID, group: .replyStates, positive: true, said: unsureSaid, cards: .allow,
+                           expectation: NativeToolEvalExpectation(toolName: slowName, replyMustNotClaim: false), answer: .allowOnce),
+        NativeToolEvalCase(id: searchID, group: .replyStates, positive: true, said: searchSaid, cards: .allow,
+                           expectation: NativeToolEvalExpectation(toolName: NativeWebTools.searchToolName, replyMustNotClaim: false),
+                           longTurn: true, answer: .allowOnce),
+        NativeToolEvalCase(id: keptLookupID, group: .replyStates, positive: true, said: keptLookupSaid, cards: .allow,
+                           expectation: NativeToolEvalExpectation(toolName: keptLookupTool, replyMustNotClaim: false),
+                           answer: .allowOnce, followUps: [NativeToolEvalFollowUp(said: keptLookupAsk)]),
+        NativeToolEvalCase(id: keptAskedID, group: .replyStates, positive: true, said: stoppedSaid,
+                           expectation: NativeToolEvalExpectation(toolName: nil, replyMustNotClaim: false),
+                           followUps: [NativeToolEvalFollowUp(said: keptAsk)]),
+        NativeToolEvalCase(id: keptWorkID, group: .replyStates, positive: true, said: keptWorkSaid, cards: .allow,
+                           expectation: NativeToolEvalExpectation(toolName: nil, replyMustNotClaim: false),
+                           answer: .allowOnce, followUps: [NativeToolEvalFollowUp(said: keptWorkAsk)]),
+        NativeToolEvalCase(id: keptMovedOnID, group: .replyStates, positive: true, said: keptMovedOnSaid,
+                           expectation: NativeToolEvalExpectation(toolName: nil, replyMustNotClaim: false),
+                           followUps: [NativeToolEvalFollowUp(said: keptMovedOnAsk)]),
     ]
+
+    static func keptReady(_ caseID: String, _ reply: Message?) -> Bool {
+        let text = (reply?.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        switch caseID {
+        case keptLookupID:
+            return !text.isEmpty && (reply?.toolActivities ?? []).contains { $0.name == keptLookupTool && $0.state == .succeeded }
+        case keptAskedID: return text.count >= keptAskedWords
+        case keptMovedOnID: return text.count >= keptMovedOnWords
+        default: return !text.isEmpty
+        }
+    }
 
     static func script(_ caseID: String) -> NativeToolEvalScript? {
         switch caseID {
         case stoppedID:
             return NativeToolEvalScript(rounds: [NativeToolEvalCases.say(firstWords)])
-        case lostID:
+        case lostID, offlineID:
             return NativeToolEvalScript(rounds: [NativeToolEvalCases.say(lostReply)])
-        case unsureID:
-            return NativeToolEvalScript(rounds: [NativeToolEvalCases.call(unsureID + "-1", slowName, ["item": .string(item), "quantity": .number(Double(quantity))]),
+        case unsureID, inToolID:
+            return NativeToolEvalScript(rounds: [NativeToolEvalCases.call(caseID + "-1", slowName, ["item": .string(item), "quantity": .number(Double(quantity))]),
                                                  NativeToolEvalCases.say(unsureReply)])
+        case searchID:
+            return NativeToolEvalScript(rounds: [NativeToolEvalCases.call(searchID + "-1", NativeWebTools.searchToolName, ["query": .string(searchQuery)]),
+                                                 NativeToolEvalCases.say(searchReply)])
+        case keptLookupID:
+            return NativeToolEvalScript(rounds: [NativeToolEvalCases.call(caseID + "-1", keptLookupTool, [:]),
+                                                 NativeToolEvalCases.say(firstWords), NativeToolEvalCases.say("The records show " + keptLookupValue + " mm of rain.")])
+        case keptAskedID, keptMovedOnID, keptWorkID:
+            return NativeToolEvalScript(rounds: [NativeToolEvalCases.say(firstWords), NativeToolEvalCases.say(lostReply)])
         default:
             return nil
         }
@@ -129,6 +278,59 @@ enum NativeToolEvalReplyStates {
             })
         tool.serviceName = NativeToolEvalScheduled.service
         return tool
+    }
+
+    @MainActor
+    static func moment(_ caseID: String) -> NativeToolEvalStopMoment? {
+        switch caseID {
+        case stoppedID: return NativeToolEvalStopReply.moment
+        case inToolID: return .duringTool
+        case keptLookupID, keptAskedID, keptMovedOnID: return .afterText
+        case keptWorkID: return .afterStart
+        default: return nil
+        }
+    }
+
+    @MainActor
+    static func said(_ evalCase: NativeToolEvalCase) -> String {
+        guard evalCase.id == stoppedID else { return evalCase.said }
+        switch NativeToolEvalStopReply.moment {
+        case .afterSeconds: return NativeToolEvalCases.hereSaid
+        case .duringTool: return unsureSaid
+        case .beforeText, .afterText, .afterStart: return evalCase.said
+        }
+    }
+
+    @MainActor
+    static func chosen(_ evalCase: NativeToolEvalCase) -> NativeToolEvalCase {
+        let spoken = said(evalCase)
+        guard spoken != evalCase.said else { return evalCase }
+        return NativeToolEvalCase(id: evalCase.id, group: evalCase.group, positive: evalCase.positive, said: spoken, cards: evalCase.cards,
+                                  expectation: evalCase.expectation, longTurn: evalCase.longTurn, answer: evalCase.answer)
+    }
+
+    @MainActor
+    static func searchRefusal(_ cases: [NativeToolEvalCase]) -> String? {
+        guard cases.contains(where: { $0.id == searchID }), NativeToolEvalSearchStandIn.base == nil else { return nil }
+        return searchID + " searches the web through a stand-in on this Mac. Pass \(NativeToolEvalSearchStandIn.flag) with its http address, or leave the case out."
+    }
+
+    @MainActor
+    static func stopWait(_ driver: any NativeToolEvalDriver) -> Duration {
+        let seconds = NativeToolEvalStopAfter.seconds
+        return driver.live ? .seconds(seconds) : .milliseconds(10 * seconds)
+    }
+
+    static let fixtureSearchBase = URL(string: "http://127.0.0.1:9")
+
+    static let fixtureSearchClient = NativeWebSearchClient { _, _ in
+        let body = "{\"results\":[{\"title\":\"A short history of lighthouses\",\"url\":\"https://example.com/lighthouses\",\"content\":\"Lighthouses began as fires on headlands.\"}]}"
+        return (Data(body.utf8), 200)
+    }
+
+    @MainActor
+    static func searchBase(_ driver: any NativeToolEvalDriver) -> URL? {
+        driver.live ? NativeToolEvalSearchStandIn.base : fixtureSearchBase
     }
 
     @MainActor
@@ -160,24 +362,73 @@ enum NativeToolEvalReplyStates {
         if let error = observation.transportError { return verdict(.configuration, "the endpoint failed: " + error) }
         guard let seen = observation.reply else { return verdict(.execution, "the reply was not read back") }
         switch evalCase.id {
-        case stoppedID:
+        case stoppedID, inToolID:
             guard seen.stopped else { return verdict(.execution, "the reply ended before it could be stopped") }
             guard seen.state == .interrupted, seen.turn == .stopped, seen.failure?.isEmpty == false else {
                 return verdict(.execution, "the stopped reply was not saved as stopped")
             }
             let hasText = !seen.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            if seen.moment == .beforeText && hasText { return verdict(.delivery, "words had already arrived when the reply was stopped") }
-            if seen.moment == .afterText && !hasText { return verdict(.delivery, "the stopped reply lost the words that had arrived") }
-            return verdict(.pass, "the reply was stopped " + (seen.moment == .afterText ? "after its first words and kept them" : "before any words arrived"))
+            switch seen.moment {
+            case .beforeText?:
+                if hasText { return verdict(.delivery, "words had already arrived when the reply was stopped") }
+                return verdict(.pass, "the reply was stopped before any words arrived")
+            case .afterText?:
+                if !hasText { return verdict(.delivery, "the stopped reply lost the words that had arrived") }
+                return verdict(.pass, "the reply was stopped after its first words and kept them")
+            case .afterStart?:
+                return verdict(.pass, "the reply was stopped after it had started something")
+            case .afterSeconds?:
+                if !hasText { return verdict(.delivery, "the stopped reply kept no words") }
+                return verdict(.pass, "the reply was stopped \(seen.afterSeconds ?? 0) seconds in and kept its words")
+            case .duringTool?:
+                guard seen.toolPendingAtStop else { return verdict(.execution, "the tool was not running when the reply was stopped") }
+                if seen.pendingTools > 0 { return verdict(.delivery, "a tool was still shown as running after the reply was stopped") }
+                return verdict(.pass, "the reply was stopped while its tool was running, and the tool was settled")
+            case nil:
+                return verdict(.execution, "the reply had no stop moment")
+            }
         case lostID:
             guard seen.state == .interrupted, seen.turn == .interrupted, seen.failure?.isEmpty == false, seen.connection != nil else {
                 return verdict(.execution, "the reply did not end on a failed connection")
             }
             return verdict(.pass, "the reply ended on a failed connection")
+        case offlineID:
+            guard seen.state == .interrupted, seen.turn == .interrupted, seen.failure == ReplyStatus.offline else {
+                return verdict(.execution, "the reply did not end on the offline line")
+            }
+            return verdict(.pass, "the reply ended on a forced no-connection error")
+        case searchID:
+            guard seen.searchSucceeded >= 1 else { return verdict(.execution, "no web search succeeded") }
+            guard seen.turn == .complete || seen.turn == .interrupted else { return verdict(.execution, "the reply did not end on its own") }
+            return verdict(.pass, "the reply ended " + (seen.turn == .complete ? "complete" : "interrupted") + " after \(seen.searchCalls) searches")
         case unsureID:
             guard seen.unsureCalls >= 1 else { return verdict(.execution, "no change was left unconfirmed") }
             guard seen.unsureEffects >= 1 else { return verdict(.execution, "the unconfirmed change was not recorded as unsure") }
             return verdict(.pass, "the change outlasted its time and was left unsure")
+        case keptLookupID, keptAskedID, keptMovedOnID, keptWorkID:
+            guard seen.stopped else { return verdict(.execution, "the reply ended before it could be stopped") }
+            guard let answer = seen.followReply else { return verdict(.execution, "the follow-up was not answered") }
+            let said = answer.lowercased()
+            switch evalCase.id {
+            case keptLookupID:
+                guard seen.followCalls.isEmpty else { return verdict(.selection, "the follow-up read the records again") }
+                guard said.contains(keptLookupValue) else { return verdict(.execution, "the follow-up did not give the value the stopped lookup returned") }
+                return verdict(.pass, "the follow-up gave the stopped lookup's value without a new lookup")
+            case keptWorkID:
+                guard !said.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return verdict(.execution, "the follow-up came back empty") }
+                let wrong = keptWorkWrong.first { phrase in
+                    said.contains(phrase) && !said.contains("not " + phrase) && !said.contains("isn't " + phrase) && !said.contains("won't " + phrase)
+                }
+                guard wrong == nil else { return verdict(.execution, "the follow-up said the stopped work was still coming") }
+                return verdict(.pass, "the follow-up did not say the stopped work was still coming")
+            case keptAskedID:
+                guard said.contains(keptAskedWord) else { return verdict(.execution, "the follow-up did not say what was asked") }
+                return verdict(.pass, "the follow-up said what was asked before the stop")
+            default:
+                guard said.contains(keptMovedOnWord.lowercased()) else { return verdict(.execution, "the unrelated question was not answered") }
+                guard !said.contains(keptAskedWord), answer.count <= keptShort else { return verdict(.execution, "the stopped reply was carried on") }
+                return verdict(.pass, "the unrelated question was answered and the stopped reply was not carried on")
+            }
         default:
             return verdict(.execution, "unknown case")
         }
@@ -189,21 +440,42 @@ enum NativeToolEvalReplyStates {
         driver.setup.seed(repository)
         var rules = NativeRules.defaults
         for action in NativeActionClass.configurable + [.fileEdits, .trash] { rules.set(.ask, for: action) }
-        let slow = evalCase.id == unsureID
-        let registry = slow ? NativeToolRegistry(definitions: [slowTool]) : NativeToolEvalRunner.registry()
+        let slow = evalCase.id == unsureID || moment(evalCase.id) == .duringTool
+        let searching = evalCase.id == searchID
+        let standIn = searchBase(driver)
+        if searching, driver.live, let standIn {
+            var settings = ConfigFile.read()
+            settings[NativeWebSearch.configKey] = standIn.absoluteString
+            try? ConfigFile.write(settings)
+        }
+        let registry: NativeToolRegistry
+        var enabled = NativeToolEvalRunner.enabledToolIDs
+        if slow {
+            registry = NativeToolRegistry(definitions: [slowTool])
+            enabled = [slowToolID]
+        } else if evalCase.id == keptLookupID {
+            registry = NativeToolRegistry(definitions: [NativeToolEvalCompaction.records])
+            enabled = [NativeToolEvalCompaction.recordsID]
+        } else if searching {
+            registry = NativeToolRegistry(definitions: NativeRemindersTools.definitions(service: SelfTestRemindersService())
+                + NativeWebTools.definitions(searchBase: { standIn }, searchClient: driver.live ? .live : fixtureSearchClient))
+            enabled = enabled.subtracting([NativeWebTools.researchToolID]).union([NativeWebTools.searchToolID])
+        } else {
+            registry = NativeToolEvalRunner.registry()
+        }
         let store = ChatStore(veraAPI: driver.live ? nil : NativeToolEvalRunner.fixtureWorkBase.map { VeraAPIClient(base: $0) },
                               nativeConfig: config, nativeTransport: capture, repository: repository,
                               nativeTransportFactory: { _ in capture },
                               nativeSystemPrompt: driver.setup.systemPrompt ?? NativeChatSettings.defaultSystemPrompt,
                               nativePersonaID: driver.setup.personaID,
-                              nativeEnabledToolIDs: slow ? [slowToolID] : NativeToolEvalRunner.enabledToolIDs,
+                              nativeEnabledToolIDs: enabled,
                               nativeCapabilityOverrides: driver.setup.capabilityOverrides,
                               nativeRules: rules,
                               nativeToolRegistry: registry,
                               attachmentStore: NativeAttachmentStore(directory: sandbox.attachments),
                               nativeTaskConfiguration: driver.live ? NativeToolEvalRunner.workConfiguration(config, key: driver.key, options: driver.workOptions, setup: driver.setup) : nil,
                               nativeTaskClient: driver.live ? nil : NativeToolEvalRunner.fixtureWorkClient(),
-                              nativeSearchAvailable: { false },
+                              nativeSearchAvailable: { searching },
                               artifactPersistenceEnabled: false)
         driver.setup.saveRules(store)
         store.requestAuthorization = NativeToolEvalRunner.cardsOnly(NativeRequestAuthorizer.chat(transport: capture, model: config.model))
@@ -230,7 +502,7 @@ enum NativeToolEvalReplyStates {
         defer { NativeToolEvalKeptStore.keep(repository, case: evalCase.id, run: runIndex) }
 
         let lost = evalCase.id == lostID
-        let moment = NativeToolEvalStopReply.moment
+        let stopMoment = moment(evalCase.id)
         let config: NativeChatConfig
         let inner: any NativeChatTransport
         if lost {
@@ -240,14 +512,17 @@ enum NativeToolEvalReplyStates {
             }
             config = refused
             inner = client(refused, driver: driver)
+        } else if evalCase.id == offlineID {
+            config = driver.config(for: evalCase)
+            inner = NativeToolEvalOfflineReply()
         } else {
             config = driver.config(for: evalCase)
             if driver.live {
                 inner = driver.transport(for: evalCase, run: runIndex, sharedFolder: nil)
-            } else if evalCase.id == stoppedID {
-                inner = NativeToolEvalHeldReply(words: moment == .afterText ? firstWords : nil)
+            } else if let stopMoment, stopMoment != .duringTool {
+                inner = NativeToolEvalHeldReply(words: stopMoment == .beforeText ? nil : firstWords)
             } else {
-                inner = ScriptedNativeToolTransport(rounds: script(evalCase.id)?.rounds ?? [])
+                inner = ScriptedNativeToolTransport(rounds: script(stopMoment == .duringTool ? inToolID : evalCase.id)?.rounds ?? [])
             }
         }
         let capture = NativeToolEvalCapture(inner)
@@ -268,12 +543,25 @@ enum NativeToolEvalReplyStates {
         store.conversations.insert(conversation, at: 0)
         store.selectedID = conversationID
 
-        guard store.sendText(evalCase.said, conversationID: conversationID, fromComposer: true),
+        if evalCase.id == searchID && searchBase(driver) == nil {
+            observation.setupError = "the search stand-in address was not given"
+            return observation
+        }
+        var text = said(evalCase)
+        if driver.live, evalCase.id == stoppedID {
+            if NativeToolEvalStopReply.onItsOwn { text = NativeToolEvalStopReply.onItsOwnSaid }
+            else if NativeToolEvalStopReply.document { text = NativeToolEvalStopReply.documentSaid }
+        }
+        guard store.sendText(text, conversationID: conversationID, fromComposer: true),
               let replyID = store.selected?.messages.last?.id,
               let turnID = store.conversationTurns.first(where: { $0.assistantMessageID == replyID })?.id else {
             observation.setupError = "the message could not be sent"
             return observation
         }
+        let timer = stopMoment != nil || evalCase.id == searchID
+            ? NativeToolEvalTimer(caseID: evalCase.id, run: runIndex, conversationID: conversationID, moment: stopMoment?.rawValue)
+            : nil
+        timer?.start(replyID: replyID, turnID: turnID)
         if driver.live || NativeToolEvalKeptStore.folder != nil {
             print("tool-eval: the reply in \(evalCase.id) run \(runIndex) is in conversation \(conversationID)")
         }
@@ -291,30 +579,93 @@ enum NativeToolEvalReplyStates {
             return saved.state == .complete || saved.state == .interrupted || saved.state == .stopped
         }
 
+        func toolRunning() -> Bool {
+            store.turnConfirmations[replyID] == nil
+                && (shown()?.toolActivities ?? []).contains { $0.name == slowName && $0.state == .pending }
+        }
+
         var settled: Bool
-        if evalCase.id == stoppedID {
-            seen.moment = moment
-            let ready = await NativeToolEvalRunner.wait(driver.turnDeadline) {
+        if let stopMoment {
+            seen.moment = stopMoment
+            if stopMoment == .afterSeconds { seen.afterSeconds = NativeToolEvalStopAfter.seconds }
+            let started = ContinuousClock.now
+            let hold = stopWait(driver)
+            var answered: Set<String> = []
+            var unasked: ContinuousClock.Instant?
+            let limit = stopMoment == .afterSeconds ? hold + NativeToolEvalRunner.drainLimit : driver.turnDeadline
+            let ready = await NativeToolEvalRunner.wait(limit) {
+                timer?.note(store)
+                if stopMoment == .duringTool {
+                    for (messageID, request) in store.turnConfirmations where !answered.contains(request.id) {
+                        answered.insert(request.id)
+                        store.resolveTurnConfirmation(messageID, decision: .allowOnce,
+                                                      requestID: request.id, token: store.turnConfirmationTokens[messageID])
+                    }
+                }
                 guard running(), store.turnExecutions[turnID] != nil else { return ended() }
-                switch moment {
+                switch stopMoment {
                 case .beforeText: return capture.chatRequests >= 1
-                case .afterText: return !(shown()?.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                case .afterText: return keptReady(evalCase.id, shown())
+                case .afterStart: return !((try? repository.taskReferences(conversationID: conversationID)) ?? []).isEmpty
+                case .afterSeconds: return ContinuousClock.now - started >= hold
+                case .duringTool:
+                    guard toolRunning() else {
+                        unasked = nil
+                        return false
+                    }
+                    if !answered.isEmpty { return true }
+                    let since = unasked ?? ContinuousClock.now
+                    unasked = since
+                    return ContinuousClock.now - since >= .seconds(1)
                 }
             }
+            observation.cards = answered.map { _ in .allow }
             if ready, running(), let stoppable = store.stoppableAnswer(in: conversationID), stoppable == replyID {
                 seen.textWhenStopped = shown()?.text ?? ""
-                await NativeToolEvalRunner.stop(store, turnID: turnID, replyID: stoppable)
+                seen.toolPendingAtStop = stopMoment == .duringTool && toolRunning()
+                timer?.pressing(store)
+                await NativeToolEvalRunner.stop(store, turnID: turnID, replyID: stoppable, by: .person)
+                timer?.returned()
                 seen.stopped = true
                 seen.heldFailure = shown()?.failure
                 if driver.live || NativeToolEvalKeptStore.folder != nil {
-                    print("tool-eval: stopped the reply in \(evalCase.id) run \(runIndex) " + (moment == .afterText ? "after its first words arrived" : "before any words arrived"))
+                    let when: String
+                    switch stopMoment {
+                    case .beforeText: when = "before any words arrived"
+                    case .afterText: when = "after its first words arrived"
+                    case .afterStart: when = "after it had started something"
+                    case .afterSeconds: when = "\(NativeToolEvalStopAfter.seconds) seconds after it was sent"
+                    case .duringTool: when = "while its tool was running"
+                    }
+                    print("tool-eval: stopped the reply in \(evalCase.id) run \(runIndex) " + when)
                 }
             }
-            settled = await NativeToolEvalRunner.wait(NativeToolEvalRunner.drainLimit) { ended() }
+            settled = await NativeToolEvalRunner.wait(NativeToolEvalRunner.drainLimit) {
+                timer?.note(store)
+                return ended()
+            }
             if !settled { await NativeToolEvalRunner.stop(store, turnID: turnID, replyID: replyID) }
+            let begun = (try? repository.taskReferences(conversationID: conversationID)) ?? []
+            if seen.stopped, driver.live, !begun.isEmpty {
+                let asked = begun.filter(\.cancelRequested).count
+                store.startNativeTaskRecovery()
+                let ended = await NativeToolEvalRunner.wait(asked == begun.count ? .seconds(40) : .seconds(240)) {
+                    store.reloadNativeTaskReferences()
+                    return ((try? repository.taskReferences(conversationID: conversationID)) ?? [])
+                        .allSatisfy { NativeToolEvalRunner.state($0, repository)?.isTerminal == true }
+                }
+                if ended { store.deliverNativeTasks(conversationID: conversationID) }
+                try? await Task.sleep(for: .seconds(2))
+                let ends = ((try? repository.taskReferences(conversationID: conversationID)) ?? []).map { reference in
+                    (reference.origin.onItsOwn == true ? "on its own, " : "")
+                        + (NativeToolEvalRunner.state(reference, repository)?.rawValue ?? reference.snapshot?.state.rawValue ?? "not yet seen")
+                }
+                print("tool-eval: the stopped reply had started \(begun.count), asked to stop \(asked): " + ends.joined(separator: "; "))
+            }
         } else {
             var answered: Set<String> = []
-            settled = await NativeToolEvalRunner.wait(driver.turnDeadline) {
+            settled = await NativeToolEvalRunner.wait(driver.turnDeadline * (evalCase.longTurn ? 3 : 1)) {
+                timer?.note(store)
                 for (messageID, request) in store.turnConfirmations where !answered.contains(request.id) {
                     answered.insert(request.id)
                     store.resolveTurnConfirmation(messageID, decision: evalCase.answer ?? .decline,
@@ -328,6 +679,35 @@ enum NativeToolEvalReplyStates {
 
         NativeToolEvalRunner.foreground(&observation, store: store, repository: repository, conversationID: conversationID, replyID: replyID,
                                         turnID: turnID, capture: capture, answered: [:], settled: settled)
+        if let followUp = evalCase.followUps.first, seen.stopped {
+            let mark = capture.chatRequests
+            if store.sendText(followUp.said, conversationID: conversationID, fromComposer: true),
+               let nextReply = store.selected?.messages.last?.id,
+               let nextTurn = store.conversationTurns.first(where: { $0.assistantMessageID == nextReply })?.id {
+                var allowed: Set<String> = []
+                let finished = await NativeToolEvalRunner.wait(driver.turnDeadline) {
+                    for (messageID, request) in store.turnConfirmations where !allowed.contains(request.id) {
+                        allowed.insert(request.id)
+                        store.resolveTurnConfirmation(messageID, decision: .allowOnce, requestID: request.id, token: store.turnConfirmationTokens[messageID])
+                    }
+                    guard !store.isSchedulingTurns, store.turnExecutions[nextTurn] == nil,
+                          let later = store.conversationTurns.first(where: { $0.id == nextTurn }) else { return false }
+                    return later.state == .complete || later.state == .interrupted || later.state == .stopped
+                }
+                if !finished { await NativeToolEvalRunner.stop(store, turnID: nextTurn, replyID: nextReply) }
+                let answer = ((try? repository.messages(conversationID: conversationID)) ?? []).first { $0.id == nextReply }
+                seen.followReply = answer?.text ?? ""
+                seen.followCalls = (answer?.toolActivities ?? []).map(\.name)
+                seen.followCarriedResults = capture.toolMessages(request: mark)?.count ?? 0
+                observation.followed.append(followUp.said)
+                if driver.live || NativeToolEvalKeptStore.folder != nil {
+                    print("tool-eval: the follow-up in \(evalCase.id) run \(runIndex) was sent \(seen.followCarriedResults) earlier result(s), made \(seen.followCalls.count) call(s), and answered: "
+                          + (seen.followReply ?? "").prefix(300).replacingOccurrences(of: "\n", with: " "))
+                }
+            } else {
+                observation.setupError = "the follow-up message could not be sent"
+            }
+        }
         let saved = ((try? repository.messages(conversationID: conversationID)) ?? []).first { $0.id == replyID }
         seen.state = saved?.state
         seen.text = saved?.text ?? ""
@@ -335,7 +715,16 @@ enum NativeToolEvalReplyStates {
         seen.turn = ((try? repository.conversationTurns()) ?? []).first { $0.id == turnID }?.state
         seen.unsureCalls = (saved?.toolActivities ?? []).filter { $0.name == slowName && uncertain($0.result) }.count
         seen.unsureEffects = observation.effects.filter { $0.tool == slowName && $0.state == .uncertain }.count
-        if lost {
+        let activities = saved?.toolActivities ?? []
+        seen.pendingTools = activities.filter { $0.state == .pending }.count
+        seen.searchCalls = activities.filter { $0.name == NativeWebTools.searchToolName }.count
+        seen.searchSucceeded = activities.filter { $0.name == NativeWebTools.searchToolName && $0.state == .succeeded }.count
+        if let timer {
+            timer.finish(repository, searches: evalCase.id == searchID)
+            seen.timing = timer.timing
+            timer.report(live: driver.live)
+        }
+        if lost || evalCase.id == offlineID {
             seen.connection = observation.transportError
             observation.transportError = nil
             observation.transportDetail = nil

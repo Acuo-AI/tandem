@@ -9,8 +9,6 @@ enum NativeCompanionPromise {
 
     static let carryOnNote = "Your last reply said what you were going to do and then ended, so nothing has been done yet. Do it now with your tools. If it can't be done, say plainly that it wasn't done and why."
 
-    static let nothingDone = "I didn't get to this. Nothing was looked up or changed. Ask me again and I'll try once more."
-
     static let noToolNote = "Your last reply ended the work without using a tool, so nothing has been looked up or done yet. If the assignment needs a tool, use it now. If it can't be done, say plainly that it wasn't done and why."
 
     static func judgeMessages(assignment: String, reply: String) -> [NativeTaskGenerationMessage] {
@@ -60,28 +58,44 @@ struct NativeCompanionPromiseCheck: Sendable {
     var startsWork = true
     var settle: @Sendable (String?) async -> Void = { _ in }
     var kept: @Sendable () async -> String? = { nil }
+    var askFirstSaved: @Sendable () async -> [NativeActionClass] = { [] }
+    var earlier: [String] = []
+    var saidEarlier: [String] = []
 
-    func unchanged(_ rule: NativeActionClass?, kept: String?) -> String {
-        NativeCompanionClaim.unchanged(rule, choice: rule.flatMap { choices[$0] }, kept: kept)
+    var workNote: String { NativeCompanionClaim.workCarryOn(earlier) }
+
+    func unchanged(_ rule: NativeActionClass?, kept: String?, saved: [NativeActionClass] = []) -> String {
+        NativeCompanionClaim.unchanged(rule, choice: rule.flatMap { choices[$0] }, kept: kept, saved: saved)
+    }
+
+    func unchangedNote(_ rule: NativeActionClass?, saved: [NativeActionClass] = []) -> String {
+        NativeCompanionClaim.unchangedNote(rule, choice: rule.flatMap { choices[$0] }, saved: saved)
     }
 
     static func holdsDocument(_ reply: String) -> Bool { !Artifact.parse(reply).artifacts.isEmpty }
 
     func verdict(_ reply: String, kept: String? = nil) async throws -> Verdict {
+        try await placed(reply, kept: kept).verdict
+    }
+
+    func placed(_ reply: String, kept: String? = nil) async throws -> (verdict: Verdict, place: NativeCompanionClaim.Place?) {
         if let kept {
-            return try await asked(NativeCompanionClaim.keptMessages(kept: kept, reply: reply)).map(NativeCompanionClaim.parseKept) ?? .unknown
+            let judged: Verdict = try await asked(NativeCompanionClaim.keptMessages(kept: kept, reply: reply)).map(NativeCompanionClaim.parseKept) ?? .unknown
+            return (judged, nil)
         }
-        guard let claimed = try await asked(NativeCompanionClaim.messages(said: assignment, reply: reply)).flatMap(NativeCompanionClaim.parse) else { return .unknown }
+        let saved = NativeCompanionClaim.savedFromMessage(await askFirstSaved())
+        guard let claimed = try await asked(NativeCompanionClaim.messages(said: assignment, reply: reply, earlier: earlier, saidEarlier: saidEarlier,
+                                                                          saved: saved)).flatMap(NativeCompanionClaim.parse) else { return (.unknown, nil) }
         switch claimed.kind {
-        case .outcome: return .finished
-        case .promise: return .promise
-        case .work: return .work
+        case .outcome: return (.finished, nil)
+        case .promise: return (.promise, claimed.place)
+        case .work: return (.work, nil)
         case .change:
-            if let rule = claimed.rule, rule != .otherChanges { return .change(rule) }
+            if let rule = claimed.rule, rule != .otherChanges { return (.change(rule), nil) }
             switch try await asked(NativeCompanionClaim.aboutMessages(reply: reply)).flatMap(NativeCompanionClaim.parseAbout) {
-            case .preference?: return .unsavedPreference
-            case .removal?: return .unremovedPreference
-            case .other?, nil: return .change(claimed.rule)
+            case .preference?: return (.unsavedPreference, nil)
+            case .removal?: return (.unremovedPreference, nil)
+            case .other?, nil: return (.change(claimed.rule), nil)
             }
         }
     }
@@ -114,8 +128,7 @@ extension NativeCompanionRun {
 
     func undone(_ checkpoint: inout NativeCompanionCheckpoint, text: String) async throws -> NativeTaskStepResult {
         checkpoint.keep = false
-        let shown = origin.scheduleID == nil ? NativeCompanionPromise.nothingDone : text
-        return try NativeCompanionPromise.undone(try await conclude(&checkpoint, text: shown), text: shown)
+        return try NativeCompanionPromise.undone(try await conclude(&checkpoint, text: text), text: text)
     }
 
     func promised(_ checkpoint: NativeCompanionCheckpoint, text: String) async throws -> Bool {
