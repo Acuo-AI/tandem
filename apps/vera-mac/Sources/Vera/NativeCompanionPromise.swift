@@ -64,33 +64,38 @@ struct NativeCompanionPromiseCheck: Sendable {
 
     var workNote: String { NativeCompanionClaim.workCarryOn(earlier) }
 
-    func unchanged(_ rule: NativeActionClass?, kept: String?) -> String {
-        NativeCompanionClaim.unchanged(rule, choice: rule.flatMap { choices[$0] }, kept: kept)
+    func unchanged(_ rule: NativeActionClass?, kept: String?, saved: [NativeActionClass] = []) -> String {
+        NativeCompanionClaim.unchanged(rule, choice: rule.flatMap { choices[$0] }, kept: kept, saved: saved)
     }
 
-    func unchangedNote(_ rule: NativeActionClass?) -> String {
-        NativeCompanionClaim.unchangedNote(rule, choice: rule.flatMap { choices[$0] })
+    func unchangedNote(_ rule: NativeActionClass?, saved: [NativeActionClass] = []) -> String {
+        NativeCompanionClaim.unchangedNote(rule, choice: rule.flatMap { choices[$0] }, saved: saved)
     }
 
     static func holdsDocument(_ reply: String) -> Bool { !Artifact.parse(reply).artifacts.isEmpty }
 
     func verdict(_ reply: String, kept: String? = nil) async throws -> Verdict {
+        try await placed(reply, kept: kept).verdict
+    }
+
+    func placed(_ reply: String, kept: String? = nil) async throws -> (verdict: Verdict, place: NativeCompanionClaim.Place?) {
         if let kept {
-            return try await asked(NativeCompanionClaim.keptMessages(kept: kept, reply: reply)).map(NativeCompanionClaim.parseKept) ?? .unknown
+            let judged: Verdict = try await asked(NativeCompanionClaim.keptMessages(kept: kept, reply: reply)).map(NativeCompanionClaim.parseKept) ?? .unknown
+            return (judged, nil)
         }
         let saved = NativeCompanionClaim.savedFromMessage(await askFirstSaved())
         guard let claimed = try await asked(NativeCompanionClaim.messages(said: assignment, reply: reply, earlier: earlier, saidEarlier: saidEarlier,
-                                                                          saved: saved)).flatMap(NativeCompanionClaim.parse) else { return .unknown }
+                                                                          saved: saved)).flatMap(NativeCompanionClaim.parse) else { return (.unknown, nil) }
         switch claimed.kind {
-        case .outcome: return .finished
-        case .promise: return .promise
-        case .work: return .work
+        case .outcome: return (.finished, nil)
+        case .promise: return (.promise, claimed.place)
+        case .work: return (.work, nil)
         case .change:
-            if let rule = claimed.rule, rule != .otherChanges { return .change(rule) }
+            if let rule = claimed.rule, rule != .otherChanges { return (.change(rule), nil) }
             switch try await asked(NativeCompanionClaim.aboutMessages(reply: reply)).flatMap(NativeCompanionClaim.parseAbout) {
-            case .preference?: return .unsavedPreference
-            case .removal?: return .unremovedPreference
-            case .other?, nil: return .change(claimed.rule)
+            case .preference?: return (.unsavedPreference, nil)
+            case .removal?: return (.unremovedPreference, nil)
+            case .other?, nil: return (.change(claimed.rule), nil)
             }
         }
     }

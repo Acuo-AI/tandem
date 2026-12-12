@@ -209,6 +209,7 @@ extension ChatStore {
 
     func resumeConversationTurns() {
         reloadConversationTurns()
+        restoreDocumentQuestions()
         scheduleConversationTurns()
         if conversationTurnLoop == nil {
             conversationTurnLoop = Task { [weak self] in
@@ -366,6 +367,7 @@ extension ChatStore {
     }
 
     func clearTurnDecisions(_ turn: NativeConversationTurn) {
+        settleLiveDocumentQuestion(turn)
         turnDeclineSource.clear(turn: turn.id)
         turnCommandReasonSource.clear(prefix: Self.scopedBlockID("", turn: turn))
         turnInstructionUseSources[turn.attempt ?? turn.id] = nil
@@ -489,6 +491,7 @@ extension ChatStore {
             chatConfigurationError = "This answer couldn't be stopped. Try again."
             return
         }
+        if ender == .person { forgetDocumentQuestion(messageID) }
         if message.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && message.artifacts.isEmpty { revertPreferenceCapture(turn) }
         recordCanvasArtifacts(message.artifacts, conversationID: turn.conversationID, messageID: messageID.uuidString,
                               sources: message.sources, revising: artifactRevisionTarget(messageID: turn.userMessageID.uuidString))
@@ -518,6 +521,7 @@ extension ChatStore {
         }
         do {
             try turnRepository?.retryTurn(turn.id, profile: turnProfile(for: turn.history.last?.routeNote))
+            forgetDocumentQuestion(messageID)
             conversations[location.conversation].messages[location.reply].state = .streaming
             conversations[location.conversation].messages[location.reply].failure = nil
             markAnsweredAsk(conversation: location.conversation, reply: location.reply)
@@ -576,8 +580,16 @@ extension ChatStore {
     nonisolated static func cardSubject(for activity: NativeToolActivity, definitions: [NativeToolDefinition],
                                         spoken: NativeRuleResolver? = nil, asks: Bool = false) -> NativeCardSubject? {
         guard let definition = definitions.first(where: { $0.name == activity.name && $0.id == activity.toolID }),
-              let data = activity.request.data(using: .utf8), let arguments = try? NativeJSONValue.piRead(data).piObject,
-              let action = definition.actionClass(for: arguments) else { return nil }
+              let data = activity.request.data(using: .utf8), let arguments = try? NativeJSONValue.piRead(data).piObject else { return nil }
+        if NativeTaskTools.startsDocument(definition, arguments), let spoken,
+           spoken.decideUnderSpokenAsk(NativeRuleQuery(action: .documents, toolID: NativeTaskTools.toolID), honoringLimitedUse: false).decision == .ask {
+            let words = definition.summary?(arguments) ?? definition.wantsPhrase
+            let document = NativeCardSubject(action: .documents, toolID: definition.id, toolTitle: NativeActionClass.documents.title,
+                                             phrase: words.prefix(1).lowercased() + words.dropFirst())
+            guard asks || NativeSpokenAsk.standing(for: .documents, in: spoken.records, context: spoken.context, at: spoken.now) != nil else { return document }
+            return NativeSpokenAskCard.subject(document)
+        }
+        guard let action = definition.actionClass(for: arguments) else { return nil }
         var command: String?
         if case .string(let value)? = arguments["command"], definition.id == NativeCommandTools.toolID { command = value }
         let subject = NativeCardSubject(action: action, toolID: definition.id, toolTitle: definition.title,
@@ -613,7 +625,7 @@ extension ChatStore {
     }
 
     func awaitTurnConfirmation(_ activity: NativeToolActivity, turn: NativeConversationTurn, subject: NativeCardSubject? = nil,
-                               digest: String? = nil) async -> Bool {
+                               digest: String? = nil, start: NativeDocumentHoldStart? = nil) async -> Bool {
         guard await turnCurrency(turn) == .current, let execution = turnExecutions[turn.id] else { return false }
         if turnDeclineSource.contains(NativeToolRequestKey.canonical(name: activity.name, request: activity.request), turn: turn.id) { return false }
         let stopsAsking = spokenLoosening(activity)?.action
@@ -634,6 +646,7 @@ extension ChatStore {
                     request.covers = NativeCardChoices.covers(subject)
                 }
                 turnConfirmations[turn.assistantMessageID] = request
+                openDocumentQuestion(request, turn: turn, start: start)
                 pendingToolConfirmation = turnConfirmations[turn.assistantMessageID]
                 setTurnStatus("Waiting for your approval", turn: turn)
             }
@@ -730,6 +743,7 @@ extension ChatStore {
         if let request {
             execution.answers[request.id] = NativeCardAnswer(kind: decision.approves && !owned ? .decline : decision, byPerson: byPerson)
         }
+        if byPerson { settleDocumentQuestion(request, messageID: messageID, decision: decision, owned: owned) }
         continuation.resume(returning: decision.approves && owned)
     }
 }

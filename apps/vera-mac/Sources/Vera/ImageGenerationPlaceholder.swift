@@ -36,6 +36,8 @@ struct ImageGenerationPlaceholder: View {
     var onCancel: (() -> Void)? = nil
     var effectOverride: ImagePlaceholderEffect? = nil
     var frozenTime: Double? = nil
+    var reveal: NSImage? = nil
+    var revealAmount: Double = 0
     @State private var moving = false
 
     static let restingTime: Double = 1.3
@@ -50,20 +52,22 @@ struct ImageGenerationPlaceholder: View {
 
     private var fraction: Double { activity.progress?.fraction ?? 0 }
 
-    private var requestedSize: NativeImageSize {
+    static func requestedSize(_ activity: NativeToolActivity) -> NativeImageSize {
         guard let data = activity.request.data(using: .utf8),
               let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let size = try? NativeImageSize.parse(object["size"] as? String) else { return .standard }
         return size
     }
 
-    private var boxSize: CGSize {
-        let size = requestedSize
+    private var boxSize: CGSize { Self.box(for: activity) }
+
+    static func box(for activity: NativeToolActivity) -> CGSize {
+        let size = requestedSize(activity)
         let aspect = CGFloat(size.width) / CGFloat(size.height)
-        var width = Self.maxWidth
+        var width = maxWidth
         var height = width / aspect
-        if height > Self.maxHeight {
-            height = Self.maxHeight
+        if height > maxHeight {
+            height = maxHeight
             width = height * aspect
         }
         return CGSize(width: width, height: height)
@@ -74,18 +78,27 @@ struct ImageGenerationPlaceholder: View {
             Text("Creating image")
                 .font(.system(size: 14))
                 .foregroundStyle(Theme.textSecondary)
+                .opacity(1 - revealAmount)
             let inside = boxSize.width >= Self.controlsInsideMinimumWidth
             let stacked = !inside && boxSize.width >= Self.controlsStackedMinimumWidth
             ZStack(alignment: .bottom) {
-                effectCanvas
-                if inside { controls(spread: true).padding(12) } else if stacked { stackedControls.padding(10) }
+                effectCanvas.opacity(reveal == nil ? 1 : 1 - revealAmount)
+                if let reveal {
+                    Image(nsImage: reveal).resizable().aspectRatio(contentMode: .fit)
+                        .frame(width: boxSize.width, height: boxSize.height)
+                        .opacity(revealAmount)
+                }
+                Group {
+                    if inside { controls(spread: true).padding(12) } else if stacked { stackedControls.padding(10) }
+                }
+                .opacity(1 - revealAmount)
             }
             .frame(width: boxSize.width, height: boxSize.height)
             .background(Theme.surface.opacity(0.35))
             .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Theme.hairline, lineWidth: 1))
             .loadingMotion($moving, enabled: frozenTime == nil)
-            if !inside && !stacked { controls(spread: false).fixedSize() }
+            if !inside && !stacked { controls(spread: false).fixedSize().opacity(1 - revealAmount) }
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Creating image, \(Int((fraction * 100).rounded())) percent")

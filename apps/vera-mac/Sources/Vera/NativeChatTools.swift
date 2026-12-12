@@ -916,17 +916,19 @@ struct NativeToolLoop: Sendable {
                     var turnRecord = NativeToolTurnRecord()
                     var carriedOn = false
                     var startedForThem = false
+                    var startPlace = NativeTaskTools.asDocument
                     var changeRetried = false
                     var claimRetried = false
                     var workRetried = false
                     var claimedRule: NativeActionClass? = nil
                     let kept = await promise?.kept()
+                    let savedAskFirst = await promise?.askFirstSaved() ?? []
                     var profileChanged = false
                     var quietRounds = 0
                     var roundLimit = Self.maximumRounds
                     func unsettledChange() -> String? {
                         guard changeRetried, !profileChanged, let promise else { return nil }
-                        return promise.unchanged(claimedRule, kept: kept)
+                        return promise.unchanged(claimedRule, kept: kept, saved: savedAskFirst)
                     }
                     func working(_ text: String, _ shown: [NativeToolActivity]) -> NativeToolTurnSnapshot {
                         NativeToolTurnSnapshot(content: unsettledChange() == nil ? text : "", activities: shown)
@@ -1076,8 +1078,9 @@ struct NativeToolLoop: Sendable {
                                 }
                                 try Task.checkCancellation()
                             } else if !changeRetried, !empty, !unfinished, activities.isEmpty, let promise {
-                                let verdict = try await promise.verdict(last.content, kept: kept)
+                                let (verdict, place) = try await promise.placed(last.content, kept: kept)
                                 try Task.checkCancellation()
+                                if place == .reply { startPlace = NativeTaskTools.inReply }
                                 let canStart = promise.startsWork && definitions.values.contains(where: { $0.id == NativeTaskTools.toolID })
                                     && round < Self.maximumRounds && !startedForThem
                                     && !promise.assignment.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -1099,7 +1102,7 @@ struct NativeToolLoop: Sendable {
                                             } else {
                                                 let proposed = NativeProposedCall(start, arguments: ["worker_type": .string(NativeTaskTools.generalWorkerType),
                                                                                                      "objective": .string(promise.assignment),
-                                                                                                     NativeTaskTools.placeKey: .string(NativeTaskTools.asDocument)])
+                                                                                                     NativeTaskTools.placeKey: .string(startPlace)])
                                                 clear = (try? await NativeInferenceDeadline.run(seconds: seconds) { try await restrictionCheck.outcome(proposed, refusals: listed) }) == .allowed
                                             }
                                         }
@@ -1125,13 +1128,14 @@ struct NativeToolLoop: Sendable {
                                     claimedRule = rule
                                     quietRounds += 1
                                     history = NativeRequestShape.withOpeningInstruction(
-                                        history + [NativeChatMessage(role: "assistant", content: last.content)], NativeCompanionClaim.carryOn(NativeCompanionClaim.changeCarryOnNote, kept: kept))
+                                        history + [NativeChatMessage(role: "assistant", content: last.content)],
+                                        NativeCompanionClaim.carryOn(savedAskFirst.contains { $0 == rule } ? promise.unchangedNote(rule, saved: savedAskFirst) : NativeCompanionClaim.changeCarryOnNote, kept: kept))
                                     content = ""
-                                    await promise.settle(promise.unchanged(rule, kept: kept))
+                                    await promise.settle(promise.unchanged(rule, kept: kept, saved: savedAskFirst))
                                     continuation.yield(working(content, activities))
                                     continue
                                 case .change(let rule):
-                                    content = promise.unchanged(rule, kept: kept)
+                                    content = promise.unchanged(rule, kept: kept, saved: savedAskFirst)
                                 case .denied:
                                     content = kept ?? content
                                 case .unsavedPreference:
@@ -1149,7 +1153,7 @@ struct NativeToolLoop: Sendable {
                                 startedForThem = true
                                 let arguments = (try? JSONSerialization.data(withJSONObject: ["worker_type": NativeTaskTools.generalWorkerType,
                                                                                                "objective": promise.assignment,
-                                                                                               NativeTaskTools.placeKey: NativeTaskTools.asDocument], options: [.sortedKeys]))
+                                                                                               NativeTaskTools.placeKey: startPlace], options: [.sortedKeys]))
                                     .map { String(decoding: $0, as: UTF8.self) } ?? "{}"
                                 content = ""
                                 let call = NativeChatToolCall(id: "app-start-\(round)", name: NativeTaskTools.toolName, arguments: arguments)
@@ -1374,7 +1378,7 @@ struct NativeToolLoop: Sendable {
                                             answer = picked
                                         } else {
                                             guard let activity = activities.first(where: { $0.id == call.id }),
-                                                  try await Self.awaitConfirmation({ await confirm(activity) }) else {
+                                                  try await Self.awaitConfirmation({ await NativeToolCallContext.$sameToolOrdinal.withValue(ordinal) { await confirm(activity) } }) else {
                                                 throw NativeToolError.failed(Self.declinedMessage)
                                             }
                                         }
@@ -1825,7 +1829,7 @@ struct NativeToolLoop: Sendable {
         }
         switch try await promise.verdict(reply, kept: kept) {
         case .change(let rule):
-            return (NativeCompanionClaim.carryOn(promise.unchangedNote(rule), kept: kept), false)
+            return (NativeCompanionClaim.carryOn(promise.unchangedNote(rule, saved: await promise.askFirstSaved()), kept: kept), false)
         case .denied:
             return (NativeCompanionClaim.carryOn(NativeCompanionClaim.deniedNote, kept: kept), false)
         case .unsavedPreference:

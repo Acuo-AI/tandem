@@ -10,10 +10,15 @@ struct GeneratedImageView: View {
     @State private var exportNotice: ArtifactExportNotice?
     @State private var noticeDismissal: Task<Void, Never>?
 
-    init(attachment: MessageAttachment, store: NativeAttachmentStore? = nil, initialNotice: ArtifactExportNotice? = nil) {
+    var box: CGSize? = nil
+
+    init(attachment: MessageAttachment, store: NativeAttachmentStore? = nil, initialNotice: ArtifactExportNotice? = nil,
+         box: CGSize? = nil, decoded: NSImage? = nil) {
         self.attachment = attachment
         self.store = store
+        self.box = box
         _exportNotice = State(initialValue: initialNotice)
+        _image = State(initialValue: decoded)
     }
 
     private var fileURL: URL? {
@@ -39,10 +44,12 @@ struct GeneratedImageView: View {
                         .font(.system(size: 12)).foregroundStyle(Theme.textSecondary)
                         .frame(maxWidth: .infinity, minHeight: 120)
                 } else {
-                    Skeleton().frame(height: 240)
+                    Skeleton().frame(height: box?.height ?? 240)
                 }
             }
-            .frame(maxWidth: 480)
+            .frame(width: missing ? nil : box?.width, height: missing ? nil : box?.height)
+            .frame(maxWidth: missing ? 480 : box?.width ?? 480)
+            .background(box == nil || missing ? Color.clear : Theme.surface.opacity(0.35))
             .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Theme.hairline, lineWidth: 1))
             .accessibilityLabel(attachment.name)
@@ -69,6 +76,7 @@ struct GeneratedImageView: View {
             }
         }
         .task(id: attachment.id) {
+            guard image == nil else { return }
             guard let store, let fileName = attachment.fileName, let loaded = store.image(for: fileName) else {
                 missing = true
                 return
