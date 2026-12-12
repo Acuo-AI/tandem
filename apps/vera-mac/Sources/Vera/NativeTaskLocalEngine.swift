@@ -229,9 +229,11 @@ final class NativeTaskLocalEngine: Sendable {
     init(database: DatabaseQueue, admission: @escaping @Sendable () -> NativeInferenceAdmission? = { .configured() },
          pollSeconds: Double = 0.1, graceSeconds: Double = 1,
          queueSeconds: Double = NativeTaskTransportLimits.configured.request,
+         presenceWaitSeconds: Double = NativeTaskGenerationExchange.presenceSeconds,
          workers: (NativeTaskGenerationExchange) -> [String: NativeTaskWorker] = { _ in [:] }) {
         let store = NativeTaskStore(database: database)
-        let exchange = NativeTaskGenerationExchange(store: store, admission: admission, queueSeconds: queueSeconds)
+        let exchange = NativeTaskGenerationExchange(store: store, admission: admission, queueSeconds: queueSeconds,
+                                                    presenceWaitSeconds: presenceWaitSeconds)
         let lock = NativeTaskEngineLock(database: database)
         let ownership = NativeTaskEngineOwnership(lock: lock, store: store)
         let relay = NativeTaskRetirementRelay()
