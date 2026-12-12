@@ -299,6 +299,9 @@ enum NativeCallTranscriptSelftest {
         defer { watch.cancel() }
         try require(store.sendText("What do the garden notes say about the north bed?", fromComposer: true), "The message sends")
         let shown = try await settled(store, replies: 1)
+        try? await NativeSessionFixture.eventually("The reply is saved") {
+            (try? repository.messages(conversationID: store.selectedID ?? "").last(where: { $0.role == .assistant }))?.text == shown.text
+        }
         let saved = try repository.messages(conversationID: store.selectedID ?? "").last(where: { $0.role == .assistant })
         if next {
             try require(store.sendText("Thanks.", fromComposer: true), "The next message sends")
