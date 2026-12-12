@@ -65,6 +65,7 @@ struct SettingsEnvironment: Sendable {
         SettingsEnvironmentName("TANDEM_SOURCES_OWN_SHARE_DIVISOR", "VERA_SOURCES_OWN_SHARE_DIVISOR"),
         SettingsEnvironmentName("TANDEM_TURN_CHECKPOINT_GRACE_SECONDS", "VERA_TURN_CHECKPOINT_GRACE_SECONDS"),
         SettingsEnvironmentName("TANDEM_NO_UPDATE", "VERA_NO_UPDATE"),
+        SettingsEnvironmentName("TANDEM_CONFIG_DIR", "VERA_CONFIG_DIR"),
     ]
 
     static let olderNames: [String: String] = Dictionary(

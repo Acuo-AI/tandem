@@ -10,7 +10,7 @@ struct AppLocations: Equatable, Sendable {
 
     static let settingName = "TANDEM_CONFIG_DIR"
     static let previousSettingName = "VERA_CONFIG_DIR"
-    static let settingNames = [settingName, previousSettingName]
+    static let settingNames = SettingsEnvironment.bothNames(settingName)
     static let configFolderName = ".tandem"
     static let previousConfigFolderName = ".vera"
     static let previousSupportFolderName = "Vera"
@@ -63,11 +63,7 @@ struct AppLocations: Equatable, Sendable {
     }
 
     static func settingValue(_ environment: [String: String]) -> String? {
-        for name in settingNames {
-            guard let raw = environment[name], !raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { continue }
-            return raw
-        }
-        return nil
+        SettingsEnvironment(environment)[settingName]?.value
     }
 
     static func settingDirectory(_ environment: [String: String]) -> URL? {
