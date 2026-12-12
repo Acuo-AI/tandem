@@ -9,6 +9,8 @@ struct TranscriptGeometry: Equatable {
 struct ComposerSend: Equatable {
     var conversationID: String?
     var count = 0
+    var messageID: UUID? = nil
+    var at: Date? = nil
 }
 
 struct TranscriptFollow: Equatable {
