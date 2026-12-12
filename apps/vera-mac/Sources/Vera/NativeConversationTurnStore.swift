@@ -88,7 +88,7 @@ extension ChatStore {
 
     static let saveWaitingStatus = "Waiting to save this answer."
     static let checkpointGraceSeconds: TimeInterval = {
-        let raw = ProcessInfo.processInfo.environment["VERA_TURN_CHECKPOINT_GRACE_SECONDS"].flatMap(Double.init)
+        let raw = SettingsEnvironment()["TANDEM_TURN_CHECKPOINT_GRACE_SECONDS"].flatMap { Double($0.value) }
         return raw.map { max(1, $0) } ?? 10
     }()
 

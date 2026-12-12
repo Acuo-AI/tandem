@@ -660,7 +660,7 @@ enum NativeToolEvalReplyStates {
                     return ((try? repository.taskReferences(conversationID: conversationID)) ?? [])
                         .allSatisfy { NativeToolEvalRunner.state($0, repository)?.isTerminal == true }
                 }
-                if ended { store.reconcileTaskArtifacts(conversationID: conversationID) }
+                if ended { store.deliverNativeTasks(conversationID: conversationID) }
                 try? await Task.sleep(for: .seconds(2))
                 let ends = ((try? repository.taskReferences(conversationID: conversationID)) ?? []).map { reference in
                     (reference.origin.onItsOwn == true ? "on its own, " : "")
