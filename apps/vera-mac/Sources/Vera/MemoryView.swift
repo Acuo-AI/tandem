@@ -105,8 +105,7 @@ struct MemoryView: View {
 
     private var statusCard: some View {
         HStack(spacing: 12) {
-            Image(systemName: statusIcon)
-                .font(.system(size: 18, weight: .semibold)).foregroundStyle(statusColor)
+            InterfaceIconView(icon: statusIcon, size: InterfaceIconSize.row).foregroundStyle(statusColor)
                 .frame(width: 34, height: 34).background(statusColor.opacity(0.12), in: Circle())
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 3) {
@@ -132,15 +131,15 @@ struct MemoryView: View {
         .task { await store.probeMemoryEndpoint() }
     }
 
-    private var statusIcon: String {
+    private var statusIcon: InterfaceIcon {
         switch store.memoryServiceState {
-        case .ready: "checkmark.circle.fill"
-        case .off: "pause.circle.fill"
-        case .indexing: "arrow.triangle.2.circlepath"
-        case .pendingReview, .maintenanceNeeded: "tray.full.fill"
-        case .setupRequired: "gearshape.fill"
-        case .unreachable, .retrievalUnavailable, .failed: "exclamationmark.triangle.fill"
-        case .notice: "info.circle.fill"
+        case .ready: .done
+        case .off: .paused
+        case .indexing: .refresh
+        case .pendingReview, .maintenanceNeeded: .memory
+        case .setupRequired: .settings
+        case .unreachable, .retrievalUnavailable, .failed: .warning
+        case .notice: .info
         }
     }
 
@@ -164,12 +163,12 @@ struct MemoryView: View {
                 .accessibilityAddTraits(.isHeader)
             HStack(spacing: 12) {
                 MemoryActionCard(
-                    icon: "text.magnifyingglass",
+                    icon: .search,
                     title: config.nativeSettings.memory.searchPastChats ? MemoryScreenCopy.searchPastChatsAgain : MemoryScreenCopy.searchPastChats,
                     detail: MemoryScreenCopy.searchPastChatsDetail,
                     action: searchPastChats)
                 MemoryActionCard(
-                    icon: "sparkles",
+                    icon: .idea,
                     title: config.nativeSettings.memory.generateFromChats ? MemoryScreenCopy.chatSuggestionsOn : MemoryScreenCopy.chatSuggestionsOff,
                     detail: MemoryScreenCopy.chatSuggestionsDetail,
                     action: { toggle(\.generateFromChats) })
@@ -224,7 +223,7 @@ struct MemoryView: View {
                 Menu {
                     Button(MemoryScreenCopy.clearApproved, role: .destructive) { showClear = true }
                 } label: {
-                    Image(systemName: "ellipsis.circle")
+                    InterfaceIconView(icon: .more, size: InterfaceIconSize.regular)
                 }
                 .accessibilityLabel(MemoryScreenCopy.moreLibraryActions)
             }
@@ -314,7 +313,7 @@ struct MemoryView: View {
 }
 
 private struct MemoryActionCard: View {
-    let icon: String
+    let icon: InterfaceIcon
     let title: String
     let detail: String
     let action: () -> Void
@@ -322,7 +321,7 @@ private struct MemoryActionCard: View {
     var body: some View {
         Button(action: action) {
             VStack(alignment: .leading, spacing: 8) {
-                Image(systemName: icon).foregroundStyle(Theme.accent)
+                InterfaceIconView(icon: icon, size: InterfaceIconSize.regular).foregroundStyle(Theme.accent)
                 Text(title).font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.textPrimary)
                 Text(detail).font(.system(size: 11)).foregroundStyle(Theme.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -344,7 +343,7 @@ struct NativeCareLineView: View {
 
     var body: some View {
         HStack(spacing: 6) {
-            Image(systemName: line.state.symbol).foregroundStyle(color).accessibilityHidden(true)
+            InterfaceIconView(icon: line.state.icon, size: InterfaceIconSize.small).foregroundStyle(color)
             Text(line.activity).font(.system(size: size))
             Text(dateText.map(MemoryScreenCopy.upcomingOn) ?? line.state.label)
                 .font(.system(size: max(size - 1, 9), weight: .semibold)).foregroundStyle(color)
@@ -471,8 +470,8 @@ private struct MemoryGroupSection: View {
                             .buttonStyle(.plain)
                             .accessibilityHint(MemoryScreenCopy.opensDetails)
                             if memory.sensitiveConsent == true {
-                                Image(systemName: "lock")
-                                    .font(.system(size: 11)).foregroundStyle(Theme.textSecondary)
+                                InterfaceIconView(icon: .locked, size: InterfaceIconSize.small).foregroundStyle(Theme.textSecondary)
+                                    .accessibilityElement(children: .ignore)
                                     .accessibilityLabel(MemoryScreenCopy.sensitive)
                             }
                             Text(memory.updatedAt.formatted(date: .abbreviated, time: .omitted))
@@ -482,7 +481,7 @@ private struct MemoryGroupSection: View {
                                 Button(MemoryScreenCopy.openDetails) { selected = memory }
                                 Button(MemoryScreenCopy.delete, role: .destructive) { pendingRemoval = memory }
                             } label: {
-                                Image(systemName: "ellipsis").foregroundStyle(Theme.textSecondary)
+                                InterfaceIconView(icon: .more, size: InterfaceIconSize.regular).foregroundStyle(Theme.textSecondary)
                             }
                             .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
                             .accessibilityLabel(MemoryScreenCopy.moreActions(memory.title))
@@ -571,7 +570,7 @@ private struct MemoryProposalRow: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
-            Image(systemName: proposalIcon).foregroundStyle(.orange)
+            InterfaceIconView(icon: proposalIcon, size: InterfaceIconSize.regular).foregroundStyle(.orange)
                 .frame(width: 30, height: 30).background(.orange.opacity(0.12), in: Circle())
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 4) {
@@ -592,14 +591,14 @@ private struct MemoryProposalRow: View {
         .sheet(isPresented: $showReview) { MemoryProposalReviewView(proposal: proposal) }
     }
 
-    private var proposalIcon: String {
+    private var proposalIcon: InterfaceIcon {
         switch proposal.kind {
-        case .create: "plus"
-        case .update: "pencil"
-        case .merge, .consolidate: "arrow.triangle.merge"
-        case .suppress: "eye.slash"
-        case .expire: "calendar.badge.clock"
-        case .delete, .cleanup: "trash"
+        case .create: .add
+        case .update: .edit
+        case .merge, .consolidate: .bridged
+        case .suppress: .withheld
+        case .expire: .scheduled
+        case .delete, .cleanup: .trash
         }
     }
 }
@@ -665,7 +664,7 @@ struct MemoryProposalReviewView: View {
                             Text(affected.count == 1 ? MemoryScreenCopy.affectsOne : MemoryScreenCopy.affectsMany)
                                 .font(.system(size: 12, weight: .semibold))
                             ForEach(affected) { record in
-                                Label(record.title, systemImage: "tray.full")
+                                Label { Text(record.title) } icon: { InterfaceIconView(icon: .memory, size: InterfaceIconSize.small) }
                                     .font(.system(size: 12))
                             }
                         }
@@ -815,14 +814,14 @@ struct MemoryDetailView: View {
                 Text(MemoryScreenCopy.changedSinceAnswer)
                     .font(.system(size: 12)).foregroundStyle(Theme.textSecondary)
             }
-            Label(durability, systemImage: memory.expiry == nil ? "infinity" : "calendar.badge.clock")
+            Label { Text(durability) } icon: { InterfaceIconView(icon: memory.expiry == nil ? .pin : .scheduled, size: InterfaceIconSize.small) }
                 .font(.system(size: 12)).foregroundStyle(Theme.textSecondary)
             if let project = memory.projectID.flatMap({ store.project($0) }) {
-                Label(MemoryScreenCopy.fromProject(project.name), systemImage: AppSection.projects.icon)
+                Label { Text(MemoryScreenCopy.fromProject(project.name)) } icon: { InterfaceIconView(icon: AppSection.projects.glyph, size: InterfaceIconSize.small) }
                     .font(.system(size: 12)).foregroundStyle(Theme.textSecondary)
             }
             if memory.sensitiveConsent == true {
-                Label(MemoryScreenCopy.sensitive, systemImage: "lock")
+                Label { Text(MemoryScreenCopy.sensitive) } icon: { InterfaceIconView(icon: .locked, size: InterfaceIconSize.small) }
                     .font(.system(size: 12)).foregroundStyle(Theme.textSecondary)
             }
             if let trace, !trace.entry(for: memory.id).isEmpty {
@@ -943,8 +942,9 @@ struct MemoryDetailView: View {
             ForEach(item.domainSources) { source in
                 VStack(alignment: .leading, spacing: 3) {
                     if source.superseded {
-                        Label(source.supersededAt.map { MemoryScreenCopy.supersededOn($0.formatted(date: .abbreviated, time: .shortened)) } ?? MemoryScreenCopy.superseded,
-                              systemImage: "arrow.uturn.backward")
+                        Label {
+                            Text(source.supersededAt.map { MemoryScreenCopy.supersededOn($0.formatted(date: .abbreviated, time: .shortened)) } ?? MemoryScreenCopy.superseded)
+                        } icon: { InterfaceIconView(icon: .undo, size: InterfaceIconSize.small) }
                             .font(.system(size: 11)).foregroundStyle(Theme.textSecondary)
                     }
                     Text(source.text).font(.system(size: 12)).textSelection(.enabled)
@@ -983,11 +983,10 @@ struct NativeMemoryShotSurface: View {
         HStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 14) {
                 HStack { VeraMark(size: 20); Text("Tandem").font(.system(size: 15, weight: .semibold)) }
-                Label("Pulse", systemImage: "newspaper")
-                Label("Memory", systemImage: "tray.full").foregroundStyle(Theme.accent)
-                Divider().overlay(Theme.hairline)
-                Text("CHATS").font(.system(size: 10, weight: .bold)).foregroundStyle(Theme.textSecondary)
-                Text("New chat").font(.system(size: 12))
+                ForEach(SidebarDestination.primary + SidebarDestination.secondary) { destination in
+                    Label { Text(destination.title) } icon: { InterfaceIconView(icon: destination.glyph, size: InterfaceIconSize.regular) }
+                        .foregroundStyle(destination == .memory ? Theme.accent : Theme.textPrimary)
+                }
                 Spacer()
             }
             .padding(18).frame(width: 238).frame(maxHeight: .infinity, alignment: .topLeading)
@@ -1023,14 +1022,14 @@ struct NativeMemoryShotSurface: View {
     }
 
     private var stateCard: some View {
-        let state: (String, String, String, Color) = switch variant {
-        case "memory-off": ("Memory is off", "While Memory is off, Tandem doesn't learn new memories or use them in chat.", "pause.circle.fill", Theme.accent)
-        case "memory-setup": ("Set up memory suggestions", "Choose a model in Memory settings so Tandem can suggest memories. The ones you approved work without it.", "gearshape.fill", Theme.accent)
-        case "memory-unavailable": ("Memory recall is unavailable", "The memory endpoint could not be reached. Chat still works.", "exclamationmark.triangle.fill", .red)
-        default: ("Ready", "Tandem only uses memories you approved.", "checkmark.circle.fill", .green)
+        let state: (String, String, InterfaceIcon, Color) = switch variant {
+        case "memory-off": ("Memory is off", "While Memory is off, Tandem doesn't learn new memories or use them in chat.", .paused, Theme.accent)
+        case "memory-setup": ("Set up memory suggestions", "Choose a model in Memory settings so Tandem can suggest memories. The ones you approved work without it.", .settings, Theme.accent)
+        case "memory-unavailable": ("Memory recall is unavailable", "The memory endpoint could not be reached. Chat still works.", .warning, .red)
+        default: ("Ready", "Tandem only uses memories you approved.", .done, .green)
         }
         return HStack(spacing: 10) {
-            Image(systemName: state.2).foregroundStyle(state.3)
+            InterfaceIconView(icon: state.2, size: InterfaceIconSize.regular).foregroundStyle(state.3)
             VStack(alignment: .leading, spacing: 2) {
                 Text(state.0).font(.system(size: 12, weight: .semibold))
                 Text(state.1).font(.system(size: 10)).foregroundStyle(Theme.textSecondary)
@@ -1065,7 +1064,7 @@ struct NativeMemoryShotSurface: View {
         default: ("Meeting preference", "Prefers morning meetings when possible.", "Accept")
         }
         return HStack {
-            Image(systemName: "tray.full.fill").foregroundStyle(.orange)
+            InterfaceIconView(icon: .memory, size: InterfaceIconSize.regular).foregroundStyle(.orange)
             VStack(alignment: .leading, spacing: 2) {
                 Text(content.0).font(.system(size: 12, weight: .semibold))
                 Text(content.1).font(.system(size: 10)).foregroundStyle(Theme.textSecondary)
@@ -1113,7 +1112,7 @@ struct NativeMemoryShotSurface: View {
             VStack(alignment: .leading, spacing: 14) {
                 HStack { Text("Response style").font(.system(size: 18, weight: .semibold)); Spacer(); Text("Done").foregroundStyle(Theme.accent) }
                 Text("Prefers direct practical answers").font(.system(size: 13)).foregroundStyle(Theme.textSecondary)
-                Label("Kept until removed", systemImage: "infinity").font(.system(size: 11)).foregroundStyle(Theme.textSecondary)
+                Label { Text("Kept until removed") } icon: { InterfaceIconView(icon: .pin, size: InterfaceIconSize.small) }.font(.system(size: 11)).foregroundStyle(Theme.textSecondary)
                 Text("Details").font(.system(size: 11, weight: .semibold))
                 Text("Prefers direct practical answers with clear tradeoffs")
                     .font(.system(size: 12)).padding(12).frame(maxWidth: .infinity, alignment: .leading)
@@ -1152,7 +1151,7 @@ struct MemoryRecallTraceView: View {
             }
             .padding(.top, 4)
         } label: {
-            Label(MemoryScreenCopy.whyUsed, systemImage: "magnifyingglass")
+            Label { Text(MemoryScreenCopy.whyUsed) } icon: { InterfaceIconView(icon: .search, size: InterfaceIconSize.small) }
                 .font(.system(size: 12)).foregroundStyle(Theme.textSecondary)
         }
     }

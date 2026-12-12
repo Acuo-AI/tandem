@@ -466,8 +466,7 @@ struct ArtifactExportStrip: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(alignment: .center, spacing: 10) {
-                Image(systemName: notice.isSaved ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
-                    .font(.system(size: 12))
+                InterfaceIconView(icon: notice.isSaved ? .done : .warning, size: InterfaceIconSize.small)
                     .foregroundStyle(notice.isSaved ? Theme.accent : Color.orange)
                     .accessibilityHidden(true)
                 Text(notice.message).font(.system(size: 12)).foregroundStyle(Theme.textPrimary)
@@ -486,10 +485,10 @@ struct ArtifactExportStrip: View {
         HStack(spacing: 14) {
             if notice.canChooseLocation { control("Save somewhere else…", action: chooseAnother) }
             if renderSafe {
-                Image(systemName: "xmark").font(.system(size: 10, weight: .semibold)).foregroundStyle(Theme.textSecondary)
+                InterfaceIconView(icon: .close, size: InterfaceIconSize.mark).foregroundStyle(Theme.textSecondary)
             } else {
                 Button(action: dismiss) {
-                    Image(systemName: "xmark").font(.system(size: 10, weight: .semibold))
+                    InterfaceIconView(icon: .close, size: InterfaceIconSize.mark)
                 }
                 .buttonStyle(.borderless)
                 .foregroundStyle(Theme.textSecondary)
@@ -595,7 +594,7 @@ private struct ArtifactDetail: View {
         if renderSafe {
             HStack(spacing: 4) {
                 Text(label).font(.system(size: 12))
-                Image(systemName: "chevron.up.chevron.down").font(.system(size: 9))
+                InterfaceIconView(icon: .sort, size: InterfaceIconSize.mark)
             }
             .foregroundStyle(Theme.textSecondary)
         } else {
@@ -605,7 +604,7 @@ private struct ArtifactDetail: View {
                         chosenVersionID = item.id
                     } label: {
                         if item.id == current.id {
-                            Label("Version \(item.ordinal)", systemImage: "checkmark")
+                            Label { Text("Version \(item.ordinal)") } icon: { InterfaceTabImage.image(.tick) }
                         } else {
                             Text("Version \(item.ordinal)")
                         }

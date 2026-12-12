@@ -279,16 +279,16 @@ enum NativeScheduleOutcome: String, Codable, Equatable, Hashable, Sendable {
         }
     }
 
-    var symbol: String {
+    var icon: InterfaceIcon {
         switch self {
-        case .running: return "clock"
-        case .waiting: return "questionmark.circle"
-        case .blocked: return "pause.circle"
-        case .completed: return "checkmark.circle"
-        case .failed, .couldNotStart: return "exclamationmark.circle"
-        case .stopped: return "stop.circle"
-        case .missed: return "moon.zzz"
-        case .skipped: return "forward.end"
+        case .running: return .scheduled
+        case .waiting: return .question
+        case .blocked: return .paused
+        case .completed: return .done
+        case .failed, .couldNotStart: return .failed
+        case .stopped: return .stopped
+        case .missed: return .missed
+        case .skipped: return .skipped
         }
     }
 

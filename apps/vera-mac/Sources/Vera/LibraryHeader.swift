@@ -64,7 +64,7 @@ struct LibraryHeader: View {
     }
 
     private func checked(_ title: String, _ on: Bool) -> some View {
-        Label { Text(title) } icon: { on ? InterfaceIcon.tick.menuImage : nil }
+        Label { Text(title) } icon: { on ? InterfaceTabImage.image(.tick) : nil }
     }
 
     @ViewBuilder

@@ -244,7 +244,7 @@ struct ScheduleEditor: View {
             }
             .frame(width: ScheduleSheetLook.boxWidth, alignment: .leading)
             if let problem {
-                Label(problem, systemImage: "exclamationmark.triangle").font(.system(size: 12)).foregroundStyle(ScheduleSheetLook.secondary).padding(.top, 10)
+                Label { Text(problem) } icon: { InterfaceIconView(icon: .warning, size: InterfaceIconSize.small) }.font(.system(size: 12)).foregroundStyle(ScheduleSheetLook.secondary).padding(.top, 10)
             }
             buttons
         }
@@ -277,7 +277,7 @@ struct ScheduleEditor: View {
             Text(Self.title(new: isNew)).font(.system(size: 15.5, weight: .semibold)).foregroundStyle(ScheduleSheetLook.primary)
             Spacer(minLength: 0)
             Button { if menu != nil { menu = nil } else { dismiss() } } label: {
-                Image(systemName: "xmark").font(.system(size: 12, weight: .semibold)).foregroundStyle(ScheduleSheetLook.quiet)
+                InterfaceIconView(icon: .close, size: InterfaceIconSize.small).foregroundStyle(ScheduleSheetLook.quiet)
                     .frame(width: 24, height: 24).contentShape(Rectangle()).offset(y: -1)
             }
             .buttonStyle(.plain)
@@ -349,7 +349,7 @@ struct ScheduleEditor: View {
         Button { menu = menu == choice ? nil : choice } label: {
             HStack(spacing: 13) {
                 Text(text).font(.system(size: ScheduleSheetLook.textSize)).foregroundStyle(color)
-                Image(systemName: "chevron.down").font(.system(size: 9, weight: .bold)).foregroundStyle(color)
+                InterfaceIconView(icon: .expand, size: InterfaceIconSize.mark).foregroundStyle(color)
             }
             .contentShape(Rectangle())
         }
@@ -416,7 +416,7 @@ struct ScheduleEditor: View {
         Button { picking.wrappedValue = true } label: {
             HStack(spacing: 13) {
                 Text(NativeScheduleClock.formatter("yMMMd", calendar: calendar, locale: .current).string(from: day))
-                Image(systemName: "chevron.down").font(.system(size: 9, weight: .bold))
+                InterfaceIconView(icon: .expand, size: InterfaceIconSize.mark)
             }
             .font(.system(size: ScheduleSheetLook.textSize)).foregroundStyle(ScheduleSheetLook.secondary).contentShape(Rectangle())
         }
@@ -564,7 +564,7 @@ struct ScheduleSheetDropdown: View {
                         Text(items[index].0).font(.system(size: ScheduleSheetLook.textSize)).foregroundStyle(ScheduleSheetLook.primary)
                         Spacer(minLength: 8)
                         if items[index].1 {
-                            Image(systemName: "checkmark").font(.system(size: 11, weight: .regular)).foregroundStyle(ScheduleSheetLook.primary)
+                            InterfaceIconView(icon: .tick, size: InterfaceIconSize.small).foregroundStyle(ScheduleSheetLook.primary)
                         }
                     }
                     .padding(.leading, 8.5)
