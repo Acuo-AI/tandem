@@ -274,8 +274,9 @@ struct ArtifactsView: View {
                 openItem(record.id)
                 revising = record
             },
-            save: { record, version, name in beginExport(record, version, name) },
-            copy: { record, version in copy(record, version) })
+            save: { record, version, name in beginExport(record, current(record, version), name) },
+            copy: { record, version in copy(record, current(record, version)) },
+            copies: copies)
     }
 
     var body: some View {
@@ -398,10 +399,14 @@ struct ArtifactsView: View {
         .padding(.horizontal, LibraryHeader.gutter)
     }
 
+    private func current(_ record: ArtifactRecord, _ version: ArtifactVersion) -> ArtifactVersion {
+        store.artifactVersions(record.id).last ?? version
+    }
+
     private func copy(_ record: ArtifactRecord, _ version: ArtifactVersion) {
         let store = store
         let kind = record.kind
-        copies.copy(version.id) {
+        copies.copy(record.id) {
             ArtifactCopy.source(kind: kind, version: version, data: { store.artifactData($0) }, text: { store.artifactText($0) })
         }
     }

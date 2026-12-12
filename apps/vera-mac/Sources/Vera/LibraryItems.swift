@@ -66,6 +66,7 @@ struct LibraryItemHandlers {
     let revise: (ArtifactRecord) -> Void
     let save: (ArtifactRecord, ArtifactVersion, String) -> Void
     let copy: (ArtifactRecord, ArtifactVersion) -> Void
+    let copies: CopyFeedback
 }
 
 struct LibraryItemMenu: View {
@@ -141,6 +142,11 @@ struct LibraryCard: View {
                     .aspectRatio(1.75, contentMode: .fit)
                     .frame(maxWidth: .infinity)
                     .overlay(alignment: .top) { LibraryPreview(record: record) }
+                    .overlay(alignment: .bottomLeading) {
+                        if let outcome = handlers.copies.outcome(for: record.id) {
+                            CopyFeedbackBadge(outcome: outcome).padding(10)
+                        }
+                    }
                     .clipShape(RoundedRectangle(cornerRadius: 12))
                     .overlay(RoundedRectangle(cornerRadius: 12).stroke(hovering ? Theme.textSecondary.opacity(0.5) : Theme.hairline,
                                                                        lineWidth: 1))
@@ -209,6 +215,7 @@ struct LibraryListRow: View {
             .accessibilityValue(LibraryTime.activity(record))
             .accessibilityHint("Opens it")
             LibraryItemMenu(record: record, handlers: handlers)
+                .copyFeedback(handlers.copies, id: record.id, placement: .before)
         }
         .padding(.horizontal, 8).padding(.vertical, 6)
         .background(RoundedRectangle(cornerRadius: 8).fill(hovering ? Theme.surfaceHover : Color.clear))
