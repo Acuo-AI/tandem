@@ -35,6 +35,14 @@ enum NativeDocumentQuestionsSelftest {
     nonisolated static let other = "Make a document called Bean rows with my spacing notes."
     nonisolated static let replied = "Peas and carrots do well there."
     nonisolated static let base = URL(string: "https://work.test")!
+    nonisolated static let two = "Write me two guides, one on saving seeds and one on drying beans."
+    nonisolated static let restricted = full + " Don't mention prices."
+    nonisolated static let refused = ["mention prices"]
+
+    nonisolated static func titled(_ title: String, _ objective: String) -> [String: NativeJSONValue] {
+        ["worker_type": .string("document"), "objective": .string(objective), "title": .string(title),
+         NativeTaskTools.placeKey: .string(NativeTaskTools.asDocument)]
+    }
 
     static func run() async throws {
         let counter = NativeRuleRecordsCounter()
@@ -50,6 +58,11 @@ enum NativeDocumentQuestionsSelftest {
         try await pausedWork(require)
         try await deletingConversation(require)
         try await noRule(require)
+        try await retriedYes(require)
+        try await laterQuestion(require)
+        try await relaunchMidStart(require)
+        try await twoInOneReply(require)
+        try await carriedRefusals(require)
         print("NATIVE DOCUMENT QUESTIONS SELFTEST OK (\(counter.value) checks)")
     }
 
@@ -65,8 +78,10 @@ enum NativeDocumentQuestionsSelftest {
          NativeTaskTools.placeKey: .string(NativeTaskTools.asDocument)]
     }
 
-    nonisolated static func client(decisions: NativeTaskDisplayFixtureBodies? = nil, decided: NativeDocumentQuestionsBox<Data?>? = nil) -> NativeTaskClient {
+    nonisolated static func client(decisions: NativeTaskDisplayFixtureBodies? = nil, decided: NativeDocumentQuestionsBox<Data?>? = nil,
+                                   gate: NativeDocumentQuestionsBox<Bool>? = nil) -> NativeTaskClient {
         NativeTaskClient { method, url, body, _ in
+            while gate?.value == true { try await Task.sleep(for: .milliseconds(20)) }
             if method == "POST", url.lastPathComponent == "decision", let body, let decisions, let reply = decided.flatMap({ $0.value }) {
                 await decisions.record(body)
                 return (reply, 200)
@@ -79,19 +94,25 @@ enum NativeDocumentQuestionsSelftest {
         }
     }
 
-    nonisolated static func reply(_ verdict: Verdict) -> Talk.Reply {
+    nonisolated static func reply(_ verdict: Verdict, hang: NativeDocumentQuestionsBox<Bool>? = nil) -> Talk.Reply {
         { user, messages, _ in
             if messages.first?.content == NativeRequestAuthorizer.waitingPrompt { return Talk.say(verdict.value) }
             if let claim = Rule.claimed(messages) { return claim }
+            if hang?.value == true, user.hasPrefix(yes) { return nil }
             if Talk.answered(messages) { return Talk.say(Rule.onIt) }
             if user.hasPrefix(Rule.asked) { return Talk.hand([Rule.document()]) }
             if user.hasPrefix(full) { return Talk.hand([Talk.call(NativeTaskTools.toolName, fullArguments)]) }
+            if user.hasPrefix(two) {
+                return Talk.hand([Talk.call(NativeTaskTools.toolName, titled("Saving seeds", "A guide to saving seeds")),
+                                  Talk.call(NativeTaskTools.toolName, titled("Drying beans", "A guide to drying beans"))])
+            }
             return Talk.say(replied)
         }
     }
 
-    static func harness(_ verdict: Verdict = Verdict(authorized), client: NativeTaskClient? = nil) throws -> Harness {
-        let harness = try CompanionAskedWorkFixture.harness(client: client, reply: reply(verdict))
+    static func harness(_ verdict: Verdict = Verdict(authorized), client: NativeTaskClient? = nil,
+                        hang: NativeDocumentQuestionsBox<Bool>? = nil) throws -> Harness {
+        let harness = try CompanionAskedWorkFixture.harness(client: client, reply: reply(verdict, hang: hang))
         harness.store.prepareRuleRecords()
         return harness
     }
@@ -102,12 +123,12 @@ enum NativeDocumentQuestionsSelftest {
         harness.store.conversationTurnLoop = nil
     }
 
-    static func reopen(_ earlier: Harness, _ verdict: Verdict = Verdict(authorized)) throws -> Harness {
+    static func reopen(_ earlier: Harness, _ verdict: Verdict = Verdict(authorized), client given: NativeTaskClient? = nil) throws -> Harness {
         let transport = CompanionAskedWorkTransport(reply(verdict))
         let store = ChatStore(veraAPI: VeraAPIClient(base: base), nativeConfig: NativeSessionFixture.config, nativeTransport: transport,
                               repository: earlier.repository, nativeAssistantName: nil,
                               nativeEnabledToolIDs: [NativeWebTools.researchToolID, CompanionAskedWorkFixture.notesToolID],
-                              nativeToolRegistry: NativeToolRegistry(definitions: []), nativeTaskClient: client(),
+                              nativeToolRegistry: NativeToolRegistry(definitions: []), nativeTaskClient: given ?? client(),
                               nativeSearchAvailable: { true }, artifactPersistenceEnabled: false)
         store.conversations = try earlier.repository.listConversations()
         store.loadDotProfile()
@@ -357,7 +378,7 @@ enum NativeDocumentQuestionsSelftest {
         guard let service = harness.store.nativeTaskService else { throw fail("The store can start work") }
         harness.store.nativeTaskTracker = NativeTaskTracker(repository: harness.repository, client: scripted, service: service, configuredBase: { api })
         let projected = try harness.repository.taskProjection(id: reference.id)?.snapshot
-        let found = harness.store.waitingDocumentQuestions(conversationID: focused, besides: UUID()).count
+        let found = harness.store.waitingDocumentQuestions(conversationID: focused, besides: UUID(), sentAt: Date()).count
         try require(found == 1, "The paused question is found waiting: \(found) state \(projected.map { "\($0.state)" } ?? "none") kind \(projected?.checkpoint.pending?.kind ?? "none")")
         _ = try await CompanionAskedWorkFixture.send(harness, yes, conversationID: focused, typed: true)
         try require(waitingChecks(harness) == 1, "The paused question is checked once: \(waitingChecks(harness))")
@@ -399,5 +420,161 @@ enum NativeDocumentQuestionsSelftest {
         let again = try reopen(harness)
         defer { again.store.conversationTurnLoop?.cancel() }
         try require(again.store.restoredDocumentQuestions.isEmpty && rows(again) == 0, "With the defaults nothing comes back after reopening")
+    }
+
+    static func retriedYes(_ require: Require) async throws {
+        let hang = NativeDocumentQuestionsBox(false)
+        let harness = try harness(hang: hang)
+        defer { harness.store.conversationTurnLoop?.cancel() }
+        let focused = try focusedChat(harness)
+        let store = holds(harness)
+        let earlier = try await CompanionAskedWorkFixture.send(harness, hello, conversationID: focused, typed: true)
+        let first = try store.open(NativeDocumentHold(conversationID: focused, messageID: earlier.id.uuidString, title: fullTitle, request: fullArguments))
+        hang.value = true
+        try require(harness.store.sendText(yes, conversationID: focused, fromComposer: true), "The yes is accepted")
+        try await CompanionTalkControlFixture.eventually("The yes is checked and its reply is held") {
+            waitingChecks(harness) == 1 && harness.transport.holding && harness.store.stoppableAnswer(in: focused) != nil
+        }
+        guard let yesReply = harness.store.stoppableAnswer(in: focused) else { throw fail("The reply to the yes is running") }
+        let approved = try Rule.references(harness).count
+        try require(try store.hold(id: first.id)?.state == .allowed && approved == 1, "The yes approves the first document: \(approved)")
+        harness.store.stopAnswer(yesReply)
+        try await Rule.settled(harness)
+        hang.value = false
+        let later = try await CompanionAskedWorkFixture.send(harness, squash, conversationID: focused, typed: true)
+        let earlierClock = NativeDocumentHoldStore(database: harness.repository.database, now: { Date().addingTimeInterval(-3_600) })
+        let second = try earlierClock.open(NativeDocumentHold(conversationID: focused, messageID: later.id.uuidString, title: "Bean rows", request: beanArguments))
+        let checks = waitingChecks(harness)
+        harness.store.retryAnswer(yesReply)
+        try await CompanionTalkControlFixture.eventually("The retried reply finishes") {
+            harness.store.conversationTurns.first { $0.assistantMessageID == yesReply }?.state == .complete
+        }
+        try require(waitingChecks(harness) == checks, "The retried yes checks nothing: \(checks) \(waitingChecks(harness))")
+        let after = try Rule.references(harness).count
+        try require(try store.hold(id: second.id)?.state == .waiting && after == 1, "The retried yes approves nothing for the second document: \(after)")
+    }
+
+    static func laterQuestion(_ require: Require) async throws {
+        let harness = try harness()
+        defer { harness.store.conversationTurnLoop?.cancel() }
+        let focused = try focusedChat(harness)
+        let earlier = try await CompanionAskedWorkFixture.send(harness, hello, conversationID: focused, typed: true)
+        let ahead = NativeDocumentHoldStore(database: harness.repository.database, now: { Date().addingTimeInterval(3_600) })
+        let hold = try ahead.open(NativeDocumentHold(conversationID: focused, messageID: earlier.id.uuidString, title: fullTitle, request: fullArguments))
+        _ = try await CompanionAskedWorkFixture.send(harness, yes, conversationID: focused, typed: true)
+        try require(waitingChecks(harness) == 0 && holds(harness).hold(id: hold.id)?.state == .waiting && Rule.references(harness).isEmpty,
+                    "A question that began waiting after the message was sent is not answered by it: \(waitingChecks(harness))")
+    }
+
+    static func relaunchMidStart(_ require: Require) async throws {
+        let first = try harness()
+        defer { first.store.conversationTurnLoop?.cancel() }
+        _ = try Rule.plant(first)
+        let (reply, _) = try await cardUp(first, full, in: first.threadID)
+        guard let hold = try holds(first).waiting().first else { throw fail("The question is kept") }
+        drop(first)
+        let gate = NativeDocumentQuestionsBox(true)
+        let middle = try reopen(first, client: client(gate: gate))
+        defer { middle.store.conversationTurnLoop?.cancel() }
+        try require(middle.store.restoredDocumentQuestions[reply] != nil, "After reopening, the question is shown again")
+        middle.store.answerRestoredDocumentQuestion(reply, decision: .allowOnce)
+        try await CompanionTalkControlFixture.eventually("The start is under way") { ((try? Rule.references(middle)) ?? []).count == 1 }
+        let pending = try holds(middle).owed()
+        try require(pending.map(\.id) == [hold.id] && pending.first?.taskID == nil, "Until the start is recorded the approved start is still owed: \(pending.count)")
+        drop(middle)
+        let again = try reopen(first)
+        defer { again.store.conversationTurnLoop?.cancel() }
+        try await CompanionTalkControlFixture.eventually("The owed start is recorded") { ((try? holds(again).owed()) ?? [hold]).isEmpty }
+        let linked = try holds(again).hold(id: hold.id)
+        let started = try Rule.references(again)
+        try require(started.count == 1 && linked?.taskID == started.first?.id.uuidString && linked?.state == .allowed,
+                    "After reopening exactly one document is started and recorded: \(started.count)")
+        drop(again)
+        let last = try reopen(first)
+        defer { last.store.conversationTurnLoop?.cancel() }
+        try await Task.sleep(for: .milliseconds(300))
+        try require(try Rule.references(last).count == 1 && holds(last).owed().isEmpty, "Reopening again starts nothing more")
+
+        let fresh = try harness()
+        defer { fresh.store.conversationTurnLoop?.cancel() }
+        _ = try Rule.plant(fresh)
+        let (freshReply, _) = try await cardUp(fresh, full, in: fresh.threadID)
+        guard let freshHold = try holds(fresh).waiting().first else { throw fail("The question is kept") }
+        drop(fresh)
+        try require(try holds(fresh).answer(id: freshHold.id, allow: true, by: .card, owes: true) && Rule.references(fresh).isEmpty,
+                    "Allowed with nothing recorded yet")
+        let resumed = try reopen(fresh)
+        defer { resumed.store.conversationTurnLoop?.cancel() }
+        try await CompanionTalkControlFixture.eventually("The owed start runs") { ((try? Rule.references(resumed)) ?? []).count == 1 }
+        try await CompanionTalkControlFixture.eventually("The owed start is recorded") { ((try? holds(resumed).owed()) ?? [freshHold]).isEmpty }
+        try require(try Rule.references(resumed).first?.origin.assistantMessageID == freshReply, "The owed start belongs to the reply that asked")
+        drop(resumed)
+        let after = try reopen(fresh)
+        defer { after.store.conversationTurnLoop?.cancel() }
+        try await Task.sleep(for: .milliseconds(300))
+        let total = try Rule.references(after).count
+        try require(total == 1, "Reopening again starts nothing more: \(total)")
+    }
+
+    static func twoInOneReply(_ require: Require) async throws {
+        let first = try harness()
+        defer { first.store.conversationTurnLoop?.cancel() }
+        _ = try Rule.plant(first)
+        let (reply, opening) = try await cardUp(first, two, in: first.threadID)
+        first.store.resolveTurnConfirmation(reply, approved: true, requestID: opening.id)
+        try await CompanionTalkControlFixture.eventually("The second card comes up") {
+            first.store.turnConfirmations[reply].map { $0.id != opening.id } ?? false
+        }
+        let waiting = try holds(first).waiting()
+        try require(waiting.count == 1 && waiting.first?.start?.index == 1 && waiting.first?.title == "Drying beans",
+                    "The second question keeps its place in the reply: \(waiting.first?.start?.index.map { "\($0)" } ?? "none")")
+        try require(try Rule.references(first).count == 1, "The first document starts")
+        drop(first)
+        let again = try reopen(first)
+        defer { again.store.conversationTurnLoop?.cancel() }
+        try require(again.store.restoredDocumentQuestions[reply] != nil, "After reopening, the second question is shown again")
+        again.store.answerRestoredDocumentQuestion(reply, decision: .allowOnce)
+        try await CompanionTalkControlFixture.eventually("The second document starts") { ((try? Rule.references(again)) ?? []).count == 2 }
+        let started = try Rule.references(again)
+        try require(Set(started.map(\.id)).count == 2 && Set(started.compactMap(\.request.title)) == ["Saving seeds", "Drying beans"],
+                    "Two distinct documents exist: \(started.compactMap(\.request.title))")
+    }
+
+    static func carriedRefusals(_ require: Require) async throws {
+        func restricting(_ harness: Harness) {
+            harness.transport.answerRestrictions { _ in NativeRequestAuthorizer.refusalsReply(refused) }
+            harness.transport.answerRefusalChecks(NativeRequestAuthorizer.refusalCheckReply(.notRuledOut))
+        }
+        let live = try harness()
+        defer { live.store.conversationTurnLoop?.cancel() }
+        restricting(live)
+        _ = try Rule.plant(live)
+        let (liveReply, liveRequest) = try await cardUp(live, restricted, in: live.threadID)
+        live.store.resolveTurnConfirmation(liveReply, approved: true, requestID: liveRequest.id)
+        try await Rule.settled(live)
+        guard let made = try Rule.references(live).first else { throw fail("The live Allow starts the document") }
+
+        let first = try harness()
+        defer { first.store.conversationTurnLoop?.cancel() }
+        restricting(first)
+        _ = try Rule.plant(first)
+        let (reply, _) = try await cardUp(first, restricted, in: first.threadID)
+        let kept = try holds(first).waiting().first?.start
+        try require(kept?.refusals?.items == refused, "The question keeps what the message ruled out: \(kept?.refusals?.items ?? [])")
+        drop(first)
+        let again = try reopen(first)
+        defer { again.store.conversationTurnLoop?.cancel() }
+        again.store.answerRestoredDocumentQuestion(reply, decision: .allowOnce)
+        try await CompanionTalkControlFixture.eventually("The restored document starts") { ((try? Rule.references(again)) ?? []).count == 1 }
+        guard let restored = try Rule.references(again).first else { throw fail("The restored Allow starts the document") }
+        let a = made.request
+        let b = restored.request
+        try require(a.objective == b.objective && a.deliverables == b.deliverables && a.workerType == b.workerType && a.title == b.title
+                    && a.length == b.length && a.dot == b.dot && a.scheduleID == b.scheduleID,
+                    "The restored start asks for the same document as a live Allow")
+        try require(a.refusals == b.refusals && b.refusals?.items == refused,
+                    "The restored start carries the same refusals as a live Allow: \(a.refusals?.items ?? []) \(b.refusals?.items ?? [])")
+        try require(a == b && made.origin.index == restored.origin.index && made.origin.onItsOwn == restored.origin.onItsOwn,
+                    "The restored request equals the live one")
     }
 }

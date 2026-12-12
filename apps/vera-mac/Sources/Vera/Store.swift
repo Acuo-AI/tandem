@@ -279,6 +279,7 @@ final class ChatStore: ObservableObject {
     var taskRevealGeneration = 0
     var revealedCompanionWorkDecisionIDs: Set<String> = []
     var composerSentTurns: [UUID: CompanionTalkCapture] = [:]
+    var composerTypedTurns: Set<UUID> = []
     var changesStarting: Set<UUID> = []
     @Published var grantError: String?
     @Published var grantConsentTick = 0
@@ -2240,6 +2241,7 @@ final class ChatStore: ObservableObject {
         turn.dotContext = dotContext(for: id, requestText: fromComposer ? text : "")
         if fromComposer {
             turn.preferenceEligible = true
+            composerTypedTurns.insert(turn.id)
             if isVeraThread(id) { composerSentTurns[turn.id] = companionTalkCapture() }
         }
         if isVeraThread(id) { turn.keptExchange = .calls }
@@ -2608,6 +2610,7 @@ final class ChatStore: ObservableObject {
         let trusted = turn.companionEvent == nil ? NativeTrustedRequest.typed(typed, messageID: turn.userMessageID, conversationID: id) : nil
         let restrictions = trusted.map { NativeRestrictionCheck(authorizer: authorizer, messageID: $0.messageID, text: $0.text, cache: requestRestrictionCache) }
         let capture = composerSentTurns.removeValue(forKey: turn.id)
+        let firstTyped = composerTypedTurns.remove(turn.id) != nil
         let typedHere = CompanionTalkTools.typed(turn, typed, captured: capture != nil)
         let askFirst = NativeAskFirstMark()
         let spokenHeld = NativeSpokenAskHeld()
@@ -2645,7 +2648,9 @@ final class ChatStore: ObservableObject {
                 let subject = ChatStore.cardSubject(for: activity, definitions: turnRegistry.definitions,
                                                     spoken: spokenRules.resolver(for: turn.conversationID, requestText: ""), asks: askFirst.isSet)
                 await self.noteRuleOfferWhy(activity, turn: turn, definitions: turnRegistry.definitions, typed: typed)
-                return await self.awaitTurnConfirmation(activity, turn: turn, subject: subject)
+                var start: NativeDocumentHoldStart?
+                if subject?.action == .documents { start = await self.documentStart(activity, turn: turn, said: typed.said, restrictions: restrictions) }
+                return await self.awaitTurnConfirmation(activity, turn: turn, subject: subject, start: start)
             },
             authorizer: authorizer, request: trusted, restrictions: restrictions,
             effects: chatEffectHook(for: turn, definitions: turnRegistry.definitions, typed: typed, askFirst: askFirst),
@@ -2748,7 +2753,7 @@ final class ChatStore: ObservableObject {
                     }))
                 let preferenceOutcome = await capturePreference(for: turn, text: text, transport: nativeTransport, model: nativeConfig.model)
                 let spokenAskNote = settleSpokenAsk(preferenceOutcome, turn: turn, text: text, typedHere: typedHere, unread: askFirst, held: spokenHeld)
-                let documentNote = await answerWaitingDocumentQuestion(turn: turn, typedHere: typedHere || (!companionThread && CompanionTalkTools.typed(turn, typed, captured: true)), said: typed.said, authorizer: authorizer)
+                let documentNote = await answerWaitingDocumentQuestion(turn: turn, typedHere: CompanionTalkTools.typed(turn, typed, captured: firstTyped), said: typed.said, authorizer: authorizer)
                 try await ensureTurnCurrent(turn)
                 var selectedMemories: [NativeMemoryRanked] = []
                 let retrieval = await retrieveApprovedMemory(text, history: turn.history.filter { $0.id != turn.userMessageID },

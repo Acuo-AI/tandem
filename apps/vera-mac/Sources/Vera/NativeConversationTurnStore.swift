@@ -624,7 +624,7 @@ extension ChatStore {
     }
 
     func awaitTurnConfirmation(_ activity: NativeToolActivity, turn: NativeConversationTurn, subject: NativeCardSubject? = nil,
-                               digest: String? = nil) async -> Bool {
+                               digest: String? = nil, start: NativeDocumentHoldStart? = nil) async -> Bool {
         guard await turnCurrency(turn) == .current, let execution = turnExecutions[turn.id] else { return false }
         if turnDeclineSource.contains(NativeToolRequestKey.canonical(name: activity.name, request: activity.request), turn: turn.id) { return false }
         let stopsAsking = spokenLoosening(activity)?.action
@@ -645,7 +645,7 @@ extension ChatStore {
                     request.covers = NativeCardChoices.covers(subject)
                 }
                 turnConfirmations[turn.assistantMessageID] = request
-                openDocumentQuestion(request, turn: turn)
+                openDocumentQuestion(request, turn: turn, start: start)
                 pendingToolConfirmation = turnConfirmations[turn.assistantMessageID]
                 setTurnStatus("Waiting for your approval", turn: turn)
             }
