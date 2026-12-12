@@ -571,7 +571,7 @@ enum ChatRequestLimitsSelftest {
     }
 
     static func lookLoop(_ wire: ChatLimitsWire, _ clock: ChatLimitsClock, ledger: ChatLimitsLedger, waits: Bool = false,
-                         companion: Bool = false, window: Int? = nil, request: String = "Look it up.") -> ChatLimitsRun<NativeToolTurnSnapshot> {
+                         companion: Bool = false, window: NativeModelWindow? = nil, request: String = "Look it up.") -> ChatLimitsRun<NativeToolTurnSnapshot> {
         let look = NativeToolDefinition(id: "fixture-look", name: "look", title: "Read notes", description: "Read the shared notes",
             parameters: .object(["type": .string("object")]), confirmation: .none, timeout: .seconds(600), effect: .read,
             isAvailable: { true }, execute: { _ in
@@ -582,7 +582,7 @@ enum ChatRequestLimitsSelftest {
                 return .object(["page": .string("Last frost: April 20")])
             })
         let loop = NativeToolLoop(transport: client(wire, clock), registry: NativeToolRegistry(definitions: [look]),
-                                  window: { window.map(NativeModelWindow.reported) }).inCompanionThread(companion)
+                                  window: { window }).inCompanionThread(companion)
         return ChatLimitsRun(loop.stream(messages: [NativeChatMessage(role: "system", content: "Answer plainly."),
                                                     NativeChatMessage(role: "user", content: request)],
                                          model: "limits-model", enabledToolIDs: ["fixture-look"]))
@@ -951,9 +951,11 @@ enum ChatRequestLimitsSelftest {
                              + ChatLimitsWire.event([:], finish: "stop") + ChatLimitsWire.unreasoned + ChatLimitsWire.usageOnly + ChatLimitsWire.done)
     }
 
-    static func savedWhole(_ label: String, _ bytes: Data, text: String = "The whole answer.", ceiling: Int? = nil) async throws {
+    static func savedWhole(_ label: String, _ bytes: Data, text: String = "The whole answer.", ceiling: Int? = nil,
+                           reported: Int? = nil) async throws {
         let wire = try await ChatLimitsWire(answer: { index, _ in index == 0 ? nil : ChatLimitsWire.whole("A title") })
         defer { wire.stop() }
+        if let reported { NativeModelContext.shared.record(base: wire.base, contexts: ["limits-model": reported]) }
         let (store, repository) = try chatStore(wire, ChatLimitsClock(), ceiling: ceiling)
         store.newConversation()
         store.sendText("Write a short piece.")
@@ -976,81 +978,70 @@ enum ChatRequestLimitsSelftest {
     }
 
     static func windowReachRule() throws {
-        let reply = String(repeating: "w", count: 12_000)
-        let stop = NativeChatStreamSnapshot(content: reply, toolCalls: [], finishReason: "stop")
-        let near = 18_000
-        let small = 60
-        try require(NativeChatWindowReach.charactersPerToken == NativeChatWindowReach.defaultCharactersPerToken
-                    || ProcessInfo.processInfo.environment[NativeChatWindowReach.charactersPerTokenSetting] != nil,
-                    "The cautious count uses its declared default")
-        try require(NativeChatWindowReach.reached(stop, requestBytes: near, windowTokens: 5_000, margin: 256, perToken: 6),
-                    "A stop whose undercounted request plus reply comes within the margin of the window reads as cut off")
-        try require(!NativeChatWindowReach.reached(stop, requestBytes: small, windowTokens: 5_000, margin: 256, perToken: 6),
-                    "The same reply after a small request reads as whole")
-        try require(!NativeChatWindowReach.reached(stop, requestBytes: near, windowTokens: nil, margin: 256, perToken: 6),
-                    "With the window unknown nothing new is decided")
-        let finishedLong = NativeChatStreamSnapshot(content: String(repeating: "f", count: 15_000), toolCalls: [], finishReason: "stop")
-        try require(!NativeChatWindowReach.reached(finishedLong, requestBytes: 45_000, windowTokens: 20_000, margin: 256, perToken: 6)
-                    && NativeChatWindowReach.reached(finishedLong, requestBytes: 45_000, windowTokens: 20_000, margin: 256,
-                                                     perToken: NativeResourcePolicy.charactersPerToken),
-                    "A long reply that finished well below the window after a long request is not marked, where the cautious prompt estimate would have")
-        let counted = NativeChatStreamSnapshot(content: reply, toolCalls: [], finishReason: "stop", usage: NativeChatUsage(promptTokens: 9_000, completionTokens: 800))
-        try require(NativeChatWindowReach.reached(counted, requestBytes: small, windowTokens: 10_000, margin: 256, perToken: 6)
-                    && NativeChatWindowReach.spentTokens(counted, requestBytes: small, perToken: 6) == 9_800,
-                    "Reported usage is used over the estimate when it reaches the window")
-        let light = NativeChatStreamSnapshot(content: reply, toolCalls: [], finishReason: "stop", usage: NativeChatUsage(promptTokens: 1_000, completionTokens: 500))
-        try require(!NativeChatWindowReach.reached(light, requestBytes: near, windowTokens: 5_000, margin: 256, perToken: 6),
-                    "Reported usage below the window keeps a reply whole even when the estimate would reach it")
-        let unreasoned = NativeChatStreamSnapshot(content: reply, toolCalls: [], finishReason: nil)
-        try require(NativeChatWindowReach.reached(unreasoned, requestBytes: near, windowTokens: 5_000, margin: 256, perToken: 6)
-                    && !NativeChatWindowReach.reached(unreasoned, requestBytes: small, windowTokens: 5_000, margin: 256, perToken: 6),
-                    "A reply with no reason at all is marked only at the window")
-        let call = NativeChatStreamSnapshot(content: reply, toolCalls: [NativeChatToolCall(id: "call-1", name: "look", arguments: "{}")], finishReason: "tool_calls")
-        try require(!NativeChatWindowReach.reached(call, requestBytes: near, windowTokens: 5_000, margin: 256, perToken: 6)
-                    && NativeChatWindowReach.marked(call, requestBytes: near, windowTokens: 5_000, margin: 256, perToken: 6) == call,
-                    "A tool call round is never marked")
-        let length = NativeChatStreamSnapshot(content: reply, toolCalls: [], finishReason: "length")
-        try require(NativeChatWindowReach.marked(length, requestBytes: small, windowTokens: 5_000, margin: 256, perToken: 6) == length,
-                    "A length ending is left as it is")
-        try require(NativeChatWindowReach.marked(stop, requestBytes: near, windowTokens: 5_000, margin: 256, perToken: 6).finishReason == NativeChatWindowReach.reachedFinish,
-                    "A reached stop is marked as cut off")
-        try require(NativeChatBudget.configured(NativeChatWindowReach.marginSetting, NativeChatWindowReach.defaultMarginTokens,
-                                                [NativeChatWindowReach.marginSetting: "512"]) == 512
+        let reply = String(repeating: "w", count: 40_000)
+        func ending(_ prompt: Int?, _ completion: Int, finish: String? = "stop") -> NativeChatStreamSnapshot {
+            NativeChatStreamSnapshot(content: reply, toolCalls: [], finishReason: finish,
+                                     usage: prompt.map { NativeChatUsage(promptTokens: $0, completionTokens: completion) })
+        }
+        let reported = NativeModelWindow.reported(8_000)
+        try require(NativeChatWindowReach.marked(ending(7_000, 1_000), window: reported, margin: 0).finishReason == NativeChatWindowReach.reachedFinish,
+                    "Usage summing exactly to the reported window reads as cut off")
+        try require(NativeChatWindowReach.marked(ending(7_000, 999), window: reported, margin: 0).finishReason == "stop",
+                    "Usage one token short of the reported window reads as whole")
+        try require(NativeChatWindowReach.marked(ending(7_000, 998), window: reported, margin: 2).finishReason == NativeChatWindowReach.reachedFinish,
+                    "A declared margin lets a server that counts a token or two differently still be caught")
+        try require(NativeChatWindowReach.marked(ending(nil, 0), window: reported, margin: 0).finishReason == "stop",
+                    "With no usage a reply is never marked, however long")
+        try require(NativeChatWindowReach.marked(ending(7_000, 1_000), window: .ceiling(8_000), margin: 0).finishReason == "stop",
+                    "A window known only from the ceiling never marks a reply")
+        let both = NativeModelWindow.resolved(reported: 32_768, ceiling: 8_192)
+        try require(both?.tokens == 8_192 && both?.reportedTokens == 32_768
+                    && NativeChatWindowReach.marked(ending(2_000, 6_000), window: both, margin: 0).finishReason == "stop"
+                    && NativeChatWindowReach.marked(ending(30_000, 2_768), window: both, margin: 0).finishReason == NativeChatWindowReach.reachedFinish,
+                    "With a ceiling below the server's window, only the server's own window counts")
+        try require(NativeChatWindowReach.marked(ending(7_000, 1_000), window: nil, margin: 0).finishReason == "stop",
+                    "With no window nothing new is decided")
+        try require(NativeChatWindowReach.marked(ending(7_000, 1_000, finish: nil), window: reported, margin: 0).finishReason == NativeChatWindowReach.reachedFinish
+                    && NativeChatWindowReach.marked(ending(nil, 0, finish: nil), window: reported, margin: 0).finishReason == nil,
+                    "A reply with no reason at all is marked only when its usage fills the window")
+        let call = NativeChatStreamSnapshot(content: "", toolCalls: [NativeChatToolCall(id: "call-1", name: "look", arguments: "{}")],
+                                            finishReason: "tool_calls", usage: NativeChatUsage(promptTokens: 7_000, completionTokens: 1_000))
+        try require(NativeChatWindowReach.marked(call, window: reported, margin: 0) == call, "A tool call round is never marked")
+        let length = ending(7_000, 1_000, finish: "length")
+        try require(NativeChatWindowReach.marked(length, window: reported, margin: 0) == length, "A length ending is left as it is")
+        try require(NativeChatWindowReach.defaultMarginTokens == 0
+                    && NativeChatBudget.configured(NativeChatWindowReach.marginSetting, NativeChatWindowReach.defaultMarginTokens, [:]) == 0
                     && NativeChatBudget.configured(NativeChatWindowReach.marginSetting, NativeChatWindowReach.defaultMarginTokens,
-                                                   [NativeChatWindowReach.marginSetting: "none"]) == 256
-                    && NativeChatBudget.configured(NativeChatWindowReach.charactersPerTokenSetting, NativeChatWindowReach.defaultCharactersPerToken,
-                                                   [NativeChatWindowReach.charactersPerTokenSetting: "8"]) == 8
-                    && NativeChatBudget.configured(NativeChatWindowReach.charactersPerTokenSetting, NativeChatWindowReach.defaultCharactersPerToken,
-                                                   [:]) == 6,
-                    "The margin and the cautious count read from the environment and fall back to 256 and 6")
+                                                   [NativeChatWindowReach.marginSetting: "2"]) == 2,
+                    "The margin reads from the environment and defaults to 0")
 
         var accumulator = NativeChatDeltaAccumulator()
         _ = try accumulator.consume(payload(ChatLimitsWire.text("Counted.")))
         _ = try accumulator.consume(payload(ChatLimitsWire.event([:], finish: "stop")))
-        let reported = try accumulator.consume(payload(usage(prompt: 40, completion: 3)))
-        try require(reported.usage == NativeChatUsage(promptTokens: 40, completionTokens: 3) && reported.finishReason == "stop",
-                    "A usage-only chunk carries its numbers onto the reply: \(String(describing: reported.usage))")
+        let counted = try accumulator.consume(payload(usage(prompt: 40, completion: 3)))
+        try require(counted.usage == NativeChatUsage(promptTokens: 40, completionTokens: 3) && counted.finishReason == "stop",
+                    "A usage-only chunk carries its numbers onto the reply: \(String(describing: counted.usage))")
         let whole = try NativeChatClient.completeSnapshot(from: Data(#"{"choices":[{"message":{"content":"Counted."},"finish_reason":"stop"}],"usage":{"prompt_tokens":40,"completion_tokens":3}}"#.utf8))
         try require(whole.usage == NativeChatUsage(promptTokens: 40, completionTokens: 3), "A response that isn't streamed carries its usage")
     }
 
     static func windowReachInTheLoop() async throws {
-        let reply = String(repeating: "w", count: 19_000)
-        let near = String(repeating: "n", count: 11_000)
+        let reply = "Plain words that run to the edge"
         let stopped = ChatLimitsWire.opening + ChatLimitsWire.text(reply) + ChatLimitsWire.event([:], finish: "stop")
-        let cases: [(String, Int?, String, Data, Bool)] = [
-            ("a request near the window", 5_000, near, stopped + ChatLimitsWire.done, true),
-            ("a small request", 5_000, "Write it out.", stopped + ChatLimitsWire.done, false),
-            ("reported usage reaching the window after a small request", 5_000, "Write it out.",
-             stopped + usage(prompt: 4_800, completion: 100) + ChatLimitsWire.done, true),
-            ("reported usage short of the window after a request near it", 5_000, near,
-             stopped + usage(prompt: 1_000, completion: 500) + ChatLimitsWire.done, false),
-            ("an unknown window", nil, near, stopped + ChatLimitsWire.done, false),
+        let long = ChatLimitsWire.opening + ChatLimitsWire.text(reply + String(repeating: " w", count: 20_000)) + ChatLimitsWire.event([:], finish: "stop")
+        let cases: [(String, NativeModelWindow?, Data, Bool)] = [
+            ("usage summing to the reported window", .reported(8_000), stopped + usage(prompt: 7_000, completion: 1_000) + ChatLimitsWire.done, true),
+            ("usage one token short of the reported window", .reported(8_000), stopped + usage(prompt: 7_000, completion: 999) + ChatLimitsWire.done, false),
+            ("usage summing to a ceiling-only window", .ceiling(8_000), stopped + usage(prompt: 7_000, completion: 1_000) + ChatLimitsWire.done, false),
+            ("usage well inside the server's window with a smaller ceiling", NativeModelWindow.resolved(reported: 32_768, ceiling: 8_192),
+             stopped + usage(prompt: 2_000, completion: 6_000) + ChatLimitsWire.done, false),
+            ("a long reply with no usage", .reported(8_000), long + ChatLimitsWire.done, false),
+            ("usage with no window", nil, stopped + usage(prompt: 7_000, completion: 1_000) + ChatLimitsWire.done, false),
         ]
-        for (label, window, request, bytes, cut) in cases {
+        for (label, window, bytes, cut) in cases {
             let wire = try await ChatLimitsWire()
             defer { wire.stop() }
-            let run = lookLoop(wire, ChatLimitsClock(), ledger: ChatLimitsLedger(), window: window, request: request)
+            let run = lookLoop(wire, ChatLimitsClock(), ledger: ChatLimitsLedger(), window: window, request: "Write it out.")
             try await started(wire)
             wire.send(bytes)
             try await eventually("The reply after \(label) ends") { run.ended }
@@ -1062,29 +1053,31 @@ enum ChatRequestLimitsSelftest {
         let wire = try await ChatLimitsWire()
         defer { wire.stop() }
         let ledger = ChatLimitsLedger()
-        let run = lookLoop(wire, ChatLimitsClock(), ledger: ledger, window: 5_000, request: near)
+        let run = lookLoop(wire, ChatLimitsClock(), ledger: ledger, window: .reported(8_000))
         try await started(wire)
-        wire.send(ChatLimitsWire.opening + ChatLimitsWire.call("call-1", "look", "{}") + ChatLimitsWire.finished("tool_calls"))
-        try await eventually("The tool call near the window runs") { await ledger.runs == 1 }
+        wire.send(ChatLimitsWire.opening + ChatLimitsWire.call("call-1", "look", "{}") + ChatLimitsWire.event([:], finish: "tool_calls")
+                  + usage(prompt: 7_000, completion: 1_000) + ChatLimitsWire.done)
+        try await eventually("The tool call whose usage fills the window runs") { await ledger.runs == 1 }
         try await started(wire, count: 2)
         wire.send(ChatLimitsWire.whole("Last frost is April 20."))
         try await eventually("The second round answers") { run.ended }
         try require(run.succeeded && run.last?.isPartial == false && run.last?.content.contains("Last frost is April 20.") == true,
-                    "A tool round near the window runs as before and the short answer is whole: \(String(describing: run.failure))")
+                    "A tool round runs as before and the answer after it is whole: \(String(describing: run.failure))")
     }
 
     static func savedWindowEndings() async throws {
         let counted = "Counted to the edge"
-        try await savedEnding("a reply the server counts to the window", expected: ReplyStatus.unfinished, kept: counted, ceiling: 6_000) { wire, _, _ in
-            wire.send(ChatLimitsWire.opening + ChatLimitsWire.text(counted) + ChatLimitsWire.event([:], finish: "stop")
-                      + usage(prompt: 5_000, completion: 900) + ChatLimitsWire.done)
+        let stopped = ChatLimitsWire.opening + ChatLimitsWire.text(counted) + ChatLimitsWire.event([:], finish: "stop")
+        try await savedEnding("a reply whose usage fills the server's window", expected: ReplyStatus.unfinished, kept: counted, reported: 6_000) { wire, _, _ in
+            wire.send(stopped + usage(prompt: 5_000, completion: 1_000) + ChatLimitsWire.done)
         }
-        let reply = String(repeating: "w", count: 36_000)
-        let filled = ChatLimitsWire.opening + ChatLimitsWire.text(reply) + ChatLimitsWire.finished()
-        try await savedEnding("a reply whose undercount fills the context", expected: ReplyStatus.unfinished, kept: reply, ceiling: 6_000) { wire, _, _ in
-            wire.send(filled)
-        }
-        try await savedWhole("the same reply with room to spare", filled, text: reply, ceiling: 1_000_000)
+        try await savedWhole("usage one token short of the server's window", stopped + usage(prompt: 5_000, completion: 999) + ChatLimitsWire.done,
+                             text: counted, reported: 6_000)
+        try await savedWhole("usage filling a ceiling the server never reported", stopped + usage(prompt: 5_000, completion: 1_000) + ChatLimitsWire.done,
+                             text: counted, ceiling: 6_000)
+        let long = String(repeating: "w", count: 36_000)
+        try await savedWhole("a long reply with no usage", ChatLimitsWire.opening + ChatLimitsWire.text(long) + ChatLimitsWire.finished(),
+                             text: long, reported: 6_000)
     }
 
     static func asksUsage(_ body: Data?) -> Bool {
@@ -1156,11 +1149,12 @@ enum ChatRequestLimitsSelftest {
         return (store, repository)
     }
 
-    static func savedEnding(_ label: String, expected: String, kept: String, ceiling: Int? = nil,
+    static func savedEnding(_ label: String, expected: String, kept: String, ceiling: Int? = nil, reported: Int? = nil,
                             _ end: (ChatLimitsWire, ChatLimitsClock, ChatStore) async throws -> Void) async throws {
         let wire = try await ChatLimitsWire()
         defer { wire.stop() }
         let clock = ChatLimitsClock()
+        if let reported { NativeModelContext.shared.record(base: wire.base, contexts: ["limits-model": reported]) }
         let (store, repository) = try chatStore(wire, clock, ceiling: ceiling)
         store.newConversation()
         store.sendText("Write a long piece.")

@@ -9,8 +9,9 @@ struct NativeModelWindow: Equatable, Sendable {
     let tokens: Int
     let source: Source
     var compactAt: Int? = nil
+    var reportedTokens: Int? = nil
 
-    static func reported(_ tokens: Int) -> NativeModelWindow { NativeModelWindow(tokens: tokens, source: .reported) }
+    static func reported(_ tokens: Int) -> NativeModelWindow { NativeModelWindow(tokens: tokens, source: .reported, reportedTokens: tokens) }
     static func ceiling(_ tokens: Int) -> NativeModelWindow { NativeModelWindow(tokens: tokens, source: .ceiling) }
 
     func compacting(at point: Int?) -> NativeModelWindow {
@@ -23,7 +24,8 @@ struct NativeModelWindow: Equatable, Sendable {
         let served = reported.flatMap { $0 > 0 ? NativeModelWindow.reported($0) : nil }
         let capped = ceiling.flatMap { $0 > 0 ? NativeModelWindow.ceiling($0) : nil }
         guard let served else { return capped }
-        guard let capped else { return served }
+        guard var capped else { return served }
+        capped.reportedTokens = served.tokens
         return capped.tokens < served.tokens ? capped : served
     }
 }
