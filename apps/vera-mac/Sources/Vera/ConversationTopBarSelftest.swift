@@ -153,6 +153,20 @@ extension SelfTest {
         .person: IconGeometry(bytes: 534, hash: 1668924166808260186),
         .model: IconGeometry(bytes: 373, hash: 9455845439843703480),
         .refresh: IconGeometry(bytes: 699, hash: 7844979627273532328),
+        .calendar: IconGeometry(bytes: 221, hash: 12011979431042461594),
+        .idea: IconGeometry(bytes: 356, hash: 3211293116680163884),
+        .undo: IconGeometry(bytes: 491, hash: 5093069077573371164),
+        .external: IconGeometry(bytes: 241, hash: 7448382158656277921),
+        .sort: IconGeometry(bytes: 628, hash: 2182408223912166480),
+        .download: IconGeometry(bytes: 1379, hash: 3273267755382260932),
+        .key: IconGeometry(bytes: 987, hash: 8017332880224367196),
+        .resume: IconGeometry(bytes: 168, hash: 7075289283256397999),
+        .missed: IconGeometry(bytes: 2208, hash: 12317463800173384696),
+        .skipped: IconGeometry(bytes: 326, hash: 14719823673505904522),
+        .tag: IconGeometry(bytes: 311, hash: 11088890113063388893),
+        .music: IconGeometry(bytes: 1609, hash: 7316065800381993710),
+        .celebrate: IconGeometry(bytes: 1019, hash: 3189284977531773427),
+        .canvas: IconGeometry(bytes: 1922, hash: 14181508296408980369),
     ]
 
     private static func checkIconFile(_ name: String, url: URL?, image: NSImage?, geometry: IconGeometry?) throws {

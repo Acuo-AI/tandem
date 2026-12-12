@@ -312,13 +312,13 @@ private struct IntegrationsDestination: View {
 
     private var personalEmpty: some View {
         VStack(spacing: 12) {
-            Image(systemName: AppSection.integrations.icon).font(.system(size: 30, weight: .light))
+            InterfaceIconView(icon: AppSection.integrations.glyph, size: InterfaceIconSize.placeholder)
                 .foregroundStyle(Theme.textSecondary)
             Text(IntegrationsPageModel.emptyTitle).font(.system(size: 20, weight: .semibold))
             Text(IntegrationsPageModel.emptyDetail)
                 .font(.system(size: 13)).foregroundStyle(Theme.textSecondary)
                 .multilineTextAlignment(.center).frame(maxWidth: 380)
-            IntegrationsAction(title: "Add your own…", symbol: "plus", prominent: true) {
+            IntegrationsAction(title: "Add your own…", icon: .add, prominent: true) {
                 installing = .own
             }
             .padding(.top, 6)
@@ -515,7 +515,7 @@ struct IntegrationsDetailSheet: View {
                 }
                 Spacer(minLength: 8)
                 HStack(spacing: 14) {
-                    IntegrationsAction(title: "Manage", symbol: "slider.horizontal.3") {
+                    IntegrationsAction(title: "Manage", icon: .rules) {
                         managing = IntegrationsManageTarget(id: server.id)
                     }
                     primaryAction(server, progress: progress)
@@ -537,7 +537,7 @@ struct IntegrationsDetailSheet: View {
             }
             if configuration.authentication == .oauth && server.connected && progress == nil {
                 HStack(spacing: 10) {
-                    IntegrationsAction(title: "Refresh sign-in", symbol: "arrow.clockwise") {
+                    IntegrationsAction(title: "Refresh sign-in", icon: .refresh) {
                         Task { await manager.refreshOAuth(server.id) }
                     }
                     Text("Sign-in lasts up to one hour.").font(.system(size: 11)).foregroundStyle(Theme.textSecondary)
@@ -594,16 +594,16 @@ struct IntegrationsDetailSheet: View {
         let saved = manager.hasSavedToken(server.id)
         if server.connected || server.connecting || progress != nil || reconnects(server) {
             let pending = !manager.keeps(server) && (server.connecting || progress != nil)
-            IntegrationsAction(title: pending ? "Cancel connection" : "Disconnect", symbol: "xmark", prominent: true, help: saved ? IntegrationsText.disconnectNote : nil) {
+            IntegrationsAction(title: pending ? "Cancel connection" : "Disconnect", icon: .close, prominent: true, help: saved ? IntegrationsText.disconnectNote : nil) {
                 enteredTokens.removeValue(forKey: server.id)
                 manager.endConnection(server.id)
             }
         } else if server.configuration.authentication == .oauth {
-            IntegrationsAction(title: "Sign in", symbol: "person.badge.key", prominent: true) {
+            IntegrationsAction(title: "Sign in", icon: .key, prominent: true) {
                 oauthReview = manager.beginOAuthReview(server.id)
             }
         } else {
-            IntegrationsAction(title: "Connect", symbol: "link", prominent: true) {
+            IntegrationsAction(title: "Connect", icon: .link, prominent: true) {
                 let token = enteredTokens.removeValue(forKey: server.id).flatMap { $0.isEmpty ? nil : $0 }
                 Task { await manager.connect(server.id, token: token) }
             }
@@ -640,7 +640,7 @@ struct IntegrationsDetailSheet: View {
             }
             Spacer(minLength: 8)
             if tryable {
-                IntegrationsAction(title: IntegrationsText.tryTitle, symbol: "play", disabled: !(canTry || (renderSafe && enabled && tool.callable)),
+                IntegrationsAction(title: IntegrationsText.tryTitle, icon: .resume, disabled: !(canTry || (renderSafe && enabled && tool.callable)),
                                    accessibilityName: IntegrationsText.tryLabel(spoken)) {
                     readTest = NativeMCPReadTestController(manager: manager, record: tool)
                 }
@@ -682,10 +682,10 @@ struct IntegrationsDetailSheet: View {
                 }
                 Spacer(minLength: 8)
                 if installed(entry) {
-                    Label("Installed", systemImage: "checkmark").font(.system(size: 12, weight: .medium))
+                    Label { Text("Installed") } icon: { InterfaceIconView(icon: .tick, size: InterfaceIconSize.small) }.font(.system(size: 12, weight: .medium))
                         .foregroundStyle(Theme.textSecondary)
                 } else {
-                    IntegrationsAction(title: "Install", symbol: "plus", prominent: true) { installing = entry }
+                    IntegrationsAction(title: "Install", icon: .add, prominent: true) { installing = entry }
                 }
             }
             Text(entry.description).font(.system(size: 13)).fixedSize(horizontal: false, vertical: true)
@@ -721,7 +721,7 @@ struct IntegrationsEntryIcon: View {
             if let image = name.flatMap(Self.image) {
                 Image(nsImage: image).resizable().interpolation(.high).scaledToFit().foregroundStyle(Theme.textPrimary)
             } else {
-                Image(systemName: AppSection.integrations.icon).font(.system(size: size * 0.5)).foregroundStyle(Theme.textSecondary)
+                InterfaceIconView(icon: AppSection.integrations.glyph, size: size * 0.6).foregroundStyle(Theme.textSecondary)
             }
         }
         .frame(width: size, height: size)
@@ -769,10 +769,10 @@ struct IntegrationsInstallSheet: View {
                 Spacer()
                 Button("Cancel") { if draft.cancel() { dismiss() } }.controlSize(.small).keyboardShortcut(.cancelAction)
                 if reviewing {
-                    IntegrationsAction(title: entry.isOwn ? "Add" : "Install", symbol: "plus", prominent: true, disabled: !draft.canInstall, action: install)
+                    IntegrationsAction(title: entry.isOwn ? "Add" : "Install", icon: .add, prominent: true, disabled: !draft.canInstall, action: install)
                         .keyboardShortcut(.defaultAction)
                 } else if entry.authentication != .oauth {
-                    IntegrationsAction(title: "Continue", symbol: "arrow.right", prominent: true, disabled: !draft.filled || draft.step == .checking) { draft.beginCheck() }
+                    IntegrationsAction(title: "Continue", icon: .next, prominent: true, disabled: !draft.filled || draft.step == .checking) { draft.beginCheck() }
                         .keyboardShortcut(.defaultAction)
                 }
             }
@@ -811,7 +811,7 @@ struct IntegrationsInstallSheet: View {
     private var review: some View {
         HStack(spacing: 5) {
             Text(verbatim: draft.count).font(.system(size: 13, weight: .medium))
-            Image(systemName: "info.circle").font(.system(size: 11)).foregroundStyle(Theme.textSecondary)
+            InterfaceIconView(icon: .info, size: InterfaceIconSize.small).foregroundStyle(Theme.textSecondary)
                 .help(Self.ruleNote).accessibilityLabel(Self.ruleNote)
         }
         ShotSafeScroll(renderSafe: renderSafe) {
@@ -833,7 +833,7 @@ struct IntegrationsInstallSheet: View {
             VStack(alignment: .leading, spacing: 8) {
                 Button { open.wrappedValue.toggle() } label: {
                     HStack(spacing: 6) {
-                        Image(systemName: open.wrappedValue ? "chevron.down" : "chevron.right").font(.system(size: 10, weight: .semibold))
+                        InterfaceIconView(icon: open.wrappedValue ? .expand : .next, size: InterfaceIconSize.mark)
                             .foregroundStyle(Theme.textSecondary).frame(width: 12)
                         Text(title).font(.system(size: 13, weight: .semibold))
                         Text(verbatim: "\(offers.count)").font(.system(size: 12)).foregroundStyle(Theme.textSecondary)
@@ -966,7 +966,7 @@ struct IntegrationsManageSheet: View {
                 if !changingAddress {
                     HStack(spacing: 10) {
                         IntegrationsStaticField(text: NativeMCPAddressBook.origin(endpoint) ?? endpoint)
-                        IntegrationsAction(title: "Change", symbol: "pencil") { changingAddress = true; newAddress = "" }
+                        IntegrationsAction(title: "Change", icon: .edit) { changingAddress = true; newAddress = "" }
                     }
                 } else {
                     VStack(alignment: .leading, spacing: 5) {
@@ -1035,7 +1035,7 @@ struct IntegrationsManageSheet: View {
                 Button("Remove…", role: .destructive) { confirmingRemove = true }.controlSize(.small)
                 Spacer()
                 Button("Cancel") { dismiss() }.controlSize(.small).keyboardShortcut(.cancelAction)
-                IntegrationsAction(title: "Save", symbol: "checkmark", prominent: true, action: save).keyboardShortcut(.defaultAction)
+                IntegrationsAction(title: "Save", icon: .tick, prominent: true, action: save).keyboardShortcut(.defaultAction)
             }
         }
         .padding(24).frame(width: 520)
@@ -1226,15 +1226,15 @@ private struct IntegrationsTokenField: View {
                         .font(.caption).foregroundStyle(Theme.textSecondary)
                 } else if saved && !replacing {
                     HStack(spacing: 14) {
-                        Label(IntegrationsText.tokenSaved, systemImage: "checkmark").font(.system(size: 13))
-                        IntegrationsAction(title: "Replace", symbol: "arrow.triangle.2.circlepath") { replacing = true }
-                        IntegrationsAction(title: "Disconnect", symbol: "xmark", help: IntegrationsText.disconnectNote) { disconnect() }
+                        Label { Text(IntegrationsText.tokenSaved) } icon: { InterfaceIconView(icon: .tick, size: InterfaceIconSize.regular) }.font(.system(size: 13))
+                        IntegrationsAction(title: "Replace", icon: .refresh) { replacing = true }
+                        IntegrationsAction(title: "Disconnect", icon: .close, help: IntegrationsText.disconnectNote) { disconnect() }
                     }
                 } else {
                     HStack(spacing: 10) {
                         IntegrationsSecureField(placeholder: "Access token", text: $token)
-                        IntegrationsAction(title: saved ? "Replace" : "Connect", symbol: "link", disabled: working || token.isEmpty) { submit() }
-                        if saved { IntegrationsAction(title: "Cancel", symbol: "xmark", disabled: working) { token = ""; replacing = false } }
+                        IntegrationsAction(title: saved ? "Replace" : "Connect", icon: .link, disabled: working || token.isEmpty) { submit() }
+                        if saved { IntegrationsAction(title: "Cancel", icon: .close, disabled: working) { token = ""; replacing = false } }
                     }
                 }
                 if let error { Text(error).font(.callout).foregroundStyle(Theme.accent).fixedSize(horizontal: false, vertical: true) }
@@ -1278,7 +1278,7 @@ private struct IntegrationsField<Content: View>: View {
             HStack(spacing: 5) {
                 Text(label).font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.textSecondary)
                 if let help {
-                    Image(systemName: "info.circle").font(.system(size: 11)).foregroundStyle(Theme.textSecondary)
+                    InterfaceIconView(icon: .info, size: InterfaceIconSize.small).foregroundStyle(Theme.textSecondary)
                         .help(help).accessibilityLabel(help)
                 }
             }
@@ -1308,7 +1308,7 @@ struct IntegrationsSearchField: View {
 
     var body: some View {
         HStack(spacing: 6) {
-            Image(systemName: "magnifyingglass").font(.system(size: 12)).foregroundStyle(Theme.textSecondary)
+            InterfaceIconView(icon: .search, size: InterfaceIconSize.small).foregroundStyle(Theme.textSecondary)
             if renderSafe {
                 Text(text.isEmpty ? "Search plugins" : text).font(.system(size: 13))
                     .foregroundStyle(text.isEmpty ? Theme.textSecondary : Theme.textPrimary)
@@ -1371,7 +1371,7 @@ private struct IntegrationsSwitch: View {
 struct IntegrationsAction: View {
     @Environment(\.renderSafe) private var renderSafe
     let title: String
-    let symbol: String
+    let icon: InterfaceIcon
     var prominent = false
     var disabled = false
     var help: String? = nil
@@ -1386,7 +1386,7 @@ struct IntegrationsAction: View {
                     .background(Theme.accent).clipShape(RoundedRectangle(cornerRadius: 6))
                     .opacity(disabled ? 0.5 : 1)
             } else {
-                Label(title, systemImage: symbol).font(.system(size: 12))
+                Label { Text(title) } icon: { InterfaceIconView(icon: icon, size: InterfaceIconSize.small) }.font(.system(size: 12))
                     .foregroundStyle(disabled ? Theme.textSecondary : Theme.accent)
             }
         } else if prominent {
@@ -1396,7 +1396,7 @@ struct IntegrationsAction: View {
                 .accessibilityLabel(accessibilityName ?? title)
                 .help(help ?? "")
         } else {
-            Button(action: action) { Label(title, systemImage: symbol) }
+            Button(action: action) { Label { Text(title) } icon: { InterfaceIconView(icon: icon, size: InterfaceIconSize.small) } }
                 .buttonStyle(.borderless).font(.system(size: 12))
                 .disabled(disabled)
                 .accessibilityLabel(accessibilityName ?? title)
@@ -1424,9 +1424,9 @@ private struct IntegrationsLink: View {
 
     var body: some View {
         if renderSafe {
-            Label(title, systemImage: "arrow.up.right.square").font(.system(size: 12)).foregroundStyle(Theme.accent)
+            Label { Text(title) } icon: { InterfaceIconView(icon: .external, size: InterfaceIconSize.small) }.font(.system(size: 12)).foregroundStyle(Theme.accent)
         } else {
-            Link(destination: url) { Label(title, systemImage: "arrow.up.right.square") }
+            Link(destination: url) { Label { Text(title) } icon: { InterfaceIconView(icon: .external, size: InterfaceIconSize.small) } }
                 .font(.system(size: 12))
                 .help(url.absoluteString)
                 .accessibilityLabel(title)
@@ -1439,7 +1439,7 @@ struct IntegrationsNotice: View {
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Image(systemName: "exclamationmark.circle").font(.system(size: 12)).foregroundStyle(Theme.accent)
+            InterfaceIconView(icon: .failed, size: InterfaceIconSize.small).foregroundStyle(Theme.accent)
             Text(text).font(.system(size: 12)).fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
         }
