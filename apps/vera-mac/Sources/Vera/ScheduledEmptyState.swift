@@ -4,7 +4,7 @@ import AppKit
 struct ScheduledSuggestion: Identifiable, Equatable, Sendable {
     let title: String
     let prompt: String
-    let symbol: String
+    let icon: InterfaceIcon
     var sends: String? = nil
 
     var sent: String { sends ?? prompt }
@@ -12,11 +12,11 @@ struct ScheduledSuggestion: Identifiable, Equatable, Sendable {
     var id: String { title }
 
     static let all: [ScheduledSuggestion] = [
-        ScheduledSuggestion(title: "Find weekend reads", prompt: "Send me a great article to read every Saturday.", symbol: "book"),
-        ScheduledSuggestion(title: "Price alerts", prompt: "Check prices daily and alert me when my item costs less.", symbol: "tag",
+        ScheduledSuggestion(title: "Find weekend reads", prompt: "Send me a great article to read every Saturday.", icon: .library),
+        ScheduledSuggestion(title: "Price alerts", prompt: "Check prices daily and alert me when my item costs less.", icon: .tag,
                             sends: "Check the price of the item I want every day and let me know when it drops. Include the old price, new price, and a link to the offer."),
-        ScheduledSuggestion(title: "Find concerts", prompt: "Check weekly for new concerts that match my taste.", symbol: "ticket"),
-        ScheduledSuggestion(title: "Plan my weekend", prompt: "Send me local weekend ideas every Thursday.", symbol: "party.popper"),
+        ScheduledSuggestion(title: "Find concerts", prompt: "Check weekly for new concerts that match my taste.", icon: .music),
+        ScheduledSuggestion(title: "Plan my weekend", prompt: "Send me local weekend ideas every Thursday.", icon: .celebrate),
     ]
 }
 
@@ -127,8 +127,7 @@ struct ScheduledSuggestionCard: View {
                 if starting {
                     ProgressView().controlSize(.small)
                 } else {
-                    Image(systemName: suggestion.symbol)
-                        .font(.system(size: Look.cardIconSize * 0.8))
+                    InterfaceIconView(icon: suggestion.icon, size: Look.cardIconSize)
                         .foregroundStyle(Look.muted)
                 }
             }

@@ -8,19 +8,19 @@ struct ProjectPreview: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Label(project.name, systemImage: "folder").font(.system(size: 16, weight: .semibold))
+            Label { Text(project.name) } icon: { InterfaceIconView(icon: .folder, size: InterfaceIconSize.row) }.font(.system(size: 16, weight: .semibold))
             let count = store.projectConversations(project.id).count
-            Label("\(count) \(count == 1 ? "chat" : "chats")", systemImage: "bubble.left")
+            Label { Text("\(count) \(count == 1 ? "chat" : "chats")") } icon: { InterfaceIconView(icon: .chat, size: InterfaceIconSize.regular) }
                 .foregroundStyle(Theme.textSecondary)
             if !project.grants.isEmpty {
                 Divider()
                 ForEach(project.grants) { grant in
-                    Label(grant.path, systemImage: "folder")
+                    Label { Text(grant.path) } icon: { InterfaceIconView(icon: .folder, size: InterfaceIconSize.regular) }
                         .lineLimit(2).truncationMode(.middle)
                 }
             }
             Divider()
-            Button(action: onEdit) { Label("Edit project", systemImage: "gearshape") }
+            Button(action: onEdit) { Label { Text("Edit project") } icon: { InterfaceIconView(icon: .settings, size: InterfaceIconSize.regular) } }
                 .buttonStyle(.plain)
         }
         .font(.system(size: 13))
@@ -67,16 +67,16 @@ struct ProjectEditor: View {
                         Text("Source folders").fontWeight(.medium)
                         ForEach(grants) { grant in
                             HStack {
-                                Label(grant.name, systemImage: "folder")
+                                Label { Text(grant.name) } icon: { InterfaceIconView(icon: .folder, size: InterfaceIconSize.regular) }
                                     .help(grant.path)
                                 Spacer()
                                 Button { grants.removeAll { $0.id == grant.id } } label: {
-                                    Image(systemName: "xmark")
+                                    InterfaceIconView(icon: .close, size: InterfaceIconSize.regular)
                                 }
                                 .buttonStyle(.plain).accessibilityLabel("Remove \(grant.name)")
                             }.padding(10).background(Theme.surfaceHover, in: RoundedRectangle(cornerRadius: 8))
                         }
-                        Button(action: addFolder) { Label("Add folder", systemImage: "folder.badge.plus") }
+                        Button(action: addFolder) { Label { Text("Add folder") } icon: { InterfaceIconView(icon: .folderAdded, size: InterfaceIconSize.regular) } }
                             .buttonStyle(.plain)
                     }
                     VStack(alignment: .leading, spacing: 8) {
@@ -93,7 +93,7 @@ struct ProjectEditor: View {
                         .background(Theme.bg, in: RoundedRectangle(cornerRadius: 8))
                     }
                     Button { managingFiles = true } label: {
-                        Label("Manage project files", systemImage: "doc.on.doc")
+                        Label { Text("Manage project files") } icon: { InterfaceIconView(icon: .document, size: InterfaceIconSize.regular) }
                     }.buttonStyle(.plain)
                 }
             }.frame(maxHeight: 360)
@@ -161,7 +161,7 @@ struct ProjectFilesEditor: View {
                 VStack(spacing: 12) {
                     ForEach(store.project(projectID)?.files ?? []) { file in
                         HStack {
-                            Label(file.name, systemImage: "doc").lineLimit(1)
+                            Label { Text(file.name) } icon: { InterfaceIconView(icon: .document, size: InterfaceIconSize.regular) }.lineLimit(1)
                             Spacer()
                             Button("Remove") {
                                 store.clearProjectError()
@@ -221,11 +221,11 @@ struct ProjectsView: View {
                     ForEach(store.projects) { project in
                         HStack(spacing: 14) {
                             Button { editing = project } label: {
-                                Label(project.name, systemImage: "folder")
+                                Label { Text(project.name) } icon: { InterfaceIconView(icon: .folder, size: InterfaceIconSize.regular) }
                                     .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
                             }.buttonStyle(.plain).accessibilityLabel("Edit \(project.name)")
                             Button { store.newConversation(inProject: project.id) } label: {
-                                Image(systemName: "square.and.pencil")
+                                InterfaceIconView(icon: .edit, size: InterfaceIconSize.regular)
                             }.buttonStyle(.plain).help("New chat in \(project.name)")
                                 .accessibilityLabel("New chat in \(project.name)")
                         }.padding(12).background(Theme.surface, in: RoundedRectangle(cornerRadius: 8))
