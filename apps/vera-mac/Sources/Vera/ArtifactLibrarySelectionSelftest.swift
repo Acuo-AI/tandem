@@ -284,7 +284,7 @@ enum ArtifactLibrarySelectionSelftest {
                   "A preview shows the writing without its title or Markdown marks")
         try check(LibraryExcerpt.plain("| Crop | Start indoors |\n| :--- | ---: |\n| **Tomatoes** | March |\n\n---\n- [x] ~~Order seeds~~",
                                        title: "Planting calendar") == "Crop · Start indoors\nTomatoes · March\n\n• Order seeds",
-                  "A preview reads a table as its cells and drops rules and task boxes")
+                  "A preview reads a table as its cells and drops rules and checkboxes")
 
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("tandem-library-opened-\(UUID().uuidString.lowercased())", isDirectory: true)

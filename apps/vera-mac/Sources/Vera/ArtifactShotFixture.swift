@@ -157,6 +157,31 @@ enum ArtifactShotFixture {
             .padding(28).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading))
     }
 
+    static func imageReveal(frames: [Double]) -> AnyView {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("tandem-image-reveal-shot", isDirectory: true)
+        try? FileManager.default.removeItem(at: directory)
+        let attachments = NativeAttachmentStore(directory: directory)
+        guard let attachment = try? attachments.save(data: gradientPNG(), preferredName: "a-small-glass-greenhouse-at-dusk-1024x640.png"),
+              let data = try? JSONEncoder().encode(attachment),
+              let object = try? JSONSerialization.jsonObject(with: data),
+              let encoded = try? JSONSerialization.data(withJSONObject: ["image": object]) else { return AnyView(EmptyView()) }
+        func activity(_ index: Int) -> NativeToolActivity {
+            NativeToolActivity(
+                id: "reveal-\(index)", toolID: NativeImageTools.toolID, name: NativeImageTools.toolName,
+                title: NativeImageTools.title, round: 1, request: "{\"prompt\":\"a small glass greenhouse at dusk\",\"size\":\"1024x640\"}",
+                result: String(decoding: encoded, as: UTF8.self), state: .succeeded, confirmationRequired: false,
+                progress: NativeToolProgress(completed: 40, total: 40, label: "Step 40 of 40"))
+        }
+        return AnyView(
+            VStack(alignment: .leading, spacing: 24) {
+                ForEach(Array(frames.enumerated()), id: \.offset) { index, amount in
+                    ImageRevealView(activity: activity(index), store: attachments, frozen: amount)
+                }
+            }
+            .padding(28).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading))
+    }
+
     private static func gradientPNG() -> Data {
         let width = 1024
         let height = 640

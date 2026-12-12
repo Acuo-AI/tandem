@@ -87,28 +87,53 @@ enum NativeInterruptedHistory {
 
     static let askedWork = "{\"detail\":\"This work was started and then told to stop when the reply was stopped. It has not confirmed that it stopped.\",\"status\":\"stop requested\"}"
 
-    static func stopped(_ work: NativeTaskReference) -> String? {
+    static let stoppedLater = "{\"detail\":\"This work was started, then stopped later before it finished. It is not running and nothing more will arrive from it.\",\"status\":\"stopped\"}"
+
+    static let askedLater = "{\"detail\":\"This work was started, then told to stop later. It has not confirmed that it stopped.\",\"status\":\"stop requested\"}"
+
+    static func stopped(_ work: NativeTaskReference, interrupted: Bool) -> String? {
+        guard interrupted else { return later(work) }
         if work.snapshot?.state == .canceled { return stoppedWork }
         guard work.cancelRequested, work.snapshot?.state != .completed, work.snapshot?.state != .failed else { return nil }
         return askedWork
     }
 
-    static func started(by reply: UUID, in references: [NativeTaskReference]) -> [String?]? {
-        let works = references.filter { $0.origin.assistantMessageID == reply }.sorted { ($0.origin.index ?? 0) < ($1.origin.index ?? 0) }
-        return works.isEmpty ? nil : works.map(stopped)
+    static func later(_ work: NativeTaskReference) -> String? {
+        guard work.replacedBy == nil else { return nil }
+        if work.snapshot?.state == .canceled { return stoppedLater }
+        guard work.cancelRequested, work.snapshot?.state.isTerminal != true else { return nil }
+        return askedLater
     }
 
-    static func settled(_ messages: [Message], history: [NativeTurnHistoryMessage], started: (UUID) -> [String?]?) -> [Message] {
+    static func started(by reply: UUID, in references: [NativeTaskReference], interrupted: Bool) -> [String?]? {
+        let works = references.filter { $0.origin.assistantMessageID == reply }.sorted { ($0.origin.index ?? 0) < ($1.origin.index ?? 0) }
+        return works.isEmpty ? nil : works.map { stopped($0, interrupted: interrupted) }
+    }
+
+    static func settled(_ messages: [Message], history: [NativeTurnHistoryMessage], started: (UUID, Bool) -> [String?]?) -> [Message] {
         let kept = Set(history.filter { $0.interrupted != nil }.map(\.id))
-        guard !kept.isEmpty else { return messages }
         return messages.map { message in
-            guard kept.contains(message.id) else { return message }
-            let starts = message.toolActivities.indices.filter { message.toolActivities[$0].toolID == NativeTaskTools.toolID }
-            guard !starts.isEmpty, let works = started(message.id), works.count == starts.count else { return message }
+            guard message.role == .assistant else { return message }
+            guard message.toolActivities.contains(where: { $0.toolID == NativeTaskTools.toolID }) else { return message }
+            let interrupted = kept.contains(message.id) || message.state == .interrupted
+            guard let works = started(message.id, interrupted), let starts = creators(message.toolActivities, count: works.count) else { return message }
             var copy = message
             for (slot, fact) in zip(starts, works) { if let fact { copy.toolActivities[slot].result = fact } }
             return copy
         }
+    }
+
+    static func creators(_ activities: [NativeToolActivity], count: Int) -> [Int]? {
+        let starts = activities.indices.filter { activities[$0].toolID == NativeTaskTools.toolID }
+        let began = starts.filter { activities[$0].state == .succeeded && startedWork(activities[$0].result) }
+        return [began, starts].first { $0.count == count }
+    }
+
+    static func startedWork(_ result: String?) -> Bool {
+        guard let data = result?.data(using: .utf8), let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return false }
+        if object["started"] as? Bool == true { return true }
+        guard let message = object["message"] as? String else { return false }
+        return message == NativeTaskTools.acknowledged || message == NativeTaskTools.startTheRest
     }
 
     static func without(_ messages: [NativeChatMessage], note: String?) -> [NativeChatMessage] {

@@ -970,7 +970,7 @@ struct NativeToolLoop: Sendable {
                             let used = systemBase
                             last = NativeChatStreamSnapshot(content: "", toolCalls: [], finishReason: nil)
                             do {
-                                for try await snapshot in transport.stream(messages: fit.history, model: model, tools: schemas, validateRequest: {
+                                for try await snapshot in transport.askingUsage().stream(messages: fit.history, model: model, tools: schemas, validateRequest: {
                                     try await validateModelRequest()
                                     guard active.allSatisfy({ $0.isAvailable() }) else { throw NativeToolError.unavailable }
                                     try await unchanged(used)
@@ -1001,6 +1001,7 @@ struct NativeToolLoop: Sendable {
                                     await release(arrived)
                                     continuation.yield(working(arrived, activities))
                                 }
+                                last = NativeChatWindowReach.marked(last, window: served)
                                 break
                             } catch is NativeRulePromptChanged where refreshes < NativeRulePrompt.maximumRefreshes {
                                 refreshes += 1

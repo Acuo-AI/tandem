@@ -1086,8 +1086,8 @@ struct MessageRow: View {
                     }
                     ForEach(NativeTaskTranscript.visibleActivities(in: message, companionThread: companionThread)) { activity in
                         let awaiting = pendingConfirmation?.id == activity.id
-                        if NativeToolActivityPresentation.forActivity(activity) == .imagePlaceholder {
-                            ImageGenerationPlaceholder(activity: activity,
+                        if ImageReveal.drawn(activity) {
+                            ImageRevealView(activity: activity, store: attachmentStore,
                                 onCancel: nativeActions ? { store.cancelToolRun(message.id) } : nil)
                         }
                         if let pendingConfirmation, awaiting {
@@ -1125,7 +1125,7 @@ struct MessageRow: View {
                     }
                     AssistantBody(message: drawn, section: .extras, companionThread: companionThread, nativeActions: nativeActions, onAnswer: onAnswer, onOpenArtifact: onOpenArtifact)
                     NativeWeatherAttributionView(activities: message.toolActivities)
-                    ForEach(message.attachments.filter(\.isImage)) { attachment in
+                    ForEach(ImageReveal.loose(message.attachments, activities: NativeTaskTranscript.visibleActivities(in: message, companionThread: companionThread))) { attachment in
                         GeneratedImageView(attachment: attachment, store: attachmentStore)
                     }
                     if nativeActions && !message.displayBlocks.isEmpty {
