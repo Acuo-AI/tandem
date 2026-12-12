@@ -44,10 +44,10 @@ enum TasksSelftest {
             (try fixture.reference(conversationID: chat, title: "Quick answer", workerType: "companion", state: "completed",
                                    result: answer("Quick answer")), .done),
             (try fixture.reference(conversationID: chat, title: "Declined step", workerType: "companion", state: "completed",
-                                   result: answer("Declined step", stop: NativeTaskStop.declined)), .done),
-            (try fixture.reference(conversationID: chat, title: "Failed", state: "failed"), .done),
-            (try fixture.reference(conversationID: chat, title: "Canceled", state: "canceled"), .done),
-            (try fixture.reference(conversationID: chat, title: "Companion stopped", workerType: "companion", state: "canceled"), .done),
+                                   result: answer("Declined step", stop: NativeTaskStop.declined)), .stopped),
+            (try fixture.reference(conversationID: chat, title: "Failed", state: "failed"), .failed),
+            (try fixture.reference(conversationID: chat, title: "Canceled", state: "canceled"), .stopped),
+            (try fixture.reference(conversationID: chat, title: "Companion stopped", workerType: "companion", state: "canceled"), .stopped),
         ]
         for (reference, group) in cases {
             let row = TasksList.row(reference, order: 0)
@@ -86,7 +86,19 @@ enum TasksSelftest {
         guard case .grouped(let sections) = TasksList.listing(rows, sort: .needsYouFirst) else {
             throw NativeTaskFixture.Failure.assertion("Needs you first groups the list")
         }
-        try require(sections.map(\.group) == [.needsYou, .working, .ready, .done], "Groups follow Needs your answer, Working, Ready to open, Done")
+        try require(sections.map(\.group) == [.needsYou, .working, .ready, .failed],
+                    "Groups follow Needs your answer, Working, Ready to open, and a group with nothing in it isn't shown")
+        try require(TasksGroup.allCases == [.needsYou, .working, .ready, .done, .stopped, .failed]
+                    && TasksGroup.stopped.title == "Stopped" && TasksGroup.failed.title == NativeTaskCardPresentation.Status.failed.title,
+                    "Stopped work and work that couldn't finish each have their own group after Done")
+        let quick = try fixture.reference(conversationID: chat, title: "Quick answer", workerType: "companion", state: "completed",
+                                          result: answer("Quick answer"), updatedAt: at(2))
+        let halted = try fixture.reference(conversationID: chat, title: "Halted", state: "canceled", updatedAt: at(4))
+        guard case .grouped(let ended) = TasksList.listing(TasksList.rows([failed, halted, quick]), sort: .needsYouFirst) else {
+            throw NativeTaskFixture.Failure.assertion("Ended work groups the list")
+        }
+        try require(ended.map(\.group) == [.done, .stopped, .failed] && ended.map { $0.rows.map(\.title) } == [["Quick answer"], ["Halted"], ["Seed order"]],
+                    "Finished work is Done, stopped work is Stopped, and failed work is in its own group, in that order")
         try require(sections.first?.rows.map(\.title) == ["Newer question", "Older question"], "Inside a group the newest change comes first")
         guard case .flat(let recent) = TasksList.listing(rows, sort: .recent) else {
             throw NativeTaskFixture.Failure.assertion("Recent is one list")
@@ -94,10 +106,10 @@ enum TasksSelftest {
         try require(recent.map(\.title) == ["Seed order", "Lumber prices", "Newer question", "Garden plan", "Older question"],
                     "Recent puts the most recently changed first, got \(recent.map(\.title))")
 
-        guard case .grouped(let doneOnly) = TasksList.listing(rows, filter: .done) else {
+        guard case .grouped(let doneOnly) = TasksList.listing(rows, filter: .failed) else {
             throw NativeTaskFixture.Failure.assertion("A filter keeps the groups")
         }
-        try require(doneOnly.map(\.group) == [.done] && doneOnly.first?.rows.map(\.title) == ["Seed order"], "Filtering by Done shows only Done")
+        try require(doneOnly.map(\.group) == [.failed] && doneOnly.first?.rows.map(\.title) == ["Seed order"], "Filtering by a group shows only that group")
         try require(TasksFilter.done.unfolding([.done, .working]) == [.working], "Choosing a group opens it")
 
         try require(TasksList.visible(rows, filter: .all, search: "LUMBER", name: nil).map(\.title) == ["Lumber prices"],

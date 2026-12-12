@@ -71,12 +71,14 @@ enum TasksShot {
         let now = Date()
         func at(_ hoursAgo: Double) -> Double { now.addingTimeInterval(-hoursAgo * 3600).timeIntervalSince1970 }
         let steps: [[String: Any]] = recorded.map { ["tool": "web_search", "line": $0] }
+        let soilSteps: [[String: Any]] = ["Searched for soil testing labs near you", "Read the county extension lab's page",
+                                          "Compared test prices and turnaround"].map { ["tool": "web_search", "line": $0] }
         let waiting = try? fixture.reference(conversationID: chat, title: "Compare raised bed kits", state: "needs_decision",
                                              decision: TasksSelftest.choice, updatedAt: at(2), checkpoint: ["phase": "synthesize"])
         let working = try? fixture.reference(conversationID: chat, title: "Find a nursery with bare root plums", workerType: "companion",
                                              state: "running", updatedAt: at(0.2), checkpoint: ["steps": steps])
         let stopped = try? fixture.reference(conversationID: chat, title: "Book a soil test", workerType: "companion",
-                                             state: "canceled", updatedAt: at(5), checkpoint: ["steps": steps])
+                                             state: "canceled", updatedAt: at(5), checkpoint: ["steps": soilSteps])
         let ready = try? fixture.reference(conversationID: chat, title: "Spring planting plan", workerType: "document", state: "completed",
                                            result: fixture.documentResult("Spring planting plan"), updatedAt: at(26))
         let done = try? fixture.reference(conversationID: chat, title: "When to prune apple trees", workerType: "companion", state: "completed",

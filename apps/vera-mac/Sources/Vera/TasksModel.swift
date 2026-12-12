@@ -1,7 +1,7 @@
 import Foundation
 
 enum TasksGroup: String, CaseIterable, Identifiable, Sendable {
-    case needsYou, working, ready, done
+    case needsYou, working, ready, done, stopped, failed
 
     var id: String { rawValue }
 
@@ -11,12 +11,14 @@ enum TasksGroup: String, CaseIterable, Identifiable, Sendable {
         case .working: return "Working"
         case .ready: return OngoingWork.readyToOpen
         case .done: return "Done"
+        case .stopped: return "Stopped"
+        case .failed: return NativeTaskCardPresentation.Status.failed.title
         }
     }
 }
 
 enum TasksFilter: String, CaseIterable, Identifiable, Sendable {
-    case all, needsYou, working, ready, done
+    case all, needsYou, working, ready, done, stopped, failed
 
     var id: String { rawValue }
 
@@ -27,6 +29,8 @@ enum TasksFilter: String, CaseIterable, Identifiable, Sendable {
         case .working: return .working
         case .ready: return .ready
         case .done: return .done
+        case .stopped: return .stopped
+        case .failed: return .failed
         }
     }
 
@@ -65,7 +69,7 @@ struct TasksRow: Identifiable, Equatable {
     var title: String { card.title }
     var icon: InterfaceIcon { card.statusIcon }
     var state: String { card.statusTitle }
-    var line: CompanionLine { card.milestone.isEmpty ? .literal(card.statusTitle) : card.milestoneLine }
+    var line: CompanionLine { TasksStepsModel.addsToStatus(card) ? card.milestoneLine : .literal(card.statusTitle) }
 
     func plainLine(name: String?) -> String { line.plain(name: name) }
 }
@@ -108,8 +112,11 @@ enum TasksList {
         switch card.status {
         case .needsInput: return .needsYou
         case .preparing, .queued, .working, .stopping, .setAside, .newer: return .working
-        case .completed: return artifact != nil ? .ready : .done
-        case .failed, .stopped: return .done
+        case .completed:
+            if let stop = card.stoppedStep, stop.reason != NativeTaskStop.left { return .stopped }
+            return artifact != nil ? .ready : .done
+        case .stopped: return .stopped
+        case .failed: return .failed
         }
     }
 
