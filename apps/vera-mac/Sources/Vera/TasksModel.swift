@@ -1,7 +1,7 @@
 import Foundation
 
 enum TasksGroup: String, CaseIterable, Identifiable, Sendable {
-    case needsYou, working, ready, done, stopped, failed
+    case needsYou, working, ready, done, stopped, failed, archived
 
     var id: String { rawValue }
 
@@ -13,12 +13,15 @@ enum TasksGroup: String, CaseIterable, Identifiable, Sendable {
         case .done: return "Done"
         case .stopped: return "Stopped"
         case .failed: return NativeTaskCardPresentation.Status.failed.title
+        case .archived: return "Archived"
         }
     }
+
+    static let foldedAtFirst: Set<TasksGroup> = [.archived]
 }
 
 enum TasksFilter: String, CaseIterable, Identifiable, Sendable {
-    case all, needsYou, working, ready, done, stopped, failed
+    case all, needsYou, working, ready, done, stopped, failed, archived
 
     var id: String { rawValue }
 
@@ -31,6 +34,7 @@ enum TasksFilter: String, CaseIterable, Identifiable, Sendable {
         case .done: return .done
         case .stopped: return .stopped
         case .failed: return .failed
+        case .archived: return .archived
         }
     }
 
@@ -64,9 +68,10 @@ struct TasksRow: Identifiable, Equatable {
     let group: TasksGroup
     let changed: Date?
     let order: Int
+    var marks = TasksMarks()
 
     var id: UUID { reference.id }
-    var title: String { card.title }
+    var title: String { marks.name ?? card.title }
     var icon: InterfaceIcon { card.statusIcon }
     var state: String { card.statusTitle }
     var line: CompanionLine { TasksStepsModel.addsToStatus(card) ? card.milestoneLine : .literal(card.statusTitle) }
@@ -107,6 +112,12 @@ enum TasksList {
         reference.request.scheduleID == nil && reference.replacedBy == nil
     }
 
+    static func group(_ computed: TasksGroup, marks: TasksMarks) -> TasksGroup {
+        if marks.archived { return .archived }
+        if marks.done { return .done }
+        return computed
+    }
+
     static func group(card: NativeTaskCardPresentation, artifact: NativeResearchArtifact?) -> TasksGroup {
         if card.status == .needsInput || card.completion == .needsYou { return .needsYou }
         switch card.status {
@@ -124,22 +135,22 @@ enum TasksList {
         reference.snapshot.map { Date(timeIntervalSince1970: $0.updatedAt) } ?? messageTime(reference)
     }
 
-    static func row(_ reference: NativeTaskReference, order: Int, newFlow: Set<UUID> = [],
+    static func row(_ reference: NativeTaskReference, order: Int, newFlow: Set<UUID> = [], marks: TasksMarks = TasksMarks(),
                     messageTime: (NativeTaskReference) -> Date? = { _ in nil }) -> TasksRow {
         let display = try? NativeTaskProjection.display(reference: reference, snapshot: reference.snapshot)
         let card = display?.card ?? NativeTaskCardPresentation(
             id: reference.id.uuidString, title: NativeTaskDelivery.workTitle(reference, snapshot: reference.snapshot),
             status: .preparing, milestone: "", workerType: reference.createRequest.workerType)
         let artifact = newFlow.contains(reference.id) ? nil : display?.artifact
-        return TasksRow(reference: reference, card: card, artifact: artifact, group: group(card: card, artifact: artifact),
-                        changed: changed(reference, messageTime: messageTime), order: order)
+        return TasksRow(reference: reference, card: card, artifact: artifact, group: group(group(card: card, artifact: artifact), marks: marks),
+                        changed: changed(reference, messageTime: messageTime), order: order, marks: marks)
     }
 
-    static func rows(_ references: [NativeTaskReference], newFlow: Set<UUID> = [],
+    static func rows(_ references: [NativeTaskReference], newFlow: Set<UUID> = [], marks: TasksMarksTable = TasksMarksTable(),
                      messageTime: (NativeTaskReference) -> Date? = { _ in nil }) -> [TasksRow] {
         references.enumerated()
-            .filter { included($0.element) }
-            .map { row($0.element, order: $0.offset, newFlow: newFlow, messageTime: messageTime) }
+            .filter { included($0.element) && !marks.removed.contains($0.element.id) }
+            .map { row($0.element, order: $0.offset, newFlow: newFlow, marks: marks.marks[$0.element.id] ?? TasksMarks(), messageTime: messageTime) }
     }
 
     static func matches(_ row: TasksRow, search: String, name: String?) -> Bool {
@@ -208,16 +219,20 @@ struct TasksRowsKey: Equatable {
     let references: [NativeTaskReference]
     let newFlow: Set<UUID>
     let times: [UUID: Date]
+    var marks = TasksMarksTable()
 }
 
 struct TasksRowsCache {
+    var marks = TasksMarksTable()
+    var busy: Set<UUID> = []
+    var problems: [UUID: String] = [:]
     private(set) var key: TasksRowsKey?
     private(set) var rows: [TasksRow] = []
     private(set) var builds = 0
 
     mutating func rows(for key: TasksRowsKey) -> [TasksRow] {
         if key == self.key { return rows }
-        rows = TasksList.rows(key.references, newFlow: key.newFlow) { key.times[$0.id] }
+        rows = TasksList.rows(key.references, newFlow: key.newFlow, marks: key.marks) { key.times[$0.id] }
         self.key = key
         builds += 1
         return rows
@@ -298,6 +313,7 @@ struct TasksResult: Equatable {
 
 struct TasksDetail: Equatable {
     let title: String
+    var original: String? = nil
     let summary: CompanionLine?
     let state: String
     let icon: InterfaceIcon
@@ -340,7 +356,7 @@ enum TasksStepsModel {
 
     static func addsToStatus(_ card: NativeTaskCardPresentation) -> Bool {
         !card.milestone.isEmpty && card.milestone != NativeTaskProjection.stoppedLine
-            && !NativeTaskCardView.repeatsStatus(card.milestone, status: card.statusTitle)
+            && !NativeTaskCardPresentation.repeatsStatus(card.milestone, status: card.statusTitle)
     }
 
     static func staged(_ titles: [String], current: Int, card: NativeTaskCardPresentation) -> [TasksStep] {
@@ -475,7 +491,7 @@ enum TasksStepsModel {
         let summary: CompanionLine? = summaryText(row).map { CompanionLine.literal($0) } ?? (addsToStatus(card) ? card.milestoneLine : nil)
         let shownSummary = summary == waits ? nil : summary
         let plainSummary: String? = shownSummary.map { $0.plain(name: nil) }
-        return TasksDetail(title: card.title, summary: shownSummary, state: card.statusTitle, icon: card.statusIcon,
+        return TasksDetail(title: row.title, original: row.marks.name == nil ? nil : card.title, summary: shownSummary, state: card.statusTitle, icon: card.statusIcon,
                            waitsOn: waits, changed: row.changed, steps: steps(row), result: result(row, summary: plainSummary))
     }
 }

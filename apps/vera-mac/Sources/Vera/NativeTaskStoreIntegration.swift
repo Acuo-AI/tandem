@@ -3,7 +3,10 @@ import Foundation
 extension ChatStore {
     func reloadNativeTaskReferences() {
         let loaded = try? nativeTaskRepository?.taskReferences(conversationID: nil)
-        if nativeTaskReferences != loaded ?? [] { nativeTaskReferences = loaded ?? [] }
+        if nativeTaskReferences != loaded ?? [] {
+            nativeTaskReferences = loaded ?? []
+            reloadTaskMarks()
+        }
         if let loaded {
             let known = knownTaskReferences
             knownTaskReferences = (known ?? []).union(loaded.map(\.id))
@@ -58,7 +61,8 @@ extension ChatStore {
         }
     }
 
-    func applyNativeTaskUpdates(_ updates: [NativeTaskMessageUpdate]) {
+    func applyNativeTaskUpdates(_ incoming: [NativeTaskMessageUpdate]) {
+        let updates = TasksMarksStore.withoutRemoved(incoming, removed: taskRowsCache.marks.removed)
         var changed = deliverNativeTaskMessages(updates)
         for update in updates {
             for mirror in update.mirrors {
@@ -128,9 +132,20 @@ extension ChatStore {
 
     func cancelNativeTask(_ value: String) {
         guard let id = UUID(uuidString: value) else { return }
+        guard requestNativeTaskStop(id), let nativeTaskTracker else { return }
+        let presses = nativeTaskStopPresses
+        presses.insert(id)
+        Task {
+            await nativeTaskTracker.cancel(id)
+            presses.remove(id)
+        }
+    }
+
+    @discardableResult
+    func requestNativeTaskStop(_ id: UUID) -> Bool {
         guard let repository = nativeTaskRepository, (try? repository.requestTaskCancellation(id: id)) != nil else {
             nativeTaskStopFailures.insert(id.uuidString)
-            return
+            return false
         }
         nativeTaskStopFailures.remove(id.uuidString)
         if let projections = repository as? any NativeTaskProjectionRepository {
@@ -140,13 +155,7 @@ extension ChatStore {
             }
         }
         reloadNativeTaskReferences()
-        guard let nativeTaskTracker else { return }
-        let presses = nativeTaskStopPresses
-        presses.insert(id)
-        Task {
-            await nativeTaskTracker.cancel(id)
-            presses.remove(id)
-        }
+        return true
     }
 
     func retryNativeTask(_ value: String) {

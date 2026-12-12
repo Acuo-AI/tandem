@@ -3,7 +3,8 @@ import SwiftUI
 
 @MainActor
 enum TasksShot {
-    static let views: Set<String> = ["work-list", "work-empty", "work-detail-stopped"]
+    static let views: Set<String> = ["work-list", "work-empty", "work-detail-stopped", "work-actions"]
+    static let shownName = "Apple pruning notes"
     static let chat = "work-list-shot"
     static let recorded = ["Searched for nurseries near you", "Read the Fernhollow Nursery page", "Compared bare root prices"]
 
@@ -25,6 +26,11 @@ enum TasksShot {
             let references = listReferences()
             store.nativeTaskReferences = references.all
             store.selectedTaskID = references.stopped
+        case "work-actions":
+            let references = listReferences()
+            store.nativeTaskReferences = references.all
+            store.selectedTaskID = references.done
+            if let done = references.done { name(done, in: store) }
         default:
             FileHandle.standardError.write(Data("Unknown work list view\n".utf8))
             exit(1)
@@ -66,7 +72,17 @@ enum TasksShot {
         }
     }
 
-    static func listReferences() -> (all: [NativeTaskReference], working: UUID?, stopped: UUID?) {
+    static func name(_ id: UUID, in store: ChatStore) {
+        guard let local = store.repository as? LocalChatRepository else { return }
+        try? local.database.write { db in
+            try db.execute(sql: "INSERT OR IGNORE INTO native_task_outbox(id, intent_key, conversation_id, reference_json) VALUES (?, ?, ?, NULL)",
+                           arguments: [id.uuidString, id.uuidString, chat])
+        }
+        _ = try? local.setTaskName(id: id, name: shownName)
+        store.reloadTaskMarks()
+    }
+
+    static func listReferences() -> (all: [NativeTaskReference], working: UUID?, stopped: UUID?, done: UUID?) {
         let fixture = OngoingWorkFixture.self
         let now = Date()
         func at(_ hoursAgo: Double) -> Double { now.addingTimeInterval(-hoursAgo * 3600).timeIntervalSince1970 }
@@ -84,6 +100,6 @@ enum TasksShot {
         let done = try? fixture.reference(conversationID: chat, title: "When to prune apple trees", workerType: "companion", state: "completed",
                                           result: TasksSelftest.answer("When to prune apple trees"), updatedAt: at(50))
         let all = [done, ready, stopped, waiting, working].compactMap { $0 }
-        return (all, working?.id, stopped?.id)
+        return (all, working?.id, stopped?.id, done?.id)
     }
 }
