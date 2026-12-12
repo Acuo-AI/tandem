@@ -12,7 +12,7 @@ struct DataPlaces: Equatable, Sendable {
     static let stagingSuffix = "-moving"
     static let engineLockName = AppLocations.databaseName + NativeTaskEngineLock.suffix
     static let folderItems: Set<String> = ["backups", "tools.d"]
-    static let fileNames: Set<String> = ["config.json"].union(["", "-journal", "-wal", "-shm"].map { AppLocations.databaseName + $0 })
+    static let fileNames = Set(["config.json"] + ["", "-journal", "-wal", "-shm"].map { AppLocations.databaseName + $0 })
     static let backupPrefixes = ["config.json.bak.", AppLocations.databaseName + ".bak."]
 
     var previousConfig: URL { AppLocations.previousConfigFolder(home: home) }
