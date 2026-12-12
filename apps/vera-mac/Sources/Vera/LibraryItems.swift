@@ -137,9 +137,10 @@ struct LibraryCard: View {
     var body: some View {
         Button { handlers.open(record) } label: {
             VStack(alignment: .leading, spacing: 0) {
-                LibraryPreview(record: record)
-                    .frame(maxWidth: .infinity)
+                Color.clear
                     .aspectRatio(1.75, contentMode: .fit)
+                    .frame(maxWidth: .infinity)
+                    .overlay(alignment: .top) { LibraryPreview(record: record) }
                     .clipShape(RoundedRectangle(cornerRadius: 12))
                     .overlay(RoundedRectangle(cornerRadius: 12).stroke(hovering ? Theme.textSecondary.opacity(0.5) : Theme.hairline,
                                                                        lineWidth: 1))

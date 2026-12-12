@@ -72,7 +72,7 @@ enum LibraryExcerpt {
         if value.hasPrefix("- ") || value.hasPrefix("* ") || value.hasPrefix("+ ") { value = "• " + value.dropFirst(2) }
         value = value.replacingOccurrences(of: #"!\[([^\]]*)\]\([^)]*\)"#, with: "$1", options: .regularExpression)
         value = value.replacingOccurrences(of: #"\[([^\]]+)\]\([^)]*\)"#, with: "$1", options: .regularExpression)
-        value = value.replacingOccurrences(of: #"\[\d+(,\s*\d+)*\]"#, with: "", options: .regularExpression)
+        value = value.replacingOccurrences(of: #"[ \t]*\[\d+(,\s*\d+)*\]"#, with: "", options: .regularExpression)
         for mark in ["**", "__", "`"] { value = value.replacingOccurrences(of: mark, with: "") }
         return value.trimmingCharacters(in: .whitespaces)
     }
@@ -85,7 +85,7 @@ struct LibraryPreview: View {
     var body: some View {
         let cache = LibraryPreviewCache.shared
         let version = cache.version(record, store: store)
-        ZStack {
+        ZStack(alignment: .top) {
             Theme.sidebar
             switch record.kind {
             case .image:
@@ -115,6 +115,7 @@ struct LibraryPreview: View {
     private var mark: some View {
         InterfaceIconView(icon: record.kind.icon, size: InterfaceIconSize.placeholder)
             .foregroundStyle(Theme.textSecondary)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private func page<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {

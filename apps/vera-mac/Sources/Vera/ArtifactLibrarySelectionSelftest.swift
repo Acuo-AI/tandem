@@ -279,8 +279,8 @@ enum ArtifactLibrarySelectionSelftest {
                   "A row says when it was last opened, or when it last changed if that came later")
         try check(LibraryTime.card(changed, now: now) == "1h ago", "A card's date is the same moment without the verb")
 
-        try check(LibraryExcerpt.plain("# Heating options\n\n## Summary\n- **Wood** stove [1]\n[Guide](https://example.org) here",
-                                       title: "Heating options") == "Summary\n• Wood stove\nGuide here",
+        try check(LibraryExcerpt.plain("# Heating options\n\n## Summary\n- **Wood** stove [1]\n[Guide](https://example.org) here\nKeeps warm [2, 3].",
+                                       title: "Heating options") == "Summary\n• Wood stove\nGuide here\nKeeps warm.",
                   "A preview shows the writing without its title or Markdown marks")
 
         let directory = FileManager.default.temporaryDirectory
