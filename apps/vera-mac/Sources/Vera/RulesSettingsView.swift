@@ -15,6 +15,7 @@ enum RulesCopy {
         case .riskyCommands: return asks + "running a risky command"
         case .reminders: return asks + "changing a reminder"
         case .serviceChanges: return asks + "changing something in a connected service"
+        case .documents: return asks + "creating a document"
         case .otherChanges: return asks + "making any other change"
         case .credentialEntry, .payments, .permanentDeletion: return action.title
         }
@@ -85,13 +86,13 @@ struct SavedRuleRow: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             if renderSafe, row.toggleTitle != nil {
-                Image(systemName: "ellipsis.circle").foregroundStyle(Theme.textSecondary)
+                InterfaceIconView(icon: .more, size: InterfaceIconSize.regular).foregroundStyle(Theme.textSecondary)
             } else if let toggle = row.toggleTitle {
                 Menu {
                     Button(toggle, action: onToggle)
                     if row.widens { Button(RuleRows.applyEverywhere, action: onWiden) }
                 } label: {
-                    Image(systemName: "ellipsis.circle")
+                    InterfaceIconView(icon: .more, size: InterfaceIconSize.regular)
                 }
                 .menuStyle(.borderlessButton)
                 .menuIndicator(.hidden)
@@ -182,11 +183,11 @@ struct RulesSettingsTab: View {
         Form {
             Section {
                 if let notice = store.rulesNotice {
-                    Label(notice, systemImage: "exclamationmark.triangle")
+                    Label { Text(notice) } icon: { InterfaceIconView(icon: .warning, size: InterfaceIconSize.mark) }
                         .font(.system(size: 11)).foregroundStyle(Theme.textSecondary)
                 }
                 if let notice = store.permissionQuestionsNotice {
-                    Label(notice, systemImage: "exclamationmark.triangle")
+                    Label { Text(notice) } icon: { InterfaceIconView(icon: .warning, size: InterfaceIconSize.mark) }
                         .font(.system(size: 11)).foregroundStyle(Theme.textSecondary)
                 }
                 ForEach(NativeActionClass.configurable, id: \.self) { action in

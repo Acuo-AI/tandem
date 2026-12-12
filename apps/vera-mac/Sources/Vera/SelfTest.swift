@@ -605,6 +605,7 @@ enum SelfTest {
         do { try await NativeRulePromptSelftest.run() } catch { print("SELFTEST ERROR: rules in requests \(error)"); exit(1) }
         do { try NativeInterruptedHistorySelftest.run() } catch { print("SELFTEST ERROR: interrupted reply kept \(error)"); exit(1) }
         do { try SidebarSearchSelftest.run() } catch { print("SELFTEST ERROR: sidebar search \(error)"); exit(1) }
+        do { try SettingsIconsSelftest.run() } catch { print("SELFTEST ERROR: settings icons \(error)"); exit(1) }
         do { try CompanionUnreadCopySelftest.run() } catch { print("SELFTEST ERROR: quick ask new replies \(error)"); exit(1) }
         do { try ImageRevealSelftest.run() } catch { print("SELFTEST ERROR: image reveal \(error)"); exit(1) }
         do { try SourcesShownOnceSelftest.run() } catch { print("SELFTEST ERROR: sources shown once \(error)"); exit(1) }
@@ -626,6 +627,7 @@ enum SelfTest {
         do { try NativeSpokenAskWiringSelftest.run() } catch { print("SELFTEST ERROR: rules said in conversation, wiring \(error)"); exit(1) }
         do { try await NativeSpokenAskReadSelftest.run() } catch { print("SELFTEST ERROR: rules said in conversation, read with each message \(error)"); exit(1) }
         do { try await NativeSpokenAskCompanionSelftest.run() } catch { print("SELFTEST ERROR: rules said in conversation, companion \(error)"); exit(1) }
+        do { try await NativeDocumentRuleSelftest.run() } catch { print("SELFTEST ERROR: asking before creating documents \(error)"); exit(1) }
         do { try await runNativeMemoryRetrieval() } catch { print("SELFTEST ERROR: native memory retrieval \(error)"); exit(1) }
         do { try await runSettingsToolsCopy() } catch { print("SELFTEST ERROR: settings tools copy \(error)"); exit(1) }
         do { try await runNativeToolContract() } catch { print("SELFTEST ERROR: native tool contract \(error)"); exit(1) }
