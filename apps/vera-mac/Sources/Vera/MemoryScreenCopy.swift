@@ -135,6 +135,7 @@ enum MemoryScreenCopy {
     static let modelNotSet = "The optional memory model is not configured."
     static let keyRejected = "The memory model rejected its saved credentials."
     static let unreadableReply = "The memory model returned a response Tandem could not review."
+    static let noChangeSuggested = "No change was suggested. Try writing it as one plain fact about you."
     static let tooSlow = "The memory model timed out."
     static let skippedSecret = "Memory skipped text that looks like a credential or secret."
     static let scanIsOff = "Search past chats is off. Switch it on in Settings to look back."
@@ -255,7 +256,7 @@ enum MemoryScreenCopy {
                 earlierVersion, usedInAnswer, superseded, savedInMemory, whyUsed, unavailable, unreachable, chatStillWorks, offDetail]
         all += [setupDetail, readyDetail, indexingDetail, pendingDetail, maintenanceDetail, couldntApprove, couldntDismiss, groomFailed,
                 relatedSummary, fullTitle, fullSummary]
-        all += [couldntDoThat, modelNotSet, keyRejected, unreadableReply, tooSlow, skippedSecret, scanIsOff, sourcesFailed,
+        all += [couldntDoThat, modelNotSet, keyRejected, unreadableReply, noChangeSuggested, tooSlow, skippedSecret, scanIsOff, sourcesFailed,
                 libraryCouldntOpen, couldntRemove, couldntDismissSuggested, couldntDelete, couldntSave, couldntClear, maintenanceFailed]
         all += [recordNotCalculated, rerankFailed]
         all += filterStatuses.map(statusName)

@@ -15,7 +15,7 @@ swift build                     # compile check
 ```
 Config lives in `~/.tandem/config.json`, editable in-app via Settings (⌘,): `model_base`,
 `model_api_key`, `model`, `vera_api_base`, and `owner_name`. The model base must
-end in `/v1`; its key is optional. `VERA_MODEL_BASE`, `VERA_MODEL_API_KEY`, and `VERA_MODEL`
+end in `/v1`; its key is optional. `TANDEM_MODEL_BASE`, `TANDEM_MODEL_API_KEY`, and `TANDEM_MODEL`
 override file values. First launch with no native model config opens onboarding. The app is
 standalone: chat, history, memory, and tools need only the model endpoint, and every other
 surface degrades cleanly when its optional service is unset.
@@ -39,7 +39,7 @@ sampling, tokens and stops, reasoning, streaming, a context-length ceiling, and 
 chat-template-kwargs entries. Overrides are stored per endpoint profile and model in
 `native_chat.parameterOverrides`; unset controls are omitted from the payload, capability
 gating follows the model's profile (including the reasoning flag), and
-`VERA_CHAT_TEMPLATE_KWARGS` still replaces the kwargs object wholesale when set. The
+`TANDEM_CHAT_TEMPLATE_KWARGS` still replaces the kwargs object wholesale when set. The
 section's Last request panel shows the resolved parameter set for the most recent send.
 
 Config-driven tools extend the same registry. A JSON declaration dropped in

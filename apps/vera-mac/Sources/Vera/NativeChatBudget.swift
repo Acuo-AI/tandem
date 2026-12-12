@@ -50,13 +50,13 @@ struct NativeChatBudget: Equatable, Sendable {
     static let imageBytes = 4_096
     static let defaultCompactRoomDivisor = 2
     static let defaultCompactMostTokens = 24_000
-    static let compactRoomDivisorSetting = "VERA_COMPACT_ROOM_DIVISOR"
-    static let compactMostTokensSetting = "VERA_COMPACT_MOST_TOKENS"
+    static let compactRoomDivisorSetting = "TANDEM_COMPACT_ROOM_DIVISOR"
+    static let compactMostTokensSetting = "TANDEM_COMPACT_MOST_TOKENS"
     static let compactRoomDivisor = configured(compactRoomDivisorSetting, defaultCompactRoomDivisor, ProcessInfo.processInfo.environment)
     static let compactMostTokens = configured(compactMostTokensSetting, defaultCompactMostTokens, ProcessInfo.processInfo.environment)
 
     static func configured(_ name: String, _ fallback: Int, _ environment: [String: String]) -> Int {
-        guard let raw = environment[name]?.trimmingCharacters(in: .whitespacesAndNewlines), let value = Int(raw), value > 0 else { return fallback }
+        guard let raw = SettingsEnvironment(environment)[name]?.value.trimmingCharacters(in: .whitespacesAndNewlines), let value = Int(raw), value > 0 else { return fallback }
         return value
     }
 

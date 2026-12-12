@@ -1184,10 +1184,10 @@ struct NativeToolEvalCaptureUsage: NativeChatTransport {
 }
 
 enum NativeToolEvalIsolation {
-    static let redirecting: [String] = [
-        AppLocations.settingName, AppLocations.previousSettingName, "VERA_DATA_DIR", "VERA_MODEL_BASE", "VERA_COMPLETIONS_URL", "VERA_API_BASE",
-        NativeWebSearch.envName, NativeImageTools.envName, "VERA_MEMORY_BASE", "VERA_VISION_BRIDGE_BASE",
-    ]
+    static let redirecting: [String] = [AppLocations.settingName, AppLocations.previousSettingName, "VERA_DATA_DIR"] + [
+        "TANDEM_MODEL_BASE", "VERA_COMPLETIONS_URL", "TANDEM_API_BASE",
+        NativeWebSearch.envName, NativeImageTools.envName, "TANDEM_MEMORY_BASE", "TANDEM_VISION_BRIDGE_BASE",
+    ].flatMap(SettingsEnvironment.bothNames)
 
     static func liveRefusal(_ environment: [String: String]) -> String? {
         if let named = AppLocations.settingNames.first(where: { environment[$0] != nil }) { return named }
@@ -2016,6 +2016,9 @@ enum NativeToolEval {
                 return 2
             }
             return await NativeToolEvalCompaction.live(driver: driver, arguments: arguments, out: out)
+        }
+        if arguments.contains(NativeToolEvalMemoryAsk.flag) {
+            return await NativeToolEvalMemoryAsk.live(driver: driver, arguments: arguments, out: out)
         }
         if arguments.contains(NativeToolEvalMemoryWalk.flag) {
             return await NativeToolEvalMemoryWalk.live(driver: driver, arguments: arguments, out: out)

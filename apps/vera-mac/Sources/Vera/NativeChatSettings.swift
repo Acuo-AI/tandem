@@ -55,9 +55,10 @@ enum NativeChatConfigurationResolver {
         apiKey: String,
         environment: [String: String]
     ) -> NativeDiscoveryConfiguration {
-        NativeDiscoveryConfiguration(
-            baseURL: environment["VERA_MODEL_BASE"]?.nonblank ?? profile?.baseURL.nonblank ?? "",
-            apiKey: environment["VERA_MODEL_API_KEY"]?.nonblank ?? apiKey.nonblank ?? "")
+        let env = SettingsEnvironment(environment)
+        return NativeDiscoveryConfiguration(
+            baseURL: env["TANDEM_MODEL_BASE"]?.value.nonblank ?? profile?.baseURL.nonblank ?? "",
+            apiKey: env["TANDEM_MODEL_API_KEY"]?.value.nonblank ?? apiKey.nonblank ?? "")
     }
 }
 

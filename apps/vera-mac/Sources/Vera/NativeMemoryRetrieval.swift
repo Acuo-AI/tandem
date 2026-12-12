@@ -17,13 +17,13 @@ enum NativeMemoryRetrievalLimits {
     static let bytesPerToken = 3
     static let framingTokens = 60
     static let defaultSimilarityFloor = 0.45
-    static let similarityFloorSetting = "VERA_MEMORY_SIMILARITY_FLOOR"
+    static let similarityFloorSetting = "TANDEM_MEMORY_SIMILARITY_FLOOR"
     static let defaultWordLetters = 2
     static let variantLetters = 3
-    static let wordLettersSetting = "VERA_MEMORY_WORD_LETTERS"
+    static let wordLettersSetting = "TANDEM_MEMORY_WORD_LETTERS"
     static let similarityFloor = configured(similarityFloorSetting, defaultSimilarityFloor, ProcessInfo.processInfo.environment)
     static let defaultSimilarityMargin = 0.15
-    static let similarityMarginSetting = "VERA_MEMORY_SIMILARITY_MARGIN"
+    static let similarityMarginSetting = "TANDEM_MEMORY_SIMILARITY_MARGIN"
     static let similarityMargin = configured(similarityMarginSetting, defaultSimilarityMargin, ProcessInfo.processInfo.environment)
     static let wordLetters = NativeChatBudget.configured(wordLettersSetting, defaultWordLetters, ProcessInfo.processInfo.environment)
     static let wordEndings = ["s", "es", "ed", "ing"]
@@ -42,7 +42,7 @@ enum NativeMemoryRetrievalLimits {
     ]
 
     static func configured(_ name: String, _ fallback: Double, _ environment: [String: String]) -> Double {
-        guard let raw = environment[name]?.trimmingCharacters(in: .whitespacesAndNewlines), let value = Double(raw), value.isFinite, value > 0, value <= 1 else { return fallback }
+        guard let raw = SettingsEnvironment(environment)[name]?.value.trimmingCharacters(in: .whitespacesAndNewlines), let value = Double(raw), value.isFinite, value > 0, value <= 1 else { return fallback }
         return value
     }
 }
