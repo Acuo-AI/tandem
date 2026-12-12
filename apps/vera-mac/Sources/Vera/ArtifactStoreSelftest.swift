@@ -244,6 +244,28 @@ enum ArtifactStoreSelftest {
         try check(appended.ordinal == 4 && held != nil && (try repository.artifact(target.artifactID))?.updatedAt == held
                   && appended.createdAt == held && appended.createdAt >= revisedLater.createdAt,
                   "Writing that ended earlier and is saved late never moves a document or its newest version back in time")
+        var opening = produced(ChatStore.taskArtifactSourceKey("crossed-opening"), "# Watering\n\nMonday.", order: finishedOrder, unfinished: false)
+        opening.producedAt = Date().addingTimeInterval(-600)
+        let watering = try repository.recordArtifact(opening, revising: nil)
+        let asked = Date().addingTimeInterval(-300)
+        let mine = try repository.recordArtifact(ArtifactDraft(
+            kind: .document, title: "Watering, mine", conversationID: "conversation-p", originTitle: "Garden", messageID: nil,
+            sourceKey: "canvas:watering:0:mine", data: Data("# Watering\n\nMonday, by hand.".utf8), mime: "text/markdown", fileExtension: "md"),
+            revising: watering.artifactID)
+        let heldAfterMine = try repository.artifact(watering.artifactID)?.updatedAt
+        var crossed = produced(ChatStore.taskArtifactSourceKey("crossed"), "# Watering\n\nMonday and Tuesday.", order: finishedOrder, unfinished: false)
+        crossed.askedAt = asked
+        let under = try repository.recordArtifact(crossed, revising: watering.artifactID)
+        let crossedVersions = try repository.artifactVersions(watering.artifactID)
+        let crossedEntry = try repository.artifact(watering.artifactID)
+        try check(crossedVersions.map(\.id) == [watering.id, under.id, mine.id] && crossedVersions.map(\.ordinal) == [1, 2, 3]
+                  && crossedEntry?.title == "Watering, mine" && crossedEntry?.updatedAt == heldAfterMine,
+                  "A revision asked for before a person's own version and saved after it is kept one version back, and the person's version stays current: \(crossedVersions.map(\.sourceKey))")
+        var following = produced(ChatStore.taskArtifactSourceKey("following"), "# Watering\n\nEvery day.", order: finishedOrder, unfinished: false)
+        following.askedAt = Date()
+        let onTop = try repository.recordArtifact(following, revising: watering.artifactID)
+        try check(onTop.ordinal == 4 && (try repository.artifactVersions(watering.artifactID)).last?.id == onTop.id,
+                  "A revision asked for after a person's version lands above it as the newest")
         var ahead = produced(ChatStore.taskArtifactSourceKey("ahead"), "# Rota", order: finishedOrder, unfinished: false)
         ahead.producedAt = Date().addingTimeInterval(86_400)
         let capped = try repository.recordArtifact(ahead, revising: nil)

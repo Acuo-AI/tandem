@@ -1703,7 +1703,7 @@ extension NativeTaskDeliverySelftest {
     }
 
     static func unfinishedRevisionStaysApart() async throws {
-        for ending in ["canceled", "completed"] {
+        for ending in ["canceled", "completed", "crossed"] {
             let directory = try libraryScratch()
             defer { try? FileManager.default.removeItem(at: directory) }
             let repository = try LocalChatRepository(inMemory: true, artifactDirectory: directory)
@@ -1718,6 +1718,13 @@ extension NativeTaskDeliverySelftest {
             }
             let revising = try work(repository, workerType: "document", title: "Winter reading plan, longer", conversationID: original.conversationID)
             try repository.setRevisionTarget(messageID: revising.reference.origin.assistantMessageID.uuidString, artifactID: entry)
+            let own = "# Winter reading plan\n\nWeek one and week two, by hand."
+            if ending == "crossed" {
+                _ = try repository.recordArtifact(ArtifactDraft(
+                    kind: .document, title: "Winter reading plan, mine", conversationID: original.conversationID, originTitle: "Reading rooms",
+                    messageID: nil, sourceKey: "canvas:crossed:0:plan", data: Data(own.utf8), mime: "text/markdown", fileExtension: "md"),
+                    revising: entry)
+            }
             let last: NativeTaskSnapshot
             if ending == "canceled" {
                 last = try snapshot(revising.reference, remote: revising.remote, state: "canceled",
@@ -1746,6 +1753,11 @@ extension NativeTaskDeliverySelftest {
                 store.openWorkDocument(block)
                 try require(store.shownWorkDocument?.text == report,
                             "Opened from its first result, the finished document still shows its full text: \(store.shownWorkDocument?.text ?? "none")")
+            } else if ending == "crossed" {
+                try require(records.count == 1 && kept.count == 3 && libraryText(repository, kept.last) == own
+                            && libraryText(repository, kept.dropLast().last) == "# Winter reading plan\n\nWeek one, two and three."
+                            && records.first?.title == "Winter reading plan, mine",
+                            "A revision that finishes saving after the person's own version is kept one version back, and the person's version stays current")
             } else {
                 try require(records.count == 1 && kept.count == 2 && libraryText(repository, kept.last) == "# Winter reading plan\n\nWeek one, two and three.",
                             "A finished attempt started from a Revise turn becomes the next version of the same entry")

@@ -111,6 +111,7 @@ struct ArtifactDraft: Sendable {
     var fileExtension: String
     var details: ArtifactDetails = ArtifactDetails()
     var producedAt: Date? = nil
+    var askedAt: Date? = nil
 }
 
 enum ArtifactConversationDeletion: Sendable { case keep, keepAsCompanion, delete }
@@ -224,6 +225,7 @@ extension LocalChatRepository: ArtifactRepository {
         let now = min(draft.producedAt ?? Date(), Date())
         var target: String?
         var ordinal = 1
+        var passed = 0
         if let existing = try Self.fetchArtifactVersion(db, sourceKey: draft.sourceKey) {
             let last = try Int.fetchOne(
                 db, sql: "SELECT MAX(ordinal) FROM artifact_versions WHERE artifact_id = ?",
@@ -258,7 +260,13 @@ extension LocalChatRepository: ArtifactRepository {
             let last = try Int.fetchOne(
                 db, sql: "SELECT MAX(ordinal) FROM artifact_versions WHERE artifact_id = ?",
                 arguments: [artifactID]) ?? 0
-            ordinal = last + 1
+            if draft.details.producerOrder != nil, let asked = draft.askedAt {
+                let base = try Int.fetchOne(
+                    db, sql: "SELECT COALESCE(MAX(ordinal), 0) FROM artifact_versions WHERE artifact_id = ? AND created_at <= ?",
+                    arguments: [artifactID, asked.timeIntervalSince1970]) ?? last
+                passed = max(0, last - base)
+            }
+            ordinal = last + 1 - passed
         }
         let detailsJSON = String(decoding: try nativeTaskEncoded(draft.details), as: UTF8.self)
         let fileName = "artifact-\(UUID().uuidString.lowercased()).\(draft.fileExtension)"
@@ -270,11 +278,20 @@ extension LocalChatRepository: ArtifactRepository {
             var stamp = now.timeIntervalSince1970
             if let target {
                 artifactKey = target
-                let stored = try Double.fetchOne(db, sql: "SELECT updated_at FROM artifacts WHERE id = ?", arguments: [target])
-                stamp = max(stamp, stored ?? stamp)
-                try db.execute(
-                    sql: "UPDATE artifacts SET title = ?, updated_at = ? WHERE id = ?",
-                    arguments: [draft.title, stamp, target])
+                if passed > 0 {
+                    try db.execute(
+                        sql: "UPDATE artifact_versions SET ordinal = -(ordinal + 1) WHERE artifact_id = ? AND ordinal >= ?",
+                        arguments: [target, ordinal])
+                    try db.execute(
+                        sql: "UPDATE artifact_versions SET ordinal = -ordinal WHERE artifact_id = ? AND ordinal < 0",
+                        arguments: [target])
+                } else {
+                    let stored = try Double.fetchOne(db, sql: "SELECT updated_at FROM artifacts WHERE id = ?", arguments: [target])
+                    stamp = max(stamp, stored ?? stamp)
+                    try db.execute(
+                        sql: "UPDATE artifacts SET title = ?, updated_at = ? WHERE id = ?",
+                        arguments: [draft.title, stamp, target])
+                }
             } else {
                 artifactKey = UUID().uuidString.lowercased()
                 try db.execute(
@@ -320,6 +337,11 @@ extension LocalChatRepository: ArtifactRepository {
                 WHERE t.message_id = ?
                 """,
             arguments: [messageID])
+    }
+
+    static func revisionAsked(_ db: Database, messageID: String) throws -> Date? {
+        try Double.fetchOne(db, sql: "SELECT created_at FROM artifact_revision_targets WHERE message_id = ?", arguments: [messageID])
+            .map(Date.init(timeIntervalSince1970:))
     }
 
     func revisionTarget(messageID: String) throws -> String? {

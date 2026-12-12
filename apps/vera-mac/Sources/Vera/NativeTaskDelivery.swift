@@ -518,11 +518,14 @@ enum NativeTaskDelivery {
         try? db.inSavepoint {
             var written: URL?
             do {
-                if let draft = try libraryDraft(db, reference: reference, snapshot: snapshot, conversationID: conversationID) {
+                if var draft = try libraryDraft(db, reference: reference, snapshot: snapshot, conversationID: conversationID) {
                     var target: String?
                     if snapshot.state == .completed {
-                        target = try LocalChatRepository.revisionTarget(db, messageID: reference.origin.assistantMessageID.uuidString)
-                            ?? LocalChatRepository.revisionTarget(db, messageID: reference.origin.userMessageID.uuidString)
+                        let asking = [reference.origin.assistantMessageID.uuidString, reference.origin.userMessageID.uuidString]
+                        if let message = try asking.first(where: { try LocalChatRepository.revisionTarget(db, messageID: $0) != nil }) {
+                            target = try LocalChatRepository.revisionTarget(db, messageID: message)
+                            draft.askedAt = try LocalChatRepository.revisionAsked(db, messageID: message)
+                        }
                     }
                     let earlier = try LocalChatRepository.artifactVersion(db, sourceKey: draft.sourceKey)?.id
                     let version = try LocalChatRepository.recordArtifact(db, directory: directory, draft: draft, revising: target)
