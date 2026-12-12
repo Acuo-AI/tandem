@@ -126,6 +126,7 @@ struct NativeChatDeltaAccumulator: Sendable {
 
     private var content = ""
     private var builders: [Int: Builder] = [:]
+    private var keptFinishReason: String?
     private(set) var thinkingBytes = 0
     var secrets: [String] = []
 
@@ -137,9 +138,10 @@ struct NativeChatDeltaAccumulator: Sendable {
         if let error = object["error"] as? [String: Any] {
             throw NativeChatClient.ClientError.provider(error, secrets: secrets)
         }
-        guard let choice = (object["choices"] as? [[String: Any]])?.first else {
+        guard let choices = object["choices"] as? [[String: Any]] else {
             throw NativeChatClient.ClientError.malformedEvent
         }
+        guard let choice = choices.first else { return snapshot() }
         let delta = choice["delta"] as? [String: Any]
         if let fragment = delta?["content"] as? String { content += fragment }
         for key in ["reasoning_content", "reasoning"] {
@@ -159,15 +161,20 @@ struct NativeChatDeltaAccumulator: Sendable {
                 builders[index] = builder
             }
         }
-        let finishReason = choice["finish_reason"] as? String
+        if let reported = choice["finish_reason"] as? String, !reported.isEmpty { keptFinishReason = reported }
+        let current = snapshot()
+        if current.finishReason == "tool_calls", current.toolCalls.contains(where: { $0.id.isEmpty || $0.name.isEmpty }) {
+            throw NativeChatClient.ClientError.malformedEvent
+        }
+        return current
+    }
+
+    private func snapshot() -> NativeChatStreamSnapshot {
         let toolCalls = builders.keys.sorted().compactMap { index -> NativeChatToolCall? in
             guard let builder = builders[index] else { return nil }
             return NativeChatToolCall(id: builder.id, name: builder.name, arguments: builder.arguments)
         }
-        if finishReason == "tool_calls", toolCalls.contains(where: { $0.id.isEmpty || $0.name.isEmpty }) {
-            throw NativeChatClient.ClientError.malformedEvent
-        }
-        return NativeChatStreamSnapshot(content: content, toolCalls: toolCalls, finishReason: finishReason)
+        return NativeChatStreamSnapshot(content: content, toolCalls: toolCalls, finishReason: keptFinishReason)
     }
 }
 
