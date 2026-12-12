@@ -38,6 +38,7 @@ struct ShotView: View {
     var cardChat: CardShotChat? = nil
     var transcript: [Message]? = nil
     var width: CGFloat = 1180
+    var documentEdits: DocumentEdits? = nil
     var shotNow = Date()
 
     enum ShotChrome: Equatable { case window }
@@ -50,6 +51,10 @@ struct ShotView: View {
         }
         .frame(width: width, height: height)
         .foregroundStyle(Theme.textPrimary)
+    }
+
+    private func documentEditing(_ document: WorkDocument) -> DocumentEditing? {
+        documentEdits == nil ? nil : store.documentEditing(document)
     }
 
     private var documentWidth: CGFloat? {
@@ -81,7 +86,8 @@ struct ShotView: View {
                                      initialSearch: integrationsSeed?.search ?? "")
                 case .vera, .chat:
                     if let document = store.shownWorkDocument, documentWidth == nil {
-                        WorkDocumentPane(document: document, fills: true, onClose: {})
+                        WorkDocumentPane(document: document, fills: true, onClose: {}, editing: documentEditing(document),
+                                         edits: documentEdits ?? .shared)
                     } else if emptyChat, companionPanel == nil, section != .vera {
                         VStack(spacing: 0) { ConversationTopBar(); emptyChatShot }
                     } else {
@@ -105,7 +111,8 @@ struct ShotView: View {
                             }
                             if let document = store.shownWorkDocument, let paneWidth = documentWidth {
                                 Divider()
-                                WorkDocumentPane(document: document, onClose: {}).frame(width: paneWidth)
+                                WorkDocumentPane(document: document, onClose: {}, editing: documentEditing(document),
+                                                 edits: documentEdits ?? .shared).frame(width: paneWidth)
                             }
                         }
                     }

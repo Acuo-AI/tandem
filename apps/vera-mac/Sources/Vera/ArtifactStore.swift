@@ -45,13 +45,14 @@ struct ArtifactDetails: Hashable, Codable, Sendable {
     var contentAvailable: Bool = true
     var producerOrder: ArtifactProducerOrder? = nil
     var unfinished: Bool = false
+    var edited: Bool = false
 
     init(
         filePath: String? = nil, changeKind: NativeFileChangeKind? = nil, movedFrom: String? = nil,
         beforeText: String? = nil, truncated: Bool = false, sources: [PulseSource] = [],
         prompt: String? = nil, imageSize: String? = nil, canvasType: ArtifactType? = nil,
         language: String? = nil, contentAvailable: Bool = true, producerOrder: ArtifactProducerOrder? = nil,
-        unfinished: Bool = false
+        unfinished: Bool = false, edited: Bool = false
     ) {
         self.filePath = filePath
         self.changeKind = changeKind
@@ -66,6 +67,7 @@ struct ArtifactDetails: Hashable, Codable, Sendable {
         self.contentAvailable = contentAvailable
         self.producerOrder = producerOrder
         self.unfinished = unfinished
+        self.edited = edited
     }
 
     init(from decoder: Decoder) throws {
@@ -83,6 +85,7 @@ struct ArtifactDetails: Hashable, Codable, Sendable {
         contentAvailable = (try? container.decodeIfPresent(Bool.self, forKey: .contentAvailable)) ?? true
         producerOrder = try? container.decodeIfPresent(ArtifactProducerOrder.self, forKey: .producerOrder)
         unfinished = (try? container.decodeIfPresent(Bool.self, forKey: .unfinished)) ?? false
+        edited = (try? container.decodeIfPresent(Bool.self, forKey: .edited)) ?? false
     }
 }
 
@@ -131,6 +134,7 @@ protocol ArtifactRepository: Sendable {
     func clearRevisionTarget(messageID: String) throws
     func carryRevisionTarget(from messageID: String, to other: String) throws
     func revisionAsked(messageID: String) throws -> Date?
+    func saveDocumentEdit(artifactID: String, text: String, from versionID: String, force: Bool) throws -> DocumentEditOutcome
 }
 
 extension LocalChatRepository: ArtifactRepository {
@@ -324,6 +328,42 @@ extension LocalChatRepository: ArtifactRepository {
             try? FileManager.default.removeItem(at: fileURL)
             throw error
         }
+    }
+
+    func saveDocumentEdit(artifactID: String, text: String, from versionID: String, force: Bool) throws -> DocumentEditOutcome {
+        let directory = artifactDirectory
+        return try database.write { db in
+            guard let record = try Self.fetchArtifact(db, id: artifactID), record.kind == .document,
+                  let newest = try Row.fetchOne(
+                      db, sql: "SELECT * FROM artifact_versions WHERE artifact_id = ? ORDER BY ordinal DESC LIMIT 1",
+                      arguments: [artifactID]).flatMap(Self.decodeArtifactVersion)
+            else { throw DocumentEditError.missing }
+            guard newest.id == versionID || force else { return .changed }
+            let data = Data(text.utf8)
+            guard Self.contentHash(data) != newest.contentHash else { return .unchanged }
+            let base = try Row.fetchOne(
+                db, sql: "SELECT * FROM artifact_versions WHERE id = ? AND artifact_id = ?",
+                arguments: [versionID, artifactID]).flatMap(Self.decodeArtifactVersion) ?? newest
+            let draft = ArtifactDraft(
+                kind: .document, title: record.title, conversationID: record.conversationID, originTitle: record.originTitle,
+                messageID: nil, sourceKey: "edit:\(UUID().uuidString.lowercased())", data: data, mime: "text/markdown",
+                fileExtension: "md",
+                details: ArtifactDetails(sources: Self.keptSources(base.details.sources, text: text,
+                                                                   was: Self.versionText(base, directory: directory)),
+                                         edited: true))
+            return .saved(try Self.recordArtifact(db, directory: directory, draft: draft, revising: artifactID))
+        }
+    }
+
+    static func versionText(_ version: ArtifactVersion, directory: URL) -> String? {
+        (try? Data(contentsOf: directory.appendingPathComponent(version.fileName))).flatMap { String(data: $0, encoding: .utf8) }
+    }
+
+    static func keptSources(_ sources: [PulseSource], text: String, was: String?) -> [PulseSource] {
+        let known = Set(sources.map(\.n))
+        guard let was else { return sources }
+        let removed = Set(CitationResolver.scan(was, known: known).refs).subtracting(CitationResolver.scan(text, known: known).refs)
+        return sources.filter { !removed.contains($0.n) }
     }
 
     static func crossed(_ db: Database, artifactID: String, last: Int, draft: ArtifactDraft) throws -> Int {

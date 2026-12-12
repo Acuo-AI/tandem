@@ -144,10 +144,11 @@ enum Shot {
         let artifactSeed = view.hasPrefix("artifacts") ? ArtifactShotFixture.store(variant: view) : nil
         let projectSeed = view.hasPrefix("projects") ? ProjectShotFixture.store(variant: view) : nil
         let integrationsSeed = view.hasPrefix("integrations") ? IntegrationsShotFixture.store(variant: view.replacingOccurrences(of: "integrations-detail", with: "integrations")) : nil
-        let workSeed = view == "conversation-work" || view == "conversation-narrow" ? OngoingWorkFixture.store()
+        let documentEdit = WorkDocumentShot.editViews.contains(view) ? WorkDocumentShot.editStore(view: view) : nil
+        let workSeed = documentEdit?.store ?? (view == "conversation-work" || view == "conversation-narrow" ? OngoingWorkFixture.store()
             : WorkDocumentShot.views.contains(view) ? WorkDocumentShot.store(finished: view == "document-beside-chat-finished", companion: view == "document-beside-companion",
                                                                                stopped: view == "document-beside-chat-stopped",
-                                                                               failed: view == "document-beside-chat-failed") : nil
+                                                                               failed: view == "document-beside-chat-failed") : nil)
         unsetenv("VERA_ASSISTANT_NAME")
         if CompanionNameShot.views.contains(view) {
             CompanionNameShot.render(to: path, appearance: appearance)
@@ -212,7 +213,7 @@ enum Shot {
             size = CGSize(width: 900, height: 760)
         } else if view == "conversation-narrow" {
             size = CGSize(width: 1000, height: 760)
-        } else if view == "document-beside-chat-narrow" {
+        } else if WorkDocumentShot.narrowViews.contains(view) {
             size = CGSize(width: 920, height: 760)
         } else if WorkDocumentShot.views.contains(view) {
             size = CGSize(width: 1400, height: 860)
@@ -710,7 +711,8 @@ enum Shot {
             case "artifacts", "artifacts-image", "artifacts-file-change", "artifacts-trashed", "artifacts-empty",
                  "artifacts-filter-images", "artifacts-no-results", "artifacts-saved", "artifacts-save-failed",
                  "artifacts-save-missing", "artifacts-cited-code", "artifacts-recovered", "artifacts-sources-open",
-                 "artifacts-ambiguous", "artifacts-cited-code-narrow", "artifacts-recovered-narrow", "artifacts-collapsed": section = .artifacts
+                 "artifacts-ambiguous", "artifacts-cited-code-narrow", "artifacts-recovered-narrow", "artifacts-collapsed",
+                 "artifacts-edited": section = .artifacts
             case "scheduled", "scheduled-paused", "scheduled-caught-up", "scheduled-anything": section = .scheduled
             case "integrations", "integrations-public", "integrations-empty", "integrations-changes", "integrations-reports", "integrations-reconnecting", "integrations-failed", "integrations-signed-in", "integrations-locked",
                  "integrations-public-installed", "integrations-no-match", "integrations-states", "integrations-listed", "integrations-wide", "integrations-long", "integrations-long-narrow", "integrations-narrow", "integrations-menu": section = .integrations
@@ -754,7 +756,8 @@ enum Shot {
                          workCollapsed: view == "conversation-narrow",
                          voiceAvailability: ComposerVoiceAvailability(dictation: view == "chats-dictating", voiceChat: view == "chats-dictating"),
                          dictating: view == "chats-dictating",
-                         width: size.width)
+                         width: size.width,
+                         documentEdits: documentEdit?.edits)
                     .environment(\.renderSafe, true)
                     .environment(\.sourcesListExpanded, view == "artifacts-sources-open")
                     .environmentObject(store)

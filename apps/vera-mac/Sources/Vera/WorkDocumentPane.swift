@@ -110,13 +110,18 @@ extension ChatStore {
 
     func shownWorkDocument(in window: UUID?) -> WorkDocument? {
         guard let open = openWorkDocument, open.conversationID == selectedID, open.belongs(to: window) else { return nil }
-        let reference = WorkDocument.reference(open, in: nativeTaskReferences)
-        let key = (reference?.remoteTaskID ?? open.artifact?.id).map(Self.taskArtifactSourceKey)
-        let record = key.flatMap { taskPieceIDs[$0] }.flatMap { id in artifactRecords.first { $0.id == id } }
+        let (reference, key, record) = workDocumentSource(open)
         if let cached = workDocumentCache, cached.open == open, cached.reference == reference, cached.saved == record { return cached.document }
         let document = WorkDocument.make(open, reference: reference, saved: record.flatMap { savedWorkDocument($0, key: key) })
         workDocumentCache = WorkDocumentCache(open: open, reference: reference, saved: record, document: document)
         return document
+    }
+
+    func workDocumentSource(_ open: OpenWorkDocument) -> (reference: NativeTaskReference?, key: String?, record: ArtifactRecord?) {
+        let reference = WorkDocument.reference(open, in: nativeTaskReferences)
+        let key = (reference?.remoteTaskID ?? open.artifact?.id).map(Self.taskArtifactSourceKey)
+        let record = key.flatMap { taskPieceIDs[$0] }.flatMap { id in artifactRecords.first { $0.id == id } }
+        return (reference, key, record)
     }
 
     func savedWorkDocument(_ record: ArtifactRecord, key: String?) -> WorkDocument.Saved? {
@@ -178,6 +183,8 @@ struct WorkDocumentPane: View {
     @Environment(\.renderSafe) private var renderSafe
     @Environment(\.documentDownloadsShown) private var shotDownloads
     var notices: DocumentDownloadNotices? = nil
+    var editing: DocumentEditing? = nil
+    @ObservedObject var edits: DocumentEdits = .shared
     @StateObject private var ownNotices = DocumentDownloadNotices()
     private var activeNotices: DocumentDownloadNotices { notices ?? ownNotices }
     @State private var showingDownloads = false
@@ -209,23 +216,11 @@ struct WorkDocumentPane: View {
             header
             Rectangle().fill(Theme.hairline).frame(height: 1)
             DocumentDownloadStrip(notices: activeNotices, renderSafe: renderSafe, chooseAnother: { chooseAnother() })
-            scrolled {
-                VStack(alignment: .leading, spacing: 18) {
-                    if !document.status.isEmpty {
-                        Text(document.status).font(.system(size: 13)).foregroundStyle(Theme.textSecondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    if !document.text.isEmpty {
-                        let resolved = self.resolved
-                        CitedText(resolved: resolved, style: .document)
-                        if !resolved.sources.isEmpty {
-                            SourcesRow(sources: resolved.sources, numbered: false)
-                        }
-                    }
-                }
-                .padding(24)
-                .frame(maxWidth: WorkDocumentMetrics.textWidth, alignment: .leading)
-                .frame(maxWidth: .infinity, alignment: fills ? .center : .leading)
+            if let id = editID, let held {
+                DocumentEditStrip(held: held, blank: blank, saveMine: { save(force: true) }, discardMine: { edits.discard(artifactID: id) })
+                DocumentEditor(title: document.title, text: heldText(id), fills: fills, renderSafe: renderSafe)
+            } else {
+                rendered
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -234,7 +229,7 @@ struct WorkDocumentPane: View {
         .accessibilityElement(children: .contain)
         .accessibilityLabel(document.title)
         .overlay(alignment: .topTrailing) {
-            if Self.drawsDownloads(asked: downloadsShown || shotDownloads, renderSafe: renderSafe, text: document.text) {
+            if held == nil, Self.drawsDownloads(asked: downloadsShown || shotDownloads, renderSafe: renderSafe, text: document.text) {
                 DocumentDownloadList { _ in }
                     .compositingGroup()
                     .shadow(color: .black.opacity(0.25), radius: 12, y: 4)
@@ -244,6 +239,51 @@ struct WorkDocumentPane: View {
         }
         .onAppear { activeNotices.show(document: downloadKey) }
         .onChange(of: downloadKey) { activeNotices.show(document: downloadKey) }
+    }
+
+    private var editID: String? { editing?.artifactID }
+
+    private var held: DocumentEdits.Held? { editID.flatMap { edits.held[$0] } }
+
+    private func heldText(_ id: String) -> Binding<String> {
+        Binding(get: { edits.held[id]?.text ?? "" }, set: { edits.update(artifactID: id, text: $0) })
+    }
+
+    private var blank: Bool { (held?.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+
+    private func beginEditing() {
+        guard case .ready(let id, let version) = editing?.access else { return }
+        edits.begin(artifactID: id, text: document.text, from: version)
+    }
+
+    private func save(force: Bool) {
+        guard let editing, let id = editID, let held = edits.held[id], !blank else { return }
+        switch editing.save(held.text, held.from, force) {
+        case .saved, .unchanged: edits.discard(artifactID: id)
+        case .changed: edits.markChanged(artifactID: id)
+        case .failed: edits.markFailed(artifactID: id)
+        }
+    }
+
+    private var rendered: some View {
+        scrolled {
+            VStack(alignment: .leading, spacing: 18) {
+                if !document.status.isEmpty {
+                    Text(document.status).font(.system(size: 13)).foregroundStyle(Theme.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                if !document.text.isEmpty {
+                    let resolved = self.resolved
+                    CitedText(resolved: resolved, style: .document)
+                    if !resolved.sources.isEmpty {
+                        SourcesRow(sources: resolved.sources, numbered: false)
+                    }
+                }
+            }
+            .padding(24)
+            .frame(maxWidth: WorkDocumentMetrics.textWidth, alignment: .leading)
+            .frame(maxWidth: .infinity, alignment: fills ? .center : .leading)
+        }
     }
 
     private var downloadMenu: some View {
@@ -301,7 +341,12 @@ struct WorkDocumentPane: View {
             Text(document.title).font(.system(size: 14, weight: .semibold)).foregroundStyle(Theme.textPrimary).lineLimit(1)
                 .accessibilityAddTraits(.isHeader)
             Spacer()
-            if !document.text.isEmpty { downloadMenu }
+            if held != nil {
+                editControls
+            } else {
+                if let editing { editButton(editing.access) }
+                if !document.text.isEmpty { downloadMenu }
+            }
             if !fills {
                 Button(action: onClose) { InterfaceIconView(icon: .close, size: InterfaceIconSize.regular) }
                     .buttonStyle(.plain)
@@ -311,6 +356,35 @@ struct WorkDocumentPane: View {
         }
         .font(.system(size: 13)).foregroundStyle(Theme.textSecondary)
         .padding(.horizontal, 14).padding(.top, 36).padding(.bottom, 10)
+    }
+
+    private func editButton(_ access: DocumentEditAccess) -> some View {
+        Button { beginEditing() } label: {
+            InterfaceIconView(icon: .edit, size: InterfaceIconSize.regular)
+        }
+        .buttonStyle(.plain)
+        .fixedSize()
+        .disabled(access.reason != nil)
+        .help(access.reason ?? DocumentEditCopy.edit)
+        .accessibilityLabel(DocumentEditCopy.edit)
+        .accessibilityHint(access.reason ?? "")
+    }
+
+    private var editControls: some View {
+        HStack(spacing: 14) {
+            Button(DocumentEditCopy.cancel) {
+                if let id = editID { edits.discard(artifactID: id) }
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(DocumentEditCopy.cancel)
+            Button(DocumentEditCopy.save) { save(force: false) }
+                .buttonStyle(.plain)
+                .foregroundStyle(blank ? Theme.textSecondary : Theme.accent)
+                .keyboardShortcut("s", modifiers: .command)
+                .disabled(blank)
+                .accessibilityLabel(DocumentEditCopy.save)
+        }
+        .fixedSize()
     }
 }
 
