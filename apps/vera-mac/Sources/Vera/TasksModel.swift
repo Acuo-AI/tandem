@@ -197,6 +197,26 @@ enum TasksList {
     static func groupLabel(_ group: TasksGroup, count: Int) -> String { "\(group.title), \(count)" }
 }
 
+struct TasksRowsKey: Equatable {
+    let references: [NativeTaskReference]
+    let newFlow: Set<UUID>
+    let times: [UUID: Date]
+}
+
+struct TasksRowsCache {
+    private(set) var key: TasksRowsKey?
+    private(set) var rows: [TasksRow] = []
+    private(set) var builds = 0
+
+    mutating func rows(for key: TasksRowsKey) -> [TasksRow] {
+        if key == self.key { return rows }
+        rows = TasksList.rows(key.references, newFlow: key.newFlow) { key.times[$0.id] }
+        self.key = key
+        builds += 1
+        return rows
+    }
+}
+
 enum TasksTime {
     static let justNow = "Just now"
     static let yesterday = "Yesterday"
@@ -226,6 +246,17 @@ struct TasksStep: Identifiable, Equatable {
     var detail: CompanionLine? = nil
     let state: State
 
+    var spoken: String {
+        switch state {
+        case .done: return TasksGroup.done.title
+        case .current: return "Current step"
+        case .waiting: return NativeTaskCardPresentation.Status.needsInput.title
+        case .stopped: return "Stopped here"
+        case .failed: return NativeTaskCardPresentation.Status.failed.title
+        case .upcoming: return "Not started yet"
+        }
+    }
+
     var icon: InterfaceIcon? {
         switch state {
         case .done: return .tick
@@ -247,6 +278,10 @@ struct TasksSteps: Equatable {
 
     static func earlierTitle(_ count: Int) -> String { count == 1 ? "1 earlier step" : "\(count) earlier steps" }
     static let hideTitle = "Hide steps"
+
+    static func foldLabel(_ count: Int, open: Bool) -> String {
+        open ? (count == 1 ? "Hide 1 earlier step" : "Hide \(count) earlier steps") : earlierTitle(count)
+    }
 }
 
 struct TasksResult: Equatable {
@@ -268,6 +303,7 @@ struct TasksDetail: Equatable {
 enum TasksStepsModel {
     static let researchTitles = ["Plan the research", "Gather sources", "Check saved knowledge", "Write the report"]
     static let outlineTitle = "Plan the outline"
+    static let finishTitle = "Put it together"
     static let excerptCharacters = 400
 
     enum Kind: Equatable { case companion, research, document }
@@ -326,11 +362,30 @@ enum TasksStepsModel {
         case .needsInput:
             steps.append(TasksStep(id: steps.count, title: card.statusTitle, state: .waiting))
         default:
-            if let end = endState(card), let last = steps.last {
-                steps[steps.count - 1] = TasksStep(id: last.id, title: last.title, detail: currentDetail(card, state: end), state: end)
+            if let end = endState(card) {
+                steps.append(TasksStep(id: steps.count, title: card.statusTitle, detail: currentDetail(card, state: end), state: end))
             }
         }
         return steps
+    }
+
+    static func documentPosition(_ checkpoint: NativeTaskCheckpoint) -> (current: Int, revised: Set<Int>) {
+        let planned = checkpoint.outline.count
+        guard planned > 0 else { return (0, []) }
+        switch checkpoint.phase.flatMap(NativeDocumentPhase.init(rawValue:)) {
+        case .outline, .condense, nil:
+            return (0, [])
+        case .draft:
+            return (1 + min(checkpoint.drafts.count, planned - 1), [])
+        case .revise:
+            let revisedCount = min(checkpoint.revisions.count, planned)
+            if let first = checkpoint.rewrite?.first, first < revisedCount {
+                return (1 + first, Set((0..<revisedCount).filter { $0 != first }.map { $0 + 1 }))
+            }
+            return (1 + min(revisedCount, planned - 1), [])
+        case .tighten, .assemble:
+            return (planned + 1, [])
+        }
     }
 
     static func document(_ row: TasksRow) -> [TasksStep] {
@@ -338,10 +393,12 @@ enum TasksStepsModel {
         guard let checkpoint = row.reference.snapshot?.checkpoint, !checkpoint.outline.isEmpty else {
             return staged([outlineTitle], current: 0, card: card)
         }
-        let titles = [outlineTitle] + checkpoint.outline.map(\.heading)
-        let unwritten = checkpoint.outline.indices.first { WorkDocument.body($0, in: checkpoint) == nil }
-        let current = unwritten.map { $0 + 1 } ?? titles.count - 1
-        return staged(titles, current: current, card: card)
+        let titles = [outlineTitle] + checkpoint.outline.map(\.heading) + [finishTitle]
+        let position = documentPosition(checkpoint)
+        return staged(titles, current: position.current, card: card).map { step in
+            guard position.revised.contains(step.id), step.state == .upcoming else { return step }
+            return TasksStep(id: step.id, title: step.title, state: .done)
+        }
     }
 
     static func steps(_ row: TasksRow) -> TasksSteps {

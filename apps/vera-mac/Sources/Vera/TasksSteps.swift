@@ -40,7 +40,7 @@ struct TasksStepsView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(title)
+        .accessibilityLabel(TasksSteps.foldLabel(steps.folded, open: open))
         .accessibilityValue(open ? "Expanded" : "Collapsed")
     }
 
@@ -51,6 +51,7 @@ struct TasksStepsView: View {
                 .background(Theme.conversationBackground)
                 .padding(.top, 2)
                 .frame(width: Look.stepText - Look.stepLead, alignment: .leading)
+                .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 3) {
                 Text(step.title)
                     .foregroundStyle(step.state == .upcoming || step.state == .done ? Look.muted : Theme.textPrimary)
@@ -64,6 +65,7 @@ struct TasksStepsView: View {
             }
         }
         .accessibilityElement(children: .combine)
+        .accessibilityValue(step.spoken)
     }
 
     @ViewBuilder private func marker(_ step: TasksStep) -> some View {

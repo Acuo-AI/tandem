@@ -31,6 +31,7 @@ final class ChatStore: ObservableObject {
         }
     }
     @Published var selectedTaskID: UUID?
+    var taskRowsCache = TasksRowsCache()
     @Published var settingsTab: SettingsTab = .connection  // selected Settings tab; deep links set it before opening Settings
     @Published var memoryRecords: [NativeMemoryRecord] = []
     @Published var projectError: String?

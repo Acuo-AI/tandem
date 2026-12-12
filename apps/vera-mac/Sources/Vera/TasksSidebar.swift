@@ -1,12 +1,18 @@
 import SwiftUI
 
 extension ChatStore {
-    func taskRows() -> [TasksRow] {
-        TasksList.rows(nativeTaskReferences, newFlow: nativeTaskNewFlowIDs) { [conversations] reference in
+    func taskRowsKey() -> TasksRowsKey {
+        var times: [UUID: Date] = [:]
+        for reference in nativeTaskReferences where reference.snapshot == nil && TasksList.included(reference) {
             let messages = conversations.first { $0.id == reference.origin.conversationID }?.messages ?? []
-            return messages.first { $0.id == reference.origin.assistantMessageID }?.createdAt
+            times[reference.id] = messages.first { $0.id == reference.origin.assistantMessageID }?.createdAt
                 ?? messages.first { $0.id == reference.origin.userMessageID }?.createdAt
         }
+        return TasksRowsKey(references: nativeTaskReferences, newFlow: nativeTaskNewFlowIDs, times: times)
+    }
+
+    func taskRows() -> [TasksRow] {
+        taskRowsCache.rows(for: taskRowsKey())
     }
 }
 
@@ -20,6 +26,7 @@ struct TasksSidebar: View {
     @State private var sort: TasksSort = .needsYouFirst
     @FocusState private var searchFocused: Bool
     @FocusState private var listFocused: Bool
+    @State private var keyboardMoved = false
     var now = Date()
 
     private typealias Look = ScheduledSidebarLook
@@ -33,18 +40,25 @@ struct TasksSidebar: View {
                 content(rows, now: now)
                 Spacer(minLength: 0)
             } else {
-                TimelineView(.everyMinute) { context in
-                    ScrollView { content(rows, now: context.date) }
+                ScrollViewReader { proxy in
+                    TimelineView(.everyMinute) { context in
+                        ScrollView { content(rows, now: context.date) }
+                    }
+                    .focusable()
+                    .focused($listFocused)
+                    .focusEffectDisabled()
+                    .onKeyPress(.downArrow) { move(rows, by: 1) }
+                    .onKeyPress(.upArrow) { move(rows, by: -1) }
+                    .onKeyPress(.return) { choose(rows) }
+                    .onChange(of: store.selectedTaskID) { _, selected in
+                        guard keyboardMoved, let selected else { return }
+                        keyboardMoved = false
+                        withAnimation(.easeInOut(duration: 0.12)) { proxy.scrollTo(selected) }
+                    }
                 }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .focusable(!renderSafe)
-        .focused($listFocused)
-        .focusEffectDisabled()
-        .onKeyPress(.downArrow) { move(rows, by: 1) }
-        .onKeyPress(.upArrow) { move(rows, by: -1) }
-        .onKeyPress(.return) { choose(rows) }
         .onChange(of: filter) { _, chosen in folded = chosen.unfolding(folded) }
     }
 
@@ -184,6 +198,7 @@ struct TasksSidebar: View {
             listFocused = true
         }
         .padding(.leading, Look.boxInset).padding(.trailing, Look.boxTrailing)
+        .id(row.id)
     }
 
     private func ordered(_ rows: [TasksRow]) -> [UUID] {
@@ -195,7 +210,9 @@ struct TasksSidebar: View {
         guard !searchFocused else { return .ignored }
         let ids = ordered(rows)
         guard !ids.isEmpty else { return .ignored }
-        store.selectedTaskID = TasksList.step(ids, from: store.selectedTaskID, by: offset)
+        let next = TasksList.step(ids, from: store.selectedTaskID, by: offset)
+        keyboardMoved = next != store.selectedTaskID
+        store.selectedTaskID = next
         return .handled
     }
 
@@ -204,6 +221,7 @@ struct TasksSidebar: View {
         let ids = ordered(rows)
         if let selected = store.selectedTaskID, ids.contains(selected) { return .handled }
         guard let first = ids.first else { return .ignored }
+        keyboardMoved = true
         store.selectedTaskID = first
         return .handled
     }

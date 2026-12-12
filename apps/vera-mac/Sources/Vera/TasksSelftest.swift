@@ -143,6 +143,17 @@ enum TasksSelftest {
         try require(store.selectedID == chat, "Picking work in the list leaves the chat selection alone")
         store.section = .chat
         try require(store.selectedTaskID == nil && store.selectedID == chat, "Leaving the list clears its selection and nothing else")
+
+        store.nativeTaskReferences = [working, failed]
+        let first = store.taskRows()
+        store.selectedTaskID = working.id
+        let second = store.taskRows()
+        try require(first == second && store.taskRowsCache.builds == 1, "Selection and repeated reads reuse the rows built once")
+        var changed = working
+        changed.cancelRequested = true
+        store.nativeTaskReferences = [changed, failed]
+        let third = store.taskRows()
+        try require(store.taskRowsCache.builds == 2 && third.first?.card.status == .stopping, "Changed work builds the rows again")
     }
 
     static func runSteps(_ require: (Bool, String) throws -> Void) throws {
@@ -152,8 +163,9 @@ enum TasksSelftest {
         let running = TasksList.row(try fixture.reference(conversationID: chat, title: "Compare nurseries", workerType: "companion", state: "running",
                                                           checkpoint: ["steps": steps(recorded)]), order: 0)
         let live = TasksStepsModel.steps(running)
-        try require(live.steps.map(\.title) == recorded && live.steps.last?.state == .current, "Companion work lists its recorded steps with the latest current")
-        try require(live.folded == 2 && live.shown.map(\.title) == ["Compared prices"] && TasksSteps.earlierTitle(live.folded) == "2 earlier steps",
+        try require(live.steps.map(\.title) == recorded + [running.state] && live.steps.dropLast().allSatisfy { $0.state == .done }
+                    && live.steps.last?.state == .current, "Recorded steps stay done and the work's own state is its own current marker")
+        try require(live.folded == 3 && live.shown.map(\.title) == [running.state] && TasksSteps.earlierTitle(live.folded) == "3 earlier steps",
                     "Earlier steps fold behind a count while the current one shows")
 
         let done = TasksList.row(try fixture.reference(conversationID: chat, title: "Quick answer", workerType: "companion", state: "completed",
@@ -166,8 +178,16 @@ enum TasksSelftest {
                                                           checkpoint: ["steps": steps(recorded)]), order: 0)
         let kept = TasksStepsModel.steps(stopped)
         try require(stopped.state == NativeTaskCardPresentation.workStopped, "Stopped work reads as the card does")
-        try require(kept.folded == 0 && kept.shown.count == recorded.count && kept.steps.last?.state == .stopped,
-                    "Stopped work keeps every step visible and marks where it stopped")
+        try require(kept.folded == 0 && kept.shown.count == recorded.count + 1 && kept.steps.prefix(recorded.count).allSatisfy { $0.state == .done }
+                    && kept.steps.last?.state == .stopped && kept.steps.last?.title == NativeTaskCardPresentation.workStopped,
+                    "Stopped work keeps every step visible, its finished steps stay done and the stop is its own marker")
+
+        let failedWork = TasksList.row(try fixture.reference(conversationID: chat, title: "Failed work", workerType: "companion", state: "failed",
+                                                             checkpoint: ["steps": steps(recorded)]), order: 0)
+        let failedSteps = TasksStepsModel.steps(failedWork)
+        try require(failedSteps.steps.prefix(recorded.count).allSatisfy { $0.state == .done } && failedSteps.steps.last?.state == .failed
+                    && failedSteps.steps.count == recorded.count + 1 && failedSteps.folded == 0,
+                    "A search that succeeded stays done when the work fails later")
 
         let declined = TasksList.row(try fixture.reference(conversationID: chat, title: "Declined step", workerType: "companion", state: "completed",
                                                            result: answer("Declined step", stop: NativeTaskStop.declined),
@@ -207,9 +227,37 @@ enum TasksSelftest {
         let drafting = TasksList.row(try fixture.reference(conversationID: chat, title: "Tool guide", workerType: "document", state: "running",
                                                            checkpoint: ["phase": "draft", "outline": outline(headings), "drafts": ["Clean every tool."]]), order: 0)
         let sections = TasksStepsModel.steps(drafting)
-        try require(sections.steps.map(\.title) == [TasksStepsModel.outlineTitle] + headings, "A document lists its sections")
-        try require(sections.steps.map(\.state) == [.done, .done, .current, .upcoming] && sections.folded == 2,
-                    "The section being written is current and written ones fold")
+        try require(sections.steps.map(\.title) == [TasksStepsModel.outlineTitle] + headings + [TasksStepsModel.finishTitle], "A document lists its sections")
+        try require(sections.steps.map(\.state) == [.done, .done, .current, .upcoming, .upcoming] && sections.folded == 2,
+                    "The section being drafted is current and drafted ones fold")
+
+        let drafts = ["Clean every tool.", "Sharpen the blades.", "Hang them up."]
+        func document(_ state: String, _ checkpoint: [String: Any]) throws -> TasksSteps {
+            var shaped = checkpoint
+            shaped["outline"] = outline(headings)
+            return TasksStepsModel.steps(TasksList.row(try fixture.reference(conversationID: chat, title: "Tool guide", workerType: "document",
+                                                                             state: state, checkpoint: shaped), order: 0))
+        }
+        let revising = try document("running", ["phase": "revise", "drafts": drafts, "revisions": ["Clean every tool well."]])
+        try require(revising.steps.map(\.state) == [.done, .done, .current, .upcoming, .upcoming],
+                    "While revising, the section under revision is current even though every section has a draft")
+        let rewriting = try document("running", ["phase": "revise", "drafts": drafts, "revisions": drafts, "rewrite": [0]])
+        try require(rewriting.steps.map(\.state) == [.done, .current, .done, .done, .upcoming] && rewriting.folded == 1,
+                    "Writing a section again marks that section, not the last one")
+        let stoppedRewrite = try document("canceled", ["phase": "revise", "drafts": drafts, "revisions": drafts, "rewrite": [0]])
+        try require(stoppedRewrite.steps.map(\.state) == [.done, .stopped, .done, .done, .upcoming],
+                    "A stop during a rewrite marks the section being rewritten")
+        let assembling = try document("running", ["phase": "assemble", "drafts": drafts, "revisions": drafts])
+        try require(assembling.steps.map(\.state) == [.done, .done, .done, .done, .current], "Putting it together comes after every section")
+
+        try require(TasksStep(id: 0, title: "", state: .upcoming).spoken == "Not started yet"
+                    && TasksStep(id: 0, title: "", state: .stopped).spoken == "Stopped here"
+                    && TasksStep(id: 0, title: "", state: .failed).spoken == NativeTaskCardPresentation.Status.failed.title
+                    && TasksStep(id: 0, title: "", state: .done).spoken == "Done"
+                    && TasksStep(id: 0, title: "", state: .current).spoken == "Current step",
+                    "Each step says its state in plain words")
+        try require(TasksSteps.foldLabel(3, open: false) == "3 earlier steps" && TasksSteps.foldLabel(3, open: true) == "Hide 3 earlier steps"
+                    && TasksSteps.foldLabel(1, open: true) == "Hide 1 earlier step", "The fold button says how many steps it holds")
 
         let written = TasksList.row(try fixture.reference(conversationID: chat, title: "Workshop plan", workerType: "document", state: "completed",
                                                           result: fixture.documentResult("Workshop plan")), order: 0)
