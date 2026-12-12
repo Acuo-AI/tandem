@@ -17,6 +17,7 @@ enum TasksActionsSelftest {
         try decisionContext()
         try renaming()
         try renamingDelivered()
+        try deletingDeliveredResult()
         try staleUpdate()
         try await failuresShow()
         try await deleting()
@@ -308,6 +309,22 @@ enum TasksActionsSelftest {
         _ = try Delivery.save(repository, later, try failedDocument(later))
         _ = try repository.deliverTaskMessages(id: later.reference.id)
         try require(try deliveredCards(repository, later).map(\.title) == ["April reading"], "A card that arrives after a rename uses the new name")
+    }
+
+    static func deletingDeliveredResult() throws {
+        let repository = try Delivery.memoryRepository()
+        let finished = try Delivery.work(repository, title: "Quiet reading rooms", conversationID: chat)
+        _ = try Delivery.save(repository, finished, try Delivery.research(finished))
+        _ = try repository.deliverTaskMessages(id: finished.reference.id)
+        let arrived = try Delivery.delivered(repository, finished.conversationID).map(\.id)
+        try require(!arrived.isEmpty, "The finished result arrives in its chat before the delete")
+        let deletion = try repository.deleteTask(id: finished.reference.id)
+        let left = try Delivery.delivered(repository, finished.conversationID).map(\.id)
+        try require(Set(arrived).isSubset(of: deletion.removedMessages) && Set(left).isDisjoint(with: arrived),
+                    "A result that arrived just before a delete is removed with the work, not left in the chat")
+        _ = try repository.deliverTaskMessages(id: finished.reference.id)
+        try require(try Delivery.delivered(repository, finished.conversationID).map(\.id) == left,
+                    "Nothing from deleted work is delivered afterwards")
     }
 
     static func staleUpdate() throws {

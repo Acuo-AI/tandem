@@ -167,20 +167,19 @@ enum TasksMarksStore {
         }
         let delivered = try deliveredMessageIDs(db, id: id)
         let origin = reference.origin.assistantMessageID
-        for messageID in [origin] + delivered where !deletion.removedMessages.contains(messageID) {
-            guard let row = try Row.fetchOne(db, sql: "SELECT content, display_blocks_json FROM messages WHERE id = ?",
-                                             arguments: [messageID.uuidString]) else { continue }
+        for messageID in delivered where messageID != origin && !deletion.removedMessages.contains(messageID) {
+            guard try Row.fetchOne(db, sql: "SELECT id FROM messages WHERE id = ?", arguments: [messageID.uuidString]) != nil else { continue }
+            try db.execute(sql: "DELETE FROM messages WHERE id = ?", arguments: [messageID.uuidString])
+            deletion.removedMessages.insert(messageID)
+        }
+        if !deletion.removedMessages.contains(origin),
+           let row = try Row.fetchOne(db, sql: "SELECT display_blocks_json FROM messages WHERE id = ?", arguments: [origin.uuidString]) {
             let shown = try blocks(row)
             let kept = shown.filter { !showsCard($0, id: id) }
-            guard kept != shown else { continue }
-            let content = (row["content"] as String?) ?? ""
-            if messageID != origin, kept.isEmpty, content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                try db.execute(sql: "DELETE FROM messages WHERE id = ?", arguments: [messageID.uuidString])
-                deletion.removedMessages.insert(messageID)
-            } else {
+            if kept != shown {
                 try db.execute(sql: "UPDATE messages SET display_blocks_json = ? WHERE id = ?",
-                               arguments: [try nativeTaskEncoded(kept), messageID.uuidString])
-                deletion.changedMessages[messageID] = kept
+                               arguments: [try nativeTaskEncoded(kept), origin.uuidString])
+                deletion.changedMessages[origin] = kept
             }
         }
         try LocalChatRepository.cleanOrphanedTask(db, reference: reference)
