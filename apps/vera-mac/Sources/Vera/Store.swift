@@ -279,7 +279,6 @@ final class ChatStore: ObservableObject {
     var taskRevealGeneration = 0
     var revealedCompanionWorkDecisionIDs: Set<String> = []
     var composerSentTurns: [UUID: CompanionTalkCapture] = [:]
-    var composerTypedTurns: Set<UUID> = []
     var changesStarting: Set<UUID> = []
     @Published var grantError: String?
     @Published var grantConsentTick = 0
@@ -2241,7 +2240,6 @@ final class ChatStore: ObservableObject {
         turn.dotContext = dotContext(for: id, requestText: fromComposer ? text : "")
         if fromComposer {
             turn.preferenceEligible = true
-            composerTypedTurns.insert(turn.id)
             if isVeraThread(id) { composerSentTurns[turn.id] = companionTalkCapture() }
         }
         if isVeraThread(id) { turn.keptExchange = .calls }
@@ -2463,7 +2461,10 @@ final class ChatStore: ObservableObject {
                             let outcome = resolver.decideUnderSpokenAsk(query, honoringLimitedUse: false)
                             return (outcome, resolver.why(query, decision: outcome.decision, resolution: outcome.resolution, honoringLimitedUse: false))
                         },
-                        didSave: { [weak self] _ in await self?.reloadNativeTaskReferences() }),
+                        didSave: { [weak self] reference in
+                            await self?.reloadNativeTaskReferences()
+                            await self?.linkDocumentHold(reference)
+                        }),
                 ])
             }
         }
@@ -2610,7 +2611,7 @@ final class ChatStore: ObservableObject {
         let trusted = turn.companionEvent == nil ? NativeTrustedRequest.typed(typed, messageID: turn.userMessageID, conversationID: id) : nil
         let restrictions = trusted.map { NativeRestrictionCheck(authorizer: authorizer, messageID: $0.messageID, text: $0.text, cache: requestRestrictionCache) }
         let capture = composerSentTurns.removeValue(forKey: turn.id)
-        let firstTyped = composerTypedTurns.remove(turn.id) != nil
+        let firstTyped = turn.claims == 1
         let typedHere = CompanionTalkTools.typed(turn, typed, captured: capture != nil)
         let askFirst = NativeAskFirstMark()
         let spokenHeld = NativeSpokenAskHeld()

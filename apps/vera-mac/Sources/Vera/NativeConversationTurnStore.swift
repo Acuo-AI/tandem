@@ -367,6 +367,7 @@ extension ChatStore {
     }
 
     func clearTurnDecisions(_ turn: NativeConversationTurn) {
+        settleLiveDocumentQuestion(turn)
         turnDeclineSource.clear(turn: turn.id)
         turnCommandReasonSource.clear(prefix: Self.scopedBlockID("", turn: turn))
         turnInstructionUseSources[turn.attempt ?? turn.id] = nil

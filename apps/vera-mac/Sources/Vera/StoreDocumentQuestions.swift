@@ -89,7 +89,27 @@ extension ChatStore {
 
     func settleDocumentQuestion(_ request: NativeToolConfirmationRequest?, messageID: UUID, decision: NativeCardChoiceKind, owned: Bool) {
         guard let request, Self.asksAboutDocument(request), !(decision.approves && !owned), let hold = waitingDocumentHold(messageID) else { return }
-        _ = try? documentHoldStore?.answer(id: hold.id, allow: decision.approves, by: .card)
+        _ = try? documentHoldStore?.answer(id: hold.id, allow: decision.approves, by: .card, owes: decision.approves)
+    }
+
+    func owedDocumentHold(_ messageID: UUID) -> NativeDocumentHold? {
+        ((try? documentHoldStore?.owed()) ?? []).first { $0.messageID.flatMap(UUID.init(uuidString:)) == messageID }
+    }
+
+    func linkDocumentHold(_ reference: NativeTaskReference) {
+        guard reference.request.workerType == "document", let hold = owedDocumentHold(reference.origin.assistantMessageID),
+              (hold.start?.index ?? 0) == (reference.origin.index ?? 0) else { return }
+        _ = try? documentHoldStore?.started(id: hold.id, taskID: reference.id.uuidString)
+    }
+
+    func settleLiveDocumentQuestion(_ turn: NativeConversationTurn) {
+        guard let hold = owedDocumentHold(turn.assistantMessageID) else { return }
+        if let origin = heldDocumentOrigin(hold, messageID: turn.assistantMessageID),
+           let found = try? nativeTaskService?.recorded(origin) {
+            _ = try? documentHoldStore?.started(id: hold.id, taskID: found.id.uuidString)
+        } else {
+            _ = try? documentHoldStore?.settle(id: hold.id)
+        }
     }
 
     func forgetDocumentQuestion(_ messageID: UUID) {
@@ -181,12 +201,6 @@ extension ChatStore {
 
     @discardableResult
     func startHeldDocument(_ hold: NativeDocumentHold, messageID: UUID) async -> Bool {
-        let resolver = nativeRuleSource.resolver(for: hold.conversationID, requestText: "")
-        if resolver.decideUnderSpokenAsk(NativeCompanionWorker.documentQuery, honoringLimitedUse: false).decision == .handOff {
-            _ = try? documentHoldStore?.settle(id: hold.id)
-            chatConfigurationError = NativeDocumentWorker.notAllowedMessage
-            return false
-        }
         let asked = askedWorkProfile()
         guard let arguments = hold.request, let built = Self.heldDocumentRequest(arguments),
               let request = Self.carrying(built, start: hold.start, profile: asked.profile),
@@ -200,6 +214,14 @@ extension ChatStore {
             return false
         }
         let sized = await NativeModelContext.reported(asked.profile)
+        guard let current = try? documentHoldStore?.hold(id: hold.id), current.state == .allowed, current.owed, current.taskID == nil,
+              current.messageID == hold.messageID else { return false }
+        let resolver = nativeRuleSource.resolver(for: hold.conversationID, requestText: "")
+        if resolver.decideUnderSpokenAsk(NativeCompanionWorker.documentQuery, honoringLimitedUse: false).decision == .handOff {
+            _ = try? documentHoldStore?.settle(id: hold.id)
+            chatConfigurationError = NativeDocumentWorker.notAllowedMessage
+            return false
+        }
         var reference: NativeTaskReference?
         do {
             reference = try await service.submit(origin: origin, request: request, profile: sized)
