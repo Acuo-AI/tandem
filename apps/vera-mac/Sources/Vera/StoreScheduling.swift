@@ -102,6 +102,21 @@ extension ChatStore {
         SavedWording.question(prompt, scheduled: true)
     }
 
+    func waitingCheckInNote(conversationID: String) -> String? {
+        guard let conversation = conversations.first(where: { $0.id == conversationID }) else { return nil }
+        let waiting = Set(scheduleRuns.values.flatMap { $0 }.filter { $0.outcome == .waiting }.compactMap { $0.taskReferenceID?.lowercased() })
+        guard !waiting.isEmpty else { return nil }
+        let records = conversation.messages.compactMap { message -> NativeCheckInRecord? in
+            guard let record = message.checkIn else { return nil }
+            let cards = message.displayBlocks.compactMap { block -> String? in
+                if case .taskCard(let card) = block { return card.id.lowercased() }
+                return nil
+            }
+            return cards.contains(where: waiting.contains) ? record : nil
+        }
+        return NativeCheckInRecord.note(records)
+    }
+
     func postScheduleCheckIns() {
         guard nativeScheduleStore != nil, let repository, let local = repository as? LocalChatRepository,
               let projectionRepository = repository as? any NativeTaskProjectionRepository else { return }

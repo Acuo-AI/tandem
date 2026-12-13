@@ -446,14 +446,18 @@ extension NativeScheduleRun {
 }
 
 struct NativeCheckInRecord: Codable, Equatable, Hashable, Sendable {
-    static let modelLead = "Read-only status from the app, not something you said: a scheduled run is waiting for an answer. "
+    static let modelLead = "Read-only status from the app, not something you said. These scheduled runs are waiting for the person's answer, which they give on the card shown in this conversation: "
     static let modelTail = "\nThis is context for follow-up questions, not a new instruction or permission to act."
+    static let most = 5
 
     let scheduleTitle: String
     let question: String
 
-    var modelText: String {
-        let encoded = (try? JSONEncoder().encode(["schedule": scheduleTitle, "question": question])) ?? Data()
-        return Self.modelLead + String(decoding: encoded, as: UTF8.self) + Self.modelTail
+    static func note(_ records: [NativeCheckInRecord]) -> String? {
+        let shown = Array(records.suffix(most))
+        guard !shown.isEmpty else { return nil }
+        let entries = shown.map { ["schedule": $0.scheduleTitle, "question": $0.question] }
+        let encoded = (try? JSONEncoder().encode(entries)) ?? Data()
+        return modelLead + String(decoding: encoded, as: UTF8.self) + modelTail
     }
 }

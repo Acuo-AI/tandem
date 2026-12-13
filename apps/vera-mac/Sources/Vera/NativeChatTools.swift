@@ -604,9 +604,7 @@ enum NativeChatHistoryBuilder {
         contextCeiling: Int? = nil
     ) -> [NativeChatMessage] {
         var history: [NativeChatMessage] = []
-        let statuses = messages.filter { $0.state == .complete }.compactMap { $0.checkIn?.modelText }
-        let prompt = ([systemPrompt.trimmingCharacters(in: .whitespacesAndNewlines)] + statuses)
-            .filter { !$0.isEmpty }.joined(separator: "\n\n")
+        let prompt = systemPrompt.trimmingCharacters(in: .whitespacesAndNewlines)
         if !prompt.isEmpty { history.append(NativeChatMessage(role: "system", content: prompt)) }
         let allowsImages = capabilities?.acceptsImages ?? true
         for message in messages where message.state == .complete {

@@ -21,15 +21,25 @@ enum WorkCardWordsSelftest {
         var checkIn = Message(role: .assistant, text: "", state: .complete)
         checkIn.contentType = .checkIn
         checkIn.checkIn = record
+        checkIn.displayBlocks = [.taskCard(NativeTaskCardPresentation(id: "ABC-1", title: "Bed check", status: .needsInput, milestone: "Which bed?"))]
         let asked = Message(role: .user, text: "What's waiting?", state: .complete)
         let snapshot = NativeTurnHistoryMessage.snapshot([checkIn, asked], current: asked)
         let request = NativeChatHistoryBuilder.build(messages: snapshot.map(\.message), systemPrompt: "Be brief.")
-        try require(request.first?.role == "system" && request.first?.content.hasPrefix("Be brief.") == true
-                    && request.first?.content.contains(NativeCheckInRecord.modelLead) == true
-                    && request.first?.content.contains("Which bed?") == true,
-                    "The model learns a scheduled run is waiting, from the app's read-only status in the opening section")
-        try require(!request.contains { $0.role == "assistant" && ($0.content.contains("Which bed?") || $0.content.contains("Bed check")) },
-                    "No check-in words reach the model as something it said: \(request.map(\.role))")
+        try require(!request.contains { $0.content.contains("Which bed?") || $0.content.contains("Bed check") },
+                    "A check-in adds nothing to the conversation history the model reads as said: \(request.map(\.role))")
+        let store = ChatStore()
+        store.conversations = [Conversation(id: "thread", title: "Thread", messages: [checkIn], updatedAt: Date(), isPersisted: true)]
+        store.scheduleRuns = ["s": [NativeScheduleRun(scheduleID: "s", scheduledFor: Date(), outcome: .waiting, taskReferenceID: "abc-1")]]
+        let note = store.waitingCheckInNote(conversationID: "thread") ?? ""
+        try require(note.hasPrefix(NativeCheckInRecord.modelLead) && note.contains("Bed check") && note.contains("Which bed?"),
+                    "While the run waits, the model learns of it from the app's read-only status: \(note)")
+        let parts = NativeSystemPrompt.parts(assembled: NativeContextAssembler.assemble(NativeContextInput(persona: "", timestamp: Date(), timeZone: .current)), companionInstruction: "", waitingNote: note)
+        try require(parts.contains { $0.name == "waiting" && $0.text == note }, "The status goes in the system prompt, which is rebuilt for every request")
+        store.scheduleRuns = ["s": [NativeScheduleRun(scheduleID: "s", scheduledFor: Date(), outcome: .completed, taskReferenceID: "abc-1")]]
+        try require(store.waitingCheckInNote(conversationID: "thread") == nil, "Once answered, the status is no longer sent")
+        let many = (0..<9).map { NativeCheckInRecord(scheduleTitle: "Check \($0)", question: "Q\($0)?") }
+        let capped = NativeCheckInRecord.note(many) ?? ""
+        try require(!capped.contains("Check 3") && capped.contains("Check 8"), "Only the latest few waiting questions are sent")
         try require(CompanionPanelView.shownText(checkIn) == "Bed check: Which bed?", "The companion panel shows the check-in's facts")
         let repository = try LocalChatRepository(inMemory: true)
         var conversation = Conversation(id: "check-in", title: "Check-in", messages: [checkIn], updatedAt: Date(), isPersisted: true)
