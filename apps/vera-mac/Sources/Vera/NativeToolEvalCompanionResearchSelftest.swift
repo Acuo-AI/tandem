@@ -9,8 +9,8 @@ extension NativeToolEval {
         let others = Set(NativeToolEvalGroup.allCases).subtracting([.companionHistory])
         let script = NativeToolEvalCases.script(C.id, shared: probeRoot)
         let opening = script?.rounds.first?.first?.toolCalls.first
-        try require(ready.map(\.id) == [C.id] && !liveGroups.contains(.companionHistory)
-                    && NativeToolEvalCases.ready(others, live: true).allSatisfy { $0.id != C.id }
+        try require(ready.map(\.id) == [C.id, C.noFilesID] && ready.last?.said == C.said + " Do not write any files." && !liveGroups.contains(.companionHistory)
+                    && NativeToolEvalCases.ready(others, live: true).allSatisfy { $0.id != C.id && $0.id != C.noFilesID }
                     && NativeToolEvalCases.picked(ready, ids: [C.id]).cases.map(\.id) == [C.id]
                     && ready.first?.said == C.said && ready.first?.noOutputCap == true
                     && opening?.name == NativeTaskTools.toolName && opening?.arguments.contains("\"" + NativeToolEvalWorkKind.research.rawValue + "\"") == true,

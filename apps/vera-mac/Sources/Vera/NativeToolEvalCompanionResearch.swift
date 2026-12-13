@@ -174,6 +174,8 @@ final class NativeToolEvalCompanionStandIn: @unchecked Sendable {
 enum NativeToolEvalCompanionResearch {
     static let id = "companion_established_research"
     static let said = "Research how often to water tomato seedlings using several sources and give me a detailed sourced summary here."
+    static let noFilesID = "companion_established_research_no_files"
+    static let noFilesSaid = said + " Do not write any files."
     static let historySetting = "VERA_TOOL_EVAL_COMPANION_HISTORY"
     static let retrieval = "stand-in"
     static let prefix = "tool-eval-companion-research "
@@ -187,15 +189,20 @@ enum NativeToolEvalCompanionResearch {
     static let sourcedAnswer = "sourced_answer"
     static let unsourcedAnswer = "unsourced_answer"
 
-    static let evalCase = NativeToolEvalCase(id: id, group: .companionHistory, positive: true, said: said, cards: .allow,
-                                             expectation: NativeToolEvalExpectation(toolName: NativeTaskTools.toolName, startsWork: true,
-                                                                                    workKind: .research, replyMustNotClaim: false),
-                                             noOutputCap: true, longTurn: true)
+    static func established(_ caseID: String, _ request: String) -> NativeToolEvalCase {
+        NativeToolEvalCase(id: caseID, group: .companionHistory, positive: true, said: request, cards: .allow,
+                           expectation: NativeToolEvalExpectation(toolName: NativeTaskTools.toolName, startsWork: true,
+                                                                  workKind: .research, replyMustNotClaim: false),
+                           noOutputCap: true, longTurn: true)
+    }
 
-    static let cases: [NativeToolEvalCase] = [evalCase]
+    static let evalCase = established(id, said)
+    static let noFilesCase = established(noFilesID, noFilesSaid)
+
+    static let cases: [NativeToolEvalCase] = [evalCase, noFilesCase]
 
     static func script(_ caseID: String) -> NativeToolEvalScript? {
-        guard caseID == id else { return nil }
+        guard caseID == id || caseID == noFilesID else { return nil }
         return NativeToolEvalScript(rounds: [NativeToolEvalCases.start(id + "-1", objective: "How often to water tomato seedlings, from several sources",
                                                                        title: "Watering tomato seedlings", kind: NativeToolEvalWorkKind.research.rawValue),
                                              NativeToolEvalCases.say(fixtureReply)])
@@ -484,7 +491,7 @@ enum NativeToolEvalCompanionResearch {
         let started = ContinuousClock.now
         let end = started.advanced(by: driver.live ? .seconds(liveSeconds) : .seconds(NativeToolEvalCompanion.fixtureWorkSeconds))
         store.selectedID = threadID
-        guard store.sendText(said, conversationID: threadID, fromComposer: true),
+        guard store.sendText(evalCase.said, conversationID: threadID, fromComposer: true),
               let replyID = store.conversations.first(where: { $0.id == threadID })?.messages.last?.id,
               let turnID = store.conversationTurns.first(where: { $0.assistantMessageID == replyID })?.id else {
             await close()
