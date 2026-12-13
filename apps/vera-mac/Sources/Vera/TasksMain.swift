@@ -11,12 +11,14 @@ enum TasksMainLook {
     static let summaryToMeta: CGFloat = 8
     static let metaToSteps: CGFloat = 26
     static let stepsToResult: CGFloat = 18
+    static let metaToActions: CGFloat = 14
     static let resultPadding: CGFloat = 16
     static let resultRadius: CGFloat = 12
 }
 
 struct TasksMain: View {
     @EnvironmentObject var store: ChatStore
+    @State private var prompt: TasksPrompt?
     var now = Date()
 
     static let noneSelected = "No task selected"
@@ -24,7 +26,10 @@ struct TasksMain: View {
     var body: some View {
         Group {
             if let id = store.selectedTaskID, let row = store.taskRows().first(where: { $0.id == id }) {
-                TasksDetailView(detail: TasksStepsModel.detail(row), now: now).id(row.id)
+                TasksDetailView(detail: TasksStepsModel.detail(row), now: now, actions: store.taskActions(row),
+                                disabled: store.disabledTaskActions(row), decision: store.taskDecision(row),
+                                problem: store.taskProblem(row),
+                                onAction: { prompt = store.runTaskAction($0, on: row) }).id(row.id)
             } else {
                 Text(Self.noneSelected)
                     .font(.system(size: ScheduledEmptyLook.titleSize, weight: .light))
@@ -33,6 +38,8 @@ struct TasksMain: View {
             }
         }
         .background(Theme.conversationBackground)
+        .onAppear { store.reloadTaskMarks() }
+        .modifier(TasksActionPrompts(prompt: $prompt))
     }
 }
 
@@ -40,6 +47,11 @@ struct TasksDetailView: View {
     @Environment(\.renderSafe) private var renderSafe
     let detail: TasksDetail
     let now: Date
+    var actions: [TasksAction] = []
+    var disabled: Set<TasksAction> = []
+    var decision: NativeTaskCardPresentation? = nil
+    var problem: String? = nil
+    var onAction: (TasksAction) -> Void = { _ in }
 
     private typealias Look = TasksMainLook
 
@@ -70,6 +82,19 @@ struct TasksDetailView: View {
                     .foregroundStyle(Theme.textPrimary)
                     .accessibilityElement(children: .combine)
                     .padding(.top, Look.summaryToMeta)
+                }
+                if let decision {
+                    VStack(alignment: .leading, spacing: 10) {
+                        NativeTaskDecisionContext(card: decision)
+                    }
+                    .padding(.top, Look.metaToActions)
+                }
+                if !actions.isEmpty {
+                    TasksActionRow(actions: actions, disabled: disabled, work: detail.title, onAction: onAction)
+                        .padding(.top, Look.metaToActions)
+                }
+                if let problem {
+                    TasksProblemLine(line: problem).padding(.top, Look.titleToSummary)
                 }
                 if !detail.steps.steps.isEmpty {
                     TasksStepsView(steps: detail.steps).padding(.top, Look.metaToSteps)

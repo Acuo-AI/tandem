@@ -77,7 +77,7 @@ enum NativeTaskTools {
                            allowedWorkerTypes: @escaping @Sendable () -> Set<String> = { NativeResearchTaskRequest.chatWorkerTypes },
                            general: (@Sendable (_ assignment: String) async throws -> NativeResearchTaskRequest)? = nil,
                            refusals: (@Sendable () async throws -> NativeCarriedRefusals)? = nil,
-                           onItsOwn: (@Sendable () async -> Bool)? = nil,
+                           onItsOwn: (@Sendable (String) async -> Bool)? = nil,
                            documents: (@Sendable () -> (outcome: NativeSpokenAskOutcome, why: NativeRuleWhy?))? = nil,
                            said: String? = nil,
                            didSave: @escaping @Sendable (NativeTaskReference) async -> Void) -> NativeToolDefinition {
@@ -169,6 +169,7 @@ enum NativeTaskTools {
                     try NativeRuleResolver.gate(live: decided.outcome.decision, planned: decided.outcome.decision, action: .documents,
                                                 approved: NativeToolCallContext.confirmed ?? false, why: decided.why)
                 }
+                var deciding: Task<Bool, Never>?
                 var request: NativeResearchTaskRequest
                 if workerType == generalWorkerType, let general {
                     guard NativeToolCallContext.otherToolRan == false else {
@@ -178,6 +179,7 @@ enum NativeTaskTools {
                         throw NativeToolError.failed("Nothing was started, because this message did not allow it.")
                     }
                     let assignment = objective.trimmingCharacters(in: .whitespacesAndNewlines)
+                    deciding = onItsOwn.map { decide in Task { await decide(objective) } }
                     do {
                         request = try await general(assignment)
                         if case .string(let title)? = arguments["title"] {
@@ -224,6 +226,7 @@ enum NativeTaskTools {
                     }
                     request = try NativeResearchTaskRequest(objective: objective, deliverables: deliverables, workerType: workerType, title: title,
                                                             length: length)
+                    deciding = onItsOwn.map { decide in Task { await decide(objective) } }
                     if let refusals {
                         let whole = try request.ruling(out: try await refusals())
                         request = ChatStore.fitsStore(whole, profile: profile) ? whole : try request.ruling(out: .unread)
@@ -232,7 +235,7 @@ enum NativeTaskTools {
                 try Task.checkCancellation()
                 let sized = await NativeModelContext.reported(profile)
                 var from = placed(position)
-                if let onItsOwn, await onItsOwn() { from.onItsOwn = true }
+                if let deciding, await deciding.value { from.onItsOwn = true }
                 try Task.checkCancellation()
                 let reference = try await service.submit(origin: from, request: request, profile: sized)
                 ledger.recordIfAbsent(arguments, position: position, activity: NativeToolCallContext.activityID)

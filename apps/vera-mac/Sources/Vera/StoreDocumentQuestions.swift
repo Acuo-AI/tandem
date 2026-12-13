@@ -103,7 +103,8 @@ extension ChatStore {
         if let refusals = handOffRefusals(said: said, restrictions: restrictions) {
             start.refusals = (try? await refusals()) ?? .unread
         }
-        if let check = onItsOwnDecision(turn, said: said) {
+        if case .string(let work)? = Self.documentArguments(activity.request)?["objective"],
+           let check = onItsOwnDecision(turn, said: said, work: work) {
             start.onItsOwn = await check()
         }
         return start

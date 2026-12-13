@@ -43,6 +43,7 @@ enum Theme {
     static let onSage = onAccent
     static let statusGreen = Color(light: "#286D36", dark: "#86C78A")
     static let attention = Color(light: "#D9771A", dark: "#F0963C")
+    static let stepMarker = Color(light: "#8B8B8B", dark: "#828282")
     static let warmTextPrimary = textPrimary
     static let warmTextSecondary = textSecondary
 

@@ -19,6 +19,8 @@ enum NativeInterruptedHistory {
     static let workNote = " It had started work, and that work was stopped before it produced anything. That work is not running and nothing will arrive from it."
     static let askedNote = " It had started work, and that work was told to stop with it. It has not confirmed that it stopped."
     static let noteTail = " Bring this up only if the person asks about that reply or its work."
+    static let stoppedAfterNote = noteLead + "started work that the person stopped after the reply ended, before the work finished. That work is not running and nothing more will arrive from it. Do not start it again unless the person asks."
+    static let askedAfterNote = noteLead + "started work that the person told to stop after the reply ended. It has not confirmed that it stopped. Do not start it again unless the person asks."
 
     static func end(_ message: Message) -> NativeInterruptedEnd {
         ReplyStatus.chosenStop(message.failure) ? .stopped : .failed
@@ -26,10 +28,15 @@ enum NativeInterruptedHistory {
 
     static func note(_ history: [NativeTurnHistoryMessage], current: UUID, messages: [Message] = [], directlyAfter: UUID?? = nil) -> String? {
         guard let index = history.firstIndex(where: { $0.id == current }), index > 0,
-              history[index - 1].role == "assistant", let end = history[index - 1].interrupted else { return nil }
+              history[index - 1].role == "assistant" else { return nil }
         let reply = history[index - 1].id
         if let directlyAfter, directlyAfter != reply { return nil }
         let results = messages.first { $0.id == reply }?.toolActivities.map(\.result) ?? []
+        guard let end = history[index - 1].interrupted else {
+            if results.contains(askedLater) { return askedAfterNote + noteTail }
+            if results.contains(stoppedLater) { return stoppedAfterNote + noteTail }
+            return nil
+        }
         let work = results.contains(askedWork) ? askedNote : results.contains(stoppedWork) ? workNote : ""
         return (end == .stopped ? stoppedNote : failedNote) + work + noteTail
     }
@@ -87,9 +94,9 @@ enum NativeInterruptedHistory {
 
     static let askedWork = "{\"detail\":\"This work was started and then told to stop when the reply was stopped. It has not confirmed that it stopped.\",\"status\":\"stop requested\"}"
 
-    static let stoppedLater = "{\"detail\":\"This work was started, then stopped later before it finished. It is not running and nothing more will arrive from it.\",\"status\":\"stopped\"}"
+    static let stoppedLater = "{\"detail\":\"This work was started, then the person stopped it before it finished. It is not running and nothing more will arrive from it. Do not start it again unless the person asks.\",\"status\":\"stopped\"}"
 
-    static let askedLater = "{\"detail\":\"This work was started, then told to stop later. It has not confirmed that it stopped.\",\"status\":\"stop requested\"}"
+    static let askedLater = "{\"detail\":\"This work was started, then the person told it to stop. It has not confirmed that it stopped. Do not start it again unless the person asks.\",\"status\":\"stop requested\"}"
 
     static func stopped(_ work: NativeTaskReference, interrupted: Bool) -> String? {
         guard interrupted else { return later(work) }
