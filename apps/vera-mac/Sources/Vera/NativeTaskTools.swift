@@ -224,7 +224,7 @@ enum NativeTaskTools {
                 try Task.checkCancellation()
                 let sized = await NativeModelContext.reported(profile)
                 var from = placed(position)
-                if arguments[NativeOnItsOwn.argument] == .bool(true), let onItsOwn, await onItsOwn() { from.onItsOwn = true }
+                if let onItsOwn, await onItsOwn() { from.onItsOwn = true }
                 try Task.checkCancellation()
                 let reference = try await service.submit(origin: from, request: request, profile: sized)
                 ledger.recordIfAbsent(arguments, position: position, activity: NativeToolCallContext.activityID)
