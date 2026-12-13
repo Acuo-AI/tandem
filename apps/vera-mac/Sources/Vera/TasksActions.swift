@@ -373,6 +373,7 @@ struct TasksAnswerRow: View {
             CardAnswerRow(answers: card.isCompanion && card.service != nil ? CardAnswers()
                             : CardAnswers.task(choices: card.offeredChoices, covers: card.covers, neverTitle: card.neverTitle,
                                                service: card.service, arguments: card.arguments),
+                          leading: true,
                           onAllow: { onAnswer(NativeCardChoiceKind.allowOnce.rawValue) },
                           onDecline: { onAnswer(NativeCardChoiceKind.decline.rawValue) },
                           onItem: { onAnswer($0) },
@@ -381,7 +382,7 @@ struct TasksAnswerRow: View {
                 .id(card.details ?? card.id)
         } else if let question = CardQuestion.make(choices: card.offeredChoices, stop: nil) {
             if let decline = question.decline {
-                CardAnswerRow(answers: question.answers, defaultApproval: false, even: question.even,
+                CardAnswerRow(answers: question.answers, defaultApproval: false, even: question.even, leading: true,
                               onAllow: { onAnswer(question.allow) }, onDecline: { onAnswer(decline) }, onItem: { onAnswer($0) })
             } else {
                 Button(question.answers.allowTitle) { onAnswer(question.allow) }
