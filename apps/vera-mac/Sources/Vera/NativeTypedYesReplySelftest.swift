@@ -40,7 +40,7 @@ enum NativeTypedYesReplySelftest {
     static func closeAsAfterQuit(_ harness: Harness, reply: UUID) throws {
         try harness.repository.database.write { db in
             guard let json = try String.fetchOne(db, sql: "SELECT record_json FROM native_conversation_turns WHERE assistant_message_id = ?",
-                                                 arguments: [reply.uuidString]) else { throw Questions.fail("The asking reply has a turn") }
+                                                 arguments: [reply.uuidString]) else { throw NativeTaskFixture.Failure.assertion("The asking reply has a turn") }
             var turn = try JSONDecoder().decode(NativeConversationTurn.self, from: Data(json.utf8))
             turn.ownerPID = nil
             turn.ownerBirth = nil
@@ -59,6 +59,7 @@ enum NativeTypedYesReplySelftest {
         try closeAsAfterQuit(first, reply: reply)
         let again = try Questions.reopen(first)
         defer { again.store.conversationTurnLoop?.cancel() }
+        try Questions.loaded(again, first.threadID)
         let asking = try first.repository.messages(conversationID: first.threadID).first { $0.id == reply }
         try require(asking?.state == .interrupted, "Quitting while the question waits leaves the asking reply cut off")
         try require(again.store.restoredDocumentQuestions[reply] != nil, "After reopening, the question is shown again")
@@ -70,7 +71,8 @@ enum NativeTypedYesReplySelftest {
         guard let sent = again.transport.records.last(where: { $0.user.hasPrefix(Questions.yes) && $0.messages.first?.content != NativeRequestAuthorizer.waitingPrompt })
         else { throw Questions.fail("The reply to the yes is asked for") }
         let calls = sent.messages.flatMap(\.toolCalls).filter { $0.name == NativeTaskTools.toolName }
-        try require(calls.isEmpty, "The cut-off reply's start call is not in what the reply is sent: \(calls.count)")
+        try require(calls.isEmpty && !sent.messages.contains { $0.content.hasPrefix(Questions.full) },
+                    "The cut-off exchange is not in what the reply is sent, so the note is the only place it is named: \(calls.count)")
         try require(sent.user.contains(NativeDocumentQuestionNote.allowed(hold.title)),
                     "Beside the yes, the reply is told the document it allowed has started: \(sent.user)")
         try require(!sent.user.contains(NativeInterruptedHistory.failedNote) && !sent.user.contains(NativeInterruptedHistory.stoppedNote),
