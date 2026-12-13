@@ -138,6 +138,8 @@ extension NativeToolEval {
         guard printed.hasPrefix(C.prefix), let object = try JSONSerialization.jsonObject(with: Data(printed.dropFirst(C.prefix.count).utf8)) as? [String: Any] else {
             throw NativeToolEvalError.check("companion research: the run line has its prefix and one JSON object")
         }
+        let noFiles = try JSONSerialization.jsonObject(with: Data(C.line(C.noFilesID, run: 3, scored).dropFirst(C.prefix.count).utf8)) as? [String: Any]
+        try require(noFiles?["case"] as? String == C.noFilesID, "companion research: the no-files case labels its own run lines")
         try require(C.prefix == "tool-eval-companion-research " && object["case"] as? String == C.id && object["run"] as? Int == 3
                     && object["retrieval"] as? String == C.retrieval && object["seededMessages"] as? Int == 120
                     && object["compacted"] as? Bool == true && object["summaryChars"] as? Int == 2400 && object["promptTokens"] as? Int == 14_000

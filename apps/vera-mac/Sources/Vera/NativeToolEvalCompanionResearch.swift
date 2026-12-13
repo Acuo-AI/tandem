@@ -328,8 +328,8 @@ enum NativeToolEvalCompanionResearch {
         }
     }
 
-    static func line(run: Int, _ seen: NativeToolEvalCompanionResearchSeen) -> String {
-        var object: [String: Any] = ["case": id, "run": run]
+    static func line(_ caseID: String = id, run: Int, _ seen: NativeToolEvalCompanionResearchSeen) -> String {
+        var object: [String: Any] = ["case": caseID, "run": run]
         if let data = try? JSONEncoder().encode(seen), let fields = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
             object.merge(fields) { first, _ in first }
         }
@@ -384,7 +384,7 @@ enum NativeToolEvalCompanionResearch {
         var seen = NativeToolEvalCompanionResearchSeen()
         func finish(_ settled: Bool) -> NativeToolEvalObservation {
             seen.outcome = outcome(seen)
-            print(line(run: runIndex, seen))
+            print(line(evalCase.id, run: runIndex, seen))
             observation.companionResearch = seen
             observation.settled = settled
             observation.completed = settled
