@@ -1140,15 +1140,15 @@ struct AboutTab: View {
                 }
                 .padding(.vertical, 4)
             }
-            Section(AboutSettingsCopy.versions) {
-                LabeledContent(AboutSettingsCopy.appRow, value: AppVersion.current)
-                if AboutSettingsCopy.showsServer(base: config["vera_api_base"]) {
+            if AboutSettingsCopy.showsServer(base: config["vera_api_base"]) {
+                Section(AboutSettingsCopy.versions) {
+                    LabeledContent(AboutSettingsCopy.appRow, value: AppVersion.current)
                     LabeledContent(AboutSettingsCopy.server, value: serverVersion ?? AboutSettingsCopy.unavailable)
-                }
-                if let server = serverVersion,
-                   Semver.minor(server) != Semver.minor(AppVersion.current) {
-                    Label { Text(AboutSettingsCopy.versionsDiffer) } icon: { InterfaceIconView(icon: .warning, size: InterfaceIconSize.mark) }
-                        .font(.system(size: 11)).foregroundStyle(Theme.textSecondary)
+                    if let server = serverVersion,
+                       Semver.minor(server) != Semver.minor(AppVersion.current) {
+                        Label { Text(AboutSettingsCopy.versionsDiffer) } icon: { InterfaceIconView(icon: .warning, size: InterfaceIconSize.mark) }
+                            .font(.system(size: 11)).foregroundStyle(Theme.textSecondary)
+                    }
                 }
             }
             Section(AboutSettingsCopy.updates) {
