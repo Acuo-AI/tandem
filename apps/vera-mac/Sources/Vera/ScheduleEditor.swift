@@ -609,8 +609,12 @@ struct ShotSafeScroll<Content: View>: View {
     @ViewBuilder let content: () -> Content
 
     var body: some View {
-        if renderSafe {
-            VStack(spacing: 0) { content() }.frame(maxWidth: .infinity, maxHeight: axis == .vertical ? .infinity : nil, alignment: .topLeading)
+        if renderSafe, axis == .vertical {
+            Color.clear.frame(maxWidth: .infinity, maxHeight: .infinity)
+                .overlay(alignment: .topLeading) { VStack(spacing: 0) { content() }.frame(maxWidth: .infinity, alignment: .topLeading) }
+                .clipped()
+        } else if renderSafe {
+            VStack(spacing: 0) { content() }.frame(maxWidth: .infinity, alignment: .topLeading)
         } else {
             ScrollView(axis, showsIndicators: axis.contains(.horizontal)) { content() }
         }
