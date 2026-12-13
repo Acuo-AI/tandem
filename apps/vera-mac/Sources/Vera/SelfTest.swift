@@ -681,6 +681,7 @@ enum SelfTest {
         catch { print("SELFTEST ERROR: memory gate \(error.localizedDescription)"); exit(1) }
         await runNativeMemory()
         await runNativeMemoryEndpoint()
+        do { try ModelChoiceSaveSelftest.run() } catch { print("SELFTEST ERROR: \(error)"); exit(1) }
         do { try await runMemoryStates() } catch { print("SELFTEST ERROR: memory states \(error)"); exit(1) }
         do { try await MemoryChangeAnswerSelftest.run() } catch { print("SELFTEST ERROR: memory change answer \(error)"); exit(1) }
         await runNativeMemoryGroom()
