@@ -129,7 +129,7 @@ extension ChatStore {
     }
 
     func openCompanionSchedules() {
-        section = .scheduled
+        openScheduledTable()
     }
 
     func openCompanionOutputs() {

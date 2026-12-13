@@ -46,7 +46,7 @@ extension SelfTest {
                     "Older or partial profile JSON still loads with defaults")
         store.setDotState(.active)
 
-        guard let veraID = store.veraThreadID else { throw NativeTaskFixture.Failure.assertion("The Vera thread exists") }
+        guard let veraID = store.veraThreadID else { throw NativeTaskFixture.Failure.assertion("The companion thread exists") }
         let focused = Conversation(id: UUID().uuidString, title: "Seed catalog", messages: [], updatedAt: Date())
         try repository.saveConversation(focused)
         try repository.saveMessage(Message(role: .user, text: "Which seeds came in?"), conversationID: focused.id, ordinal: 0)
@@ -54,7 +54,7 @@ extension SelfTest {
 
         store.tightenConversationRule(.act, for: .commands, conversationID: veraID)
         try require(store.conversationRules(for: veraID).choices[.commands] == nil
-                    && store.ruleResolver(for: veraID, requestText: "").choice(for: .commands) == .ask, "The Vera thread cannot loosen past the global ask")
+                    && store.ruleResolver(for: veraID, requestText: "").choice(for: .commands) == .ask, "The companion thread cannot loosen past the global ask")
         store.tightenConversationRule(.handOff, for: .commands, conversationID: veraID)
         let rulesBefore = store.conversationRules(for: veraID)
         store.tightenConversationRule(.handOff, for: .payments, conversationID: veraID)
@@ -64,10 +64,10 @@ extension SelfTest {
                     "Tightening a held floor class stores nothing")
         try require(resolver.choice(for: .commands) == .handOff && resolver.choice(for: .payments) == .handOff && resolver.decision(for: .payments) == .handOff,
                     "Tightening holds and payments stay handed off")
-        try require(store.ruleResolver(for: focused.id, requestText: "").choice(for: .commands) == .ask, "Tightening the Vera thread leaves other chats alone")
+        try require(store.ruleResolver(for: focused.id, requestText: "").choice(for: .commands) == .ask, "Tightening the companion thread leaves other chats alone")
 
         guard let dotContext = store.dotContext(for: veraID, requestText: "what's next?") else {
-            throw NativeTaskFixture.Failure.assertion("The Vera thread gets the standing context")
+            throw NativeTaskFixture.Failure.assertion("The companion thread gets the standing context")
         }
         try require(!dotContext.lowercased().contains("goal") && dotContext.hasPrefix("You are the user's standing assistant.") && !dotContext.contains("Ada") && dotContext.contains("Run commands in your folders: Not allowed.")
                     && dotContext.contains("always handed to the user") && dotContext.contains(NativeDotContext.coordinatorNote)
@@ -78,7 +78,7 @@ extension SelfTest {
         let focusedPrompt = NativeContextAssembler.assemble(NativeContextInput(persona: "Persona", timestamp: Date(), timeZone: .current,
                                                                                assistantProfile: store.dotContext(for: focused.id, requestText: "hi"))).prompt
         try require(veraPrompt.contains("Your standing role") && !focusedPrompt.contains("Your standing role"),
-                    "Only the Vera thread's prompt has the standing assistant section")
+                    "Only the companion thread's prompt has the standing assistant section")
         let unnamed = NativeDotContext.render(resolver: resolver)
         try require(unnamed.hasPrefix("You are the user's standing assistant.") && unnamed.contains(NativeDotContext.coordinatorNote)
                     && unnamed.count <= NativeDotContext.limit, "An unnamed companion keeps the coordinator role")
@@ -193,14 +193,14 @@ extension SelfTest {
 
         store.openVeraThread()
         store.resetDot()
-        guard let freshID = store.veraThreadID else { throw NativeTaskFixture.Failure.assertion("A fresh Vera thread exists after reset") }
+        guard let freshID = store.veraThreadID else { throw NativeTaskFixture.Failure.assertion("A fresh companion thread exists after reset") }
         try require(freshID != veraID && (try repository.messages(conversationID: freshID)).isEmpty
                     && store.companionOpeningError?.contains("Settings") == true
                     && (try repository.messages(conversationID: veraID)).isEmpty,
                     "An unconfigured reset keeps the fresh thread ready and explains how to connect")
         try require(store.selectedID == freshID && store.section == .vera, "The fresh thread is selected when the old one was showing")
         try require(store.conversations.filter { $0.originType == ChatStore.veraThreadOriginType && $0.originID == ChatStore.veraThreadOriginID }.count == 1,
-                    "Exactly one Vera thread remains")
+                    "Exactly one companion thread remains")
         let memories = try repository.allMemories()
         try require(memories.first(where: { $0.id == "dot-memory" })?.status == .deleted
                     && memories.first(where: { $0.id == "dot-memory" })?.summary.isEmpty == true, "Dot-sourced memory is tombstoned")
@@ -210,7 +210,7 @@ extension SelfTest {
         try require((try repository.messages(conversationID: focused.id)).count == 2, "Focused chats survive reset")
         try require(store.artifactLibrary == artifactsBefore, "Artifacts stay")
         let keptArtifact = try repository.artifact(threadArtifact.artifactID)
-        try require(keptArtifact != nil && keptArtifact?.conversationID == nil, "An artifact made in the Vera thread stays in Artifacts, detached from the removed thread")
+        try require(keptArtifact != nil && keptArtifact?.conversationID == nil, "An artifact made in the companion thread stays in Artifacts, detached from the removed thread")
         var resetProfile = NativeDotProfile(updatedAt: store.dotProfile.updatedAt)
         resetProfile.needsIntroduction = true
         let savedReset = try NativeDotProfileStore(database: repository.database).load()
@@ -243,7 +243,7 @@ extension SelfTest {
         store.updateNativeToolConsent(["a"])
         let veraTools = store.turnToolAuthority(for: turn(store, conversationID: veraID, text: mention)).1
         let focusedTools = store.turnToolAuthority(for: turn(store, conversationID: focusedID, text: mention)).1
-        try require(!veraTools.contains(search) && veraTools.contains("a"), "A mention cannot restore a tool that is off in Settings in the Vera thread: \(veraTools)")
+        try require(!veraTools.contains(search) && veraTools.contains("a"), "A mention cannot restore a tool that is off in Settings in the companion thread: \(veraTools)")
         try require(focusedTools.contains(search), "Focused chats keep mention consent: \(focusedTools)")
         store.updateNativeToolConsent(["a", search])
         let both = store.turnToolAuthority(for: turn(store, conversationID: veraID, text: mention)).1
@@ -255,7 +255,7 @@ extension SelfTest {
         let replayed = store.turnDotContext(legacy)
         let prompt = NativeContextAssembler.assemble(NativeContextInput(persona: "Persona", timestamp: Date(), timeZone: .current,
                                                                         assistantProfile: replayed)).prompt
-        try require(prompt.contains("Your standing role"), "An older Vera turn without a stored block still assembles with it")
+        try require(prompt.contains("Your standing role"), "An older companion turn without a stored block still assembles with it")
         try require(store.turnDotContext(turn(store, conversationID: focusedID, text: "hi")) == nil, "An older focused turn stays without the block")
         var stored = legacy
         stored.dotContext = "Stored block"
@@ -369,7 +369,7 @@ extension SelfTest {
         draft.owner = .dot
         guard let schedule = store.createSchedule(draft) else { throw NativeTaskFixture.Failure.assertion("The liveness fixture schedule saves") }
         store.ensureVeraThread()
-        guard let threadID = store.veraThreadID else { throw NativeTaskFixture.Failure.assertion("The liveness fixture has a Vera thread") }
+        guard let threadID = store.veraThreadID else { throw NativeTaskFixture.Failure.assertion("The liveness fixture has a companion thread") }
         let probe = NativeScheduleRun(scheduleID: schedule.id, scheduledFor: Date(), outcome: .running)
         let messagesBefore = try repository.messages(conversationID: threadID).count
         let pausedMidway = await store.fireSchedule(schedule, run: probe, bind: { _, _ in
@@ -435,7 +435,7 @@ extension SelfTest {
                               nativeMemorySettings: settings, nativeMemoryService: service, artifactPersistenceEnabled: false)
         await store.connect()
         store.ensureVeraThread()
-        guard let veraID = store.veraThreadID else { throw NativeTaskFixture.Failure.assertion("The extraction fixture has a Vera thread") }
+        guard let veraID = store.veraThreadID else { throw NativeTaskFixture.Failure.assertion("The extraction fixture has a companion thread") }
         let focused = Conversation(id: UUID().uuidString, title: "Seeds", messages: [], updatedAt: Date())
         try repository.saveConversation(focused)
         let reply = Message(role: .assistant, text: "Noted.")

@@ -23,8 +23,11 @@ if [ -z "$PYTHON" ] || ! python_supported "$PYTHON"; then
   exit 1
 fi
 APP="$BUILD_DIR/$BUNDLE_NAME.app"
-# Single repo-wide version: prefer the root VERSION file, fall back to the app-local one.
-VERSION="$(cat "$APP_ROOT/../../VERSION" 2>/dev/null || cat VERSION 2>/dev/null || echo 0.0.0)"
+if [ ! -s "$APP_ROOT/../../VERSION" ]; then
+  echo "package.sh: the repository's root VERSION file is missing or empty" >&2
+  exit 1
+fi
+VERSION="$(tr -d '[:space:]' < "$APP_ROOT/../../VERSION")"
 BUILD_NUM="$(git rev-parse --short HEAD 2>/dev/null || echo 0)"
 
 echo "==> Tandem $VERSION ($BUILD_NUM)"

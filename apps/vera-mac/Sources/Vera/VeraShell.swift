@@ -227,9 +227,7 @@ struct VeraSidebar: View {
             if wide {
                 Rectangle().fill(Theme.hairline).frame(width: 1).padding(.top, Self.topInset)
                 VStack(spacing: 0) {
-                    if store.section == .scheduled {
-                        ScheduledSidebar()
-                    } else if store.section == .tasks {
+                    if store.section == .tasks {
                         TasksSidebar()
                     } else {
                         contextColumn

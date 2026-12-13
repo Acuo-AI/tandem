@@ -65,14 +65,13 @@ REGISTRY: dict[str, dict] = {
             {"id": "token", "env": "HOME_ASSISTANT_KEY", "label": "Long-lived access token", "secret": True},
         ],
         "unlocks": ["live home state in chat and cards",
-                    "confirm-gated device actuation",
-                    "home map reconciliation against live entities"],
+                    "confirm-gated device actuation"],
         "features": [
             {"id": "home_modeling", "label": "Home modeling",
              "ramifications": (
                  "Captures every Home Assistant state change house-wide (roughly 5,000–15,000 "
                  "events per day on a 30-day rolling window) and models the household's rhythm "
-                 "from 10–90 days of accumulation. Adds nightly model, reconcile, and digest jobs. "
+                 "from 10–90 days of accumulation. Adds nightly model and digest jobs. "
                  "Experimental: the miners are unvalidated at scale.")},
         ],
     },
@@ -130,15 +129,6 @@ REGISTRY: dict[str, dict] = {
              "optional": True, "hint": "a descriptive UA, e.g. vera-scout/1.0 by /u/you"},
         ],
         "unlocks": ["Reddit as a Pulse research source (reddit-native search via the official API)"],
-    },
-    "apple_reminders": {
-        "display_name": "Apple Reminders",
-        "fields": [
-            {"id": "url", "env": "VERA_REMINDERS_URL", "label": "Bridge URL", "secret": False,
-             "hint": "the vera-reminders bridge on a Mac signed into iCloud "
-                     "(services/vera-reminders, default port 8132)"},
-        ],
-        "unlocks": ["read and write Reminders lists from chat, shared lists included"],
     },
 }
 

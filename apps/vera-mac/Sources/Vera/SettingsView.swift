@@ -1113,6 +1113,7 @@ enum AboutSettingsCopy {
     static let project = "Project"
 
     static func version(_ value: String) -> String { "Version \(value)" }
+    static func showsServer(base: String) -> Bool { !base.trimmingCharacters(in: .whitespaces).isEmpty }
     static func install(_ tag: String) -> String { "Install \(tag)" }
 
     static var fixed: [String] {
@@ -1139,13 +1140,15 @@ struct AboutTab: View {
                 }
                 .padding(.vertical, 4)
             }
-            Section(AboutSettingsCopy.versions) {
-                LabeledContent(AboutSettingsCopy.appRow, value: AppVersion.current)
-                LabeledContent(AboutSettingsCopy.server, value: serverVersion ?? AboutSettingsCopy.unavailable)
-                if let server = serverVersion,
-                   Semver.minor(server) != Semver.minor(AppVersion.current) {
-                    Label { Text(AboutSettingsCopy.versionsDiffer) } icon: { InterfaceIconView(icon: .warning, size: InterfaceIconSize.mark) }
-                        .font(.system(size: 11)).foregroundStyle(Theme.textSecondary)
+            if AboutSettingsCopy.showsServer(base: config["vera_api_base"]) {
+                Section(AboutSettingsCopy.versions) {
+                    LabeledContent(AboutSettingsCopy.appRow, value: AppVersion.current)
+                    LabeledContent(AboutSettingsCopy.server, value: serverVersion ?? AboutSettingsCopy.unavailable)
+                    if let server = serverVersion,
+                       Semver.minor(server) != Semver.minor(AppVersion.current) {
+                        Label { Text(AboutSettingsCopy.versionsDiffer) } icon: { InterfaceIconView(icon: .warning, size: InterfaceIconSize.mark) }
+                            .font(.system(size: 11)).foregroundStyle(Theme.textSecondary)
+                    }
                 }
             }
             Section(AboutSettingsCopy.updates) {
