@@ -144,6 +144,7 @@ final class NativeTurnAuthorityTransport: NativeChatTransport, @unchecked Sendab
     var restrictionMessages: [String] { lock.withLock { restrictions } }
     func discoverModels() async throws -> [String] { ["local-model"] }
     func stream(messages: [NativeChatMessage], model: String, tools: [NativeToolSchema]) -> AsyncThrowingStream<NativeChatStreamSnapshot, Error> {
+        if NativeOnItsOwn.asks(messages) { return NativeRequestAuthorizer.answered("{\"on_its_own\": false}") }
         if NativeRequestAuthorizer.asksClaim(messages) { return NativeRequestAuthorizer.answered(NativeRequestAuthorizer.plainClaim(messages)) }
         if NativeRequestAuthorizer.asksRestrictions(messages) {
             let asked = messages.last?.content ?? ""

@@ -30,6 +30,7 @@ final class CompanionAskedWorkTransport: NativeChatTransport, @unchecked Sendabl
     func discoverModels() async throws -> [String] { ["local-model"] }
 
     func stream(messages: [NativeChatMessage], model: String, tools: [NativeToolSchema]) -> AsyncThrowingStream<NativeChatStreamSnapshot, Error> {
+        if NativeOnItsOwn.asks(messages) { return NativeRequestAuthorizer.answered("{\"on_its_own\": false}") }
         if NativeRequestAuthorizer.asksRestrictions(messages) {
             let answer = lock.withLock { restrictionAnswer }
             return NativeRequestAuthorizer.answered(answer(messages.last?.content ?? ""))

@@ -36,6 +36,8 @@ enum NativeReplyStopSelftest {
         try await staysStoppingUntilConfirmed()
         try await onItsOwnKeepsGoing()
         try await toolRecordsOnItsOwn()
+        try await documentQuestionOnItsOwn()
+        try await checkedRequestKeepsGoing()
         try await earlierWorkUntouched()
         try await lateStartRefused()
         try await appInterruptStopsNothing()
@@ -104,24 +106,94 @@ enum NativeReplyStopSelftest {
         await rig.stop()
     }
 
+    static func checkedRequestKeepsGoing() async throws {
+        for (index, answer) in [(0, true), (1, false)] {
+            let rig = try Rig(origins: 2)
+            try await rig.start()
+            let asked = CompanionTalkBox(0)
+            rig.store.requestAuthorization = { messages in
+                guard NativeOnItsOwn.asks(messages) else { return "" }
+                asked.value += 1
+                return answer ? "{\"on_its_own\": true}" : "{\"on_its_own\": false}"
+            }
+            let reply = try turn(rig, index)
+            let said = answer ? "Start my winter reading notes and let it carry on by itself while I keep talking." : "Start my winter reading notes."
+            let tool = NativeTaskTools.definition(service: rig.service, origin: rig.origins[index], profile: rig.harness.profile,
+                                                  onItsOwn: rig.store.onItsOwnDecision(reply, said: said), didSave: { _ in })
+            let raw = "{\"worker_type\":\"document\",\"objective\":\"Winter reading notes\",\"\(NativeTaskTools.placeKey)\":\"\(NativeTaskTools.asDocument)\"}"
+            _ = try await tool.execute(try tool.validatedArguments(raw))
+            let saved = try rig.repository.taskReferences(conversationID: rig.conversationID)
+            try require(saved.count == 1 && (saved[0].origin.onItsOwn == true) == answer && asked.value == 1,
+                        "The app's own check of his message decides, with no flag from the model (answer \(answer), \(asked.value) checks)")
+            let working = try await rig.harness.wait(seconds: 20) { rig.card(index)?.status == .working }
+            try require(working, "The work is running before Stop is pressed (answer \(answer)): \(String(describing: rig.card(index)?.status))")
+            press(rig, index)
+            try require(try rig.saved(saved[0])?.cancelRequested == !answer, "Stop asks the work to stop only when he didn't ask it to carry on (answer \(answer))")
+            if answer {
+                try await Task.sleep(for: .milliseconds(500))
+                try require(try rig.engineState(saved[0]) == "running" && rig.card(index)?.status == .working,
+                            "Work he asked to carry on by itself keeps going when the reply is stopped: \(String(describing: try rig.engineState(saved[0])))")
+            } else {
+                let ended = try await rig.harness.wait(seconds: 10) { try rig.engineState(saved[0]) == "canceled" && rig.card(index)?.status == .stopped }
+                try require(ended, "Work he didn't ask to carry on stops with the reply: \(String(describing: try rig.engineState(saved[0])))")
+            }
+            await rig.stop()
+        }
+    }
+
+    static func documentQuestionOnItsOwn() async throws {
+        let repository = try LocalChatRepository(inMemory: true)
+        let store = ChatStore(nativeConfig: nil, nativeTransport: nil, repository: repository, nativeAssistantName: "Ada", artifactPersistenceEnabled: false)
+        let turn = NativeConversationTurn(id: UUID(), conversationID: UUID().uuidString, userMessageID: UUID(), assistantMessageID: UUID(),
+            mode: .chat, profile: "", enabledToolIDs: [], persona: "", userScope: "", instructions: "", grounding: [],
+            memorySettings: store.nativeMemorySettings, createdAt: Date(), history: [])
+        func activity(_ flag: Bool) -> NativeToolActivity {
+            let extra = flag ? ",\"\(NativeOnItsOwn.argument)\":true" : ""
+            return NativeToolActivity(id: "call-\(flag)", toolID: NativeTaskTools.toolID, name: NativeTaskTools.toolName, title: "Start work", round: 0,
+                                      request: "{\"worker_type\":\"document\",\"objective\":\"Winter reading notes\",\"\(NativeTaskTools.placeKey)\":\"\(NativeTaskTools.asDocument)\"\(extra)}", result: nil,
+                                      state: .pending, confirmationRequired: true)
+        }
+        let said = "Write my winter reading notes as a document and let it carry on by itself while I keep talking."
+        let asked = CompanionTalkBox(0)
+        store.requestAuthorization = { messages in
+            asked.value += 1
+            return NativeOnItsOwn.asks(messages) ? "{\"on_its_own\": true}" : ""
+        }
+        let unflagged = await store.documentStart(activity(false), turn: turn, said: said, restrictions: nil)
+        try require(unflagged.onItsOwn == true, "A document he asked to carry on by itself is held that way when the model left the flag out")
+        store.requestAuthorization = { _ in throw NativeChatClient.ClientError.server("down") }
+        let started = await store.onItsOwnDecision(turn, said: said)?() ?? false
+        try require(started && asked.value == 1, "Allowing the card starts the document with the same answer, without asking again: \(asked.value) checks")
+        let other = NativeConversationTurn(id: UUID(), conversationID: turn.conversationID, userMessageID: UUID(), assistantMessageID: UUID(),
+            mode: .chat, profile: "", enabledToolIDs: [], persona: "", userScope: "", instructions: "", grounding: [],
+            memorySettings: store.nativeMemorySettings, createdAt: Date(), history: [])
+        store.requestAuthorization = { messages in NativeOnItsOwn.asks(messages) ? "{\"on_its_own\": false}" : "" }
+        let claimed = await store.documentStart(activity(true), turn: other, said: "Write my winter reading notes as a document.", restrictions: nil)
+        try require(claimed.onItsOwn != true, "A model that says on its own without his asking doesn't make it so")
+    }
+
     static func toolRecordsOnItsOwn() async throws {
         let asked = CompanionTalkBox(0)
         let agree: @Sendable () async -> Bool = { asked.value += 1; return true }
         let disagree: @Sendable () async -> Bool = { asked.value += 1; return false }
-        for (index, check, says, expected) in [(0, Optional(agree), true, true), (1, Optional(disagree), true, false), (2, Optional(agree), false, false),
-                                               (3, nil as (@Sendable () async -> Bool)?, true, false)] {
-            let rig = try Rig(origins: 4)
+        for (index, check, says, expected) in [(0, Optional(agree), "true", true), (1, Optional(disagree), "true", false), (2, Optional(agree), nil, true),
+                                               (3, nil as (@Sendable () async -> Bool)?, "true", false), (4, Optional(disagree), nil, false),
+                                               (5, Optional(agree), "false", true)] {
+            let rig = try Rig(origins: 6)
             try await rig.start()
             let before = asked.value
             let tool = NativeTaskTools.definition(service: rig.service, origin: rig.origins[index], profile: rig.harness.profile,
                                                   onItsOwn: check, didSave: { _ in })
-            var arguments: [String: NativeJSONValue] = ["worker_type": .string("document"), "objective": .string("Winter reading notes"),
-                                                        NativeTaskTools.placeKey: .string(NativeTaskTools.asDocument)]
-            if says { arguments[NativeOnItsOwn.argument] = .bool(true) }
-            _ = try await tool.execute(arguments)
+            let flag = says.map { ",\"\(NativeOnItsOwn.argument)\":\($0)" } ?? ""
+            let raw = "{\"worker_type\":\"document\",\"objective\":\"Winter reading notes\",\"\(NativeTaskTools.placeKey)\":\"\(NativeTaskTools.asDocument)\"\(flag)}"
+            _ = try await tool.execute(try tool.validatedArguments(raw))
             let saved = try rig.repository.taskReferences(conversationID: rig.conversationID)
-            try require(saved.count == 1 && (saved[0].origin.onItsOwn == true) == expected && (asked.value - before == (says && check != nil ? 1 : 0)),
-                        "On its own is saved only when the model says so and the app's check of the typed message agrees (case \(index)): \(String(describing: saved.first?.origin.onItsOwn))")
+            try require(saved.count == 1 && (saved[0].origin.onItsOwn == true) == expected && (asked.value - before == (check != nil ? 1 : 0)),
+                        "On its own is decided by the app's check of the typed message on every start, whatever the model sent (case \(index)): \(String(describing: saved.first?.origin.onItsOwn))")
+            try turn(rig, index)
+            press(rig, index)
+            try require(try rig.saved(saved[0])?.cancelRequested == !expected,
+                        "Stopping the reply stops the work unless he asked for it to carry on by itself (case \(index))")
             await rig.stop()
         }
         let failing = NativeOnItsOwn.check(said: "Write it while I keep talking", ask: { _ in throw NativeChatClient.ClientError.server("down") })
