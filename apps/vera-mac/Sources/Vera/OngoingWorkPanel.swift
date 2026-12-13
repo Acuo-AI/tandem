@@ -94,7 +94,7 @@ enum OngoingWork {
         var item = OngoingWorkItem(reference: reference, title: NativeTaskDelivery.workTitle(reference, snapshot: reference.snapshot),
                                    state: line, glyph: display?.card.listGlyph ?? shown.glyph, artifact: artifact,
                                    stopTitle: offered.flatMap { $0.canCancel && [.preparing, .queued, .working].contains($0.status) ? $0.stopTitle : nil })
-        item.retries = display?.card.canRetry == true && (status == .stopped || status == .failed)
+        item.retries = offered?.canRetry == true && (status == .stopped || status == .failed)
         return item
     }
 
