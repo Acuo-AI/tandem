@@ -3,7 +3,7 @@ import SwiftUI
 
 @MainActor
 enum TasksShot {
-    static let views: Set<String> = ["work-list", "work-empty", "work-detail-stopped", "work-actions", "work-mark-done", "work-marked-done"]
+    static let views: Set<String> = ["work-list", "work-empty", "work-detail-stopped", "work-actions", "work-mark-done", "work-marked-done", "work-steps-done", "work-steps-failed"]
     static let shownName = "Apple pruning notes"
     static let chat = "work-list-shot"
     static let recorded = ["Searched for nurseries near you", "Read the Fernhollow Nursery page", "Compared bare root prices"]
@@ -32,6 +32,10 @@ enum TasksShot {
             store.nativeTaskReferences = references.all
             store.selectedTaskID = references.done
             if let done = references.done { name(done, in: store) }
+        case "work-steps-done", "work-steps-failed":
+            let extra = stepReferences()
+            store.nativeTaskReferences = listReferences().all + [extra.done, extra.failed].compactMap { $0 }
+            store.selectedTaskID = view == "work-steps-done" ? extra.done?.id : extra.failed?.id
         case "work-mark-done":
             let references = listReferences()
             store.nativeTaskReferences = references.all
@@ -80,6 +84,19 @@ enum TasksShot {
             FileHandle.standardError.write(Data("Work list image couldn't be saved\n".utf8))
             exit(1)
         }
+    }
+
+    static func stepReferences() -> (done: NativeTaskReference?, failed: NativeTaskReference?) {
+        let fixture = OngoingWorkFixture.self
+        let now = Date().timeIntervalSince1970
+        let lines = ["Searched for mulch suppliers near you", "Read two supplier price pages", "Compared delivery fees"]
+        let steps: [[String: Any]] = lines.map { ["tool": "web_search", "line": $0] }
+        let done = try? fixture.reference(conversationID: chat, title: "Price out a mulch delivery", workerType: "companion", state: "completed",
+                                          result: TasksSelftest.answer("Price out a mulch delivery"), updatedAt: now - 3 * 3600,
+                                          checkpoint: ["steps": steps])
+        let failed = try? fixture.reference(conversationID: chat, title: "Find a rain barrel in stock", workerType: "companion", state: "failed",
+                                            updatedAt: now - 1800, checkpoint: ["steps": Array(steps.prefix(2))])
+        return (done, failed)
     }
 
     static func markDone(_ id: UUID, in store: ChatStore) {
