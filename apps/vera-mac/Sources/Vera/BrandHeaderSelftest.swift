@@ -68,6 +68,13 @@ enum BrandHeaderSelftest {
         try require(late.observe([attempt(work, .work, running: false, outcome: .gather)], selected: "open", companionSelected: false, visible: true) == .gather,
                     "when that result arrives, it gathers")
 
+        var refused = BrandOutcomeTracker()
+        let request = UUID()
+        _ = refused.observe([attempt(request, .work, running: true)], selected: "open", companionSelected: false, visible: true)
+        try require(refused.observe([attempt(request, .work, running: false, outcome: BrandAttempts.workOutcome(nil, delivered: false, rejected: true))],
+                                    selected: "open", companionSelected: false, visible: true) == .recover,
+                    "a work request that was waiting to be sent and was then refused for good recovers")
+
         try require(ended(.gather, chatShown: false) == nil, "nothing plays while Memory, Projects or another page is open instead of the chat")
 
         var retried = BrandOutcomeTracker()
@@ -102,7 +109,9 @@ enum BrandHeaderSelftest {
                     && BrandAttempts.workOutcome(.completed, delivered: false) == nil
                     && BrandAttempts.workOutcome(.failed, delivered: false) == .recover
                     && BrandAttempts.workOutcome(.canceled, delivered: false) == .pause
-                    && BrandAttempts.workOutcome(.running, delivered: false) == nil,
+                    && BrandAttempts.workOutcome(.running, delivered: false) == nil
+                    && BrandAttempts.workOutcome(nil, delivered: false, rejected: true) == .recover
+                    && BrandAttempts.workOutcome(nil, delivered: false) == nil,
                     "work only gathers once its result has arrived")
         try require([NativeTaskState.queued, .running, .blocked, .needsDecision, .paused].allSatisfy(BrandAttempts.workRunning)
                     && ![NativeTaskState.completed, .failed, .canceled, .unknown].contains(where: BrandAttempts.workRunning),

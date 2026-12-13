@@ -67,10 +67,11 @@ enum BrandAttempts {
     static func work(_ reference: NativeTaskReference) -> BrandAttempt? {
         guard reference.replacedBy == nil else { return nil }
         let state = reference.snapshot?.state
-        let running = state.map(workRunning) ?? (reference.deliveryState != .rejected)
+        let rejected = reference.deliveryState == .rejected
+        let running = state.map(workRunning) ?? !rejected
         let delivered = reference.snapshot?.result != nil
         return BrandAttempt(id: reference.id, kind: .work, conversationID: reference.origin.conversationID, running: running,
-                            outcome: workOutcome(state, delivered: delivered))
+                            outcome: workOutcome(state, delivered: delivered, rejected: rejected))
     }
 
     static func replyOutcome(_ state: NativeConversationTurn.State, message: Message?) -> TandemLogoCue? {
@@ -89,7 +90,8 @@ enum BrandAttempts {
         }
     }
 
-    static func workOutcome(_ state: NativeTaskState?, delivered: Bool) -> TandemLogoCue? {
+    static func workOutcome(_ state: NativeTaskState?, delivered: Bool, rejected: Bool = false) -> TandemLogoCue? {
+        if state == nil && rejected { return .recover }
         switch state {
         case .completed: return delivered ? .gather : nil
         case .failed: return .recover
