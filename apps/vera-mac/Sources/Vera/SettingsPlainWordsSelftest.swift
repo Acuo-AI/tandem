@@ -5,6 +5,10 @@ enum SettingsPlainWordsSelftest {
     static let banned = ["vera", "/users", "~/", "/library", "configuration file", "\u{2014}"]
 
     static func run() throws {
+        guard !AboutSettingsCopy.showsServer(base: ""), !AboutSettingsCopy.showsServer(base: "   "),
+              AboutSettingsCopy.showsServer(base: "http://server.example:8089") else {
+            throw NativeTaskFixture.Failure.assertion("About shows the server row only when a server address is set")
+        }
         let shown = ServicesSettingsCopy.fixed + AboutSettingsCopy.fixed + IdentitySettingsCopy.fixed
             + IntegrationsText.fixed + SettingsTab.allCases.map(\.title)
         for text in shown {

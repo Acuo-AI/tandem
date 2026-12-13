@@ -582,7 +582,7 @@ otherwise. Re-running is safe: files already present with identical content are 
 and the report lists everything created, uploaded, skipped, or failed. Chat history is not
 migrated; the native store starts fresh by design.
 
-Apple Reminders is the first native tool surface. A standard tool-calling endpoint can list reminders, create reminders, and complete a reminder by the identifier returned from a list call. These operations run through EventKit inside the Mac app and do not need vera-api or the standalone bridge service. They are available only during an explicit chat turn. macOS has to give Tandem access to Reminders first. Tandem asks when you switch the tool on, at launch, and otherwise the first time a reply is about to use Reminders and macOS hasn't been asked. Sending a message never asks by itself, and a call your message ruled out never asks. If access is off, Settings, Tools says so under the switch with a button that opens the right pane in System Settings, and a request in chat gets a plain answer saying access is missing and how to turn it on. Pulse, scheduled work, and other autonomous paths cannot invoke them. Adding or completing a reminder follows the **Change your reminders** rule, so it runs without asking unless you change that rule.
+Apple Reminders is the first native tool surface. A standard tool-calling endpoint can list reminders, create reminders, and complete a reminder by the identifier returned from a list call. These operations run through EventKit inside the Mac app and don't need vera-api or any other service. They are available only during an explicit chat turn. macOS has to give Tandem access to Reminders first. Tandem asks when you switch the tool on, at launch, and otherwise the first time a reply is about to use Reminders and macOS hasn't been asked. Sending a message never asks by itself, and a call your message ruled out never asks. If access is off, Settings, Tools says so under the switch with a button that opens the right pane in System Settings, and a request in chat gets a plain answer saying access is missing and how to turn it on. Pulse, scheduled work, and other autonomous paths cannot invoke them. Adding or completing a reminder follows the **Change your reminders** rule, so it runs without asking unless you change that rule.
 
 Each call renders as a pending, succeeded, or failed activity chip. Expand it to inspect the JSON request and result. Activity is stored with local conversation history without endpoint credentials or authorization headers. Unknown tools, disabled or unavailable tools, invalid JSON arguments, and calls past the loop limits do not execute. Their bounded error result is returned to the model. Tool execution is bounded to four rounds, eight total calls, and two actual web searches. A reached limit triggers one bounded synthesis without tools. If synthesis cannot answer, the transcript retains useful evidence as an unfinished answer with follow-up or retry controls. A tool failure, malformed stream, or endpoint outage also preserves received text and activity.
 
@@ -720,7 +720,6 @@ Each integration unlocks its capability when its test passes; each degrades to "
 | SearXNG | Web search for the Mac app (set in Settings, Search), plus vera-api research, Pulse, watcher veins | Strongly recommended; run it next to vera-api |
 | Embeddings | Pulse novelty ranking and the duplicate-finding floor, profile-graph node embeddings for dedup-merge | Any OpenAI-compatible `POST {base}/v1/embeddings` endpoint; the model id is only needed for multi-model servers (llama-swap, hosted APIs). The LLM server can serve this too |
 | Vision review | Reviews generated Pulse cover art and permits one retry | Any OpenAI-compatible vision-capable endpoint, including the primary-model endpoint when that model accepts images. Configure its base URL and model, then promote Pulse's visual-review workflow draft through the `/agentic` endpoints. |
-| Apple Reminders | Reminders lists read/write from chat, shared lists included | URL of the `vera-reminders` bridge (see satellite services below) |
 
 ## 5. Satellite services (all optional)
 
@@ -731,23 +730,6 @@ These are **documented HTTP contracts** with reference implementations in this r
 | Image gen | The Mac app talks to ComfyUI directly (see [Image generation](#image-generation)); the server stack uses the OpenAI Images API `POST {base}/v1/images/generations` | ComfyUI with the Qwen Image 2.1 weights for the app; `services/vera-image` serves the OpenAI contract for vera-api, `IMAGE_PROTOCOL=vera` adds deterministic seeds + the vision pause/resume extension |
 | Vision | OpenAI chat completions with `image_url` content parts | Any MLX/vLLM-served VLM; see `services/vera-vision` for the launchd template |
 | Coder | OpenAI `/v1` with tool calling (`DREAM_TOOL_PROTOCOL=hermes` for servers that pass model text through untouched) | `services/vera-coder` |
-| Reminders | Small HTTP API over EventKit: `/health`, `/lists`, `/reminders` | `services/vera-reminders`; install with `scripts/deploy-vera-reminders.sh` |
-
-Reminders reaches EventKit, Apple's only supported door into Reminders, which must run
-on a **Mac signed into the iCloud account whose lists Tandem should see**. It sees shared
-lists, so items added by Siri on any household device appear and Tandem's writes sync back
-to everyone.
-
-**If you run the Tandem Mac app, native chat does not need this service.** Open Settings,
-Tools and enable **Apple Reminders**. The native permission prompt appears, and standard
-OpenAI tool calls then reach EventKit directly inside the app. The separate Apple
-Reminders integration in vera-api points vera-api at the standalone bridge below and
-takes its URL. It does not expose the native chat schema. This path does not need vera-api
-and runs only for an explicit chat ask.
-
-`services/vera-reminders` remains the headless reference for deployments with no Mac
-app. Run `scripts/deploy-vera-reminders.sh` on a signed-in Mac, approve the one-time
-prompt, then enable the Apple Reminders integration with the bridge URL.
 
 Every satellite env var (models, ports, paths) is documented in `.env.example`'s
 companion-services section. The image and vision services ship launchd templates installed
