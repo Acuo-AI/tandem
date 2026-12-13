@@ -1,16 +1,16 @@
-# Vera (macOS app)
+# Tandem (macOS app)
 
-Native SwiftUI client for Vera. Text chat streams directly from a configured OpenAI-compatible
-`/v1` endpoint and stores conversations in `~/.tandem/vera.sqlite`. Pulse, Memory,
-and the Agentic canvas remain optional surfaces backed by vera-api. Veins are managed from
-the Pulse header; the Plugins manager lives in Settings.
+Native SwiftUI client for Tandem. Text chat streams directly from a configured OpenAI-compatible
+`/v1` endpoint and stores conversations in `~/.tandem/vera.sqlite`. Chat, the companion,
+Library, Scheduled, Plugins (in the rail), memory, projects and work in folders you add all run
+in the app with no other service. vera-api is optional and only adds its own server features.
 
 ## Develop
 ```bash
 swift run                       # dev build + launch
 swift build                     # compile check
 .build/debug/Tandem --selftest    # headless: native transport, persistence, importers, stores
-.build/debug/Tandem --shot out.png --view chat|pulse|memory|agentic|veins|settings-plugins|settings|settings-advanced|onboarding   # render a screenshot
+.build/debug/Tandem --shot out.png --view chats|scheduled|artifacts|integrations|memory|settings|onboarding   # render a screenshot
 .build/debug/Tandem --dump-context   # print the assembled per-request system context, section by section
 ```
 Config lives in `~/.tandem/config.json`, editable in-app via Settings (⌘,): `model_base`,
@@ -22,17 +22,15 @@ surface degrades cleanly when its optional service is unset.
 
 Chat history starts fresh on a native install by design; prior Open WebUI conversations are
 not imported. Knowledge collections are the one dataset carried over, migrated server-side
-into the vera-api document store (see `docs/SETUP.md`). Pulse keeps working whenever the
-optional vera-api URL is configured, and Continue in chat lands the card in the local
-database as a native conversation: text, citations, and provenance persist locally and
-reopen offline, while remote card images stay uncached and use the normal failure
-placeholders if their source goes away.
+into the vera-api document store (see `docs/SETUP.md`). The app has no Pulse screen. Pulse
+cards that were continued into a chat earlier stay in that chat as native conversations, with
+their text, citations and provenance saved locally.
 
 Native tools live in Settings, Tools and are disabled by default. Apple Reminders runs
-locally after macOS permission. Web search and deep research call the configured vera-api
-(`vera_api_base`); with no vera-api URL set they are unavailable and their rows show the
-unconfigured hint. Deep research runs on its own 300-second deadline, and its report renders
-with citation chips and a numbered sources row that persist with the conversation.
+locally after macOS permission. Web search, reading pages and research use the SearXNG URL
+saved in Settings, Search; with no search URL they are unavailable and their rows say so.
+Research reports render with citation chips and a numbered sources row that persist with the
+conversation.
 
 Advanced model controls (Settings, Model, Advanced) tune per-model request parameters:
 sampling, tokens and stops, reasoning, streaming, a context-length ceiling, and custom
