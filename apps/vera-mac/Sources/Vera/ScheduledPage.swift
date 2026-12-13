@@ -37,6 +37,8 @@ struct ScheduledPage: View {
     @State private var confirmingDelete: NativeSchedule?
     @Binding var choices: ScheduledTableChoices
     @State private var width: CGFloat = 1000
+    @FocusState private var focusedRow: String?
+    @Environment(\.rowShotFocusFirst) private var shotFocusFirst
     var now = Date()
 
     private typealias Look = ScheduledPageLook
@@ -260,6 +262,8 @@ struct ScheduledPage: View {
                                   repeats: ScheduledList.scheduledWords(schedule.cadence),
                                   narrow: narrow, column: column,
                                   shotMenu: shotMenu == schedule.id,
+                                  focus: $focusedRow,
+                                  shotFocused: shotFocusFirst && schedule.id == rows.first?.id,
                                   open: { schedule.owner == .dot ? store.openCompanionSchedule(schedule.id) : store.openSchedule(schedule.id) },
                                   menu: { actions(schedule) })
                     .overlay(alignment: .topTrailing) {
@@ -273,6 +277,7 @@ struct ScheduledPage: View {
             }
             VStack(alignment: .leading, spacing: 4) { notices }.padding(.top, 10).padding(.leading, Look.rowInset)
         }
+        .onChange(of: rows.map(\.id)) { _, ids in focusedRow = RowFocus.kept(focusedRow, in: ids) }
     }
 
     @ViewBuilder
@@ -327,21 +332,24 @@ struct ScheduledTableRow<Actions: View>: View {
     let narrow: Bool
     let column: CGFloat
     var shotMenu = false
+    var focus: FocusState<String?>.Binding
+    var shotFocused = false
     let open: () -> Void
     @ViewBuilder let menu: () -> Actions
     @State private var hovering = false
-    @FocusState private var focused: Bool
     @FocusState private var menuFocused: Bool
 
     private typealias Look = ScheduledPageLook
 
-    private var showsMenu: Bool { hovering || focused || menuFocused || shotMenu }
+    private var focused: Bool { focus.wrappedValue == schedule.id || shotFocused }
+    private var showsMenu: Bool { RowFocus.showsMenu(hovering: hovering, focused: focused, menuFocused: menuFocused) || shotMenu }
 
     var body: some View {
         HStack(spacing: 0) {
             Button(action: open) { label.contentShape(Rectangle()) }
                 .buttonStyle(.plain)
-                .focused($focused)
+                .focused(focus, equals: schedule.id)
+                .onKeyPress(.return) { open(); return .handled }
                 .contextMenu { menu() }
                 .accessibilityLabel(schedule.title)
                 .accessibilityValue("\(ScheduledPage.nextRunColumn) \(next), \(repeats)")
@@ -352,6 +360,8 @@ struct ScheduledTableRow<Actions: View>: View {
         .frame(minHeight: Look.rowHeight)
         .background(RoundedRectangle(cornerRadius: Look.radius, style: .continuous)
             .fill(hovering || focused ? Theme.surfaceHover : .clear))
+        .overlay(RoundedRectangle(cornerRadius: Look.radius, style: .continuous)
+            .stroke(focused ? Theme.accent : Color.clear, lineWidth: RowFocus.outline))
         .onHover { hovering = $0 }
     }
 

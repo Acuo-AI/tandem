@@ -717,9 +717,9 @@ enum Shot {
                  "artifacts-save-missing", "artifacts-cited-code", "artifacts-recovered", "artifacts-sources-open",
                  "artifacts-ambiguous", "artifacts-cited-code-narrow", "artifacts-recovered-narrow", "artifacts-collapsed",
                  "artifacts-grid", "artifacts-list", "artifacts-grid-narrow", "artifacts-list-narrow", "artifacts-sort-name",
-                 "artifacts-edited": section = .artifacts
+                 "artifacts-edited", "artifacts-focus", "artifacts-list-focus": section = .artifacts
             case "scheduled", "scheduled-paused", "scheduled-caught-up", "scheduled-anything", "scheduled-narrow", "scheduled-menu",
-                 "scheduled-empty": section = .scheduled
+                 "scheduled-empty", "scheduled-focus": section = .scheduled
             case "integrations", "integrations-public", "integrations-empty", "integrations-changes", "integrations-reports", "integrations-reconnecting", "integrations-failed", "integrations-signed-in", "integrations-locked",
                  "integrations-public-installed", "integrations-no-match", "integrations-states", "integrations-listed", "integrations-wide", "integrations-long", "integrations-long-narrow", "integrations-narrow", "integrations-menu": section = .integrations
             case "memory": section = .memory
@@ -732,10 +732,10 @@ enum Shot {
             }
             store.section = section
             if ConversationTopBarShot.titledViews.contains(view) { ConversationTopBarShot.seedTitledChat(store) }
-            if ["scheduled", "scheduled-paused", "scheduled-caught-up", "scheduled-anything", "scheduled-narrow", "scheduled-menu"].contains(view) {
+            if ["scheduled", "scheduled-paused", "scheduled-caught-up", "scheduled-anything", "scheduled-narrow", "scheduled-menu", "scheduled-focus"].contains(view) {
                 NativeScheduleShotFixture.populate(store, assistantPaused: view == "scheduled-paused", caughtUp: view == "scheduled-caught-up",
                                                    anythingElse: view == "scheduled-anything",
-                                                   table: ["scheduled", "scheduled-narrow", "scheduled-menu"].contains(view))
+                                                   table: ["scheduled", "scheduled-narrow", "scheduled-menu", "scheduled-focus"].contains(view))
             }
             content = AnyView(
                 ShotView(store: store, section: section,
@@ -770,6 +770,7 @@ enum Shot {
                     .environment(\.renderSafe, true)
                     .environment(\.sourcesListExpanded, view == "artifacts-sources-open")
                     .environment(\.scheduledShotMenu, view == "scheduled-menu" ? "shot-garden" : nil)
+                    .environment(\.rowShotFocusFirst, ["artifacts-focus", "artifacts-list-focus", "scheduled-focus"].contains(view))
                     .environmentObject(store)
                     .environmentObject(integrationsSeed?.config ?? ConfigStore(credentialStore: NativeCredentialFixtureStore(), readConfiguration: { [:] }, writeConfiguration: { _ in }))
                     .overlay(alignment: .topLeading) {
