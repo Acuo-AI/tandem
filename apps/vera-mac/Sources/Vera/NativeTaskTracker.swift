@@ -104,13 +104,18 @@ actor NativeTaskTracker {
                 quietPasses = 0
                 fullPasses += 1
                 var updates: [NativeTaskMessageUpdate] = []
+                var dropped = false
                 for reference in all {
-                    let update = try? repository.projectTask(id: reference.id, snapshot: nil, cursor: 0,
-                        connectionNote: try repository.taskProjection(id: reference.id)?.connectionNote,
-                        lease: nil, generation: nil)
-                    if let update { updates.append(update) }
+                    do {
+                        let update = try repository.projectTask(id: reference.id, snapshot: nil, cursor: 0,
+                            connectionNote: try repository.taskProjection(id: reference.id)?.connectionNote,
+                            lease: nil, generation: nil)
+                        if let update { updates.append(update) }
+                    } catch {
+                        dropped = true
+                    }
                 }
-                failed = false
+                failed = dropped
                 if !updates.isEmpty { await onUpdate(updates) }
                 retrying = (try? repository.taskDeliveryWaits()) ?? true
                 if try repository.taskChangeToken() != token { forgetSaved() }

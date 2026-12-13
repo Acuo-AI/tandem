@@ -1,4 +1,5 @@
 import Foundation
+import GRDB
 
 @MainActor
 enum NativeTaskDisplayFixture {
@@ -338,6 +339,27 @@ enum NativeTaskDisplayFixture {
         try require(untilRetry <= NativeTaskTracker.retryLimit + 2,
                     "A message that could not be written is tried again within seconds: \(untilRetry)")
         try require(await tracker.isRetrying == false, "A retry that goes through drops the read through back to its slow pace")
+        let running = try saved("running")
+        let remote = try repository.taskReference(id: running.reference.id)?.remoteTaskID ?? ""
+        let other = UUID().uuidString
+        func swap(_ from: String, _ to: String) throws {
+            try repository.database.write { db in
+                try db.execute(sql: """
+                    UPDATE native_task_projections SET snapshot_json = CAST(replace(CAST(snapshot_json AS TEXT), ?, ?) AS BLOB)
+                    WHERE reference_id = ?
+                    """, arguments: [from, to, running.reference.id.uuidString])
+            }
+        }
+        try swap(remote, other)
+        for _ in 0..<4 { await tracker.tick() }
+        try require(await tracker.isRetrying, "An item that could not be drawn keeps the read through on its quick pace")
+        let stuck = await gap()
+        let stillQuick = await tracker.isRetrying
+        try require(stuck <= NativeTaskTracker.retryLimit + 2 && stillQuick,
+                    "While an item cannot be drawn it is tried again every few seconds: \(stuck)")
+        try swap(other, remote)
+        for _ in 0..<4 { await tracker.tick() }
+        try require(await tracker.isRetrying == false, "Once it draws again the read through drops back to its slow pace")
         await tracker.stop()
         try require(await calls.count == 0, "Checking saved work made no network requests")
     }
