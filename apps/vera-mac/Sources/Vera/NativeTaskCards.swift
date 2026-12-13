@@ -202,6 +202,7 @@ struct NativeDisplayBlocksView: View {
     var onOpenArtifact: ((NativeResearchArtifact) -> Void)? = nil
     var stopFailed: Set<String> = []
     var tasksLink: TasksCardLink? = nil
+    @Environment(\.tasksLinksHidden) private var tasksLinksHidden
     @State private var openReport: NativeResearchArtifact?
 
     var body: some View {
@@ -219,7 +220,9 @@ struct NativeDisplayBlocksView: View {
                         companionThread: companionThread && !Self.documentCard(shown.card), waiting: shown.waiting, ranAt: ranAt(card.id),
                         onOpen: shown.card.isDocument && (shown.card.canCancel || (shown.card.status != .completed && canOpenDocument(card.id))) ? onOpenDocument.map { action in { action(card.id) } } : nil,
                         stopFailed: stopFailed.contains(card.id),
-                        onOpenInTasks: tasksLink.flatMap { link in link.target(card.id).map { id in { link.open(id) } } })
+                        onOpenInTasks: TasksLinks.cardOpens(card.id, link: tasksLink, hidden: tasksLinksHidden).flatMap { id in
+                            tasksLink.map { link in { link.open(id) } }
+                        })
                 case .link(let link):
                     if let destination = link.destination {
                         Link(destination: destination) {

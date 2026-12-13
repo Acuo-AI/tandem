@@ -15,6 +15,7 @@ struct AssistantBody: View {
     var onOpenArtifact: ((Artifact) -> Void)? = nil
     var whole: Message? = nil
     @State private var copies = CopyFeedback()
+    @Environment(\.tasksLinksHidden) private var tasksLinksHidden
 
     var body: some View {
         switch section {
@@ -153,7 +154,7 @@ struct AssistantBody: View {
 
     @ViewBuilder private var actions: some View {
         let clean = parsed.clean
-        let work = nativeActions && !companionThread ? store.tasksTarget(delivered: message) : nil
+        let work = nativeActions && !companionThread ? TasksLinks.shown(store.tasksTarget(delivered: message), hidden: tasksLinksHidden) : nil
         if !clean.isEmpty || work != nil {
             HStack(spacing: 16) {
                 if !clean.isEmpty {

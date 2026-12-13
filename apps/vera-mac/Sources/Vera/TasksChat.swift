@@ -111,6 +111,7 @@ struct TasksChatPane: View {
             TasksChatBar(title: title, onBack: onBack)
             if let column { column } else { ChatPane(companion: false) }
         }
+        .environment(\.tasksLinksHidden, true)
         .background(Theme.conversationBackground)
     }
 }
@@ -126,24 +127,29 @@ struct TasksChatBar: View {
     }
 
     var body: some View {
-        HStack(spacing: ConversationTopBarMetrics.gap) {
+        HStack(alignment: .top, spacing: ConversationTopBarMetrics.gap) {
             Color.clear.frame(width: max(0, leadingClearance - ConversationTopBarMetrics.edge), height: ConversationTopBarMetrics.height)
-            Button(action: onBack) {
-                Label { Text(TasksChat.backTitle) } icon: { InterfaceIconView(icon: .back, size: InterfaceIconSize.regular) }
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(Theme.warmTextPrimary)
-                    .frame(height: ConversationTopBarMetrics.height)
+            VStack(alignment: .leading, spacing: 4) {
+                Button(action: onBack) {
+                    HStack(spacing: 4) {
+                        InterfaceIconView(icon: .back, size: InterfaceIconSize.small)
+                        Text(TasksChat.backTitle).font(.system(size: 12, weight: .medium))
+                    }
+                    .foregroundStyle(Theme.textSecondary)
+                    .padding(.horizontal, 8).padding(.vertical, 5)
                     .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .pointerCursor()
-            .help(TasksChat.backLabel)
-            .accessibilityLabel(TasksChat.backLabel)
-            if let title {
-                Text(title).font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.warmTextPrimary)
-                    .lineLimit(1).truncationMode(.tail)
-                    .frame(height: ConversationTopBarMetrics.height)
-                    .accessibilityAddTraits(.isHeader)
+                }
+                .buttonStyle(.plain)
+                .pointerCursor()
+                .help(TasksChat.backLabel)
+                .accessibilityLabel(TasksChat.backLabel)
+                .frame(minHeight: ConversationTopBarMetrics.height, alignment: .leading)
+                if let title {
+                    Text(title).font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.warmTextPrimary)
+                        .lineLimit(1).truncationMode(.tail)
+                        .padding(.horizontal, 8)
+                        .accessibilityAddTraits(.isHeader)
+                }
             }
             Spacer(minLength: 0)
         }

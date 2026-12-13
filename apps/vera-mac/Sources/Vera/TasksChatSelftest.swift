@@ -15,6 +15,8 @@ enum TasksChatSelftest {
         try companionReply()
         try cardLink()
         try companionCards()
+        try linksInsidePane()
+        try answersApart()
         try finishedLink()
         try allWork()
     }
@@ -253,6 +255,37 @@ enum TasksChatSelftest {
         try require(link(ordinaryCard.id, in: chat) == ordinaryRunning.id, "The same running document card in an ordinary chat links to its work")
         try require(link(ordinaryFailed.0.reference.id.uuidString, in: chat) == ordinaryFailed.0.reference.id,
                     "The same unfinished document card in an ordinary chat links to its work")
+    }
+
+    static func linksInsidePane() throws {
+        let repository = try Delivery.memoryRepository()
+        let work = try Delivery.work(repository, title: "Quiet reading spaces", conversationID: chat)
+        let store = makeStore(repository)
+        let id = work.reference.id
+        let link = store.tasksCardLink
+        try require(TasksLinks.cardOpens(id.uuidString, link: link, hidden: false) == id, "A card in an ordinary chat links to its work")
+        try require(TasksLinks.cardOpens(id.uuidString, link: link, hidden: true) == nil,
+                    "Shown beside the work's own details, a chat's cards don't link back to where they already are")
+        let line = NativeTaskDelivery.lineMessage(referenceID: id, text: "Two of the three pages are read.", now: Date())
+        try require(TasksLinks.shown(store.tasksTarget(delivered: line), hidden: false) == id
+                    && TasksLinks.shown(store.tasksTarget(delivered: line), hidden: true) == nil,
+                    "Lines about the work don't link back there either")
+    }
+
+    static func answersApart() throws {
+        let fixture = OngoingWorkFixture.self
+        let question: [String: Any] = ["id": "sample", "prompt": "Did the cedar kit sample arrive?", "choices": ["it_happened", "it_did_not"]]
+        let waiting = TasksList.row(try fixture.reference(conversationID: chat, title: "Compare raised bed kits", state: "needs_decision",
+                                                          decision: question), order: 0)
+        let offered = TasksActions.offered(waiting)
+        let card = TasksActions.answerCard(waiting)
+        try require(card != nil && card.flatMap { CardQuestion.make(choices: $0.offeredChoices, stop: nil)?.decline } != nil,
+                    "A question with two answers gets its own row of two answer buttons, drawn as on its card")
+        try require(offered.filter(\.answers).count == 2 && !TasksActions.menu(offered).contains(where: \.answers)
+                    && TasksActions.menu(offered).first == .markDone,
+                    "The other actions keep their own row without the answers")
+        let running = TasksList.row(try fixture.reference(conversationID: chat, title: "Lumber prices", state: "running"), order: 0)
+        try require(TasksActions.answerCard(running) == nil, "Work with no question has no answer row")
     }
 
     static func finishedLink() throws {

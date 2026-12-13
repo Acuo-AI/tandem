@@ -7,6 +7,8 @@ enum TasksShot {
                                      "work-open-chat", "work-reply"]
     static let shownName = "Apple pruning notes"
     static let chat = "work-list-shot"
+    static let waitingQuestion: [String: Any] = ["id": "sample", "prompt": "Did the cedar kit sample arrive?",
+                                                 "choices": ["it_happened", "it_did_not"]]
     static let recorded = ["Searched for nurseries near you", "Read the Fernhollow Nursery page", "Compared bare root prices"]
 
     static func render(view: String, to path: String, appearance: String) {
@@ -153,7 +155,7 @@ enum TasksShot {
         let soilSteps: [[String: Any]] = ["Searched for soil testing labs near you", "Read the county extension lab's page",
                                           "Compared test prices and turnaround"].map { ["tool": "web_search", "line": $0] }
         let waiting = try? fixture.reference(conversationID: chat, title: "Compare raised bed kits", state: "needs_decision",
-                                             decision: TasksSelftest.choice, updatedAt: at(2), checkpoint: ["phase": "synthesize"])
+                                             decision: waitingQuestion, updatedAt: at(2), checkpoint: ["phase": "synthesize"])
         let working = try? fixture.reference(conversationID: chat, title: "Find a nursery with bare root plums", workerType: "companion",
                                              state: "running", updatedAt: at(0.2), checkpoint: ["steps": steps])
         let stopped = try? fixture.reference(conversationID: chat, title: "Book a soil test", workerType: "companion",

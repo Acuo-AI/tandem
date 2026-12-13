@@ -17,6 +17,14 @@ enum TasksLinks {
         return id
     }
 
+    static func cardOpens(_ cardID: String, link: TasksCardLink?, hidden: Bool) -> UUID? {
+        hidden ? nil : link?.target(cardID)
+    }
+
+    static func shown(_ target: UUID?, hidden: Bool) -> UUID? {
+        hidden ? nil : target
+    }
+
     static func deliveredTarget(_ message: Message, references: [NativeTaskReference], removed: Set<UUID>) -> UUID? {
         guard message.role == .assistant, message.contentType == .deliveredLine || message.contentType == .deliveredResult,
               let delivery = message.delivery,
@@ -25,6 +33,17 @@ enum TasksLinks {
               !message.displayBlocks.contains(where: { TasksMarksStore.showsCard($0, id: id) }),
               listed(id, references: references, removed: removed) else { return nil }
         return id
+    }
+}
+
+struct TasksLinksHiddenKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+extension EnvironmentValues {
+    var tasksLinksHidden: Bool {
+        get { self[TasksLinksHiddenKey.self] }
+        set { self[TasksLinksHiddenKey.self] = newValue }
     }
 }
 

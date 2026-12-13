@@ -36,7 +36,9 @@ struct TasksMain: View {
                                         disabled: store.disabledTaskActions(row), decision: store.taskDecision(row),
                                         problem: store.taskProblem(row),
                                         onAction: { prompt = store.runTaskAction($0, on: row) },
-                                        onOpenChat: chat ? { _ = store.openTaskChat(row) } : nil)
+                                        onOpenChat: chat ? { _ = store.openTaskChat(row) } : nil,
+                                        answerCard: store.taskAnswerCard(row),
+                                        onAnswer: { prompt = store.runTaskAction(.answer(choice: $0, title: ""), on: row) })
                         if chat {
                             TasksReplyBox(onSend: { store.replyToTask(row, text: $0) })
                         }
@@ -67,6 +69,8 @@ struct TasksDetailView: View {
     var problem: String? = nil
     var onAction: (TasksAction) -> Void = { _ in }
     var onOpenChat: (() -> Void)? = nil
+    var answerCard: NativeTaskCardPresentation? = nil
+    var onAnswer: (String) -> Void = { _ in }
 
     private typealias Look = TasksMainLook
 
@@ -104,8 +108,12 @@ struct TasksDetailView: View {
                     }
                     .padding(.top, Look.metaToActions)
                 }
-                if !actions.isEmpty {
-                    TasksActionRow(actions: actions, disabled: disabled, work: detail.title, onAction: onAction)
+                if let answerCard {
+                    TasksAnswerRow(card: answerCard, work: detail.title, onAnswer: onAnswer)
+                        .padding(.top, Look.metaToActions)
+                }
+                if !TasksActions.menu(actions).isEmpty {
+                    TasksActionRow(actions: TasksActions.menu(actions), disabled: disabled, work: detail.title, onAction: onAction)
                         .padding(.top, Look.metaToActions)
                 }
                 if let problem {
