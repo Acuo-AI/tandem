@@ -153,14 +153,20 @@ struct AssistantBody: View {
 
     @ViewBuilder private var actions: some View {
         let clean = parsed.clean
-        if !clean.isEmpty {
+        let work = nativeActions ? store.tasksTarget(delivered: message) : nil
+        if !clean.isEmpty || work != nil {
             HStack(spacing: 16) {
-                msgAction(copies.outcome(for: message.id) == .copied ? .tick : .copy, label: "Copy response") {
-                    _ = copies.copy(message.id) { .text(Self.copiedText(message)) }
+                if !clean.isEmpty {
+                    msgAction(copies.outcome(for: message.id) == .copied ? .tick : .copy, label: "Copy response") {
+                        _ = copies.copy(message.id) { .text(Self.copiedText(message)) }
+                    }
+                    if nativeActions {
+                        msgAction(.good, chosen: .goodChosen, label: "Good response", on: store.messageRatings[message.id] == "up") { rate("up") }
+                        msgAction(.bad, chosen: .badChosen, label: "Bad response", on: store.messageRatings[message.id] == "down") { rate("down") }
+                    }
                 }
-                if nativeActions {
-                    msgAction(.good, chosen: .goodChosen, label: "Good response", on: store.messageRatings[message.id] == "up") { rate("up") }
-                    msgAction(.bad, chosen: .badChosen, label: "Bad response", on: store.messageRatings[message.id] == "down") { rate("down") }
+                if let work {
+                    TasksQuietLink(title: TasksLinks.openInTasks, label: TasksLinks.label(message.delivery?.title)) { store.openInTasks(work) }
                 }
             }
             .copyFeedback(copies, id: message.id, placement: .after)

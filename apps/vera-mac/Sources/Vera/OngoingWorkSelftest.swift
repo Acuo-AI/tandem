@@ -45,13 +45,6 @@ extension SelfTest {
         try require(OngoingWork.items(mixed, conversationID: nil).isEmpty, "No conversation shows no work")
         try require(OngoingWork.activeCount(mixed, conversationID: here) == 3, "Running work counts toward the badge")
 
-        let conversations = [Conversation(id: here, title: "Workshop plans", messages: [], updatedAt: Date()),
-                             Conversation(id: there, title: "Market watch", messages: [], updatedAt: Date())]
-        let groups = OngoingWork.groups(mixed, conversations: conversations)
-        try require(groups.map(\.title) == ["Workshop plans", "Market watch", "Other"], "Groups follow the newest work, unknown last")
-        try require(groups.last?.conversationID == nil && groups.last?.items.map(\.id) == [orphan.id.uuidString],
-                    "An unknown conversation's work goes under Other")
-
         let taskID = cases[2].0.id.uuidString
         let card = NativeTaskCardPresentation(id: taskID, title: "Working", status: .working, milestone: "")
         let owner = Message(role: .assistant, text: "", displayBlocks: [.taskCard(card)])

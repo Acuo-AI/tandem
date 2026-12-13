@@ -226,6 +226,7 @@ struct TasksRowsCache {
     var marks = TasksMarksTable()
     var busy: Set<UUID> = []
     var problems: [UUID: String] = [:]
+    var chat: TasksChatTarget?
     private(set) var key: TasksRowsKey?
     private(set) var rows: [TasksRow] = []
     private(set) var builds = 0

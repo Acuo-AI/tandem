@@ -130,16 +130,28 @@ extension ChatStore {
         guard let veraThreadID, let local = repository as? LocalChatRepository,
               let loaded = try? local.messageMarks(conversationID: veraThreadID) else { return }
         companionMarks.reactions = loaded.reactions
-        companionMarks.replies = loaded.replies
+        companionMarks.replies.merge(loaded.replies) { _, saved in saved }
+    }
+
+    func loadReplyMarks(_ conversationID: String) {
+        if isVeraThread(conversationID) {
+            loadCompanionMarks()
+            return
+        }
+        guard let local = repository as? LocalChatRepository,
+              let loaded = try? local.messageMarks(conversationID: conversationID), !loaded.replies.isEmpty else { return }
+        let merged = companionMarks.replies.merging(loaded.replies) { _, saved in saved }
+        if merged != companionMarks.replies { companionMarks.replies = merged }
     }
 
     func discardCompanionMarks(conversationID: String) {
         let pending = companionMarks.pending.filter { $0.key != conversationID }
-        companionMarks = CompanionMessageMarks(pending: pending)
+        let kept = companionMarks.replies.filter { id, _ in conversations.contains { $0.messages.contains { $0.id == id } } }
+        companionMarks = CompanionMessageMarks(replies: kept, pending: pending)
     }
 
     func answering(_ pending: PendingReply?, conversationID: String) -> MessageReply? {
-        guard let pending, isVeraThread(conversationID) else { return nil }
+        guard let pending else { return nil }
         return MessageReply(answeredID: pending.messageID, quote: pending.quote)
     }
 
@@ -197,9 +209,9 @@ extension ChatStore {
     }
 
     func companionRequestMessages(_ messages: [Message], turn: NativeConversationTurn) -> [Message] {
-        guard isVeraThread(turn.conversationID), let local = repository as? LocalChatRepository,
+        guard let local = repository as? LocalChatRepository,
               let marks = try? local.messageMarks(conversationID: turn.conversationID) else { return messages }
-        return MessageRequestNotes.apply(messages, reactions: marks.reactions, replies: marks.replies)
+        return MessageRequestNotes.apply(messages, reactions: isVeraThread(turn.conversationID) ? marks.reactions : [:], replies: marks.replies)
     }
 }
 

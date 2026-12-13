@@ -177,8 +177,6 @@ enum Shot {
             size = CGSize(width: 640, height: 200)
         } else if view == "image-placeholder" {
             size = CGSize(width: 1800, height: 640)
-        } else if view == "work-all" {
-            size = CGSize(width: 560, height: 520)
         } else if view.hasPrefix("greeting-hello-") {
             size = CGSize(width: 640, height: 200)
         } else if view.hasPrefix("brand-header-") {
@@ -321,11 +319,6 @@ enum Shot {
                 .frame(width: size.width, height: size.height, alignment: .leading).padding(.leading, 16)
                 .background(Theme.sidebar)
                 .environment(\.renderSafe, true).environmentObject(store))
-        } else if view == "work-all" {
-            let workStore = OngoingWorkFixture.store()
-            content = AnyView(OngoingWorkAllSheet(onGo: { _ in })
-                .frame(width: size.width, height: size.height)
-                .environment(\.renderSafe, true).environmentObject(workStore))
         } else if view.hasPrefix("greeting-hello-") {
             let amount = Double(view.dropFirst("greeting-hello-".count)).map { $0 / 100 } ?? 0
             let pose = TandemMotionLibrary.sequence(named: GreetingHello.sequence)

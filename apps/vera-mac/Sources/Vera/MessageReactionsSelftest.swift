@@ -319,8 +319,12 @@ enum MessageReactionsSelftest {
     static func ordinaryRequestUnchanged() async throws {
         let plain = try await ordinaryRun(withMarks: false)
         let marked = try await ordinaryRun(withMarks: true)
-        try require(!plain.isEmpty && plain == marked, "An ordinary chat with reaction and reply rows sends the same request as one without")
-        try require(!marked.joined().contains("(Reactions from") && !marked.joined().contains("(In reply to"), "An ordinary request has neither line")
+        let lead = MessageReplyCopy.replyLead("Quoted") + "\n\n"
+        try require(!plain.isEmpty && plain == marked.map { $0.replacingOccurrences(of: lead, with: "") },
+                    "Apart from a reply's lead in, an ordinary chat with reaction and reply rows sends the same request as one without")
+        try require(marked.contains("user:" + lead + "Which room is quietest?"),
+                    "A saved reply in an ordinary chat leads its message the same way it does in the companion's chat")
+        try require(!marked.joined().contains("(Reactions from"), "An ordinary request has no reactions line")
         try require(!marked.joined().contains(MessageReplyCopy.instruction), "An ordinary chat is not told about reactions")
     }
 }

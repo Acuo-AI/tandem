@@ -3,7 +3,8 @@ import SwiftUI
 
 @MainActor
 enum TasksShot {
-    static let views: Set<String> = ["work-list", "work-empty", "work-detail-stopped", "work-actions", "work-mark-done", "work-marked-done", "work-steps-done", "work-steps-failed"]
+    static let views: Set<String> = ["work-list", "work-empty", "work-detail-stopped", "work-actions", "work-mark-done", "work-marked-done", "work-steps-done", "work-steps-failed",
+                                     "work-open-chat", "work-reply"]
     static let shownName = "Apple pruning notes"
     static let chat = "work-list-shot"
     static let recorded = ["Searched for nurseries near you", "Read the Fernhollow Nursery page", "Compared bare root prices"]
@@ -45,13 +46,25 @@ enum TasksShot {
             store.nativeTaskReferences = references.all
             store.selectedTaskID = references.stopped
             if let stopped = references.stopped { markDone(stopped, in: store) }
+        case "work-open-chat":
+            let references = listReferences()
+            store.nativeTaskReferences = references.all
+            store.selectedTaskID = references.working
+            if let working = references.all.first(where: { $0.id == references.working }) {
+                seedChat(working, in: store)
+                if let row = store.taskRows().first(where: { $0.id == working.id }) { store.openTaskChat(row) }
+            }
+        case "work-reply":
+            store.nativeTaskReferences = listReferences().all
+            store.selectedTaskID = store.taskRows().first { $0.group == .needsYou }?.id
         default:
             FileHandle.standardError.write(Data("Unknown work list view\n".utf8))
             exit(1)
         }
         let config = ConfigStore(credentialStore: NativeCredentialFixtureStore(), readConfiguration: { [:] }, writeConfiguration: { _ in })
         let size = CGSize(width: 1180, height: 760)
-        let hosting = NSHostingView(rootView: ShotView(store: store, section: .tasks, width: size.width)
+        let transcript = view == "work-open-chat" ? store.selected?.messages : nil
+        let hosting = NSHostingView(rootView: ShotView(store: store, section: .tasks, transcript: transcript, width: size.width)
             .environment(\.renderSafe, true)
             .environment(\.companionName, nil)
             .environmentObject(store)
@@ -97,6 +110,19 @@ enum TasksShot {
         let failed = try? fixture.reference(conversationID: chat, title: "Find a rain barrel in stock", workerType: "companion", state: "failed",
                                             updatedAt: now - 1800, checkpoint: ["steps": ["Searched garden stores for rain barrels", "Checked stock at two stores nearby"].map { ["tool": "web_search", "line": $0] }])
         return (done, failed)
+    }
+
+    static func seedChat(_ reference: NativeTaskReference, in store: ChatStore) {
+        guard let index = store.conversations.firstIndex(where: { $0.id == chat }),
+              let display = try? NativeTaskProjection.display(reference: reference, snapshot: reference.snapshot) else { return }
+        let start = Date().addingTimeInterval(-1800)
+        let ask = Message(id: reference.origin.userMessageID, role: .user, text: "Find a nursery near me with bare root plums in stock.",
+                          createdAt: start)
+        var reply = Message(id: reference.origin.assistantMessageID, role: .assistant,
+                            text: "I'll look for a nursery near you with bare root plums in stock.", createdAt: start.addingTimeInterval(4))
+        reply.displayBlocks = [.taskCard(display.card)]
+        store.conversations[index].messages = [ask, reply]
+        store.nativeTaskEngine.set(OngoingWorkFixture.engineBase)
     }
 
     static func markDone(_ id: UUID, in store: ChatStore) {

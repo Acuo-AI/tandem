@@ -1,0 +1,250 @@
+import Foundation
+
+@MainActor
+enum TasksChatSelftest {
+    typealias Delivery = NativeTaskDeliverySelftest
+    static let require = NativeTaskFixture.require
+    static let chat = "work-chat-selftest"
+    static let elsewhere = "work-chat-elsewhere"
+
+    static func run() throws {
+        try targets()
+        try openChat()
+        try goneChat()
+        try reply()
+        try companionReply()
+        try cardLink()
+        try finishedLink()
+        try allWork()
+    }
+
+    static func makeStore(_ repository: LocalChatRepository) -> ChatStore {
+        let store = TasksActionsSelftest.makeStore(repository)
+        store.suspendsTurnScheduling = true
+        return store
+    }
+
+    static func listed(_ store: ChatStore, _ id: UUID) throws -> TasksRow {
+        guard let row = store.taskRows().first(where: { $0.id == id }) else {
+            throw NativeTaskFixture.Failure.assertion("The work is listed before it is opened")
+        }
+        return row
+    }
+
+    static func messages(_ store: ChatStore, _ conversationID: String) -> [Message] {
+        store.conversations.first { $0.id == conversationID }?.messages ?? []
+    }
+
+    static func targets() throws {
+        let reference = try OngoingWorkFixture.reference(conversationID: chat, title: "Seed swap", state: "running")
+        let origin = reference.origin
+        let ask = Message(id: origin.userMessageID, role: .user, text: "Plan the seed swap.", createdAt: Date())
+        let answer = Message(id: origin.assistantMessageID, role: .assistant, text: "I'll plan the seed swap.", createdAt: Date())
+        let plain = Conversation(id: chat, title: "Garden", messages: [ask, answer], updatedAt: Date())
+        let expected = TasksChatTarget(taskID: reference.id, conversationID: chat, messageID: origin.assistantMessageID)
+        try require(TasksChat.target(reference, conversations: [plain]) == expected,
+                    "Open chat goes to the chat that started the work, at the reply that started it")
+
+        var later = Message(role: .assistant, text: "", createdAt: Date())
+        later.displayBlocks = [.taskCard(TasksList.row(reference, order: 0).card)]
+        let carded = Conversation(id: chat, title: "Garden", messages: [ask, answer, later], updatedAt: Date())
+        try require(TasksChat.target(reference, conversations: [carded])?.messageID == later.id,
+                    "When the card sits in a later message, Open chat goes to that message")
+        try require(TasksChat.target(reference, conversations: []) == nil, "With its chat gone there is no chat to open")
+
+        try require(TasksChat.showing(expected, selected: reference.id) == expected && TasksChat.showing(expected, selected: UUID()) == nil
+                    && TasksChat.showing(expected, selected: nil) == nil && TasksChat.showing(nil, selected: reference.id) == nil,
+                    "The chat shows only while its own work stays selected")
+
+        try require(!TasksChat.canSend("") && !TasksChat.canSend("  \n  ") && TasksChat.canSend(" Add prices "), "An empty reply can't be sent")
+        try require(TasksChat.reply("  \n ", title: "Seed swap", target: expected, card: answer) == nil,
+                    "An empty reply makes nothing to send")
+        try require(TasksChat.reply("  Add prices  ", title: "Seed swap", target: expected, card: answer)
+                    == TasksReply(text: "Add prices", quote: PendingReply(messageID: origin.assistantMessageID, quote: "I'll plan the seed swap.")),
+                    "The reply keeps its own words and quotes the card's message the way replying to a message does")
+        var bare = answer
+        bare.text = ""
+        try require(TasksChat.reply("Add prices", title: "Seed swap", target: expected, card: bare)?.quote?.quote == "Seed swap",
+                    "A card message with no words of its own is quoted by the work's title")
+        let unnamed = TasksChatTarget(taskID: reference.id, conversationID: chat, messageID: nil)
+        try require(TasksChat.reply("Add prices", title: "Seed swap", target: unnamed, card: nil) == TasksReply(text: "Add prices", quote: nil),
+                    "With no message to answer, the reply goes without a quote")
+        try require([TasksChat.openTitle, TasksChat.backTitle, TasksChat.backLabel, TasksChat.replyTitle]
+                    == ["Open chat", "Back", "Back to the details", "Reply"], "The new controls read plainly")
+    }
+
+    static func openChat() throws {
+        let repository = try Delivery.memoryRepository()
+        let work = try Delivery.work(repository, title: "Quiet reading spaces", conversationID: chat)
+        let other = try Delivery.work(repository, title: "Reading room hours", conversationID: chat)
+        try repository.saveConversation(Conversation(id: elsewhere, title: "Elsewhere", messages: [], updatedAt: Date()))
+        let store = makeStore(repository)
+        store.selectedID = elsewhere
+        store.draft = "A note I was writing"
+        store.section = .tasks
+        store.selectedTaskID = work.reference.id
+        let row = try listed(store, work.reference.id)
+
+        let target = store.taskChatTarget(row)
+        try require(target?.conversationID == chat && target?.messageID == work.reference.origin.assistantMessageID,
+                    "Open chat is offered for the chat that started the work, at its card")
+        try require(store.shownTaskChat == nil, "The details show first")
+        try require(store.openTaskChat(row), "Open chat opens")
+        try require(store.shownTaskChat == target && store.selectedID == chat && store.section == .tasks
+                    && store.selectedTaskID == work.reference.id, "The pane shows the work's own chat and the list keeps its selection")
+        try require(store.pendingScrollMessageID == work.reference.origin.assistantMessageID, "The chat scrolls to the work's card")
+        try require(store.drafts[elsewhere] == "A note I was writing", "A draft in the chat that was open is kept")
+
+        store.closeTaskChat()
+        try require(store.shownTaskChat == nil && store.selectedTaskID == work.reference.id, "Back returns to the details with the same row selected")
+
+        try require(store.openTaskChat(row), "Open chat opens again")
+        store.selectedTaskID = other.reference.id
+        try require(store.shownTaskChat == nil, "Choosing another row shows that row's details")
+        store.closeTaskChat()
+        store.selectedTaskID = work.reference.id
+        try require(store.shownTaskChat == nil, "Coming back to the first row shows its details")
+    }
+
+    static func goneChat() throws {
+        let repository = try Delivery.memoryRepository()
+        let work = try Delivery.work(repository, title: "Quiet reading spaces", conversationID: chat)
+        let store = makeStore(repository)
+        store.section = .tasks
+        store.selectedTaskID = work.reference.id
+        let row = try listed(store, work.reference.id)
+        store.conversations.removeAll { $0.id == chat }
+        try require(store.taskChatTarget(row) == nil, "With its chat deleted, Open chat and the reply box aren't offered")
+        try require(!store.openTaskChat(row) && store.shownTaskChat == nil, "Nothing opens for a chat that's gone")
+        try require(!store.replyToTask(row, text: "Still there?"), "A reply can't go to a chat that's gone")
+    }
+
+    static func reply() throws {
+        let repository = try Delivery.memoryRepository()
+        let work = try Delivery.work(repository, title: "Quiet reading spaces", conversationID: chat)
+        try repository.saveConversation(Conversation(id: elsewhere, title: "Elsewhere", messages: [], updatedAt: Date()))
+        let store = makeStore(repository)
+        store.selectedID = elsewhere
+        store.section = .tasks
+        store.selectedTaskID = work.reference.id
+        let row = try listed(store, work.reference.id)
+        try require(!row.title.isEmpty, "The work has a title to quote")
+
+        let before = messages(store, chat).count
+        try require(!store.replyToTask(row, text: "  \n "), "An empty reply sends nothing")
+        try require(messages(store, chat).count == before && store.shownTaskChat == nil && store.selectedID == elsewhere,
+                    "An empty reply leaves the chat and the details as they were")
+
+        try require(store.replyToTask(row, text: "Can you add opening hours?"), "The reply sends")
+        let sent = messages(store, chat).last { $0.role == .user }
+        let card = messages(store, chat).first { $0.id == work.reference.origin.assistantMessageID }
+        let quote = TasksChat.quote(row.title, card: card)
+        let expected = MessageReply(answeredID: work.reference.origin.assistantMessageID, quote: quote)
+        try require(sent?.text == "Can you add opening hours?", "The reply goes into the work's own chat in its own words: \(sent?.text ?? "")")
+        try require(sent.flatMap { store.companionMarks.replies[$0.id] } == expected, "It carries a quote of the card's message")
+        try require(try repository.messages(conversationID: chat).contains { $0.id == sent?.id }, "The reply is saved in that chat")
+        try require(try sent.flatMap { try repository.messageMarks(conversationID: chat).replies[$0.id] } == expected, "The quote is saved with it")
+        if let sent, let turn = store.conversationTurns.first(where: { $0.userMessageID == sent.id }) {
+            let asked = store.companionRequestMessages(messages(store, chat), turn: turn).first { $0.id == sent.id }
+            try require(asked?.text == MessageReplyCopy.replyLead(quote) + "\n\nCan you add opening hours?",
+                        "The model reads the quote as a lead in before the message, as in the companion's chat: \(asked?.text ?? "")")
+        } else {
+            throw NativeTaskFixture.Failure.assertion("The reply started an answer")
+        }
+        let reopened = makeStore(repository)
+        reopened.select(chat)
+        try require(sent.flatMap { reopened.companionMarks.replies[$0.id] } == expected, "The quote is still there after the app opens its saved chats again")
+        try require(messages(store, elsewhere).isEmpty, "Nothing goes into the chat that was open before")
+        try require(store.shownTaskChat?.conversationID == chat && store.selectedID == chat && store.section == .tasks
+                    && store.selectedTaskID == work.reference.id && store.pendingScrollMessageID == nil,
+                    "After sending, the pane shows that chat at its newest message with the row still selected")
+    }
+
+    static func companionReply() throws {
+        let repository = try Delivery.memoryRepository()
+        let thread = UUID().uuidString
+        try repository.saveConversation(Conversation(id: thread, title: "Companion", messages: [], updatedAt: Date(),
+                                                     originType: ChatStore.veraThreadOriginType, originID: ChatStore.veraThreadOriginID))
+        let work = try Delivery.work(repository, workerType: "companion", conversationID: thread)
+        let store = makeStore(repository)
+        store.ensureVeraThread()
+        try require(store.isVeraThread(thread), "The fixture's chat is the companion's")
+        store.section = .tasks
+        store.selectedTaskID = work.reference.id
+        let row = try listed(store, work.reference.id)
+        try require(store.taskChatTarget(row)?.conversationID == thread, "Work the companion does opens the companion's chat")
+        let card = messages(store, thread).first { $0.id == work.reference.origin.assistantMessageID }
+        try require(store.replyToTask(row, text: "Check one more library."), "The reply sends in the companion's chat")
+        let sent = messages(store, thread).last { $0.role == .user }
+        try require(sent?.text == "Check one more library.", "In the companion's chat the reply keeps its own words")
+        let answered = sent.flatMap { store.companionMarks.replies[$0.id] }
+        try require(answered?.answeredID == work.reference.origin.assistantMessageID && answered?.quote == TasksChat.quote(row.title, card: card)
+                    && !(card?.text ?? "").isEmpty && answered?.quote == card.map(MessageReplyQuote.source),
+                    "It answers the card's message the same way a reply to a message does")
+        try require(store.shownTaskChat?.conversationID == thread && store.selectedID == thread && store.section == .tasks,
+                    "After sending, the pane shows the companion's chat")
+    }
+
+    static func cardLink() throws {
+        let repository = try Delivery.memoryRepository()
+        let work = try Delivery.work(repository, title: "Quiet reading spaces", conversationID: chat)
+        let scheduled = try Delivery.work(repository, title: "Daily check", conversationID: chat, scheduleID: "daily-check")
+        let store = makeStore(repository)
+        store.select(chat)
+        let link = store.tasksCardLink
+        try require(link.target(work.reference.id.uuidString) == work.reference.id, "A started card in a chat links to its work")
+        try require(link.target(work.reference.id.uuidString.lowercased()) == work.reference.id, "The link reads the card's id in any case")
+        try require(link.target(scheduled.reference.id.uuidString) == nil, "Scheduled runs aren't listed, so their cards have no link")
+        try require(link.target("not-an-id") == nil, "A card with no matching work has no link")
+        try require(TasksLinks.cardTarget(work.reference.id.uuidString, references: store.nativeTaskReferences, removed: [work.reference.id]) == nil,
+                    "Deleted work has no link")
+        try require(TasksLinks.label("Quiet reading spaces") == TasksLinks.openInTasks + ", Quiet reading spaces"
+                    && TasksLinks.label("  ") == TasksLinks.openInTasks && TasksLinks.label(nil) == TasksLinks.openInTasks,
+                    "The link names the work it opens when it can")
+
+        store.section = .tasks
+        let row = try listed(store, work.reference.id)
+        store.selectedTaskID = row.id
+        try require(store.openTaskChat(row) && store.shownTaskChat != nil, "The chat is open before the link is used")
+        link.open(work.reference.id)
+        try require(store.section == .tasks && store.selectedTaskID == work.reference.id && store.shownTaskChat == nil,
+                    "The card's link opens the list with that work selected and its details showing")
+        store.select(chat)
+        link.open(work.reference.id)
+        try require(store.section == .tasks && store.selectedTaskID == work.reference.id, "It works from an ordinary chat")
+    }
+
+    static func finishedLink() throws {
+        let repository = try Delivery.memoryRepository()
+        let work = try Delivery.work(repository, title: "Quiet reading spaces", conversationID: chat)
+        _ = try Delivery.save(repository, work, try Delivery.research(work))
+        _ = try repository.deliverTaskMessages(id: work.reference.id)
+        let store = makeStore(repository)
+        store.select(chat)
+        let finished = try Delivery.delivered(repository, chat).first { $0.contentType == .deliveredResult }
+        try require(finished.flatMap { store.tasksTarget(delivered: $0) } == work.reference.id, "The finished result links to its work")
+        let line = NativeTaskDelivery.lineMessage(referenceID: work.reference.id, text: "Two of the three pages are read.", now: Date())
+        try require(store.tasksTarget(delivered: line) == work.reference.id, "A line about the work links to it too")
+        try require(store.tasksTarget(delivered: Message(role: .assistant, text: "Hello", createdAt: Date())) == nil, "An ordinary reply has no link")
+        var carded = line
+        carded.displayBlocks = [.taskCard(TasksList.row(work.reference, order: 0).card)]
+        try require(store.tasksTarget(delivered: carded) == nil, "A message that already shows the card links from the card instead")
+        let unlisted = NativeTaskDelivery.lineMessage(referenceID: UUID(), text: "Something else.", now: Date())
+        try require(store.tasksTarget(delivered: unlisted) == nil, "A line for work that isn't listed has no link")
+
+        if let id = finished.flatMap({ store.tasksTarget(delivered: $0) }) { store.openInTasks(id) }
+        try require(store.section == .tasks && store.selectedTaskID == work.reference.id, "The finished line's link opens the list with that work selected")
+    }
+
+    static func allWork() throws {
+        let repository = try Delivery.memoryRepository()
+        let work = try Delivery.work(repository, title: "Quiet reading spaces", conversationID: chat)
+        let store = makeStore(repository)
+        store.select(chat)
+        store.openInTasks(nil)
+        try require(store.section == .tasks && store.selectedTaskID == nil, "View all work opens the full list")
+        store.select(chat)
+        store.openInTasks(work.reference.id)
+        try require(store.section == .tasks && store.selectedTaskID == work.reference.id, "Going to one piece opens the list with it selected")
+    }
+}
