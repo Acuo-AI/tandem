@@ -179,6 +179,8 @@ enum Shot {
             size = CGSize(width: 1800, height: 640)
         } else if view.hasPrefix("greeting-hello-") {
             size = CGSize(width: 640, height: 200)
+        } else if view.hasPrefix("brand-header-") {
+            size = CGSize(width: 240, height: 56)
         } else if view.hasPrefix("image-reveal") {
             size = CGSize(width: 560, height: 420)
         } else if view.hasPrefix("send-arrival-") {
@@ -300,6 +302,22 @@ enum Shot {
             let amount = Double(view.dropFirst("image-reveal-".count)).map { $0 / 100 } ?? 0
             content = AnyView(ArtifactShotFixture.imageReveal(frames: [amount])
                 .frame(width: size.width, height: size.height).background(Theme.conversationBackground)
+                .environment(\.renderSafe, true).environmentObject(store))
+        } else if view.hasPrefix("brand-header-") {
+            let parts = view.dropFirst("brand-header-".count).split(separator: "-")
+            let cue = parts.first.flatMap { TandemLogoCue(rawValue: $0.capitalized) } ?? .gather
+            let amount = parts.dropFirst().first.flatMap { Double($0) }.map { $0 / 100 } ?? 0
+            let pose = TandemMotionLibrary.sequence(named: cue.rawValue)
+                .map { TandemMotionLibrary.pose(in: $0, at: min(max(amount, 0), 1)) } ?? .rest
+            content = AnyView(
+                HStack(spacing: 6) {
+                    TandemLogoStage(pose: pose)
+                        .frame(width: SidebarBrandHeader.markSize * TandemLogoGeometry.aspectRatio, height: SidebarBrandHeader.markSize)
+                    Text("Tandem").font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.textPrimary)
+                }
+                .padding(.leading, 4)
+                .frame(width: size.width, height: size.height, alignment: .leading).padding(.leading, 16)
+                .background(Theme.sidebar)
                 .environment(\.renderSafe, true).environmentObject(store))
         } else if view.hasPrefix("greeting-hello-") {
             let amount = Double(view.dropFirst("greeting-hello-".count)).map { $0 / 100 } ?? 0
