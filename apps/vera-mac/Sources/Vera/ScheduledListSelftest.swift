@@ -17,7 +17,50 @@ enum ScheduledListSelftest {
         try filtering()
         try updatedMigration()
         try emptyState()
+        try runNowLine()
         try rowFocus()
+    }
+
+    static func runNowLine() throws {
+        let require = NativeTaskFixture.require
+        let at = Date(timeIntervalSince1970: 1_800_000_000)
+        let started = NativeScheduleRun(scheduleID: "s", scheduledFor: at, startedAt: at, outcome: .running)
+        let refused = NativeScheduleRun(scheduleID: "s", scheduledFor: at, finishedAt: at, outcome: .couldNotStart, detail: "No model")
+        let skipped = NativeScheduleRun(scheduleID: "s", scheduledFor: at, finishedAt: at, outcome: .skipped)
+        try require(ScheduledRunNow.line(started: started, alreadyRunning: false) == nil,
+                    "A run that starts shows no line")
+        try require(ScheduledRunNow.line(started: nil, alreadyRunning: true) == ScheduledRunNow.alreadyRunning
+                    && ScheduledRunNow.alreadyRunning == "This schedule is already running.",
+                    "Run now during an open run says it's already running")
+        try require([ScheduledRunNow.line(started: nil, alreadyRunning: false), ScheduledRunNow.line(started: refused, alreadyRunning: false),
+                     ScheduledRunNow.line(started: skipped, alreadyRunning: false)].allSatisfy { $0 == ScheduledRunNow.couldNotStart }
+                    && ScheduledRunNow.couldNotStart == "This schedule couldn't start. Try again in a moment.",
+                    "A refused, failed or skipped start says it couldn't start, in plain words")
+        let store = ChatStore()
+        let own = try schedule("Garden", .daily(minuteOfDay: 60))
+        store.schedules = [own]
+        store.scheduleRuns = [own.id: [NativeScheduleRun(scheduleID: own.id, scheduledFor: at, startedAt: at, outcome: .running)]]
+        store.runScheduleNow(own.id)
+        try require(store.scheduleNotice == ScheduledRunNow.alreadyRunning && store.scheduleRuns[own.id]?.count == 1,
+                    "Pressing Run now while a run is open says so and starts nothing new")
+        let before = store.scheduleNoticeGeneration
+        store.setSchedule(own.id, enabled: false)
+        try require(store.scheduleNotice == nil && store.scheduleNoticeGeneration != before,
+                    "The line goes away on the next action, and a start still pending from before can't bring it back")
+        store.scheduleRuns = [own.id: [NativeScheduleRun(scheduleID: own.id, scheduledFor: at, startedAt: at, outcome: .waiting)]]
+        store.runScheduleNow(own.id)
+        try require(store.scheduleNotice != ScheduledRunNow.alreadyRunning,
+                    "A run that is only waiting for an answer doesn't block Run now")
+        store.scheduleRuns = [:]
+        store.runScheduleNow(own.id)
+        try require(store.scheduleNotice == ScheduledRunNow.couldNotStart, "With nothing able to run, Run now says it couldn't start")
+        store.openSchedule(own.id)
+        try require(store.scheduleNotice == nil, "Opening a schedule clears the line")
+        store.scheduleNotice = ScheduledRunNow.couldNotStart
+        let pending = store.scheduleNoticeGeneration
+        store.openCompanionSchedule(own.id)
+        try require(store.scheduleNotice == nil && store.scheduleNoticeGeneration != pending,
+                    "Opening a companion schedule clears the line too, so a late result can't bring it back")
     }
 
     static func rowFocus() throws {
