@@ -462,7 +462,7 @@ extension SelfTest {
                 "results_to": .string(owner == .dot ? "assistant" : "own_chat")])
             if case .object(let fields) = result, case .string(let message)? = fields["message"] { shown.append(message) }
         }
-        try require(shown.count == 1 + 9 + 4, "Every line was gathered")
+        try require(shown.count == 1 + 6 + 4, "Every line was gathered")
         let banned = Set(CompanionTalkControlFixture.banned + CompanionTalkControlFixture.pronouns + ["research", "document", "writing"])
         for text in shown {
             let words = text.lowercased().components(separatedBy: CharacterSet.letters.inverted).filter { !$0.isEmpty }

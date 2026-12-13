@@ -58,6 +58,7 @@ enum WorkCardWordsSelftest {
         let repository = try LocalChatRepository(inMemory: true)
         var conversation = Conversation(id: "check-in", title: "Check-in", messages: [checkIn], updatedAt: Date(), isPersisted: true)
         try repository.saveConversation(conversation)
+        try repository.saveMessage(checkIn, conversationID: conversation.id, ordinal: 0)
         conversation.messages = try repository.messages(conversationID: "check-in")
         try require(conversation.messages.first?.contentType == .checkIn && conversation.messages.first?.checkIn == record
                     && conversation.messages.first?.text.isEmpty == true,
