@@ -18,6 +18,7 @@ enum ScheduledListSelftest {
         try updatedMigration()
         try emptyState()
         try runNowLine()
+        try rowFocus()
     }
 
     static func runNowLine() throws {
@@ -60,6 +61,18 @@ enum ScheduledListSelftest {
         store.openCompanionSchedule(own.id)
         try require(store.scheduleNotice == nil && store.scheduleNoticeGeneration != pending,
                     "Opening a companion schedule clears the line too, so a late result can't bring it back")
+    }
+
+    static func rowFocus() throws {
+        let require = NativeTaskFixture.require
+        try require(!RowFocus.showsMenu(hovering: false, focused: false, menuFocused: false)
+                    && RowFocus.showsMenu(hovering: true, focused: false, menuFocused: false)
+                    && RowFocus.showsMenu(hovering: false, focused: true, menuFocused: false)
+                    && RowFocus.showsMenu(hovering: false, focused: false, menuFocused: true),
+                    "A row's menu shows on hover, when the row is focused, and while the menu itself has focus")
+        try require(RowFocus.kept("b", in: ["a", "b", "c"]) == "b" && RowFocus.kept("b", in: ["a", "c"]) == nil
+                    && RowFocus.kept(nil, in: ["a"]) == nil,
+                    "Focus stays on an item that is still listed and lets go of one a filter or search removed")
     }
 
     static func schedule(_ title: String, _ cadence: NativeScheduleCadence, enabled: Bool = true, next: Date? = nil, last: Date? = nil,
