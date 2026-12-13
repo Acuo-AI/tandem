@@ -875,6 +875,37 @@ final class ConfigStore: ObservableObject {
         nativeSettings = updated
     }
 
+    func chooseNativeModel(_ model: String) throws {
+        selectNativeModel(model)
+        guard let id = nativeSettings.activeProfileID else { return }
+        guard var disk = Self.choosing(model, profile: id, in: readConfiguration()) else { return }
+        var revisions = disk["pi_profile_revisions"] as? [String: String] ?? [:]
+        if piCommittedSettings.profiles.first(where: { $0.id == id })?.selectedModel != model {
+            revisions[id] = UUID().uuidString.lowercased()
+        }
+        disk["pi_profile_revisions"] = revisions
+        try writeConfiguration(disk)
+        var current = Self.choosing(model, profile: id, in: raw) ?? raw
+        current["pi_profile_revisions"] = revisions
+        raw = current
+        let committedActive = piCommittedSettings.activeProfileID
+        piCommittedSettings.activeProfileID = id
+        piCommittedSettings.selectModel(model, basis: .user)
+        piCommittedSettings.activeProfileID = committedActive
+    }
+
+    static func choosing(_ model: String, profile id: String, in configuration: [String: Any]) -> [String: Any]? {
+        var configuration = configuration
+        guard var chat = configuration["native_chat"] as? [String: Any], var profiles = chat["profiles"] as? [[String: Any]],
+              let index = profiles.firstIndex(where: { $0["id"] as? String == id }) else { return nil }
+        profiles[index]["selectedModel"] = model
+        profiles[index]["selectionBasis"] = ModelSelectionBasis.user.rawValue
+        chat["profiles"] = profiles
+        configuration["native_chat"] = chat
+        if chat["activeProfileID"] as? String == id { configuration["model"] = model }
+        return configuration
+    }
+
     func apiKeyBinding() -> Binding<String> {
         Binding(
             get: {

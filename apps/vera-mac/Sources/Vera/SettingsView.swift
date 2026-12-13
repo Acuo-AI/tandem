@@ -209,6 +209,7 @@ struct NativeEndpointEditor: View {
 struct NativeModelEditor: View {
     @EnvironmentObject var config: ConfigStore
     @State private var discovery: ModelDiscoveryState = .idle
+    @State private var choiceSaveFailure: String?
 
     private var profile: NativeEndpointProfile? { config.activeNativeProfile }
     private var models: [String] {
@@ -250,7 +251,7 @@ struct NativeModelEditor: View {
                 } else {
                     VStack(spacing: 0) {
                         ForEach(models, id: \.self) { model in
-                            Button { config.selectNativeModel(model) } label: {
+                            Button { choose(model) } label: {
                                 HStack {
                                     InterfaceIconView(icon: profile.selectedModel == model ? .radioOn : .radioOff, size: InterfaceIconSize.regular)
                                     Text(model).font(.system(.body, design: .monospaced))
@@ -263,6 +264,11 @@ struct NativeModelEditor: View {
                             if model != models.last { Divider() }
                         }
                     }
+                }
+                if let choiceSaveFailure {
+                    Text(choiceSaveFailure)
+                        .font(.system(size: 12)).foregroundStyle(Theme.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             } else {
                 Text(ModelSettingsCopy.endpointFirst)
@@ -301,6 +307,15 @@ struct NativeModelEditor: View {
                 Label { Text(text) } icon: { InterfaceIconView(icon: .failed, size: InterfaceIconSize.small) }
                     .font(.system(size: 12)).foregroundStyle(.red)
             }
+        }
+    }
+
+    private func choose(_ model: String) {
+        do {
+            try config.chooseNativeModel(model)
+            choiceSaveFailure = nil
+        } catch {
+            choiceSaveFailure = ServicesSettingsCopy.saveFailure(error)
         }
     }
 
