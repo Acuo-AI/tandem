@@ -144,10 +144,11 @@ enum Shot {
         let artifactSeed = view.hasPrefix("artifacts") ? ArtifactShotFixture.store(variant: view) : nil
         let projectSeed = view.hasPrefix("projects") ? ProjectShotFixture.store(variant: view) : nil
         let integrationsSeed = view.hasPrefix("integrations") ? IntegrationsShotFixture.store(variant: view.replacingOccurrences(of: "integrations-detail", with: "integrations")) : nil
-        let workSeed = view == "conversation-work" || view == "conversation-narrow" ? OngoingWorkFixture.store()
+        let documentEdit = WorkDocumentShot.editViews.contains(view) ? WorkDocumentShot.editStore(view: view) : nil
+        let workSeed = documentEdit?.store ?? (view == "conversation-work" || view == "conversation-narrow" ? OngoingWorkFixture.store()
             : WorkDocumentShot.views.contains(view) ? WorkDocumentShot.store(finished: view == "document-beside-chat-finished", companion: view == "document-beside-companion",
                                                                                stopped: view == "document-beside-chat-stopped",
-                                                                               failed: view == "document-beside-chat-failed") : nil
+                                                                               failed: view == "document-beside-chat-failed") : nil)
         unsetenv("VERA_ASSISTANT_NAME")
         if CompanionNameShot.views.contains(view) {
             CompanionNameShot.render(to: path, appearance: appearance)
@@ -172,6 +173,8 @@ enum Shot {
             size = CGSize(width: 1180, height: 1320)
         } else if view.hasPrefix("settings-advanced") {
             size = CGSize(width: 1180, height: 1500)
+        } else if view == WeatherCreditShot.view {
+            size = CGSize(width: 640, height: 200)
         } else if view == "image-placeholder" {
             size = CGSize(width: 1800, height: 640)
         } else if view.hasPrefix("greeting-hello-") {
@@ -184,6 +187,10 @@ enum Shot {
             size = CGSize(width: 900, height: 640)
         } else if view == "scheduled-editor" {
             size = CGSize(width: 740, height: 560)
+        } else if view == "scheduled-editor-advanced" {
+            size = CGSize(width: 740, height: 640)
+        } else if view == "scheduled-narrow" {
+            size = CGSize(width: 860, height: 760)
         } else if view == "brand-marks" {
             size = CGSize(width: 900, height: 320)
         } else if view == "companion-picker" {
@@ -212,7 +219,7 @@ enum Shot {
             size = CGSize(width: 900, height: 760)
         } else if view == "conversation-narrow" {
             size = CGSize(width: 1000, height: 760)
-        } else if view == "document-beside-chat-narrow" {
+        } else if WorkDocumentShot.narrowViews.contains(view) {
             size = CGSize(width: 920, height: 760)
         } else if WorkDocumentShot.views.contains(view) {
             size = CGSize(width: 1400, height: 860)
@@ -305,6 +312,12 @@ enum Shot {
                 }
                 .frame(width: size.width, height: size.height).background(Theme.conversationBackground)
                 .environment(\.renderSafe, true).environmentObject(store))
+        } else if view == WeatherCreditShot.view {
+            content = AnyView(
+                WeatherCreditShot()
+                    .environment(\.renderSafe, true)
+                    .frame(width: size.width, height: size.height)
+            )
         } else if view == "image-placeholder" {
             func activity(_ id: String, _ step: Int, size: String = "1024x1024") -> NativeToolActivity {
                 NativeToolActivity(
@@ -672,7 +685,7 @@ enum Shot {
                     .frame(width: size.width, height: size.height)
                     .background(Theme.bg)
             )
-        } else if view == "scheduled-editor" {
+        } else if view == "scheduled-editor" || view == "scheduled-editor-advanced" {
             store.adoptAssistantName(NativeDotShotFixture.name)
             var draft = NativeScheduleDraft()
             draft.workerType = NativeSchedule.companionWorkerType
@@ -680,7 +693,7 @@ enum Shot {
             draft.title = NativeScheduleShotFixture.anythingElseTitle
             draft.instruction = NativeScheduleShotFixture.anythingElseInstruction
             content = AnyView(
-                ScheduleEditor(target: .new, draft: draft, onSave: { _ in })
+                ScheduleEditor(target: .new, draft: draft, advanced: view == "scheduled-editor-advanced", onSave: { _ in })
                     .environment(\.renderSafe, true)
                     .environmentObject(store)
                     .padding(.leading, 30)
@@ -710,8 +723,11 @@ enum Shot {
             case "artifacts", "artifacts-image", "artifacts-file-change", "artifacts-trashed", "artifacts-empty",
                  "artifacts-filter-images", "artifacts-no-results", "artifacts-saved", "artifacts-save-failed",
                  "artifacts-save-missing", "artifacts-cited-code", "artifacts-recovered", "artifacts-sources-open",
-                 "artifacts-ambiguous", "artifacts-cited-code-narrow", "artifacts-recovered-narrow", "artifacts-collapsed": section = .artifacts
-            case "scheduled", "scheduled-paused", "scheduled-caught-up", "scheduled-anything": section = .scheduled
+                 "artifacts-ambiguous", "artifacts-cited-code-narrow", "artifacts-recovered-narrow", "artifacts-collapsed",
+                 "artifacts-grid", "artifacts-list", "artifacts-grid-narrow", "artifacts-list-narrow", "artifacts-sort-name",
+                 "artifacts-edited", "artifacts-focus", "artifacts-list-focus": section = .artifacts
+            case "scheduled", "scheduled-paused", "scheduled-caught-up", "scheduled-anything", "scheduled-narrow", "scheduled-menu",
+                 "scheduled-empty", "scheduled-focus": section = .scheduled
             case "integrations", "integrations-public", "integrations-empty", "integrations-changes", "integrations-reports", "integrations-reconnecting", "integrations-failed", "integrations-signed-in", "integrations-locked",
                  "integrations-public-installed", "integrations-no-match", "integrations-states", "integrations-listed", "integrations-wide", "integrations-long", "integrations-long-narrow", "integrations-narrow", "integrations-menu": section = .integrations
             case "memory": section = .memory
@@ -724,9 +740,10 @@ enum Shot {
             }
             store.section = section
             if ConversationTopBarShot.titledViews.contains(view) { ConversationTopBarShot.seedTitledChat(store) }
-            if view == "scheduled" || view == "scheduled-paused" || view == "scheduled-caught-up" || view == "scheduled-anything" {
+            if ["scheduled", "scheduled-paused", "scheduled-caught-up", "scheduled-anything", "scheduled-narrow", "scheduled-menu", "scheduled-focus"].contains(view) {
                 NativeScheduleShotFixture.populate(store, assistantPaused: view == "scheduled-paused", caughtUp: view == "scheduled-caught-up",
-                                                   anythingElse: view == "scheduled-anything")
+                                                   anythingElse: view == "scheduled-anything",
+                                                   table: ["scheduled", "scheduled-narrow", "scheduled-menu", "scheduled-focus"].contains(view))
             }
             content = AnyView(
                 ShotView(store: store, section: section,
@@ -748,15 +765,20 @@ enum Shot {
                          artifactFilter: artifactSeed?.filter ?? .all,
                          artifactSearch: artifactSeed?.search ?? "",
                          artifactNotice: artifactSeed?.notice,
+                         artifactSort: artifactSeed?.sort ?? .lastOpened,
+                         artifactLayout: artifactSeed?.layout,
                          projectSelection: projectSeed?.selection,
                          integrationsSeed: integrationsSeed,
                          workColumn: view == "conversation-work",
                          workCollapsed: view == "conversation-narrow",
                          voiceAvailability: ComposerVoiceAvailability(dictation: view == "chats-dictating", voiceChat: view == "chats-dictating"),
                          dictating: view == "chats-dictating",
-                         width: size.width)
+                         width: size.width,
+                         documentEdits: documentEdit?.edits)
                     .environment(\.renderSafe, true)
                     .environment(\.sourcesListExpanded, view == "artifacts-sources-open")
+                    .environment(\.scheduledShotMenu, view == "scheduled-menu" ? "shot-garden" : nil)
+                    .environment(\.rowShotFocusFirst, ["artifacts-focus", "artifacts-list-focus", "scheduled-focus"].contains(view))
                     .environmentObject(store)
                     .environmentObject(integrationsSeed?.config ?? ConfigStore(credentialStore: NativeCredentialFixtureStore(), readConfiguration: { [:] }, writeConfiguration: { _ in }))
                     .overlay(alignment: .topLeading) {

@@ -114,6 +114,7 @@ final class ScriptedNativeToolTransport: NativeChatTransport, @unchecked Sendabl
     func stream(
         messages: [NativeChatMessage], model: String, tools: [NativeToolSchema]
     ) -> AsyncThrowingStream<NativeChatStreamSnapshot, Error> {
+        if NativeOnItsOwn.asks(messages) { return NativeRequestAuthorizer.answered("{\"on_its_own\": false}") }
         if NativeRequestAuthorizer.asksClaim(messages) { return NativeRequestAuthorizer.answered(NativeRequestAuthorizer.plainClaim(messages)) }
         let snapshots: [NativeChatStreamSnapshot] = locked {
             if NativeRequestAuthorizer.asksRestrictions(messages) {
@@ -703,6 +704,7 @@ enum SelfTest {
         do { try await SharedFolderNameSelftest.run() } catch { print("SELFTEST ERROR: same-named folders \(error)"); exit(1) }
         do { try await MenuAccessSelftest.run() } catch { print("SELFTEST ERROR: menu access \(error)"); exit(1) }
         do { try await WorkDocumentSelftest.run() } catch { print("SELFTEST ERROR: document pane \(error)"); exit(1) }
+        do { try await DocumentEditSelftest.run() } catch { print("SELFTEST ERROR: document editing \(error)"); exit(1) }
         do { try await SavedRunShotSelftest.run() } catch { print("SELFTEST ERROR: saved run pictures \(error)"); exit(1) }
         do { try NativeMCPStarterCatalogSelftest.run() }
         catch { print("SELFTEST ERROR: mcp starter catalog \(error)"); exit(1) }
@@ -744,6 +746,7 @@ enum SelfTest {
         do { try DataFolderMoveSelftest.run() } catch { print("SELFTEST ERROR: data folder move \(error)"); exit(1) }
         do { try MemorySettingsCopySelftest.run() } catch { print("SELFTEST ERROR: memory settings copy \(error)"); exit(1) }
         do { try await MemoryScreenCopySelftest.run() } catch { print("SELFTEST ERROR: memory screen copy \(error)"); exit(1) }
+        do { try await MemoryScreenSelftest.run() } catch { print("SELFTEST ERROR: memory screen \(error)"); exit(1) }
         do { try SettingsPlainWordsSelftest.run() } catch { print("SELFTEST ERROR: settings plain words \(error)"); exit(1) }
         do { try LegacyScreensSelftest.run() } catch { print("SELFTEST ERROR: legacy screens \(error)"); exit(1) }
         await runCapabilityRouting()

@@ -51,8 +51,9 @@ enum MemoryScreenCopySelftest {
                                                   .notice(MemoryScreenCopy.scanIsOff)]
         try require(MemoryScreenCopy.searchPastChatsDetail == "Looks back over your recent chats and suggests what to remember."
                         && MemoryScreenCopy.chatSuggestionsDetail == "Suggests memories as you chat. Nothing is remembered until you approve it."
-                        && MemoryScreenCopy.composerHelper == "Say what to remember, fix or forget. It shows up below as a suggestion for you to approve.",
-                    "The three helper lines say exactly what was agreed")
+                        && MemoryScreenCopy.changePlaceholder(name: nil) == "Tell your companion what to change"
+                        && MemoryScreenCopy.changePlaceholder(name: "Juno") == "Tell Juno what to change",
+                    "The helper lines say exactly what was agreed and the change box names the companion only by its saved name")
         let groom = [NativeMemoryGroomOutcome(removedIDs: [], invalidatedProposalCount: 0, dryRun: false, error: "disk full", finishedAt: Date()),
                      NativeMemoryGroomOutcome(removedIDs: ["a"], invalidatedProposalCount: 0, dryRun: true, error: nil, finishedAt: Date()),
                      NativeMemoryGroomOutcome(removedIDs: ["a", "b"], invalidatedProposalCount: 0, dryRun: true, error: nil, finishedAt: Date()),
@@ -83,14 +84,15 @@ enum MemoryScreenCopySelftest {
         shown += [MemoryScreenCopy.relatedSummary, MemoryScreenCopy.fullTitle, MemoryScreenCopy.fullSummary]
         shown += states.map(\.label)
         shown += states.map(MemoryScreenCopy.detail)
-        shown += MemoryScreenCopy.filterStatuses.map(MemoryScreenCopy.statusName)
+        shown += NativeMemoryGroup.allCases.map(MemoryScreenCopy.groupName)
         shown += groom.map(\.label)
         shown += [MemoryScreenCopy.couldntApprove, MemoryScreenCopy.couldntDismiss, NativeMemoryServiceError.unreachable(systemError).localizedDescription]
         for text in shown {
             if let word = offending(text) { throw NativeTaskFixture.Failure.assertion("The Memory screen shows \"\(word)\" in: \(text)") }
         }
-        try require(MemoryScreenCopy.filterStatuses.map(MemoryScreenCopy.statusName) == ["Approved", "Stopped"],
-                    "The status filter says Approved and Stopped")
+        try require(NativeMemoryGroup.allCases.map(MemoryScreenCopy.groupName) == ["You", "Topics", "Areas", "People", "Projects"]
+                        && MemoryScreenCopy.notInUse == "Not in use",
+                    "Group headings read You, Topics, Areas, People and Projects, and stopped memories sit under Not in use")
         try require(Set(MemoryScreenCopy.fixed).count == MemoryScreenCopy.fixed.count && MemoryScreenCopy.fixed.allSatisfy { !$0.isEmpty },
                     "No Memory screen label is blank or repeated")
         for (old, new) in SavedWording.memoryLines {
@@ -105,7 +107,7 @@ enum MemoryScreenCopySelftest {
         try savedSuggestions()
         try failures()
         try await reachPaths()
-        print("  memory screen copy OK (fixed text, states, filters, housekeeping, saved lines, unreachable, other failures)")
+        print("  memory screen copy OK (fixed text, states, group headings, housekeeping, saved lines, unreachable, other failures)")
     }
 
     private static func reachPaths() async throws {

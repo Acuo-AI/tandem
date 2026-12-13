@@ -6,6 +6,13 @@ enum NativeWeatherSelftest {
         func require(_ value: Bool, _ message: String) throws {
             guard value else { throw NativeToolError.failed(message) }
         }
+        try require(NativeWeatherPlace.area(city: "Springfield, IL", region: nil) == "Springfield, IL"
+                    && NativeWeatherPlace.area(city: "  ", region: nil) == nil && NativeWeatherPlace.area(city: nil, region: nil) == nil
+                    && NativeWeatherPlace.area(city: "Lyon", region: "Lyon") == "Lyon",
+                    "The current location is named by its city, never a street, and falls back to no name")
+        try require(NativeWeatherPlace.currentLocation == "Current location", "With no city, the place reads Current location")
+        try require(NativeWeatherAttributionView.markHeight <= 13,
+                    "The Apple Weather mark is sized to the caption beside it")
         let fixture = report()
         let absent = NativeWeatherSource(available: { false }, fetch: { _ in fixture })
         try require(NativeWeatherTools.definitions(source: absent).isEmpty, "Weather is absent without a signed capability")
@@ -74,7 +81,7 @@ enum NativeWeatherSelftest {
         }
     }
 
-    private static func report() -> NativeWeatherReport {
+    static func report() -> NativeWeatherReport {
         NativeWeatherReport(place: "Paris, France", observedAt: Date(timeIntervalSince1970: 1_800_000_000), condition: "Clear",
             temperature: 8, feelsLike: 7, temperatureUnit: "°C", wind: 10, windUnit: "km/h", rainChance: 0.2,
             days: [.init(date: "2027-01-15", condition: "Clear", high: 10, low: 5, rainChance: 0.2)],

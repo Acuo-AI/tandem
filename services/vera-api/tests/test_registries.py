@@ -15,7 +15,7 @@ ROUTERS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 
 CAPABILITY_MODULES = {
     "knowledge_store", "media_store", "overseerr", "groom_common", "authoring",
-    "updates", "home", "home_model", "home_reconcile", "conversation_extract", "learn",
+    "updates", "home", "home_model", "conversation_extract", "learn",
     "knowledge_groom", "knowledge_actions", "media_curation",
 }
 
@@ -25,7 +25,7 @@ VERBS = {
 }
 
 JOBS = {
-    "pulse", "home_model", "home_reconcile", "home_digest", "conversation_extract",
+    "pulse", "home_model", "home_digest", "conversation_extract",
     "weight_fit", "knowledge_groom",
 }
 
@@ -263,7 +263,7 @@ def _fresh(script: str) -> None:
 ORDERED_VERBS = ("authoring.skill_upsert", "ha.service", "knowledge.set", "knowledge.delete", "knowledge.reverify",
          "knowledge.promote", "health.check",
          "overseerr_request", "docker.update")
-ORDERED_JOBS = ("pulse", "home_model", "home_reconcile", "home_digest", "conversation_extract", "weight_fit",
+ORDERED_JOBS = ("pulse", "home_model", "home_digest", "conversation_extract", "weight_fit",
         "knowledge_groom")
 
 
@@ -358,7 +358,7 @@ def test_importing_main_registers_everything_without_the_lifespan() -> None:
 
 
 def test_each_owner_imports_alone() -> None:
-    for name in ("authoring", "conversation_extract", "home", "home_model", "home_reconcile",
+    for name in ("authoring", "conversation_extract", "home", "home_model",
                  "knowledge_actions", "knowledge_groom", "learn", "media_curation", "overseerr", "pulse",
                  "updates", "actions", "scheduler", "action_spec", "builtin_capabilities"):
         _fresh(f"import routers.{name}\n")
@@ -439,7 +439,7 @@ def _retry_script(preimport: str, fail_at: int) -> str:
         + f"assert list(action_registry.SPEC) == list({ORDERED_VERBS!r}), list(action_registry.SPEC)\n"
         + f"assert list(action_registry.EXECUTORS) == list({ORDERED_VERBS!r})\n"
         + f"assert list(scheduler.REGISTRY) == list({ORDERED_JOBS!r}), list(scheduler.REGISTRY)\n"
-        + "assert list(scheduler.GATES) == ['home_model', 'home_reconcile', 'home_digest']\n"
+        + "assert list(scheduler.GATES) == ['home_model', 'home_digest']\n"
         + "assert len(action_registry.ITEM_DECISION_HOOKS) == 2, action_registry.ITEM_DECISION_HOOKS\n"
         + "assert list(action_registry.CATALOG_EXTRAS) == ['ha_allowlist']\n"
     )
@@ -478,12 +478,12 @@ def test_the_same_owner_may_register_again_and_another_owner_may_not(throwaway_v
 
 
 def test_gate_table_order_does_not_depend_on_what_is_imported_first() -> None:
-    for first in ("home_reconcile", "home_model", "scheduler"):
+    for first in ("home", "home_model", "scheduler"):
         _fresh(
             f"import routers.{first}\n"
             "from routers import scheduler\n"
             "scheduler.builtin_jobs()\n"
-            "assert list(scheduler.GATES) == ['home_model', 'home_reconcile', 'home_digest'], list(scheduler.GATES)\n"
+            "assert list(scheduler.GATES) == ['home_model', 'home_digest'], list(scheduler.GATES)\n"
         )
 
 

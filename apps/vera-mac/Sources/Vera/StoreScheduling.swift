@@ -286,6 +286,7 @@ extension ChatStore {
             }
             try store.save(schedule)
             scheduleError = nil
+            schedulesMadeHere.append(schedule.id)
             reloadSchedules()
             if draft.namesItself { nameSchedule(schedule.id) }
             return schedule
@@ -344,6 +345,7 @@ extension ChatStore {
     }
 
     func updateSchedule(_ id: String, with draft: NativeScheduleDraft) {
+        clearScheduleNotice()
         guard let store = nativeScheduleStore, let existing = try? store.get(id) else { return }
         do {
             var schedule = try NativeSchedule(id: existing.id, owner: draft.owner,
@@ -373,6 +375,7 @@ extension ChatStore {
     }
 
     func setSchedule(_ id: String, enabled: Bool) {
+        clearScheduleNotice()
         guard let store = nativeScheduleStore, var schedule = try? store.get(id) else { return }
         schedule.enabled = enabled
         schedule.updatedAt = Date()
@@ -391,17 +394,35 @@ extension ChatStore {
     }
 
     func deleteSchedule(_ id: String) {
+        clearScheduleNotice()
         guard let store = nativeScheduleStore else { return }
         guard (try? store.delete(id)) != nil else { reloadSchedules(); return }
         removeRules(for: .schedule(id))
         reloadSchedules()
     }
 
+    func clearScheduleNotice() {
+        scheduleNotice = nil
+        scheduleNoticeGeneration &+= 1
+    }
+
     func runScheduleNow(_ id: String) {
-        guard let scheduler = nativeScheduler else { return }
+        clearScheduleNotice()
+        if ScheduledRunNow.hasRunningRun(scheduleRuns[id]) {
+            scheduleNotice = ScheduledRunNow.alreadyRunning
+            return
+        }
+        guard let scheduler = nativeScheduler else {
+            scheduleNotice = ScheduledRunNow.couldNotStart
+            return
+        }
+        let generation = scheduleNoticeGeneration
         Task { [weak self] in
-            _ = await scheduler.runNow(id)
-            self?.reloadSchedules()
+            let started = await scheduler.runNow(id)
+            guard let self else { return }
+            self.reloadSchedules()
+            guard self.scheduleNoticeGeneration == generation else { return }
+            self.scheduleNotice = ScheduledRunNow.line(started: started, alreadyRunning: started == nil && ScheduledRunNow.hasRunningRun(self.scheduleRuns[id]))
         }
     }
 
@@ -442,9 +463,9 @@ extension ChatStore {
         schedules.first { $0.id == selectedScheduleID }
     }
 
-    var suggestionChat: Conversation? {
-        guard let id = suggestionChatID, id == selectedID else { return nil }
-        return conversations.first { $0.id == id }
+    func openScheduledTable() {
+        section = .scheduled
+        selectedScheduleID = nil
     }
 
     var shownScheduleChat: Conversation? {

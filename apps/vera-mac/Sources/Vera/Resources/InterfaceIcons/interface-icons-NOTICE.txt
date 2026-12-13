@@ -101,6 +101,9 @@ src/components/Icon/svg/File.tsx as interface-file.svg
 src/components/Icon/svg/Music.tsx as interface-music.svg
 src/components/Icon/svg/Confetti.tsx as interface-celebrate.svg
 src/components/Icon/svg/ComposeCanvasEditStar.tsx as interface-canvas.svg
+src/components/Icon/svg/Filter.tsx as interface-filter.svg
+src/components/Icon/svg/VideoGrid.tsx as interface-grid.svg
+src/components/Icon/svg/VideoList.tsx as interface-list.svg
 
 MIT License
 

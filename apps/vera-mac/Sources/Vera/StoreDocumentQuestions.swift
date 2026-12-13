@@ -61,10 +61,7 @@ extension ChatStore {
         if let refusals = handOffRefusals(said: said, restrictions: restrictions) {
             start.refusals = (try? await refusals()) ?? .unread
         }
-        if Self.documentArguments(activity.request)?[NativeOnItsOwn.argument] == .bool(true),
-           let check = NativeOnItsOwn.check(said: said, ask: requestAuthorization ?? compactionModel().map { model in
-               NativeRequestAuthorizer.chat(transport: model.transport, model: model.name)
-           }) {
+        if let check = onItsOwnDecision(turn, said: said) {
             start.onItsOwn = await check()
         }
         return start

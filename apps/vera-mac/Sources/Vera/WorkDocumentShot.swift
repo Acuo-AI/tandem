@@ -2,8 +2,11 @@ import Foundation
 
 @MainActor
 enum WorkDocumentShot {
-    static let views: Set<String> = ["document-beside-chat", "document-beside-chat-finished", "document-beside-chat-narrow",
-                                     "document-beside-companion", "document-beside-chat-stopped", "document-beside-chat-failed"]
+    static let editViews: Set<String> = ["document-beside-chat-editing", "document-beside-chat-edited", "document-beside-chat-edit-changed",
+                                         "document-beside-chat-editing-narrow"]
+    static let views: Set<String> = Set(["document-beside-chat", "document-beside-chat-finished", "document-beside-chat-narrow",
+                                         "document-beside-companion", "document-beside-chat-stopped", "document-beside-chat-failed"]).union(editViews)
+    static let narrowViews: Set<String> = ["document-beside-chat-narrow", "document-beside-chat-editing-narrow"]
     static let title = "Raised bed planting plan"
     static let request = "Write me a planting plan for the three raised beds, with what goes where and when to sow."
     static let reply = "I'll write the planting plan for your three raised beds."
@@ -22,11 +25,56 @@ enum WorkDocumentShot {
         "1. Clear the beds and fork in a bucket of compost per square metre.\n2. Rake level and mark the rows with string.\n3. Sow the radishes and the first lettuce row.\n4. Put the pea supports up now, before anything is in the way.",
     ]
 
-    static func store(finished: Bool, companion: Bool = false, stopped: Bool = false, failed: Bool = false) -> ChatStore {
-        let store = ChatStore()
+    static var report: String {
+        "# \(title)\n\n" + zip(outline, sections).map { "## \($0["heading"] as? String ?? "")\n\n\($1)" }.joined(separator: "\n\n") + "\n"
+    }
+
+    static var editedReport: String {
+        report.replacingOccurrences(of: "a short row of spring onions along the front edge.",
+                                    with: "a short row of spring onions along the front edge, and a pot of chives by the path.")
+    }
+
+    static func editStore(view: String) -> (store: ChatStore, edits: DocumentEdits) {
+        let edits = DocumentEdits()
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("tandem-document-edit-shot-\(UUID().uuidString.lowercased())", isDirectory: true)
+        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        guard let repository = try? LocalChatRepository(inMemory: true, artifactDirectory: directory) else {
+            return (Self.store(finished: true), edits)
+        }
+        let store = Self.store(finished: true, into: ChatStore(
+            nativeConfig: nil, nativeTransport: nil, repository: repository,
+            attachmentStore: NativeAttachmentStore(directory: directory), artifactPersistenceEnabled: false))
+        guard let remote = store.nativeTaskReferences.first?.remoteTaskID,
+              let first = try? repository.recordArtifact(ArtifactDraft(
+                  kind: .document, title: title, conversationID: store.selectedID, originTitle: "Raised beds", messageID: nil,
+                  sourceKey: ChatStore.taskArtifactSourceKey(remote), data: Data(report.utf8), mime: "text/markdown",
+                  fileExtension: "md"), revising: nil) else { return (store, edits) }
+        switch view {
+        case "document-beside-chat-edited":
+            _ = try? repository.saveDocumentEdit(artifactID: first.artifactID, text: editedReport, from: first.id, force: false)
+        case "document-beside-chat-edit-changed":
+            edits.begin(artifactID: first.artifactID, text: report, from: first.id)
+            edits.update(artifactID: first.artifactID, text: editedReport)
+            _ = try? repository.recordArtifact(ArtifactDraft(
+                kind: .document, title: title, conversationID: store.selectedID, originTitle: "Raised beds", messageID: nil,
+                sourceKey: "shot:revise:\(remote)", data: Data((report + "\nKeep a notebook of what you sowed and when.\n").utf8),
+                mime: "text/markdown", fileExtension: "md"), revising: first.artifactID)
+            edits.markChanged(artifactID: first.artifactID)
+        default:
+            edits.begin(artifactID: first.artifactID, text: report, from: first.id)
+            edits.update(artifactID: first.artifactID, text: editedReport)
+        }
+        store.reloadArtifacts()
+        return (store, edits)
+    }
+
+    static func store(finished: Bool, companion: Bool = false, stopped: Bool = false, failed: Bool = false,
+                      into given: ChatStore? = nil) -> ChatStore {
+        let store = given ?? ChatStore()
         let conversationID = "document-beside-chat-shot"
         store.nativeTaskEngine.set(OngoingWorkFixture.engineBase)
-        let report = "# \(title)\n\n" + zip(outline, sections).map { "## \($0["heading"] as? String ?? "")\n\n\($1)" }.joined(separator: "\n\n") + "\n"
+        let report = self.report
         let reference = try? OngoingWorkFixture.reference(
             conversationID: conversationID, title: title, workerType: "document",
             state: finished ? "completed" : stopped ? "canceled" : failed ? "failed" : "running",
