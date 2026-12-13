@@ -8,6 +8,7 @@ enum WorkedOutMemorySelftest {
 
     static func run(_ directory: URL) throws {
         try promptSections()
+        try suggestionRequest()
         try expiredRecord(directory)
         try listRow()
     }
@@ -51,6 +52,16 @@ enum WorkedOutMemorySelftest {
         let only = NativeMemoryPromptAssembler.section(selected: [NativeMemoryRanked(record: goats, score: 1)]) ?? ""
         try require(only.hasPrefix(NativeMemoryPromptAssembler.workedOutStart) && !only.contains("asked you to remember"),
                     "Only worked-out memories means no section claims the user asked: \(only)")
+    }
+
+    static func suggestionRequest() throws {
+        let drink = written("drink", "Favorite drink", "Orange wine")
+        let goats = workedOut("goats", "Goats", "Current count: 5")
+        let payload = NativeMemoryService.existingPayload([drink, goats])
+        try require(payload.count == 2 && payload[0] == ["id": "drink", "summary": "Orange wine", "details": "Orange wine", "bank": "personal"],
+                    "A written memory goes to the suggestion model exactly as before: \(payload)")
+        try require(payload[1]["origin"] == NativeMemoryService.workedOutOrigin && payload[1]["origin"]?.contains("did not write") == true,
+                    "A worked-out memory is labeled for the suggestion model too: \(payload)")
     }
 
     static func expiredRecord(_ directory: URL) throws {
