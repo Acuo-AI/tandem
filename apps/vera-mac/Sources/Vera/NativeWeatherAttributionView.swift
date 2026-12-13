@@ -26,7 +26,7 @@ struct NativeWeatherAttributionView: View {
                     let mark = colorScheme == .dark ? report.attribution.darkMarkURL : report.attribution.lightMarkURL
                     if NativeWeatherAttribution.allowed(mark) {
                         AsyncImage(url: mark) { image in
-                            image.resizable().scaledToFit().frame(height: Self.markHeight)
+                            NativeWeatherMark(image: image)
                         } placeholder: {
                             Text("Apple Weather").font(.caption).foregroundStyle(.secondary)
                         }
@@ -44,6 +44,14 @@ struct NativeWeatherAttributionView: View {
                 }
             }
         }
+    }
+}
+
+struct NativeWeatherMark: View {
+    let image: Image
+
+    var body: some View {
+        image.resizable().scaledToFit().frame(height: NativeWeatherAttributionView.markHeight)
     }
 }
 
