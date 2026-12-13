@@ -56,6 +56,7 @@ enum NativeDocumentQuestionsSelftest {
         try await typedYes(require)
         try await nothingWaiting(require)
         try await pausedWork(require)
+        try await pausedWork(require, reaches: false)
         try await deletingConversation(require)
         try await noRule(require)
         try await retriedYes(require)
@@ -363,7 +364,7 @@ enum NativeDocumentQuestionsSelftest {
                     && !(heard(beside, said: hello).contains { $0.contains(NativeDocumentQuestionNote.lead) }), "The reply is asked the same way")
     }
 
-    static func pausedWork(_ require: Require) async throws {
+    static func pausedWork(_ require: Require, reaches: Bool = true) async throws {
         let decisions = NativeTaskDisplayFixtureBodies()
         let decided = NativeDocumentQuestionsBox<Data?>(nil)
         let scripted = client(decisions: decisions, decided: decided)
@@ -383,7 +384,7 @@ enum NativeDocumentQuestionsSelftest {
             checkpoint: ["pending": ["kind": NativeCompanionWorker.documentKind, "title": "\"Seed notes\""]])
         _ = try harness.repository.acknowledgeTaskReference(id: reference.id, snapshot: paused)
         _ = try harness.repository.projectTask(id: reference.id, snapshot: paused)
-        decided.value = try nativeTaskEncoded(try NativeTaskDisplayFixture.snapshot(reference, id: remote, state: "queued"))
+        if reaches { decided.value = try nativeTaskEncoded(try NativeTaskDisplayFixture.snapshot(reference, id: remote, state: "queued")) }
         guard let service = harness.store.nativeTaskService else { throw fail("The store can start work") }
         harness.store.nativeTaskTracker = NativeTaskTracker(repository: harness.repository, client: scripted, service: service, configuredBase: { api })
         let projected = try harness.repository.taskProjection(id: reference.id)?.snapshot
@@ -392,6 +393,13 @@ enum NativeDocumentQuestionsSelftest {
         _ = try await CompanionAskedWorkFixture.send(harness, yes, conversationID: focused, typed: true)
         try require(waitingChecks(harness) == 1, "The paused question is checked once: \(waitingChecks(harness))")
         let sent = await decisions.values
+        guard reaches else {
+            let told = heard(harness, said: yes).first ?? ""
+            try require(sent.isEmpty && told.contains(NativeDocumentQuestionNote.queued) && !told.contains(NativeDocumentQuestionNote.saving),
+                        "When the yes can't reach the work yet, the reply is told it is recorded, not that saving started: \(told)")
+            await harness.store.nativeTaskTracker?.stop()
+            return
+        }
         let body = sent.first.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
         let reply = body?["reply"] as? [String: Any]
         try require(sent.count == 1 && reply?["action"] as? String == NativeCardChoiceKind.allowOnce.rawValue && body?["decision_id"] as? String == "save-1",

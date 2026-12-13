@@ -10,15 +10,26 @@ struct NativeWaitingDocumentQuestion: Sendable {
     let source: Source
 }
 
-struct NativeDocumentQuestionAnswer: Equatable, Sendable {
+struct NativeDocumentQuestionAnswer: Codable, Equatable, Sendable {
     let note: String
     let askedIn: UUID
+    let ran: String
+}
+
+final class NativeDocumentAnswerHeld: @unchecked Sendable {
+    private let lock = NSLock()
+    private var held: NativeDocumentQuestionAnswer?
+
+    func hold(_ answer: NativeDocumentQuestionAnswer?) { lock.withLock { held = answer } }
+
+    var ran: [String] { lock.withLock { held.map { [$0.ran] } ?? [] } }
 }
 
 enum NativeDocumentQuestionNote {
     static let lead = "A note from the app, not from the person: this message answered yes to the question that was waiting about "
     static let started = " The app has started it, and the finished document will appear in this conversation when it is ready."
     static let saving = " The work is saving it now, and the document will appear in this conversation when it is ready."
+    static let queued = " The app has recorded the yes and will pass it to the work as soon as it can reach it. The document will appear in this conversation once it is saved."
     static let settled = " Nothing else is waiting on the person for it. Do not start it again or ask them to confirm it again."
     static let workLead = "Save the document"
 
@@ -30,6 +41,14 @@ enum NativeDocumentQuestionNote {
     static func allowed(_ title: String) -> String { lead + named(title) + started + settled }
 
     static func saved(_ title: String) -> String { lead + named(title) + saving + settled }
+
+    static func waiting(_ title: String) -> String { lead + named(title) + queued + settled }
+
+    static func ranLine(_ title: String) -> String { "Start the document " + named(title) + " The person's yes in this message allowed it: it started" }
+
+    static func savedLine(_ title: String) -> String { "Save the document " + named(title) + " The person's yes in this message allowed it: the work has the yes" }
+
+    static func waitingLine(_ title: String) -> String { "Save the document " + named(title) + " The person's yes in this message allowed it: the yes is recorded and waits to reach the work" }
 
     static func beside(_ answer: NativeDocumentQuestionAnswer?, previousReply: String?, directlyBefore: UUID?) -> String? {
         guard let answer else { return previousReply }
@@ -299,6 +318,14 @@ extension ChatStore {
         return found
     }
 
+    func recalledDocumentAnswer(turn: NativeConversationTurn, typedHere: Bool, said: String,
+                                authorizer: NativeRequestAuthorizer) async -> NativeDocumentQuestionAnswer? {
+        if let earlier = turn.documentAnswer { return earlier }
+        guard let answer = await answerWaitingDocumentQuestion(turn: turn, typedHere: typedHere, said: said, authorizer: authorizer) else { return nil }
+        try? (repository as? LocalChatRepository)?.noteDocumentAnswer(turn.id, attempt: turn.attempt, answer: answer)
+        return answer
+    }
+
     func answerWaitingDocumentQuestion(turn: NativeConversationTurn, typedHere: Bool, said: String,
                                        authorizer: NativeRequestAuthorizer) async -> NativeDocumentQuestionAnswer? {
         guard typedHere else { return nil }
@@ -311,13 +338,23 @@ extension ChatStore {
             guard (try? documentHoldStore?.answer(id: hold.id, allow: true, by: .typed, owes: true)) == true else { return nil }
             if restoredDocumentQuestions[messageID] != nil { restoredDocumentQuestions[messageID] = nil }
             guard await startHeldDocument(hold, messageID: messageID) else { return nil }
-            return NativeDocumentQuestionAnswer(note: NativeDocumentQuestionNote.allowed(hold.title), askedIn: messageID)
+            return NativeDocumentQuestionAnswer(note: NativeDocumentQuestionNote.allowed(hold.title), askedIn: messageID,
+                                                ran: NativeDocumentQuestionNote.ranLine(hold.title))
         case .work(let id, let decisionID):
             guard let tracker = nativeTaskTracker,
-                  await tracker.decide(id, choice: NativeCardChoiceKind.allowOnce.rawValue, expecting: decisionID) else { return nil }
+                  let delivery = await tracker.answer(id, choice: NativeCardChoiceKind.allowOnce.rawValue, expecting: decisionID) else { return nil }
             let title = String(only.question.description.dropFirst(NativeDocumentQuestionNote.workLead.count))
             let askedIn = UUID(uuidString: only.question.messageID ?? "") ?? turn.assistantMessageID
-            return NativeDocumentQuestionAnswer(note: NativeDocumentQuestionNote.saved(title), askedIn: askedIn)
+            switch delivery {
+            case .sent:
+                return NativeDocumentQuestionAnswer(note: NativeDocumentQuestionNote.saved(title), askedIn: askedIn,
+                                                    ran: NativeDocumentQuestionNote.savedLine(title))
+            case .waiting:
+                return NativeDocumentQuestionAnswer(note: NativeDocumentQuestionNote.waiting(title), askedIn: askedIn,
+                                                    ran: NativeDocumentQuestionNote.waitingLine(title))
+            case .dropped:
+                return nil
+            }
         }
     }
 }

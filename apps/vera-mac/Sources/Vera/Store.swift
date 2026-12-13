@@ -2542,7 +2542,7 @@ final class ChatStore: ObservableObject {
     }
 
     func replyClaimCheck(_ turn: NativeConversationTurn, said: String, transport: any NativeChatTransport,
-                         model: String, spoken: NativeSpokenAskHeld? = nil) -> NativeCompanionPromiseCheck? {
+                         model: String, spoken: NativeSpokenAskHeld? = nil, document: NativeDocumentAnswerHeld? = nil) -> NativeCompanionPromiseCheck? {
         guard turn.companionEvent == nil else { return nil }
         let started = (try? nativeTaskRepository?.taskReferences(conversationID: turn.conversationID))??
             .contains { $0.origin.userMessageID == turn.userMessageID } ?? false
@@ -2565,6 +2565,7 @@ final class ChatStore: ObservableObject {
         }
         check.kept = { [weak self] in await self?.keptPreference(turn) }
         check.askFirstSaved = { spoken?.saved ?? [] }
+        check.approved = { document?.ran ?? [] }
         return check
     }
 
@@ -2629,6 +2630,7 @@ final class ChatStore: ObservableObject {
         let typedHere = CompanionTalkTools.typed(turn, typed, captured: capture != nil)
         let askFirst = NativeAskFirstMark()
         let spokenHeld = NativeSpokenAskHeld()
+        let documentHeld = NativeDocumentAnswerHeld()
         let profileGate = NativeCompanionProfileGate(typedHere: typedHere,
                                                      said: typed.said, earlier: companionTalkEarlier(turn), authorizer: authorizer)
         let built = turnToolRegistry(for: turn, typed: typed, grantsAvailable: !turnGrants.isEmpty,
@@ -2671,7 +2673,7 @@ final class ChatStore: ObservableObject {
             effects: chatEffectHook(for: turn, definitions: turnRegistry.definitions, typed: typed, askFirst: askFirst),
             window: { await NativeModelContext.window(base: contextBase, model: contextModel, ceiling: contextCeiling) },
             outputTokens: NativeTaskConfiguration.outputLimit(nativeConfig.options),
-            promise: replyClaimCheck(turn, said: text, transport: nativeTransport, model: nativeConfig.model, spoken: spokenHeld),
+            promise: replyClaimCheck(turn, said: text, transport: nativeTransport, model: nativeConfig.model, spoken: spokenHeld, document: documentHeld),
             systemAccess: { [weak self] toolID, access in await self?.requestSystemAccess(for: toolID, access) })
             .inCompanionThread(isVeraThread(turn.conversationID))
             .askingFirst(askFirst)
@@ -2768,7 +2770,9 @@ final class ChatStore: ObservableObject {
                     turn.history, current: turn.userMessageID, messages: turnMessages, directlyAfter: .some(directlyBefore))
                 let preferenceOutcome = await capturePreference(for: turn, text: text, transport: nativeTransport, model: nativeConfig.model)
                 let spokenAskNote = settleSpokenAsk(preferenceOutcome, turn: turn, text: text, typedHere: typedHere, unread: askFirst, held: spokenHeld)
-                let documentAnswer = await answerWaitingDocumentQuestion(turn: turn, typedHere: CompanionTalkTools.typed(turn, typed, captured: firstTyped), said: typed.said, authorizer: authorizer)
+                let documentAnswer = await recalledDocumentAnswer(turn: turn, typedHere: CompanionTalkTools.typed(turn, typed, captured: firstTyped),
+                                                                  said: typed.said, authorizer: authorizer)
+                documentHeld.hold(documentAnswer)
                 let previousReply = NativeDocumentQuestionNote.beside(documentAnswer, previousReply: interruptedReply, directlyBefore: directlyBefore)
                 try await ensureTurnCurrent(turn)
                 var selectedMemories: [NativeMemoryRanked] = []

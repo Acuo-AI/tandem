@@ -17,6 +17,8 @@ enum NativeTypedYesReplySelftest {
         try placing(require)
         try await relaunchTypedYes(require)
         try await liveDecline(require)
+        try await retriedYes(require)
+        try claimCheck(require)
         print("NATIVE TYPED YES REPLY SELFTEST OK (\(counter.value) checks)")
     }
 
@@ -84,6 +86,47 @@ enum NativeTypedYesReplySelftest {
                     "Nothing is asked again and nothing more starts")
         let saved = try again.repository.messages(conversationID: again.threadID)
         try require(!saved.contains { $0.text.contains(NativeDocumentQuestionNote.lead) }, "The note is never saved in the chat")
+    }
+
+    static func retriedYes(_ require: Require) async throws {
+        let hang = NativeDocumentQuestionsBox(false)
+        let harness = try Questions.harness(hang: hang)
+        defer { harness.store.conversationTurnLoop?.cancel() }
+        let rule = try Rule.plant(harness)
+        let earlier = try await CompanionAskedWorkFixture.send(harness, Questions.hello, typed: true)
+        let hold = try Questions.holds(harness).open(NativeDocumentHold(conversationID: harness.threadID, messageID: earlier.id.uuidString,
+                                                                        title: Questions.fullTitle, request: Questions.fullArguments, ruleID: rule.id))
+        hang.value = true
+        try require(harness.store.sendText(Questions.yes, conversationID: harness.threadID, fromComposer: true), "The yes is accepted")
+        try await CompanionTalkControlFixture.eventually("The yes is answered and its reply is held") {
+            harness.transport.holding && harness.store.stoppableAnswer(in: harness.threadID) != nil
+        }
+        guard let yesReply = harness.store.stoppableAnswer(in: harness.threadID) else { throw Questions.fail("The reply to the yes is running") }
+        try require(try Questions.holds(harness).hold(id: hold.id)?.answeredBy == .typed, "The yes answered the question before the reply was held")
+        harness.store.stopAnswer(yesReply)
+        try await Rule.settled(harness)
+        hang.value = false
+        harness.store.retryAnswer(yesReply)
+        try await CompanionTalkControlFixture.eventually("The retried reply finishes") {
+            harness.store.conversationTurns.first { $0.assistantMessageID == yesReply }?.state == .complete
+        }
+        let told = Questions.heard(harness, said: Questions.yes)
+        try require(told.count >= 2 && told.allSatisfy { $0.contains(NativeDocumentQuestionNote.allowed(Questions.fullTitle)) },
+                    "The retried reply is told the same fact as the first try: \(told.count)")
+        try require(try Rule.references(harness).count == 1 && Questions.waitingChecks(harness) == 1,
+                    "Retrying checks nothing again and starts nothing more")
+    }
+
+    static func claimCheck(_ require: Require) throws {
+        let transport = CompanionAskedWorkTransport { _, _, _ in nil }
+        let held = NativeDocumentAnswerHeld()
+        var check = NativeCompanionPromiseCheck(assignment: Questions.yes, judge: NativeRequestAuthorizer.chat(transport: transport, model: "m"))
+        check.approved = { held.ran }
+        try require(check.ran.isEmpty, "Before a yes answers anything, the check is told nothing more")
+        held.hold(NativeDocumentQuestionAnswer(note: NativeDocumentQuestionNote.allowed("Mint"), askedIn: UUID(), ran: NativeDocumentQuestionNote.ranLine("Mint")))
+        let asked = NativeCompanionClaim.messages(said: Questions.yes, reply: "Your mint guide has started.", earlier: check.ran).map(\.content).joined()
+        try require(asked.contains(NativeDocumentQuestionNote.ranLine("Mint")) && check.workNote.contains("Mint"),
+                    "Once the yes is answered, the check that reads the reply is told the document started")
     }
 
     static func liveDecline(_ require: Require) async throws {
