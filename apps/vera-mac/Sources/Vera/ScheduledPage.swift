@@ -349,6 +349,7 @@ struct ScheduledTableRow<Actions: View>: View {
             Button(action: open) { label.contentShape(Rectangle()) }
                 .buttonStyle(.plain)
                 .focused(focus, equals: schedule.id)
+                .onKeyPress(.return) { open(); return .handled }
                 .contextMenu { menu() }
                 .accessibilityLabel(schedule.title)
                 .accessibilityValue("\(ScheduledPage.nextRunColumn) \(next), \(repeats)")

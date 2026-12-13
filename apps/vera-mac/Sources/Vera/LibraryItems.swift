@@ -169,6 +169,7 @@ struct LibraryCard: View {
         }
         .buttonStyle(.plain)
         .focused(focus, equals: record.id)
+        .onKeyPress(.return) { handlers.open(record); return .handled }
         .accessibilityLabel("\(record.kind.label), \(record.title)")
         .accessibilityValue(LibraryTime.activity(record))
         .accessibilityHint("Opens it")
@@ -228,6 +229,7 @@ struct LibraryListRow: View {
             }
             .buttonStyle(.plain)
             .focused(focus, equals: record.id)
+            .onKeyPress(.return) { handlers.open(record); return .handled }
             .accessibilityLabel("\(record.kind.label), \(record.title)")
             .accessibilityValue(LibraryTime.activity(record))
             .accessibilityHint("Opens it")
