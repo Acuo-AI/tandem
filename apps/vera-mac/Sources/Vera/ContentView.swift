@@ -19,7 +19,8 @@ struct ContentView: View {
         case .vera: store.openVeraThread()
         case .chat: store.openChats()
         case .memory: store.section = .memory
-        case .projects, .artifacts, .scheduled, .tasks, .integrations: store.section = item
+        case .scheduled: store.openScheduledTable()
+        case .projects, .artifacts, .tasks, .integrations: store.section = item
         }
     }
 
@@ -37,11 +38,8 @@ struct ContentView: View {
         if stop.section == .chat, let id = stop.conversationID {
             store.select(id)
         } else if stop.section == .scheduled {
-            select(.scheduled)
-            if let id = stop.scheduleID { store.openSchedule(id) } else {
-                store.selectedScheduleID = nil
-                store.suggestionChatID = nil
-            }
+            store.section = .scheduled
+            if let id = stop.scheduleID { store.openSchedule(id) } else { store.selectedScheduleID = nil }
         } else {
             select(stop.section)
         }

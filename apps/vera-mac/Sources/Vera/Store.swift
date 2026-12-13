@@ -11,7 +11,6 @@ final class ChatStore: ObservableObject {
             if pendingSourceNotice?.conversationID != selectedID { pendingSourceNotice = nil }
             if selectedID != oldValue, let id = selectedScheduleID,
                schedules.first(where: { $0.id == id })?.conversationID != selectedID { selectedScheduleID = nil }
-            if selectedID != oldValue, suggestionChatID != nil, suggestionChatID != selectedID { suggestionChatID = nil }
         }
     }
     @Published var pendingSourceNotice: NativeMemorySourceNotice?
@@ -26,7 +25,6 @@ final class ChatStore: ObservableObject {
     @Published var section: AppSection = .chat {
         didSet {
             if oldValue == .vera, section != .vera { markCompanionSeen() }
-            if section != .scheduled { suggestionChatID = nil }
             if section != .tasks { selectedTaskID = nil }
         }
     }
@@ -300,7 +298,6 @@ final class ChatStore: ObservableObject {
     @Published var selectedScheduleID: String?
     @Published var pendingScrollMessageID: UUID?
     @Published var scheduleNotice: String?
-    @Published var suggestionChatID: String?
     @Published var scheduleRuns: [String: [NativeScheduleRun]] = [:] {
         didSet { refreshRunningScheduleRuns() }
     }
@@ -309,6 +306,7 @@ final class ChatStore: ObservableObject {
     @Published var scheduleRunEnds: [String: Date] = [:]
     @Published var scheduleError: String?
     @Published var schedulesMadeHere: [String] = []
+    @Published var scheduledTableChoices = ScheduledTableChoices()
     @Published var menuBarPreference: Bool?
     var nativeScheduleStore: NativeScheduleStore?
     @Published var dotProfile = NativeDotProfile()
@@ -779,7 +777,6 @@ final class ChatStore: ObservableObject {
 
     func openSchedule(_ id: String) {
         scheduleNotice = nil
-        suggestionChatID = nil
         selectedScheduleID = id
         guard let schedule = schedules.first(where: { $0.id == id }), schedule.owner != .dot, let conversationID = schedule.conversationID else { return }
         if !conversations.contains(where: { $0.id == conversationID }), let repository,
@@ -795,21 +792,6 @@ final class ChatStore: ObservableObject {
         selectedID = conversationID
         draft = drafts[conversationID] ?? ""
         loadMessagesIfNeeded(conversationID)
-    }
-
-    func startSuggestion(_ prompt: String) {
-        stashDraft()
-        let convo = Conversation(id: UUID().uuidString, title: "New chat", messages: [], updatedAt: Date())
-        conversations.insert(convo, at: 0)
-        section = .scheduled
-        selectedID = convo.id
-        suggestionChatID = convo.id
-        draft = ""
-        lastFocusedConversationID = convo.id
-        if !sendText(prompt, conversationID: convo.id) {
-            draft = prompt
-            focusTick &+= 1
-        }
     }
 
     func openCompanionSchedule(_ id: String) {

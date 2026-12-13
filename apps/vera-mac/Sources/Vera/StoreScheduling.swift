@@ -443,9 +443,9 @@ extension ChatStore {
         schedules.first { $0.id == selectedScheduleID }
     }
 
-    var suggestionChat: Conversation? {
-        guard let id = suggestionChatID, id == selectedID else { return nil }
-        return conversations.first { $0.id == id }
+    func openScheduledTable() {
+        section = .scheduled
+        selectedScheduleID = nil
     }
 
     var shownScheduleChat: Conversation? {
