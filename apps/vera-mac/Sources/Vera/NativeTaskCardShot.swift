@@ -186,7 +186,7 @@ struct NativeTaskCardShotSurface: View {
             result.status = .completed
             result.milestone = ""
             result.canCancel = false
-        case "task-card-document-stopped", "task-card-document-failed":
+        case "document-card-stopped", "document-card-failed":
             result.title = "Year-round houseplant care"
             result.workerType = "document"
             result.status = variant.hasSuffix("stopped") ? .stopped : .failed
@@ -294,7 +294,7 @@ struct NativeTaskCardShotSurface: View {
                 NativeDisplayBlocksView(
                     blocks: blocks, engineConfigured: variant != "task-card-offline",
                     onCancel: { _ in }, onRetry: { _ in }, onDecide: { _, _ in },
-                    onOpenDocument: ["task-card-document-stopped", "task-card-document-failed"].contains(variant) ? { _ in } : nil)
+                    onOpenDocument: ["document-card-stopped", "document-card-failed"].contains(variant) ? { _ in } : nil)
             }
             if variant != "work-partly-done" {
                 HStack {
