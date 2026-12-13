@@ -449,10 +449,12 @@ struct OngoingWorkAllSheet: View {
             Spacer(minLength: 8)
             if let stopTitle = item.stopTitle {
                 Button(stopTitle) { store.stopOngoingWork(item) }
+                    .buttonStyle(ConversationButtonStyle(kind: .secondary)).fixedSize()
                     .accessibilityLabel("\(stopTitle), \(item.title)")
             }
             if canGo, let reference = item.reference {
                 Button("Go") { onGo(reference) }
+                    .buttonStyle(ConversationButtonStyle(kind: .secondary)).fixedSize()
                     .accessibilityLabel("Go to \(item.title)")
             }
         }

@@ -295,7 +295,7 @@ struct CompanionThreadPanel: View {
                     ForEach(row, id: \.self) { action in
                         Button { perform(action, on: item) } label: { Text(action.title).frame(maxWidth: .infinity) }
                     }
-                }.buttonStyle(.bordered).controlSize(.large)
+                }.buttonStyle(ConversationButtonStyle(kind: .secondary))
             }
             if let navigationError {
                 Text(navigationError).font(.system(size: 13)).foregroundStyle(Theme.warmTextSecondary)
@@ -307,7 +307,7 @@ struct CompanionThreadPanel: View {
                 } label: {
                     Label { Text("Open") } icon: { InterfaceIconView(icon: .document, size: InterfaceIconSize.regular) }
                         .frame(maxWidth: .infinity)
-                }.buttonStyle(.bordered).controlSize(.large)
+                }.buttonStyle(ConversationButtonStyle(kind: .secondary))
             }
             if detail.canOpen {
                 Button {
@@ -316,7 +316,7 @@ struct CompanionThreadPanel: View {
                 } label: {
                     Label { Text(CompanionOverviewModel.chatTitle(hasArtifact: item.hasArtifact, savedPiece: detail.savedPieceID != nil)) } icon: { InterfaceIconView(icon: .chat, size: InterfaceIconSize.regular) }
                         .frame(maxWidth: .infinity)
-                }.buttonStyle(.bordered).controlSize(.large)
+                }.buttonStyle(ConversationButtonStyle(kind: .secondary))
             }
         }.foregroundStyle(Theme.warmTextPrimary)
     }
