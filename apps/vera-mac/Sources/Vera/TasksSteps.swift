@@ -104,7 +104,7 @@ struct TasksStepMarker: View {
                 Circle().fill(Theme.textPrimary)
                 TasksStepGlyph.square.fill(Theme.conversationBackground)
             case .failed:
-                Circle().fill(Theme.accent)
+                Circle().fill(Theme.attention)
                 TasksStepGlyph.cross.stroke(Theme.conversationBackground, style: StrokeStyle(lineWidth: 1.6, lineCap: .round))
             }
         }
