@@ -72,7 +72,7 @@ REGISTRY: dict[str, dict] = {
              "ramifications": (
                  "Captures every Home Assistant state change house-wide (roughly 5,000–15,000 "
                  "events per day on a 30-day rolling window) and models the household's rhythm "
-                 "from 10–90 days of accumulation. Adds nightly model, reconcile, and digest jobs. "
+                 "from 10–90 days of accumulation. Adds nightly model and digest jobs. "
                  "Experimental: the miners are unvalidated at scale.")},
         ],
     },

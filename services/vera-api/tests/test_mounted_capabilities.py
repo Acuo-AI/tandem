@@ -58,3 +58,17 @@ def test_block_only_modules_are_not_mounted() -> None:
         assert name not in main.CAPABILITIES
     for module in (weather, updates):
         assert not hasattr(module, 'router')
+
+
+def test_device_watch_is_not_shipped(monkeypatch) -> None:
+    from routers import builtin_capabilities, scheduler
+
+    monkeypatch.setenv('SCHEDULE_HOME_RECONCILE', '0 3 * * *')
+    monkeypatch.setenv('SCHEDULE_HOME_RECONCILE_ENABLED', 'true')
+    monkeypatch.setenv('HOME_LIVE_SOURCE_INDEX', '[]')
+    builtin_capabilities.load()
+    assert 'home_reconcile' not in main.CAPABILITIES
+    assert 'home_reconcile' not in scheduler.builtin_jobs()
+    assert 'home_reconcile' not in scheduler.GATES
+    assert not any(p.startswith('/home/reconcile') for p in route_paths())
+    assert 'home_model' in scheduler.builtin_jobs()

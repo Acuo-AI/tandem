@@ -15,7 +15,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 from routers import env_compat as ec
 from routers import integrations as ig  # noqa: E402
 from routers import integrations_store as ist  # noqa: E402
-from routers import conversation_extract, home, home_model, home_reconcile, knowledge_groom, learn, pulse
+from routers import conversation_extract, home, home_model, knowledge_groom, learn, pulse
 
 _ENV_VARS = ["SAMPLE_SERVICE_BASE", "SAMPLE_SERVICE_KEY", "SAMPLE_SERVICE_URL",
              "SAMPLE_SERVICE_API_KEY", "SAMPLE_A_URL", "SAMPLE_B_URL",
