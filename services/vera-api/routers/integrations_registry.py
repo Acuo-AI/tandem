@@ -131,15 +131,6 @@ REGISTRY: dict[str, dict] = {
         ],
         "unlocks": ["Reddit as a Pulse research source (reddit-native search via the official API)"],
     },
-    "apple_reminders": {
-        "display_name": "Apple Reminders",
-        "fields": [
-            {"id": "url", "env": "VERA_REMINDERS_URL", "label": "Bridge URL", "secret": False,
-             "hint": "the vera-reminders bridge on a Mac signed into iCloud "
-                     "(services/vera-reminders, default port 8132)"},
-        ],
-        "unlocks": ["read and write Reminders lists from chat, shared lists included"],
-    },
 }
 
 # Legacy kill-switches: these env vars can force a feature OFF (back-compat with
