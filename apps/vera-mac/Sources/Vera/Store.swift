@@ -808,7 +808,7 @@ final class ChatStore: ObservableObject {
         let references = Set(runs.compactMap { $0.taskReferenceID?.lowercased() })
         let replies = Set(runs.compactMap { $0.messageID?.lowercased() })
         guard let conversation = conversations.first(where: { $0.id == conversationID }) else { return nil }
-        return conversation.messages.last { message in
+        return withoutRunLines(conversation).last { message in
             let triggered = message.delivery.map { references.contains($0.referenceID.lowercased()) } ?? false
             return (triggered || replies.contains(message.id.uuidString.lowercased())) && TranscriptVisibility.shows(message, in: conversation)
         }?.id
