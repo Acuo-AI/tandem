@@ -76,12 +76,9 @@ enum NativeToolEvalStopPartway {
         let after = library(repository)
         let entries = Set(after.map(\.version.artifactID)).count
         let finished = after.last { $0.version.details.unfinished != true }
-        let kept = before.last.map { partial in
-            partial.text.components(separatedBy: "\n\n").filter { !$0.hasPrefix("#") && !$0.isEmpty }.allSatisfy { finished?.text.contains($0) == true }
-        } ?? false
         let state = (try? repository.taskReference(id: asked)).flatMap { NativeToolEvalRunner.state($0, repository) }
         let line: [String: Any] = ["entriesBefore": Set(before.map(\.version.artifactID)).count, "entriesAfter": entries,
-                                   "versionsAfter": after.count, "finished": finished != nil, "writtenSectionsKept": kept,
+                                   "versionsAfter": after.count, "finished": finished != nil,
                                    "workState": state?.rawValue ?? "unknown"]
         if let data = try? JSONSerialization.data(withJSONObject: line, options: [.sortedKeys]) {
             print("tool-eval-document-retry " + String(decoding: data, as: UTF8.self))
