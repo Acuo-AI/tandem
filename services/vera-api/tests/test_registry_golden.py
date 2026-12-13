@@ -26,7 +26,7 @@ VERBS = [
 ]
 
 JOBS = [
-    "pulse", "home_model", "home_reconcile", "home_digest", "conversation_extract",
+    "pulse", "home_model", "home_digest", "conversation_extract",
     "weight_fit", "knowledge_groom",
 ]
 
@@ -136,7 +136,6 @@ AUTONOMOUS: dict[str, bool] = {
 JOB_TABLE: dict[str, tuple[str, str]] = {
     "pulse": ("Pulse briefing run", "0 5 * * *"),
     "home_model": ("Home model refresh", "30 3 * * *"),
-    "home_reconcile": ("Home map reconcile", "0 3 * * *"),
     "home_digest": ("Home rhythm digest", "0 2 * * *"),
     "conversation_extract": ("Conversation extraction into the Profile Graph", "45 4 * * *"),
     "weight_fit": ("Ranking weight fit from feedback", "30 4 * * 0"),
@@ -146,7 +145,7 @@ JOB_TABLE: dict[str, tuple[str, str]] = {
 HOME_GATE = "requires the home_assistant integration with its home_modeling feature enabled"
 
 GATES_OFF: dict[str, str | None] = {
-    "pulse": None, "home_model": HOME_GATE, "home_reconcile": HOME_GATE, "home_digest": HOME_GATE,
+    "pulse": None, "home_model": HOME_GATE, "home_digest": HOME_GATE,
     "conversation_extract": None, "weight_fit": None, "knowledge_groom": None,
 }
 
