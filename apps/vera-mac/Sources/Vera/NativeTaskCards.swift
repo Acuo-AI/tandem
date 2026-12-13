@@ -114,7 +114,7 @@ struct NativeTaskCardView: View {
                 Button(WorkDocument.openTitle, action: onOpen)
                     .buttonStyle(ConversationButtonStyle(kind: .secondary))
             }
-            if let onOpenInTasks, !companionThread {
+            if let onOpenInTasks {
                 TasksQuietLink(title: TasksLinks.openInTasks, label: TasksLinks.label(card.title), action: onOpenInTasks)
             }
         }

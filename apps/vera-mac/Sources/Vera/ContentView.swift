@@ -1146,7 +1146,7 @@ struct MessageRow: View {
                             onOpenDocument: { store.openWorkDocument(card: $0, in: revealPane) },
                             canOpenDocument: { store.hasWrittenDocument(card: $0) },
                             onOpenArtifact: { store.openWorkDocument($0, in: revealPane) },
-                            stopFailed: store.nativeTaskStopFailures, tasksLink: store.tasksCardLink)
+                            stopFailed: store.nativeTaskStopFailures, tasksLink: store.tasksCardLink(companionConversation: companionThread))
                             .modifier(DocumentMessageActions(message: message, companionThread: companionThread))
                     }
                     if nativeActions, let note = store.checkNote(message.id) {

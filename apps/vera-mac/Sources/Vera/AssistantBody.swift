@@ -153,7 +153,7 @@ struct AssistantBody: View {
 
     @ViewBuilder private var actions: some View {
         let clean = parsed.clean
-        let work = nativeActions ? store.tasksTarget(delivered: message) : nil
+        let work = nativeActions && !companionThread ? store.tasksTarget(delivered: message) : nil
         if !clean.isEmpty || work != nil {
             HStack(spacing: 16) {
                 if !clean.isEmpty {

@@ -289,13 +289,26 @@ enum MessageReactionsSelftest {
         try require(transport.histories.last { !NativeCompanionClaim.isJudge($0.first?.content) }?.last { $0.role == "user" }?.content == "From the small window", "Its request has no lead in")
     }
 
-    static func ordinaryRun(withMarks: Bool) async throws -> [String] {
+    static let companionName = "Juniper"
+    static let profileRule = "Use profile tools only for the user's current answer or explicit correction."
+
+    struct OrdinaryRun {
+        let request: [String]
+        let companionSystem: String
+    }
+
+    static func ordinaryRun(withMarks: Bool) async throws -> OrdinaryRun {
         let transport = NativeSessionFixtureTransport()
         let repository = try LocalChatRepository(inMemory: true)
         let store = ChatStore(nativeConfig: NativeSessionFixture.config, nativeTransport: transport, repository: repository,
                               artifactPersistenceEnabled: false)
+        store.loadDotProfile()
+        store.skipDotSetup()
+        store.adoptAssistantName(companionName)
+        store.ensureVeraThread()
+        guard let threadID = store.veraThreadID else { throw NativeTaskFixture.Failure.assertion("The companion conversation exists") }
         store.newConversation()
-        guard let id = store.selectedID else { throw NativeTaskFixture.Failure.assertion("The ordinary chat exists") }
+        guard let id = store.selectedID, id != threadID else { throw NativeTaskFixture.Failure.assertion("The ordinary chat exists") }
         try require(store.sendText("Which room is quietest?"), "The ordinary chat accepts a message")
         try await settle(store, "The ordinary answer completes")
         let saved = try repository.messages(conversationID: id)
@@ -309,16 +322,28 @@ enum MessageReactionsSelftest {
         store.send()
         try await settle(store, "The second ordinary answer completes")
         let request = transport.histories.last { !NativeCompanionClaim.isJudge($0.first?.content) } ?? []
-        return request.map { message in
+        let lines = request.map { message in
             let content = message.content.split(separator: "\n", omittingEmptySubsequences: false)
                 .filter { !$0.hasPrefix("Current date and time:") }.joined(separator: "\n")
             return message.role + ":" + content
         }
+        store.select(threadID)
+        try require(store.sendText("Which room is quietest?", conversationID: threadID), "The companion's chat accepts a message")
+        try await settle(store, "The companion's answer completes")
+        let companion = transport.histories.last { !NativeCompanionClaim.isJudge($0.first?.content) } ?? []
+        return OrdinaryRun(request: lines, companionSystem: companion.first { $0.role == "system" }?.content ?? "")
+    }
+
+    static var companionOnly: [String] {
+        [profileRule, MessageReplyCopy.instruction, NativeContextAssembler.namedRule(companionName),
+         "Your standing role", NativeDotContext.opening, NativeDotContext.asksHeading, NativeCompanionReach.policyLine]
     }
 
     static func ordinaryRequestUnchanged() async throws {
-        let plain = try await ordinaryRun(withMarks: false)
-        let marked = try await ordinaryRun(withMarks: true)
+        let plainRun = try await ordinaryRun(withMarks: false)
+        let markedRun = try await ordinaryRun(withMarks: true)
+        let plain = plainRun.request
+        let marked = markedRun.request
         let lead = MessageReplyCopy.replyLead("Quoted") + "\n\n"
         try require(!plain.isEmpty && plain == marked.map { $0.replacingOccurrences(of: lead, with: "") },
                     "Apart from a reply's lead in, an ordinary chat with reaction and reply rows sends the same request as one without")
@@ -326,5 +351,16 @@ enum MessageReactionsSelftest {
                     "A saved reply in an ordinary chat leads its message the same way it does in the companion's chat")
         try require(!marked.joined().contains("(Reactions from"), "An ordinary request has no reactions line")
         try require(!marked.joined().contains(MessageReplyCopy.instruction), "An ordinary chat is not told about reactions")
+        let ordinary = marked.joined(separator: "\n")
+        for part in companionOnly {
+            try require(!ordinary.contains(part), "The ordinary chat's request leaves out the companion's own context: \(part)")
+        }
+        for run in [plainRun, markedRun] {
+            let present = [profileRule, MessageReplyCopy.instruction, NativeContextAssembler.namedRule(companionName),
+                           "Your standing role", NativeDotContext.opening]
+            for part in present {
+                try require(run.companionSystem.contains(part), "The companion's request in the same app still has its own context: \(part)")
+            }
+        }
     }
 }

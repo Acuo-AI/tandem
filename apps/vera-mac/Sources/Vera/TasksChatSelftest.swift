@@ -14,6 +14,7 @@ enum TasksChatSelftest {
         try reply()
         try companionReply()
         try cardLink()
+        try companionCards()
         try finishedLink()
         try allWork()
     }
@@ -212,6 +213,46 @@ enum TasksChatSelftest {
         store.select(chat)
         link.open(work.reference.id)
         try require(store.section == .tasks && store.selectedTaskID == work.reference.id, "It works from an ordinary chat")
+    }
+
+    static func companionCards() throws {
+        let repository = try Delivery.memoryRepository()
+        let thread = UUID().uuidString
+        try repository.saveConversation(Conversation(id: thread, title: "Companion", messages: [], updatedAt: Date(),
+                                                     originType: ChatStore.veraThreadOriginType, originID: ChatStore.veraThreadOriginID))
+        func failedDelivery(_ conversationID: String, _ title: String) throws -> (Delivery.Work, Message) {
+            let work = try Delivery.work(repository, workerType: "document", title: title, conversationID: conversationID)
+            _ = try Delivery.save(repository, work, try TasksActionsSelftest.failedDocument(work))
+            _ = try repository.deliverTaskMessages(id: work.reference.id)
+            guard let message = try Delivery.delivered(repository, conversationID).first(where: {
+                $0.displayBlocks.contains { TasksMarksStore.showsCard($0, id: work.reference.id) }
+            }) else { throw NativeTaskFixture.Failure.assertion("The unfinished document arrives as a card in \(title)") }
+            return (work, message)
+        }
+        let companionFailed = try failedDelivery(thread, "Winter reading plan")
+        let ordinaryFailed = try failedDelivery(chat, "Spring reading plan")
+        let companionRunning = try OngoingWorkFixture.reference(conversationID: thread, title: "Autumn reading plan", workerType: "document",
+                                                                state: "running", checkpoint: ["phase": "draft"])
+        let ordinaryRunning = try OngoingWorkFixture.reference(conversationID: chat, title: "Summer reading plan", workerType: "document",
+                                                               state: "running", checkpoint: ["phase": "draft"])
+        let store = makeStore(repository)
+        store.ensureVeraThread()
+        store.nativeTaskReferences += [companionRunning, ordinaryRunning]
+        try require(store.isVeraThread(thread) && !store.isVeraThread(chat), "One chat is the companion's and one is ordinary")
+
+        func link(_ cardID: String, in conversationID: String) -> UUID? {
+            store.tasksCardLink(companionConversation: store.isVeraThread(conversationID)).flatMap { $0.target(cardID) }
+        }
+        let runningCard = TasksList.row(companionRunning, order: 0).card
+        try require(NativeDisplayBlocksView.documentCard(runningCard) && NativeTaskDelivery.arrivesAsCard(companionFailed.1),
+                    "Both cards are drawn in their ordinary card form even in the companion's chat")
+        try require(link(runningCard.id, in: thread) == nil, "A running document card in the companion's chat has no link")
+        try require(link(companionFailed.0.reference.id.uuidString, in: thread) == nil,
+                    "An unfinished document that arrived as a card in the companion's chat has no link")
+        let ordinaryCard = TasksList.row(ordinaryRunning, order: 0).card
+        try require(link(ordinaryCard.id, in: chat) == ordinaryRunning.id, "The same running document card in an ordinary chat links to its work")
+        try require(link(ordinaryFailed.0.reference.id.uuidString, in: chat) == ordinaryFailed.0.reference.id,
+                    "The same unfinished document card in an ordinary chat links to its work")
     }
 
     static func finishedLink() throws {

@@ -51,6 +51,10 @@ extension ChatStore {
     var tasksCardLink: TasksCardLink {
         TasksCardLink(target: { [weak self] in self?.tasksTarget(card: $0) }, open: { [weak self] in self?.openInTasks($0) })
     }
+
+    func tasksCardLink(companionConversation: Bool) -> TasksCardLink? {
+        companionConversation ? nil : tasksCardLink
+    }
 }
 
 struct TasksQuietLink: View {
