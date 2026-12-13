@@ -808,7 +808,7 @@ final class NativeRuleSource: @unchecked Sendable {
 
     private func failClosed() {
         if !failed {
-            Logger(subsystem: "Vera", category: "rules").error("rules_version_unavailable")
+            Logger(subsystem: "app.tandem.mac", category: "rules").error("rules_version_unavailable")
         }
         failed = true
         failureRevision = Self.nextFailureRevision()
