@@ -66,6 +66,8 @@ enum ScheduledRunLinesSelftest {
         try Send.check(lineIDs.count == 2 && scene.store.answeredReplies(chat).allSatisfy { !lineIDs.contains($0) },
                        "\(label): the new reply marker doesn't count the run's lines or point at them")
         try Send.check(scene.store.withoutRunLines(chat).allSatisfy { !lineIDs.contains($0.id) }, "\(label): scrolling targets only drawn rows")
+        let latest = scene.store.latestScheduleMessage(scene.schedule.id, in: scene.conversationID)
+        try Send.check(latest.map { !lineIDs.contains($0) } ?? true, "\(label): opening the schedule's chat never scrolls to a folded line")
         let ordinary = Conversation(id: UUID().uuidString, title: "Plain", messages: chat.messages, updatedAt: Date())
         try Send.check(scene.store.transcriptMessages(ordinary).filter { $0.contentType == .deliveredLine }.count == 3,
                        "\(label): an ordinary chat draws every line as before")
