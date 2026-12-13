@@ -46,7 +46,7 @@ enum IdleMeasureSelftest {
         try require(again == read, "Reading saved work again with no write returns the same work")
         repository.taskReferencesRead.withLock { held in held = held.map { (token: $0.token, references: [NativeTaskReference]()) } }
         try require(try repository.taskReferences(conversationID: nil).isEmpty, "Reading saved work again with no write uses what was read before")
-        let failure = "The engine didn't answer."
+        let failure = "Nothing answered."
         let failed = try repository.failTaskDelivery(id: reference.id, permanent: false, message: failure)
         let written = try repository.taskReferences(conversationID: nil)
         try require(written == [failed] && written.first?.lastDeliveryError == failure, "Saved work is read again after a write to it")
@@ -65,7 +65,7 @@ enum IdleMeasureSelftest {
         let request = try IdleMeasureTools.workRequest(0, kind: "not sent")
         let origin = try IdleMeasureTools.workOrigin(repository, conversationID: conversationID, asked: request.objective, at: Date())
         let reference = try repository.prepareTaskReference(origin: origin, engine: IdleMeasureTools.fixtureEngine, request: request, profile: nil)
-        let failure = "The engine didn't answer."
+        let failure = "Nothing answered."
         let start = try repository.taskChangeToken()
         _ = try repository.failTaskDelivery(id: reference.id, permanent: false, message: failure)
         let before = try repository.taskChangeToken()
@@ -73,7 +73,7 @@ enum IdleMeasureSelftest {
         let again = try repository.failTaskDelivery(id: reference.id, permanent: false, message: failure)
         let after = try repository.taskChangeToken()
         try require(after == before && again.lastDeliveryError == failure, "The same failure again writes nothing")
-        let other = "The engine refused the request."
+        let other = "The request was refused."
         _ = try repository.failTaskDelivery(id: reference.id, permanent: false, message: other)
         let moved = try repository.taskChangeToken()
         let saved = try repository.taskReference(id: reference.id)

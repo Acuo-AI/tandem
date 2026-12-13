@@ -75,7 +75,7 @@ enum IdleMeasureTools {
     static let sizeFlag = "--size"
     static let announcePrefix = "idle-measure: ANNOUNCE"
     static let figurePrefix = "idle-measure: FIGURE"
-    static let fixtureEngine = try! NativeTaskEngineIdentity(URL(string: "https://engine.test/api")!)
+    static let fixtureEngine = try! NativeTaskEngineIdentity(URL(string: "https://work.test/api")!)
     static let announceGap = Duration.milliseconds(50)
     static let windowSize = CGSize(width: 1180, height: 760)
 
