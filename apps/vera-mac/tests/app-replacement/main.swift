@@ -47,7 +47,7 @@ do {
             if mode == "swap-failure", phase == "prepared" {
                 let directory = URL(fileURLWithPath: args[2]).deletingLastPathComponent()
                 for file in try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
-                    where file.lastPathComponent.hasPrefix(".Vera-replacement-") {
+                    where file.lastPathComponent.hasPrefix(".Tandem-replacement-") {
                     try FileManager.default.removeItem(at: file.appendingPathComponent(URL(fileURLWithPath: args[2]).lastPathComponent))
                 }
             }
