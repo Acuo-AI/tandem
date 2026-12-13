@@ -65,8 +65,7 @@ REGISTRY: dict[str, dict] = {
             {"id": "token", "env": "HOME_ASSISTANT_KEY", "label": "Long-lived access token", "secret": True},
         ],
         "unlocks": ["live home state in chat and cards",
-                    "confirm-gated device actuation",
-                    "home map reconciliation against live entities"],
+                    "confirm-gated device actuation"],
         "features": [
             {"id": "home_modeling", "label": "Home modeling",
              "ramifications": (
