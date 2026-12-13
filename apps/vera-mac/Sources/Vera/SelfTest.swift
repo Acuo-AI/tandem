@@ -497,6 +497,8 @@ enum SelfTest {
         catch { print("SELFTEST ERROR: start timeout \(error)"); exit(1) }
         do { try await NativeWorkStopSelftest.run() }
         catch { print("SELFTEST ERROR: work stop \(error)"); exit(1) }
+        do { try await NativeDocumentRetrySelftest.run() }
+        catch { print("SELFTEST ERROR: document retry \(error)"); exit(1) }
         do { try await NativeReplyStopSelftest.run() }
         catch { print("SELFTEST ERROR: reply stop \(error)"); exit(1) }
         do { try await ConversationLoadSelftest.run() } catch { print("SELFTEST ERROR: conversation load \(error)"); exit(1) }
