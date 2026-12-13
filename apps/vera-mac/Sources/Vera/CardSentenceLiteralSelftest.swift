@@ -188,7 +188,7 @@ extension SelfTest {
                 try require(line.plain(name: name) == subject(name) + tail, "A saved question reads \(text) unchanged for \(name ?? "no name")")
             }
         }
-        let checked = "Ada can't tell whether this happened: Send the order. Please check, then say what you found."
+        let checked = "Did this happen: Send the order?"
         let literalSaved = [
             checked,
             "The model said \(placeholder) could not find the file.",
@@ -380,7 +380,10 @@ extension SelfTest {
                 return nil
             }
             try require(messages.count == before + 1, "One scheduled check-in is posted for \(workerType) \(name ?? "no name")")
-            return messages.last?.text
+            guard let posted = messages.last else { return nil }
+            try require(posted.text.isEmpty && posted.contentType == .checkIn && posted.checkIn?.scheduleTitle == "Hostile check",
+                        "A check-in saves no words as the companion's, only its record and card, for \(name ?? "no name")")
+            return posted.checkIn?.question
         }
         for name in names {
             let label = name ?? "no name"
@@ -389,7 +392,7 @@ extension SelfTest {
             let document = try checkIn(name: name, workerType: "document")
             try require(document == nil, "A document schedule posts no second message for \(label): \(document ?? "")")
             let companion = try checkIn(name: name, workerType: "companion")
-            try require(companion == "The scheduled \"Hostile check\" stopped to ask: " + subject(name) + hostileTail,
+            try require(companion == subject(name) + hostileTail,
                         "A companion check-in fills the name and keeps the hostile tail for \(label): \(companion ?? "")")
         }
 
