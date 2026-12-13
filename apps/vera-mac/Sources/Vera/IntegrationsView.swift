@@ -448,7 +448,7 @@ struct IntegrationsDetailSheet: View {
         VStack(alignment: .leading, spacing: 0) {
             if let server {
                 IntegrationsCappedHeight(cap: IntegrationsPageModel.detailHeight) {
-                    ShotSafeScroll(renderSafe: renderSafe) {
+                    IntegrationsCappedScroll(renderSafe: renderSafe) {
                         serverCard(server).id(server.id)
                             .padding(24)
                             .frame(maxWidth: .infinity, alignment: .leading)
@@ -457,7 +457,7 @@ struct IntegrationsDetailSheet: View {
                 .clipped()
             } else if case .entry(let entry) = target {
                 IntegrationsCappedHeight(cap: IntegrationsPageModel.detailHeight) {
-                    ShotSafeScroll(renderSafe: renderSafe) {
+                    IntegrationsCappedScroll(renderSafe: renderSafe) {
                         entryCard(entry).padding(24).frame(maxWidth: .infinity, alignment: .leading)
                     }
                 }
@@ -500,8 +500,9 @@ struct IntegrationsDetailSheet: View {
     private func serverCard(_ server: NativeMCPServerState) -> some View {
         let configuration = server.configuration
         let progress = manager.oauthProgress[server.id]
-        let state = IntegrationsText.state(server, signingIn: progress != nil, reconnecting: reconnects(server))
-        let detail = reconnects(server) ? nil : progress ?? (server.status == state || server.status.hasPrefix("Connected") ? nil : server.status)
+        let plain = IntegrationsText.state(server, signingIn: progress != nil, reconnecting: reconnects(server))
+        let state = IntegrationsPageModel.state(server, shown: plain, connection: manager.connection(server))
+        let detail = reconnects(server) ? nil : progress ?? (server.status == plain || server.status.hasPrefix("Connected") ? nil : server.status)
         let reads = server.tools.filter { $0.state == .read || $0.asksBecauseOfService }
         let changes = server.tools.filter { $0.state == .change && !$0.asksBecauseOfService }
         let unapproved = server.tools.filter { $0.state == .unapproved }

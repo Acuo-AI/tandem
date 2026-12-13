@@ -57,7 +57,7 @@ enum IntegrationsPageSelftest {
         try require(entries.filter { $0.id != listed.id }.allSatisfy { IntegrationsPageModel.trailing($0, in: [code, own]) == .install }, "An entry that isn't installed shows a plus")
         try require(IntegrationsPageModel.entry(for: own, in: entries) == nil, "A service the person added has no listing")
         try require(manager.shownState(code) == "Reconnecting" && manager.shownState(off) == "Not connected" && manager.shownState(own) == "Connected", "Each row knows its state")
-        try require(IntegrationsPageModel.line(kind: IntegrationsPageModel.connectorKind, state: "Reconnecting") == "Connector · Reconnecting", "An installed row shows its kind and its state")
+        try require(IntegrationsPageModel.line(kind: IntegrationsPageModel.connectorKind, state: "Reconnecting") == "Reconnecting", "With one kind, an installed row shows only its state")
         try require(!IntegrationsPageModel.broken(code, manager.connection(code)), "A service that is reconnecting is not shown as broken")
         try require(!IntegrationsPageModel.broken(off, manager.connection(off)), "A service that is simply off is not shown as broken")
         var failed = off

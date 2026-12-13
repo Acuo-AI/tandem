@@ -16,6 +16,7 @@ enum IntegrationsPageModel {
     static let added = "Added"
     static let failed = "Couldn't connect"
     static let connectorKind = "Connector"
+    static let kinds = [connectorKind]
 
     struct Section: Identifiable, Equatable {
         let title: String
@@ -120,5 +121,5 @@ enum IntegrationsPageModel {
         broken(server, connection) ? failed : shown
     }
 
-    static func line(kind: String, state: String) -> String { "\(kind) · \(state)" }
+    static func line(kind: String, state: String) -> String { kinds.count > 1 ? "\(kind) · \(state)" : state }
 }

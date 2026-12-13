@@ -272,3 +272,16 @@ struct IntegrationsCappedHeight: Layout {
         subviews.first?.place(at: bounds.origin, proposal: ProposedViewSize(bounds.size))
     }
 }
+
+struct IntegrationsCappedScroll<Content: View>: View {
+    let renderSafe: Bool
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        if renderSafe {
+            VStack(spacing: 0) { content() }.frame(maxWidth: .infinity, alignment: .topLeading)
+        } else {
+            ScrollView { content() }
+        }
+    }
+}

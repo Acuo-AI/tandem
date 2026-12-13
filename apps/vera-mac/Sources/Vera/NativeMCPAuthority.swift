@@ -646,11 +646,11 @@ final class NativeMCPManager: ObservableObject {
     let oauthBrowserFactory: @MainActor () -> any NativeMCPOAuthBrowser
     let oauthLifetimeForFixture: TimeInterval?
     static let tokenUnsaved = "The token couldn't be saved in your keychain, so this service was disconnected. Try again."
-    static let tokenUnremoved = "The saved token couldn't be removed from your keychain. Turn it off again."
+    nonisolated static let tokenUnremoved = "The saved token couldn't be removed from your keychain. Turn it off again."
     static let tokenUnused = "Tandem couldn't connect with the new token, so the saved one was kept."
     @Published private(set) var savedTokens: Set<String>
     let reconnectDelays: [Duration]
-    static let disconnectUnsaved = "This couldn't be saved, so the service connects again when Tandem opens. Turn it on, then off, to try again."
+    nonisolated static let disconnectUnsaved = "This couldn't be saved, so the service connects again when Tandem opens. Turn it on, then off, to try again."
     private var disconnectStatuses: [String: String] = [:]
     static let lockedAddress = "This service's address couldn't be read from your keychain. Unlock your keychain and choose Connect, or enter the address again under Manage."
     @Published var unmovedAddresses: Set<String> = []
