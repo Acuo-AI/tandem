@@ -164,6 +164,7 @@ enum MemoryListModel {
     static func rowAccessibilityLabel(_ record: NativeMemoryRecord, now: Date) -> String {
         var parts = [record.title, record.summary, changed(record.updatedAt, now: now)]
         if record.sensitiveConsent == true { parts.append(MemoryScreenCopy.sensitive) }
+        if record.domainEntityID != nil { parts.append(MemoryScreenCopy.workedOut) }
         return parts.joined(separator: ", ")
     }
 }
