@@ -136,7 +136,7 @@ Run all of the above before opening a PR. CI must be green to merge.
 
 ## Interface icons
 
-The sidebar, the destination rail and the conversation views (messages, cards, the composer and the companion panels) draw their icons through the shared icon view in `apps/vera-mac/Sources/Vera/InterfaceIcon.swift`. Views ask for an icon by what it means (search, add, home, projects, settings and so on), never by file name or system symbol name. Menus use the same icon's menu image. The vendored SVG files live in `apps/vera-mac/Sources/Vera/Resources/InterfaceIcons/`, and their source and licence are in `THIRD-PARTY-NOTICES.md` at the repository root, with a copy shipped in the app next to the icons. If you add an icon from another project, add its notice in both places.
+Every app-owned icon (the sidebar, the destination rail, the conversation views, Library, Scheduled, Plugins, Memory, Projects and Settings) is drawn through the shared icon view in `apps/vera-mac/Sources/Vera/InterfaceIcon.swift`. Views ask for an icon by what it means (search, add, home, projects, settings and so on), never by file name or system symbol name. Menus use the same icon's menu image. The vendored SVG files live in `apps/vera-mac/Sources/Vera/Resources/InterfaceIcons/`, and their source and licence are in `THIRD-PARTY-NOTICES.md` at the repository root, with a copy shipped in the app next to the icons. If you add an icon from another project, add its notice in both places. Code never uses system symbols: `mise run symbol-ratchet` fails on any new `systemName:` or `systemImage:` call. To see every icon at 16, 20 and 24 points, run `.build/debug/Tandem --shot /tmp/icons.png --view icons` from `apps/vera-mac`, and add `--appearance light` for the light palette.
 
 ## License
 
