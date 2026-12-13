@@ -228,7 +228,7 @@ extension ChatStore {
 struct ArtifactsView: View {
     @EnvironmentObject var store: ChatStore
     @Environment(\.renderSafe) private var renderSafe
-    @AppStorage(LibraryLayout.preferenceKey) private var storedLayout = LibraryLayout.grid.rawValue
+    @AppStorage(LibraryLayout.preferenceKey, store: AppLocations.preferences) private var storedLayout = LibraryLayout.grid.rawValue
     @State private var state: ArtifactLibrarySelection
     @State private var exportNotice: ArtifactExportNotice?
     @State private var noticeDismissal: Task<Void, Never>?
