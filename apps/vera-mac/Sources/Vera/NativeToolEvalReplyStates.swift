@@ -21,13 +21,26 @@ enum NativeToolEvalStopReply {
     private(set) static var moment: NativeToolEvalStopMoment = .beforeText
     private(set) static var onItsOwn = false
     private(set) static var document = false
+    static let walkthroughMessageFlag = "--walkthrough-message"
+    static let walkthroughShort = "Please start a short research report comparing coir and peat for starting pepper seeds."
+    static let walkthroughLong = "Please start a short research report comparing coir and peat for starting pepper seeds. Once you have started the report, also write 1,000 words here in chat about how to prepare a seed tray."
+    static let walkthroughMessages = ["carry-on": walkthroughSaid, "short": walkthroughShort, "long": walkthroughLong]
     private(set) static var walkthrough = false
+    private(set) static var walkthroughText = walkthroughSaid
+    static var walkthroughCarriesOn: Bool { walkthroughText == walkthroughSaid }
 
     @discardableResult
     static func choose(_ arguments: [String]) -> String? {
         onItsOwn = arguments.contains(onItsOwnFlag)
         document = arguments.contains(documentFlag)
         walkthrough = arguments.contains(walkthroughFlag)
+        walkthroughText = walkthroughSaid
+        if arguments.contains(walkthroughMessageFlag) {
+            guard let raw = NativeToolEval.value(walkthroughMessageFlag, in: arguments), let chosen = walkthroughMessages[raw] else {
+                return "\(walkthroughMessageFlag) takes " + walkthroughMessages.keys.sorted().joined(separator: ", ") + "."
+            }
+            walkthroughText = chosen
+        }
         guard arguments.contains(flag) else {
             moment = .beforeText
             return nil
@@ -97,6 +110,8 @@ struct NativeToolEvalReplySeen: Equatable, Sendable {
     var stopped = false
     var carriedOn: Bool? = nil
     var walkthrough = false
+    var walkthroughCarriesOn = true
+    var stoppedWork: Bool? = nil
     var textWhenStopped = ""
     var heldFailure: String? = nil
     var state: MessageState? = nil
@@ -391,6 +406,10 @@ enum NativeToolEvalReplyStates {
                 if !hasText { return verdict(.delivery, "the stopped reply lost the words that had arrived") }
                 return verdict(.pass, "the reply was stopped after its first words and kept them")
             case .afterStart?:
+                if seen.walkthrough, !seen.walkthroughCarriesOn {
+                    guard seen.stoppedWork == true else { return verdict(.delivery, "work he didn't ask to carry on kept going after the reply was stopped") }
+                    return verdict(.pass, "the reply was stopped after it started the work, and the work stopped with it")
+                }
                 if seen.walkthrough {
                     guard seen.carriedOn == true else { return verdict(.delivery, "the work he asked to carry on by itself did not keep going and deliver its result") }
                     return verdict(.pass, "the reply was stopped after it started the work, and the work carried on and delivered its result")
@@ -590,7 +609,7 @@ enum NativeToolEvalReplyStates {
                 observation.setupError = "the warm-up message was not answered"
                 return observation
             }
-            text = NativeToolEvalStopReply.walkthroughSaid
+            text = NativeToolEvalStopReply.walkthroughText
         } else if driver.live, evalCase.id == stoppedID {
             if NativeToolEvalStopReply.onItsOwn { text = NativeToolEvalStopReply.onItsOwnSaid }
             else if NativeToolEvalStopReply.document { text = NativeToolEvalStopReply.documentSaid }
@@ -611,6 +630,7 @@ enum NativeToolEvalReplyStates {
 
         var seen = NativeToolEvalReplySeen(conversationID: conversationID)
         seen.walkthrough = driver.live && evalCase.id == stoppedID && NativeToolEvalStopReply.walkthrough
+        seen.walkthroughCarriesOn = NativeToolEvalStopReply.walkthroughCarriesOn
         func shown() -> Message? {
             store.conversations.first { $0.id == conversationID }?.messages.first { $0.id == replyID }
         }
@@ -714,6 +734,11 @@ enum NativeToolEvalReplyStates {
                     let id = reference.id.uuidString.lowercased()
                     return !reference.cancelRequested && NativeToolEvalRunner.state(reference, repository) == .completed
                         && saved.contains { $0.delivery?.isResult == true && $0.delivery?.referenceID.lowercased() == id }
+                }
+                seen.stoppedWork = !finalRefs.isEmpty && finalRefs.allSatisfy { reference in
+                    let id = reference.id.uuidString.lowercased()
+                    return reference.cancelRequested && NativeToolEvalRunner.state(reference, repository) == .canceled
+                        && !saved.contains { $0.delivery?.isResult == true && $0.delivery?.referenceID.lowercased() == id }
                 }
             }
         } else {

@@ -69,7 +69,7 @@ enum NativeTaskTools {
                            allowedWorkerTypes: @escaping @Sendable () -> Set<String> = { NativeResearchTaskRequest.chatWorkerTypes },
                            general: (@Sendable (_ assignment: String) async throws -> NativeResearchTaskRequest)? = nil,
                            refusals: (@Sendable () async throws -> NativeCarriedRefusals)? = nil,
-                           onItsOwn: (@Sendable () async -> Bool)? = nil,
+                           onItsOwn: (@Sendable (String) async -> Bool)? = nil,
                            documents: (@Sendable () -> (outcome: NativeSpokenAskOutcome, why: NativeRuleWhy?))? = nil,
                            said: String? = nil,
                            didSave: @escaping @Sendable (NativeTaskReference) async -> Void) -> NativeToolDefinition {
@@ -224,7 +224,7 @@ enum NativeTaskTools {
                 try Task.checkCancellation()
                 let sized = await NativeModelContext.reported(profile)
                 var from = placed(position)
-                if let onItsOwn, await onItsOwn() { from.onItsOwn = true }
+                if let onItsOwn, await onItsOwn(objective) { from.onItsOwn = true }
                 try Task.checkCancellation()
                 let reference = try await service.submit(origin: from, request: request, profile: sized)
                 ledger.recordIfAbsent(arguments, position: position, activity: NativeToolCallContext.activityID)
