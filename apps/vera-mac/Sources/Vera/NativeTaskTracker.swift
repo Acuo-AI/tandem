@@ -24,12 +24,17 @@ actor NativeTaskTracker {
     private var carriedOn: Set<String> = []
     private var settled: [Int64]?
     private var quietPasses = 0
+    private var retrying = false
+    var isRetrying: Bool { retrying }
     private var resting = false
     private var knownReferences: [NativeTaskReference]?
     private var knownProjections: [UUID: NativeTaskSavedProjection?] = [:]
     private(set) var fullPasses = 0
     var isResting: Bool { resting }
-    static let quietLimit = 20
+    static let recheckSeconds = ProcessInfo.processInfo.environment["TANDEM_SAVED_WORK_RECHECK_SECONDS"].flatMap(Double.init) ?? 60
+    static let ticksPerSecond = 4
+    static let quietLimit = max(1, Int(recheckSeconds * Double(ticksPerSecond)))
+    static let retryLimit = min(quietLimit, 5 * ticksPerSecond)
 
     init(repository: any NativeTaskProjectionRepository, client: NativeTaskClient,
          service: NativeTaskHandoffService, transport: NativeTaskEventTransport = .live,
@@ -86,7 +91,7 @@ actor NativeTaskTracker {
         do {
             if let lease, try !repository.taskStreamIsCurrent(lease) { stop() }
             let token = try repository.taskChangeToken()
-            let full = token == nil || token != settled || quietPasses >= Self.quietLimit
+            let full = token == nil || token != settled || quietPasses >= (retrying ? Self.retryLimit : Self.quietLimit)
             if full { forgetSaved() }
             let all = try knownReferences ?? repository.taskReferences(conversationID: nil)
             knownReferences = all
@@ -101,6 +106,7 @@ actor NativeTaskTracker {
                     if let update { updates.append(update) }
                 }
                 if !updates.isEmpty { await onUpdate(updates) }
+                retrying = (try? repository.taskDeliveryWaits()) ?? false
                 if try repository.taskChangeToken() != token { forgetSaved() }
             } else {
                 quietPasses += 1

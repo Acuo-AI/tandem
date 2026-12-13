@@ -38,10 +38,12 @@ protocol NativeTaskProjectionRepository: NativeTaskRepository {
     func pendingTaskRetries() throws -> [NativeTaskDecisionIntent]
     func resolveTaskRetry(_ intent: NativeTaskDecisionIntent) throws
     func taskChangeToken() throws -> [Int64]?
+    func taskDeliveryWaits() throws -> Bool
 }
 
 extension NativeTaskProjectionRepository {
     func taskChangeToken() throws -> [Int64]? { nil }
+    func taskDeliveryWaits() throws -> Bool { false }
 }
 
 extension LocalChatRepository: NativeTaskProjectionRepository {
