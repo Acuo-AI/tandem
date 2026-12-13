@@ -328,9 +328,7 @@ enum WordsShot {
                                     error: NativeTaskError.invalidEngine.localizedDescription)
         return VStack(alignment: .leading, spacing: 14) {
             MessageRow(message: Message(role: .user, text: "Look into lumber prices this month, and check the frost forecast every morning."))
-            ForEach([start, schedule, engine]) { activity in
-                NativeToolActivityChip(activity: activity, startsExpanded: true)
-            }
+            MessageRow(message: Message(role: .assistant, text: "", toolActivities: [start, schedule, engine]))
         }
         .padding(24).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }

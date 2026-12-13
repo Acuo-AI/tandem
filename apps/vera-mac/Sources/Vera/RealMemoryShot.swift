@@ -117,7 +117,8 @@ enum RealMemoryShot {
     static func render(view: String, to path: String, appearance: String) {
         let name = String(view.dropFirst(prefix.count))
         let known = ["approved", "narrow", "suggestions", "detail", "detail-edit", "review", "off", "unreachable", "empty", "no-match", "working",
-                     "secret", "setup", "scan-off", "server-error", "suggestions-unset", "load-failed", "stopped"]
+                     "secret", "setup", "scan-off", "server-error", "suggestions-unset", "load-failed", "stopped",
+                     "worked-out", "worked-out-detail"]
         guard known.contains(name) else { exit(1) }
         let scheme: ColorScheme = appearance == "light" ? .light : .dark
         NSApplication.shared.appearance = NSAppearance(named: scheme == .light ? .aqua : .darkAqua)
@@ -142,6 +143,14 @@ enum RealMemoryShot {
         if name == "stopped" {
             try? repository.saveMemory(stoppedRecord, decision: .suppressed, note: "Approved suppression")
         }
+        if name.hasPrefix("worked-out") {
+            let hens = UUID()
+            if let entry = try? NativeDomainRepositorySelftest.fixture(repository, entity: hens, text: "We have fourteen hens.", at: 10,
+                    payload: .stock(kind: .baseline, quantity: NativeDomainQuantity("14", unit: .count))),
+               let proposal = try? repository.stageDomainProposal(entry, label: "Hens") {
+                try? repository.approveDomainProposal(proposal)
+            }
+        }
         if ["suggestions", "review"].contains(name) {
             for proposal in suggestions { try? repository.saveProposal(proposal) }
         }
@@ -155,12 +164,14 @@ enum RealMemoryShot {
         store.updateNativeMemory(settings: settings, service: service)
         let width: CGFloat = name == "narrow" ? 640 : 1000
         let heights: [String: CGFloat] = ["approved": 1300, "narrow": 1500, "suggestions": 1300, "detail": 900, "detail-edit": 900, "review": 900,
-                                          "empty": 760, "no-match": 760, "stopped": 1400]
+                                          "empty": 760, "no-match": 760, "stopped": 1400,
+                                          "worked-out": 1400, "worked-out-detail": 900]
         let size = NSSize(width: width, height: heights[name] ?? 1300)
         let detailMemory = store.memoryRecords.first { $0.id == detailRecord.id } ?? detailRecord
         let sheet: AnyView? = switch name {
         case "detail": AnyView(MemoryDetailView(memory: detailMemory))
         case "detail-edit": AnyView(MemoryDetailView(memory: detailMemory, startEditing: true))
+        case "worked-out-detail": store.memoryRecords.first { $0.domainEntityID != nil }.map { AnyView(MemoryDetailView(memory: $0)) }
         case "review": store.memoryProposals.first { $0.kind == .update }.map { AnyView(MemoryProposalReviewView(proposal: $0)) }
         default: nil
         }

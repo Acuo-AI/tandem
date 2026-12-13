@@ -41,6 +41,7 @@ enum MemoryScreenCopy {
     static let changedYesterday = "Updated yesterday"
 
     static let sourceGone = "Source no longer available"
+    static let workedOut = "Worked out from your records"
     static let opensDetails = "Opens details"
     static let sensitive = "Contains sensitive text"
     static let view = "View"
@@ -244,7 +245,7 @@ enum MemoryScreenCopy {
                              useMemoryDetail, searchPastChatsDetail, chatSuggestionsDetail, searchNow, searchNowLabel, changePlaceholder(name: nil)]
         all += [composerLabel, composerHint, addSuggestion, addSuggestionHint, review, reviewChanges, reviewEntryHint, clearApproved,
                 clearQuestion, clearMessage, cancel, search, project, allProjects, filterProject, notInUse, expanded, collapsed]
-        all += [emptyLibrary, noMatchInProject, changedToday, changedYesterday, sourceGone, opensDetails, sensitive, view, edit, forget,
+        all += [emptyLibrary, noMatchInProject, changedToday, changedYesterday, sourceGone, workedOut, opensDetails, sensitive, view, edit, forget,
                 useAgain, upcoming, upcomingHint, done, couldntRestore]
         all += [upcomingNote, openSourceMessage, openSourceMessageEarlier, sourceUnavailable, forgetQuestion, openSourceConversation,
                 forgetMessage, dismiss, dismissSuggestion, dismissHint, close, closeReview, closeReviewHint, affectsOne, affectsMany, before]

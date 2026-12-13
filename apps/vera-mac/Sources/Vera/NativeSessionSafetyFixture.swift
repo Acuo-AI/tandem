@@ -15,6 +15,9 @@ final class NativeSessionReadFailureRepository: ChatRepository, NativeConversati
     let claimLanded = NativeTurnCurrencyFlag()
     var completeHold: TimeInterval = 0
     var completeFailGate: DispatchSemaphore?
+    var completeHoldGate: DispatchSemaphore?
+    let completeEntered = NativeTurnCurrencyFlag()
+    let completeReturned = NativeTurnCurrencyFlag()
     let completeLanded = NativeTurnCurrencyFlag()
     var checkpointFailGate: DispatchSemaphore?
     var checkpointHoldGate: DispatchSemaphore?
@@ -118,12 +121,20 @@ final class NativeSessionReadFailureRepository: ChatRepository, NativeConversati
             return taken
         }
         if let gate {
-            gate.wait()
+            completeEntered.raise()
+            _ = gate.wait(timeout: .now() + .seconds(NativeTurnCurrencyHold.ceilingSeconds))
+            completeReturned.raise()
             throw NativeToolError.failed("synthetic stale completion failure")
         }
         if lock.withLock({ failTurnWrites }) { throw NativeToolError.failed("synthetic completion failure") }
         try base.completeTurn(id, attempt: attempt, state: state, message: message, ordinal: ordinal, updatedAt: updatedAt)
         completeLanded.raise()
+        let held = lock.withLock { () -> DispatchSemaphore? in
+            let taken = completeHoldGate
+            completeHoldGate = nil
+            return taken
+        }
+        if let held { _ = held.wait(timeout: .now() + .seconds(NativeTurnCurrencyHold.ceilingSeconds)) }
         let hold = lock.withLock { completeHold }
         if hold > 0 { Thread.sleep(forTimeInterval: hold) }
     }

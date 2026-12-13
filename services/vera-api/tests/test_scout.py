@@ -289,14 +289,14 @@ def test_news_adapter_reuses_websearch():
 
 def test_weather_adapter_emits_one_candidate_when_coords_set(monkeypatch):
     from routers import weather
-    monkeypatch.setattr(weather, "LAT", 39.5)
-    monkeypatch.setattr(weather, "LON", -86.0)
+    monkeypatch.setattr(weather, "LAT", 10.0)
+    monkeypatch.setattr(weather, "LON", 20.0)
 
     async def label_fn(lat, lon):
         return "Clear, 72F"
 
-    loc = _node(id="locN", label="Indianapolis", type="location")
-    out = _run(scout.adapters["weather"].search("Indianapolis weather", loc, NOW, fetch=label_fn))
+    loc = _node(id="locN", label="Exampleton", type="location")
+    out = _run(scout.adapters["weather"].search("Exampleton weather", loc, NOW, fetch=label_fn))
     assert len(out) == 1
     c = out[0]
     assert c["source"] == "weather" and c["seed_node_id"] == "locN"

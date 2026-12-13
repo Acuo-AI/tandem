@@ -11,7 +11,7 @@ extension SelfTest {
                     "Companion results never show service selectors or tool rows")
         try require(NativeTaskTranscript.visibleActivities(in: completed).map(\.id) == ["read"],
                     "Ordinary chat retains its compact activity and deliberate inspection")
-        try require(NativeToolActivityChip.activityLabel(finished) == "Garden service", "Ordinary activity names the service without its selector")
+        try require(NativeToolActivityText.activityLabel(finished) == "Garden service", "Ordinary activity names the service without its selector")
         try require(completed.toolActivities == [finished], "Presentation preserves exact activity records")
         try require(NativeTaskTranscript.showsCompanionMessage(completed, awaitingDecision: false), "The verified result remains visible")
         let historical = Message(role: .assistant, text: "", toolActivities: [finished])
@@ -29,7 +29,7 @@ extension SelfTest {
         failed.result = "{\"error\":\"The service is unavailable. Try again later.\"}"
         try require(NativeTaskTranscript.companionStatus(in: Message(role: .assistant, text: "", toolActivities: [failed]), awaitingDecision: false)
                     == NativeTaskTranscript.unfinishedRequest, "An empty failed reply never disappears")
-        try require(NativeToolActivityChip.failureSummary(failed) == "The service is unavailable. Try again later.",
+        try require(NativeToolActivityText.failureSummary(failed) == "The service is unavailable. Try again later.",
                     "An ordinary failed call keeps its actionable error visible")
         var canceled = finished
         canceled.state = .canceled

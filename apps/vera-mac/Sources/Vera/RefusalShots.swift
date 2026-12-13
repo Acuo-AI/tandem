@@ -46,7 +46,7 @@ enum RefusalShot {
         store.ensureVeraThread()
         store.conversations.insert(Conversation(id: chatID, title: "Greenhouse notes", messages: [], updatedAt: Date()), at: 0)
         let config = ConfigStore(credentialStore: NativeCredentialFixtureStore(), readConfiguration: { [:] }, writeConfiguration: { _ in })
-        let size = CGSize(width: 760, height: ["refusal-command", "refusal-instructed-command", "refusal-instructed-step", "refusal-opened-command", "refusal-slow-command"].contains(variant) ? 300 : 620)
+        let size = CGSize(width: 760, height: ["refusal-command", "refusal-instructed-command", "refusal-slow-command"].contains(variant) ? 300 : 620)
         let content: AnyView
         switch variant {
         case "refusal-command":
@@ -72,28 +72,14 @@ enum RefusalShot {
             content = AnyView(NativeCommandRunCard(run: NativeCommandRun(id: "c3", command: "make pdf", directory: "/Volumes/Notes/Greenhouse",
                                                                          outcome: .timedOut, reason: .userApproved,
                                                                          stdout: "Building notes.pdf\n", durationMilliseconds: 120000)))
-        case "refusal-instructed-step":
-            content = AnyView(NativeToolActivityChip(activity: NativeToolActivity(id: "s1", toolID: "garden-mail", name: "send_notes", title: "Send the notes",
-                                                                                   round: 0, request: "{\"to\":\"ana@greenhouse.test\"}",
-                                                                                   result: "{\"sent\":true}", state: .succeeded, confirmationRequired: false,
-                                                                                   ranBecause: .instruction),
-                                                     startsExpanded: true))
-        case "refusal-opened-command":
-            let run = NativeCommandRun(id: "c4", command: "make pdf", directory: "/Volumes/Notes/Greenhouse", outcome: .ran, reason: .instruction,
-                                       exitCode: 0, stdout: "Wrote notes.pdf\n", durationMilliseconds: 840)
-            let result = (try? NativeToolResultBudget.serialized(NativeCommandTools.result(run), maximumBytes: NativeCommandTools.resultBudget)) ?? ""
-            content = AnyView(NativeToolActivityChip(activity: NativeToolActivity(id: "s2", toolID: NativeCommandTools.toolID, name: NativeCommandTools.runName,
-                                                                                   title: "Run a command", round: 0,
-                                                                                   request: "{\"command\":\"make pdf\",\"directory\":\"/Volumes/Notes/Greenhouse\"}",
-                                                                                   result: result, state: .succeeded, confirmationRequired: false,
-                                                                                   ranBecause: .instruction),
-                                                     startsExpanded: true))
         default:
             content = AnyView(VStack(alignment: .leading, spacing: 14) {
-                ForEach(Array(samples().enumerated()), id: \.offset) { index, sample in
-                    NativeToolActivityChip(activity: NativeToolActivity(id: "a\(index)", toolID: "fixture", name: "fixture", title: sample.title, round: 0,
-                                                                        request: sample.request, result: nil, state: .failed, confirmationRequired: false,
-                                                                        why: sample.why))
+                ForEach(Array(samples().enumerated()), id: \.offset) { _, sample in
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(sample.title).font(.system(size: 12, weight: .medium))
+                        Text(RefusalCopy.notRun).font(.system(size: 11)).foregroundStyle(Theme.textSecondary)
+                        RefusalReasonLine(why: sample.why)
+                    }
                 }
             })
         }

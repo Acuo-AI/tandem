@@ -308,7 +308,7 @@ enum NativeToolNamesSelftest {
         let rows = final.activities.filter { $0.id.hasPrefix("e-wrong") }
         try require(rows.count == 3 && rows.allSatisfy { $0.title == NativeToolRepair.unknownStep && $0.title != wrong && $0.state == .failed },
                     "A call to a name that was never offered shows as a step that isn't available, never the raw name: \(rows.map(\.title))")
-        try require(rows.allSatisfy { NativeToolActivityChip.activityLabel($0) == NativeToolRepair.unknownStep },
+        try require(rows.allSatisfy { NativeToolActivityText.activityLabel($0) == NativeToolRepair.unknownStep },
                     "The row label for a name that was never offered is the plain step wording")
         try require(rows.allSatisfy { $0.reads == nil } && !rows.contains { NativeTurnSafety.canReplay($0) },
                     "A call to a name that was never offered is not marked as a read")
@@ -349,8 +349,8 @@ enum NativeToolNamesSelftest {
         let sent = transport.histories.last?.first { $0.role == "tool" && $0.toolCallID == "e-update" }?.content ?? ""
         try require(update.state == .failed && sent == update.result && sent.contains(updateText) && sent.contains(NativeMCPAuthority.serviceTextLabel),
                     "The model is sent the service's own error text: \(sent)")
-        try require(NativeToolActivityChip.failureSummary(update) == NativeMCPAuthority.serviceFailureLead
-                    && NativeToolActivityChip.shownResult(update.result ?? "", toolID: update.toolID) == NativeMCPAuthority.serviceFailureLead,
+        try require(NativeToolActivityText.failureSummary(update) == NativeMCPAuthority.serviceFailureLead
+                    && NativeToolActivityText.shownResult(update.result ?? "", toolID: update.toolID) == NativeMCPAuthority.serviceFailureLead,
                     "The row for a service error shows only the plain lead")
     }
 
@@ -412,22 +412,22 @@ enum NativeToolNamesSelftest {
     static func rows() throws {
         let failure = NativeMCPAuthority.serviceFailure(NativeToolEvalHomeAssistant.failureText)
         for cut in [false, true] {
-            let shown = NativeToolActivityChip.shownError(failure, cut: cut)
+            let shown = NativeToolActivityText.shownError(failure, cut: cut)
             try require(shown == NativeMCPAuthority.serviceFailureLead && !shown.contains("untrusted") && !shown.contains("{") && !shown.contains("domain"),
                         "A service error shows only the plain lead on screen: \(shown)")
         }
         let result = try NativeToolResultBudget.serializedError(failure, maximumBytes: 16_000)
         try require(result.contains(updateText) && result.contains(NativeMCPAuthority.serviceTextLabel), "The tool result keeps the service's text")
-        let shown = NativeToolActivityChip.shownResult(result, toolID: NativeToolEvalHomeAssistant.liveContextID)
+        let shown = NativeToolActivityText.shownResult(result, toolID: NativeToolEvalHomeAssistant.liveContextID)
         try require(shown == NativeMCPAuthority.serviceFailureLead, "A service error result shows only the plain lead: \(shown)")
-        try require(NativeToolActivityChip.shownError(NativeToolError.unavailable.localizedDescription, cut: false) == NativeToolActivityChip.unavailable,
+        try require(NativeToolActivityText.shownError(NativeToolError.unavailable.localizedDescription, cut: false) == NativeToolActivityText.unavailable,
                     "Other errors keep their wording")
         let unknown = NativeToolActivity(id: "u", toolID: wrong, name: wrong, title: NativeToolRepair.unknownStep, round: 1, request: "{}",
                                          result: nil, state: .failed, confirmationRequired: false)
-        try require(NativeToolActivityChip.activityLabel(unknown) == NativeToolRepair.unknownStep, "A step that was never offered is labeled in plain words")
+        try require(NativeToolActivityText.activityLabel(unknown) == NativeToolRepair.unknownStep, "A step that was never offered is labeled in plain words")
         let known = NativeToolActivity(id: "k", toolID: NativeToolEvalHomeAssistant.liveContextID, name: "home_assistant__GetLiveContext",
                                        title: "Home Assistant: GetLiveContext", round: 1, request: "{}", result: nil, state: .succeeded, confirmationRequired: false)
-        try require(NativeToolActivityChip.activityLabel(known) == "Home Assistant", "A connected tool's row is labeled with its service")
+        try require(NativeToolActivityText.activityLabel(known) == "Home Assistant", "A connected tool's row is labeled with its service")
     }
 
     static func savedState() async throws {
