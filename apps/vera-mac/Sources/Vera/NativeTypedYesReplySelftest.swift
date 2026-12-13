@@ -138,10 +138,15 @@ enum NativeTypedYesReplySelftest {
             try await CompanionTalkControlFixture.eventually("The stopped reply lets go") {
                 harness.store.conversationTurns.first { $0.assistantMessageID == yesReply }?.state == .stopped
             }
+            let waits = harness.store.documentAnswerWaits
             harness.store.retryAnswer(yesReply)
-            try require(harness.store.pendingDocumentAnswers.count == 1 && (try harness.repository.documentAnswer(
-                harness.store.conversationTurns.first { $0.assistantMessageID == yesReply }?.id ?? UUID())) == nil,
-                        "Retried while the start is still waiting, before the answer is saved")
+            try await CompanionTalkControlFixture.eventually("The retry waits on the answer still being started") {
+                harness.store.documentAnswerWaits == waits + 1
+            }
+            let turnID = harness.store.conversationTurns.first { $0.assistantMessageID == yesReply }?.id ?? UUID()
+            try require(harness.store.pendingDocumentAnswers.count == 1 && (try harness.repository.documentAnswer(turnID)) == nil
+                        && (try Rule.references(harness)).isEmpty,
+                        "The retry is waiting before the answer is saved and before the document starts")
             gate.value = false
         } else {
             gate.value = false

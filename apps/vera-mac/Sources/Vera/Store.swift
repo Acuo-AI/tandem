@@ -351,6 +351,7 @@ final class ChatStore: ObservableObject {
     var turnConfirmationTokens: [UUID: UUID] = [:]
     var turnExecutions: [UUID: NativeTurnExecution] = [:]
     var pendingDocumentAnswers: [UUID: Task<NativeDocumentQuestionAnswer?, Never>] = [:]
+    var documentAnswerWaits = 0
     let ruleOfferSession = RuleOfferSession()
     static let turnProcessIdentity = UUID().uuidString
     var suspendsTurnScheduling = false

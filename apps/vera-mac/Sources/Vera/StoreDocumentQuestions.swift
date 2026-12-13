@@ -321,7 +321,10 @@ extension ChatStore {
     func recalledDocumentAnswer(turn: NativeConversationTurn, typedHere: Bool, said: String,
                                 authorizer: NativeRequestAuthorizer) async -> NativeDocumentQuestionAnswer? {
         if let earlier = turn.documentAnswer { return earlier }
-        if let pending = pendingDocumentAnswers[turn.id] { return await pending.value }
+        if let pending = pendingDocumentAnswers[turn.id] {
+            documentAnswerWaits += 1
+            return await pending.value
+        }
         let local = repository as? LocalChatRepository
         if let saved = try? local?.documentAnswer(turn.id) { return saved }
         let answering = Task { [weak self] () -> NativeDocumentQuestionAnswer? in
