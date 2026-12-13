@@ -25,7 +25,8 @@ actor NativeTaskTracker {
     private var settled: [Int64]?
     private var quietPasses = 0
     private var retrying = false
-    var isRetrying: Bool { retrying }
+    private var failed = false
+    var isRetrying: Bool { retrying || failed }
     private var resting = false
     private var knownReferences: [NativeTaskReference]?
     private var knownProjections: [UUID: NativeTaskSavedProjection?] = [:]
@@ -46,6 +47,10 @@ actor NativeTaskTracker {
         self.transport = transport
         self.configuredBase = configuredBase
         self.onUpdate = onUpdate
+    }
+
+    func deliveryFailed() {
+        failed = true
     }
 
     func stop() {
@@ -91,7 +96,7 @@ actor NativeTaskTracker {
         do {
             if let lease, try !repository.taskStreamIsCurrent(lease) { stop() }
             let token = try repository.taskChangeToken()
-            let full = token == nil || token != settled || quietPasses >= (retrying ? Self.retryLimit : Self.quietLimit)
+            let full = token == nil || token != settled || quietPasses >= (isRetrying ? Self.retryLimit : Self.quietLimit)
             if full { forgetSaved() }
             let all = try knownReferences ?? repository.taskReferences(conversationID: nil)
             knownReferences = all
@@ -105,8 +110,9 @@ actor NativeTaskTracker {
                         lease: nil, generation: nil)
                     if let update { updates.append(update) }
                 }
+                failed = false
                 if !updates.isEmpty { await onUpdate(updates) }
-                retrying = (try? repository.taskDeliveryWaits()) ?? false
+                retrying = (try? repository.taskDeliveryWaits()) ?? true
                 if try repository.taskChangeToken() != token { forgetSaved() }
             } else {
                 quietPasses += 1

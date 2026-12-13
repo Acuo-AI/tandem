@@ -323,6 +323,21 @@ enum NativeTaskDisplayFixture {
         let slow = await gap()
         try require(slow >= NativeTaskTracker.quietLimit - 1 && slow <= NativeTaskTracker.quietLimit + 2,
                     "With nothing waiting, saved work is read through again only every so often: \(slow)")
+        if ProcessInfo.processInfo.environment["TANDEM_SAVED_WORK_RECHECK_SECONDS"] == nil {
+            try require(NativeTaskTracker.retryLimit == 5 * NativeTaskTracker.ticksPerSecond,
+                        "While something waits, the read through comes every five seconds: \(NativeTaskTracker.retryLimit)")
+        }
+        await tracker.deliveryFailed()
+        try require(await tracker.isRetrying, "A message that could not be written puts the read through back on its quick pace")
+        let passesAtFailure = await tracker.fullPasses
+        var untilRetry = 0
+        while await tracker.fullPasses == passesAtFailure, untilRetry < bound {
+            await tracker.tick()
+            untilRetry += 1
+        }
+        try require(untilRetry <= NativeTaskTracker.retryLimit + 2,
+                    "A message that could not be written is tried again within seconds: \(untilRetry)")
+        try require(await tracker.isRetrying == false, "A retry that goes through drops the read through back to its slow pace")
         await tracker.stop()
         try require(await calls.count == 0, "Checking saved work made no network requests")
     }
