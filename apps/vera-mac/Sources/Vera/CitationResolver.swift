@@ -658,7 +658,7 @@ enum CitationResolver {
         return trimmed.hasSuffix("/") ? String(trimmed.dropLast()) : trimmed
     }
 
-    private static func trailingTrimmed(_ text: String) -> String {
+    static func trailingTrimmed(_ text: String) -> String {
         var end = text.endIndex
         while end > text.startIndex {
             let previous = text.index(before: end)
