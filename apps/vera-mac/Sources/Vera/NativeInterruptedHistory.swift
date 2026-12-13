@@ -19,6 +19,8 @@ enum NativeInterruptedHistory {
     static let workNote = " It had started work, and that work was stopped before it produced anything. That work is not running and nothing will arrive from it."
     static let askedNote = " It had started work, and that work was told to stop with it. It has not confirmed that it stopped."
     static let noteTail = " Bring this up only if the person asks about that reply or its work."
+    static let stoppedAfterNote = noteLead + "started work that was stopped after the reply ended, before the work finished. That work is not running and nothing more will arrive from it."
+    static let askedAfterNote = noteLead + "started work that was told to stop after the reply ended. It has not confirmed that it stopped."
 
     static func end(_ message: Message) -> NativeInterruptedEnd {
         ReplyStatus.chosenStop(message.failure) ? .stopped : .failed
@@ -26,10 +28,15 @@ enum NativeInterruptedHistory {
 
     static func note(_ history: [NativeTurnHistoryMessage], current: UUID, messages: [Message] = [], directlyAfter: UUID?? = nil) -> String? {
         guard let index = history.firstIndex(where: { $0.id == current }), index > 0,
-              history[index - 1].role == "assistant", let end = history[index - 1].interrupted else { return nil }
+              history[index - 1].role == "assistant" else { return nil }
         let reply = history[index - 1].id
         if let directlyAfter, directlyAfter != reply { return nil }
         let results = messages.first { $0.id == reply }?.toolActivities.map(\.result) ?? []
+        guard let end = history[index - 1].interrupted else {
+            if results.contains(stoppedLater) { return stoppedAfterNote + noteTail }
+            if results.contains(askedLater) { return askedAfterNote + noteTail }
+            return nil
+        }
         let work = results.contains(askedWork) ? askedNote : results.contains(stoppedWork) ? workNote : ""
         return (end == .stopped ? stoppedNote : failedNote) + work + noteTail
     }

@@ -182,7 +182,33 @@ enum NativeInterruptedHistorySelftest {
         try require(NativeInterruptedHistory.note(after, current: next.id, messages: after.map(\.message))
                     == NativeInterruptedHistory.stoppedNote + NativeInterruptedHistory.workNote + NativeInterruptedHistory.noteTail,
                     "when the stopped reply had started work that was stopped, the note says so")
-        for text in [NativeInterruptedHistory.stoppedNote, NativeInterruptedHistory.failedNote, NativeInterruptedHistory.workNote, NativeInterruptedHistory.noteTail] {
+        func began(_ call: String, _ result: String) -> NativeToolActivity {
+            NativeToolActivity(id: call, toolID: NativeTaskTools.toolID, name: NativeTaskTools.toolName, title: "Start work", round: 1,
+                               request: "{}", result: result, state: .succeeded, confirmationRequired: false)
+        }
+        func finished(_ result: String) -> Message {
+            var message = Message(role: .assistant, text: "It is being written now.")
+            message.toolActivities = [began("call-20", result)]
+            return message
+        }
+        for (result, expected, what) in [(NativeInterruptedHistory.stoppedLater, NativeInterruptedHistory.stoppedAfterNote + NativeInterruptedHistory.noteTail, "stopped"),
+                                         (NativeInterruptedHistory.askedLater, NativeInterruptedHistory.askedAfterNote + NativeInterruptedHistory.noteTail, "told to stop")] {
+            let done = finished(result)
+            let shot = NativeTurnHistoryMessage.snapshot([asked, done], current: next)
+            try require(NativeInterruptedHistory.note(shot, current: next.id, messages: shot.map(\.message)) == expected,
+                        "after a finished reply whose work was \(what) later, the next request is told so")
+            try require(NativeInterruptedHistory.note(shot, current: next.id, messages: shot.map(\.message), directlyAfter: .some(UUID())) == nil,
+                        "the note for work \(what) later is not added when another message came after that reply")
+            let onward = NativeTurnHistoryMessage.snapshot([asked, done, next, answered], current: later)
+            try require(NativeInterruptedHistory.note(onward, current: later.id, messages: onward.map(\.message)) == nil,
+                        "once a reply has followed, work \(what) later gets no note")
+        }
+        let still = finished("{\"started\":true}")
+        let running = NativeTurnHistoryMessage.snapshot([asked, still], current: next)
+        try require(NativeInterruptedHistory.note(running, current: next.id, messages: running.map(\.message)) == nil,
+                    "a finished reply whose work is running or finished gets no note")
+        for text in [NativeInterruptedHistory.stoppedNote, NativeInterruptedHistory.failedNote, NativeInterruptedHistory.workNote, NativeInterruptedHistory.noteTail,
+                     NativeInterruptedHistory.stoppedAfterNote, NativeInterruptedHistory.askedAfterNote] {
             try require(!text.contains("\u{2014}") && !text.contains(" I ") && !text.hasPrefix("I ") && !text.localizedCaseInsensitiveContains("vera"), "the note is plain and not in the first person")
         }
         let old = try JSONDecoder().decode(NativeTurnHistoryMessage.self, from: JSONSerialization.data(withJSONObject: [
