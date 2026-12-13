@@ -203,6 +203,12 @@ enum NativeInterruptedHistorySelftest {
             try require(NativeInterruptedHistory.note(onward, current: later.id, messages: onward.map(\.message)) == nil,
                         "once a reply has followed, work \(what) later gets no note")
         }
+        var pair = finished(NativeInterruptedHistory.stoppedLater)
+        pair.toolActivities.append(began("call-21", NativeInterruptedHistory.askedLater))
+        let mixedLater = NativeTurnHistoryMessage.snapshot([asked, pair], current: next)
+        try require(NativeInterruptedHistory.note(mixedLater, current: next.id, messages: mixedLater.map(\.message))
+                    == NativeInterruptedHistory.askedAfterNote + NativeInterruptedHistory.noteTail,
+                    "when one piece of a finished reply's work stopped and another has not confirmed it, the note makes only the weaker statement")
         let still = finished("{\"started\":true}")
         let running = NativeTurnHistoryMessage.snapshot([asked, still], current: next)
         try require(NativeInterruptedHistory.note(running, current: next.id, messages: running.map(\.message)) == nil,
