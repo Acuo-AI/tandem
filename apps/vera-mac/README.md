@@ -93,8 +93,7 @@ The version comes from the root `VERSION` file, and the build number is the git 
 
 ### First launch of an ad-hoc build
 An ad-hoc signed build isn't notarized, so Gatekeeper will block a double-click
-on a fresh copy. `deploy.sh` clears the quarantine attribute on install. If you ever
-copy it manually, either right-click → **Open** once, or:
+on a downloaded copy. A copy you build and install with `deploy.sh` isn't downloaded, so macOS doesn't quarantine it, and installing keeps whatever attributes the copy had. For a downloaded copy, either right-click → **Open** once, or:
 ```bash
 xattr -dr com.apple.quarantine /Applications/Tandem.app
 ```
