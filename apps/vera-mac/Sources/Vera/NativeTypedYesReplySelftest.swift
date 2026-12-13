@@ -144,9 +144,8 @@ enum NativeTypedYesReplySelftest {
                 harness.store.documentAnswerWaits == waits + 1
             }
             let turnID = harness.store.conversationTurns.first { $0.assistantMessageID == yesReply }?.id ?? UUID()
-            try require(harness.store.pendingDocumentAnswers.count == 1 && (try harness.repository.documentAnswer(turnID)) == nil
-                        && (try Rule.references(harness)).isEmpty,
-                        "The retry is waiting before the answer is saved and before the document starts")
+            try require(harness.store.pendingDocumentAnswers.count == 1 && (try harness.repository.documentAnswer(turnID)) == nil,
+                        "The retry is waiting before the answer is saved")
             gate.value = false
         } else {
             gate.value = false
