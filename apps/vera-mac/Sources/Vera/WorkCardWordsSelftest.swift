@@ -35,6 +35,20 @@ enum WorkCardWordsSelftest {
                     "While the run waits, the model learns of it from the app's read-only status: \(note)")
         let parts = NativeSystemPrompt.parts(assembled: NativeContextAssembler.assemble(NativeContextInput(persona: "", timestamp: Date(), timeZone: .current)), companionInstruction: "", waitingNote: note)
         try require(parts.contains { $0.name == "waiting" && $0.text == note }, "The status goes in the system prompt, which is rebuilt for every request")
+        var second = checkIn
+        second.id = UUID()
+        second.checkIn = NativeCheckInRecord(scheduleTitle: "Bed check", question: "Which side?")
+        var other = checkIn
+        other.id = UUID()
+        other.checkIn = NativeCheckInRecord(scheduleTitle: "Vent check", question: "Open the vents?")
+        other.displayBlocks = [.taskCard(NativeTaskCardPresentation(id: "DEF-2", title: "Vent check", status: .needsInput, milestone: "Open the vents?"))]
+        store.conversations = [Conversation(id: "thread", title: "Thread", messages: [checkIn, other, second], updatedAt: Date(), isPersisted: true)]
+        store.scheduleRuns = ["s": [NativeScheduleRun(scheduleID: "s", scheduledFor: Date(), outcome: .waiting, taskReferenceID: "abc-1")],
+                              "t": [NativeScheduleRun(scheduleID: "t", scheduledFor: Date(), outcome: .waiting, taskReferenceID: "def-2")]]
+        let current = store.waitingCheckInNote(conversationID: "thread") ?? ""
+        try require(current.contains("Which side?") && !current.contains("Which bed?") && current.contains("Open the vents?"),
+                    "A task that asked again reports only its latest question, beside other waiting tasks: \(current)")
+        store.conversations = [Conversation(id: "thread", title: "Thread", messages: [checkIn], updatedAt: Date(), isPersisted: true)]
         store.scheduleRuns = ["s": [NativeScheduleRun(scheduleID: "s", scheduledFor: Date(), outcome: .completed, taskReferenceID: "abc-1")]]
         try require(store.waitingCheckInNote(conversationID: "thread") == nil, "Once answered, the status is no longer sent")
         let many = (0..<9).map { NativeCheckInRecord(scheduleTitle: "Check \($0)", question: "Q\($0)?") }

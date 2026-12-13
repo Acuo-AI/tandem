@@ -106,15 +106,18 @@ extension ChatStore {
         guard let conversation = conversations.first(where: { $0.id == conversationID }) else { return nil }
         let waiting = Set(scheduleRuns.values.flatMap { $0 }.filter { $0.outcome == .waiting }.compactMap { $0.taskReferenceID?.lowercased() })
         guard !waiting.isEmpty else { return nil }
-        let records = conversation.messages.compactMap { message -> NativeCheckInRecord? in
-            guard let record = message.checkIn else { return nil }
+        var latest: [(task: String, record: NativeCheckInRecord)] = []
+        for message in conversation.messages {
+            guard let record = message.checkIn else { continue }
             let cards = message.displayBlocks.compactMap { block -> String? in
                 if case .taskCard(let card) = block { return card.id.lowercased() }
                 return nil
             }
-            return cards.contains(where: waiting.contains) ? record : nil
+            guard let task = cards.first(where: waiting.contains) else { continue }
+            latest.removeAll { $0.task == task }
+            latest.append((task, record))
         }
-        return NativeCheckInRecord.note(records)
+        return NativeCheckInRecord.note(latest.map(\.record))
     }
 
     func postScheduleCheckIns() {
