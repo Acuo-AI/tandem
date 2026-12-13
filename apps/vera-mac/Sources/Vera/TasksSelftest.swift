@@ -88,7 +88,7 @@ enum TasksSelftest {
         }
         try require(sections.map(\.group) == [.needsYou, .working, .ready, .failed],
                     "Groups follow Needs your answer, Working, Ready to open, and a group with nothing in it isn't shown")
-        try require(TasksGroup.allCases == [.needsYou, .working, .ready, .done, .stopped, .failed]
+        try require(TasksGroup.allCases == [.needsYou, .working, .ready, .done, .stopped, .failed, .archived]
                     && TasksGroup.stopped.title == "Stopped" && TasksGroup.failed.title == NativeTaskCardPresentation.Status.failed.title,
                     "Stopped work and work that couldn't finish each have their own group after Done")
         let quick = try fixture.reference(conversationID: chat, title: "Quick answer", workerType: "companion", state: "completed",

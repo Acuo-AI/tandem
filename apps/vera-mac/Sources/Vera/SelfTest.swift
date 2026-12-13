@@ -538,6 +538,7 @@ enum SelfTest {
         do { try runCompanionShortcut() } catch { print("SELFTEST ERROR: companion shortcut \(error)"); exit(1) }
         do { try runOngoingWork() } catch { print("SELFTEST ERROR: ongoing work \(error)"); exit(1) }
         do { try TasksSelftest.run() } catch { print("SELFTEST ERROR: work list \(error)"); exit(1) }
+        do { try await TasksActionsSelftest.run() } catch { print("SELFTEST ERROR: work actions \(error)"); exit(1) }
         do { try runMarkdownRepair() } catch { print("SELFTEST ERROR: markdown repair \(error)"); exit(1) }
         do { try runPlainWords() } catch { print("SELFTEST ERROR: plain words \(error)"); exit(1) }
         do { try await runTransientRetry() } catch { print("SELFTEST ERROR: transient retry \(error)"); exit(1) }
@@ -681,6 +682,7 @@ enum SelfTest {
         catch { print("SELFTEST ERROR: memory gate \(error.localizedDescription)"); exit(1) }
         await runNativeMemory()
         await runNativeMemoryEndpoint()
+        do { try ModelChoiceSaveSelftest.run() } catch { print("SELFTEST ERROR: \(error)"); exit(1) }
         do { try await runMemoryStates() } catch { print("SELFTEST ERROR: memory states \(error)"); exit(1) }
         do { try await MemoryChangeAnswerSelftest.run() } catch { print("SELFTEST ERROR: memory change answer \(error)"); exit(1) }
         await runNativeMemoryGroom()
