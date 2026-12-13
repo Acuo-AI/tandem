@@ -102,7 +102,7 @@ enum NativeDocumentRetrySelftest {
         try require(finished.contains(first) && finished.contains(second), "The finished version keeps the written section and adds the rest: \(finished)")
         try require(text(rig, kept.first) == text(before, partial.first), "The stopped version is kept one version back")
         if let stale, let current = try rig.repository.taskReference(id: reference.id) {
-            try rig.repository.database.write { db in
+            try await rig.repository.database.write { db in
                 NativeTaskDelivery.saveToLibrary(db, directory: rig.repository.artifactDirectory, reference: current, snapshot: stale,
                                                  conversationID: rig.conversationID, at: Date())
             }
@@ -155,7 +155,7 @@ enum NativeDocumentRetrySelftest {
         let checkpoint: [String: Any] = ["phase": "draft", "outline": [["heading": "Week one", "instructions": "List the books"],
                                                                       ["heading": "Week two", "instructions": "List the books"]],
                                          "drafts": [first]]
-        let object: [String: Any] = ["id": remote, "worker_type": "document", "payload": try NativeTaskStore.object(reference.createRequest.payload),
+        let object: [String: Any] = ["id": remote, "worker_type": "document", "payload": try NativeTaskStore.object(try nativeTaskEncoded(reference.createRequest.payload)),
                                      "state": "canceled", "checkpoint": checkpoint, "result": NSNull(), "decision": NSNull(), "decision_reply": NSNull(),
                                      "cancel_requested": true, "pause_requested": false, "generation": 3, "created_at": 1.0, "updated_at": 2.0]
         let stopped = try JSONDecoder().decode(NativeTaskSnapshot.self, from: JSONSerialization.data(withJSONObject: object))
