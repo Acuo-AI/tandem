@@ -10,7 +10,7 @@ enum ScheduledRunNow {
         return nil
     }
 
-    static func hasOpenRun(_ runs: [NativeScheduleRun]?) -> Bool {
-        runs?.contains { $0.outcome.isOpen } ?? false
+    static func hasRunningRun(_ runs: [NativeScheduleRun]?) -> Bool {
+        runs?.contains { $0.outcome == .running } ?? false
     }
 }

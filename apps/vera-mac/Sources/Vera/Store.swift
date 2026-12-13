@@ -307,6 +307,7 @@ final class ChatStore: ObservableObject {
     @Published var scheduleError: String?
     @Published var schedulesMadeHere: [String] = []
     @Published var scheduledTableChoices = ScheduledTableChoices()
+    var scheduleNoticeGeneration = 0
     @Published var menuBarPreference: Bool?
     var nativeScheduleStore: NativeScheduleStore?
     @Published var dotProfile = NativeDotProfile()
@@ -776,7 +777,7 @@ final class ChatStore: ObservableObject {
     }
 
     func openSchedule(_ id: String) {
-        scheduleNotice = nil
+        clearScheduleNotice()
         selectedScheduleID = id
         guard let schedule = schedules.first(where: { $0.id == id }), schedule.owner != .dot, let conversationID = schedule.conversationID else { return }
         if !conversations.contains(where: { $0.id == conversationID }), let repository,

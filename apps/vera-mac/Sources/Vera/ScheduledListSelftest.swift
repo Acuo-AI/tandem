@@ -42,8 +42,14 @@ enum ScheduledListSelftest {
         store.runScheduleNow(own.id)
         try require(store.scheduleNotice == ScheduledRunNow.alreadyRunning && store.scheduleRuns[own.id]?.count == 1,
                     "Pressing Run now while a run is open says so and starts nothing new")
+        let before = store.scheduleNoticeGeneration
         store.setSchedule(own.id, enabled: false)
-        try require(store.scheduleNotice == nil, "The line goes away on the next action")
+        try require(store.scheduleNotice == nil && store.scheduleNoticeGeneration != before,
+                    "The line goes away on the next action, and a start still pending from before can't bring it back")
+        store.scheduleRuns = [own.id: [NativeScheduleRun(scheduleID: own.id, scheduledFor: at, startedAt: at, outcome: .waiting)]]
+        store.runScheduleNow(own.id)
+        try require(store.scheduleNotice != ScheduledRunNow.alreadyRunning,
+                    "A run that is only waiting for an answer doesn't block Run now")
         store.scheduleRuns = [:]
         store.runScheduleNow(own.id)
         try require(store.scheduleNotice == ScheduledRunNow.couldNotStart, "With nothing able to run, Run now says it couldn't start")
