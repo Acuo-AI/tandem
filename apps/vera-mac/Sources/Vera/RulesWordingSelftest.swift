@@ -189,13 +189,13 @@ extension SelfTest {
         let model: String = RefusalCopy.forModel(risky)
         try require(model.hasPrefix("This action was not run. The user sees: Not allowed. \"Run risky commands\" is set to Not allowed"), "The model line: \(model)")
 
-        try require(StoppedStepCopy.line(NativeTaskStop.left, why: held).plain(name: "Sprout") == "Sprout did not run this step. It's not allowed.", "A Not allowed stop")
+        try require(StoppedStepCopy.line(NativeTaskStop.left, why: held).plain(name: "Sprout") == "Not run: not allowed", "A Not allowed stop")
         let asked = NativeRuleWhy(kind: .unsaved, action: .trash, handsOff: false, choice: .ask, source: .settings)
-        try require(StoppedStepCopy.line(NativeTaskStop.left, why: asked).plain(name: nil) == "Your companion did not run this step. It's left to you.", "An Ask first stop")
-        try require(StoppedStepCopy.line(NativeTaskStop.left).plain(name: "Sprout") == "Sprout did not run this step. It's left to you.", "A stop with no reason")
+        try require(StoppedStepCopy.line(NativeTaskStop.left, why: asked).plain(name: nil) == "Not run", "An Ask first stop")
+        try require(StoppedStepCopy.line(NativeTaskStop.left).plain(name: "Sprout") == "Not run", "A stop with no reason")
         let lines: [String] = StoppedStepCopy.strings(name: "Sprout")
-        try require(lines.contains("Sprout did not run this step. It's not allowed."), "The Not allowed line is listed")
-        try require(lines.contains("Sprout did not run this step. It's left to you."), "The left to you line is listed")
+        try require(lines.contains("Not run: not allowed"), "The Not allowed line is listed")
+        try require(lines.contains("Not run"), "The not run line is listed")
 
         try require(NativeCompanionProfileTools.cardPrompt(.commands, .act) == "Set \"Run commands in your folders\" to Allowed?", "Card Allowed")
         try require(NativeCompanionProfileTools.cardPrompt(.commands, .ask) == "Set \"Run commands in your folders\" to Ask first?", "Card Ask first")

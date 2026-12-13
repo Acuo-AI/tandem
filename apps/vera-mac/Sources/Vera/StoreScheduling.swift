@@ -98,9 +98,8 @@ extension ChatStore {
                                            || detail.hasPrefix(CompanionSavedText.marker))
     }
 
-    nonisolated static func checkInQuestion(_ prompt: String, companion: Bool) -> String {
-        let asked = SavedWording.question(prompt, scheduled: true)
-        return companion ? SavedWording.spoken(asked) : asked
+    nonisolated static func checkInQuestion(_ prompt: String) -> String {
+        SavedWording.question(prompt, scheduled: true)
     }
 
     func postScheduleCheckIns() {
@@ -130,9 +129,10 @@ extension ChatStore {
                 continue
             }
             guard let display = try? NativeTaskProjection.display(reference: reference, snapshot: snapshot) else { continue }
-            var message = Message(role: .assistant,
-                                  text: schedule.checkInSentence(CompanionSavedText.plain(Self.checkInQuestion(decision.prompt, companion: conversationID == veraThreadID), name: companionName, appWritten: reference.request.workerType == "companion")),
-                                  state: .complete)
+            var message = Message(role: .assistant, text: "", state: .complete)
+            message.contentType = .checkIn
+            message.checkIn = schedule.checkInRecord(CompanionSavedText.plain(Self.checkInQuestion(decision.prompt), name: companionName,
+                                                                              appWritten: reference.request.workerType == "companion"))
             message.displayBlocks = [.taskCard(display.card)]
             guard (try? local.postScheduleCheckIn(message, conversationID: conversationID, runID: run.id, key: key, referenceID: uuid,
                                                   decisionID: decision.id)) == true else { continue }
