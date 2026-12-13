@@ -54,6 +54,11 @@ class NameRatchetTests(unittest.TestCase):
         self.assertEqual(result.returncode, 1)
         self.assertIn("AppLocations.swift", result.stdout)
 
+    def test_changed_saved_data_literal_with_the_same_first_line_fails(self):
+        self.write("AppLocations.swift", ['let a = "Vera\\nNew text"'])
+        open(self.baseline, "w").close()
+        self.assertEqual(self.run_script().returncode, 1)
+
     def test_saved_data_text_elsewhere_still_fails(self):
         self.write("Other.swift", ['let a = "Vera"'])
         open(self.baseline, "w").close()

@@ -256,10 +256,14 @@ def scan(root):
                 hits = []
                 for number, body in sorted(string_literals(text)):
                     if NAME.search(body):
-                        hits.append((number, body.replace(INTERPOLATION, "...").split("\n")[0][:100]))
+                        hits.append((number, body.replace(INTERPOLATION, "...")))
                 if hits:
                     found[relative] = hits
     return found
+
+
+def preview(literal):
+    return literal.split("\n")[0][:100]
 
 
 def without_saved_data(found, allowed=None):
@@ -329,7 +333,7 @@ def main():
             for key in raised:
                 print("%s: %d string literals say Vera, baseline allows %d" % (key, len(found[key]), baseline.get(key, 0)))
                 for number, literal in found[key]:
-                    print("  %s:%d: \"%s\"" % (key, number, literal))
+                    print("  %s:%d: \"%s\"" % (key, number, preview(literal)))
             print("name-ratchet: refusing to raise the baseline. Name the companion through the companion name value instead.")
             return 1
         write_baseline(baseline_path, found)
@@ -340,7 +344,7 @@ def main():
         for key in raised:
             print("%s: %d string literals say Vera, baseline allows %d" % (key, len(found[key]), baseline.get(key, 0)))
             for number, literal in found[key]:
-                print("  %s:%d: \"%s\"" % (key, number, literal))
+                print("  %s:%d: \"%s\"" % (key, number, preview(literal)))
         print("name-ratchet: new text must name the companion through the companion name value, not a literal name.")
         return 1
     if lowered:
