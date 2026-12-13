@@ -631,6 +631,7 @@ enum SelfTest {
         do { try CompanionUnreadCopySelftest.run() } catch { print("SELFTEST ERROR: quick ask new replies \(error)"); exit(1) }
         do { try ImageRevealSelftest.run() } catch { print("SELFTEST ERROR: image reveal \(error)"); exit(1) }
         do { try ResearchSearchQuerySelftest.run() } catch { print("SELFTEST ERROR: research search queries \(error)"); exit(1) }
+        do { try BrandHeaderSelftest.run() } catch { print("SELFTEST ERROR: sidebar logo \(error)"); exit(1) }
         do { try await SendArrivalSelftest.run() } catch { print("SELFTEST ERROR: send arrival \(error)"); exit(1) }
         do { try GreetingLogoSelftest.run() } catch { print("SELFTEST ERROR: greeting logo \(error)"); exit(1) }
         do { try SourcesShownOnceSelftest.run() } catch { print("SELFTEST ERROR: sources shown once \(error)"); exit(1) }

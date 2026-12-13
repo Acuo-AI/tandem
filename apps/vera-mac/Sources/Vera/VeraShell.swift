@@ -306,6 +306,7 @@ struct VeraSidebar: View {
     private var contextColumn: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 8) {
+                SidebarBrandHeader()
                 Spacer(minLength: 0)
                 Button { toggleSearch() } label: { InterfaceIconView(icon: .search, size: ConversationTopBarMetrics.iconSize) }
                     .buttonStyle(SidebarRoundButtonStyle(selected: showsSearch))
