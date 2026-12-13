@@ -19,6 +19,7 @@ enum IdleMeasureToolsSelftest {
 
     static func run() async throws {
         let require = NativeTaskFixture.require
+        try await IdleMeasureSelftest.quietTicks()
         let folder = (AppLocations.headlessRoot ?? AppLocations.scratchParent(ProcessInfo.processInfo.environment))
             .appendingPathComponent("tandem-idle-tools-\(UUID().uuidString.lowercased())", isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)

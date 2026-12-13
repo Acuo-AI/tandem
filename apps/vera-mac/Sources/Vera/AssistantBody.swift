@@ -1,4 +1,5 @@
 import SwiftUI
+import Synchronization
 import AppKit
 import MarkdownUI
 
@@ -226,12 +227,30 @@ struct ToolCallGroup: Identifiable {
 }
 
 enum ToolCallParser {
+    private static let callBlock = try? NSRegularExpression(
+        pattern: "<details type=\"tool_calls\"[^>]*?name=\"([^\"]+)\"[^>]*>([\\s\\S]*?)</details>", options: [])
+    private static let closedBlock = try? NSRegularExpression(
+        pattern: "<details type=\"(?:tool_calls|reasoning)\"[\\s\\S]*?</details>", options: [])
+    private static let openBlock = try? NSRegularExpression(
+        pattern: "<details type=\"(?:tool_calls|reasoning)\"[\\s\\S]*$", options: [])
+    private static let parsedReplies = Mutex<[String: (clean: String, calls: [ToolCall])]>([:])
+    private static let parsedLimit = 256
+
     static func parse(_ text: String) -> (clean: String, calls: [ToolCall]) {
+        if let held = parsedReplies.withLock({ $0[text] }) { return held }
+        let result = read(text)
+        parsedReplies.withLock {
+            if $0.count >= parsedLimit { $0.removeAll(keepingCapacity: true) }
+            $0[text] = result
+        }
+        return result
+    }
+
+    private static func read(_ text: String) -> (clean: String, calls: [ToolCall]) {
         IdleMeasureCounts.parsed()
         let ns = text as NSString
         var calls: [ToolCall] = []
-        if let re = try? NSRegularExpression(
-            pattern: "<details type=\"tool_calls\"[^>]*?name=\"([^\"]+)\"[^>]*>([\\s\\S]*?)</details>", options: []) {
+        if let re = callBlock {
             for m in re.matches(in: text, range: NSRange(location: 0, length: ns.length)) {
                 let name = ns.substring(with: m.range(at: 1))
                 var inner = ns.substring(with: m.range(at: 2))
@@ -241,12 +260,11 @@ enum ToolCallParser {
         }
         var clean = text
         // Reasoning blocks are model thinking, never part of the reply — stripped entirely.
-        if let re = try? NSRegularExpression(
-            pattern: "<details type=\"(?:tool_calls|reasoning)\"[\\s\\S]*?</details>", options: []) {
+        if let re = closedBlock {
             clean = re.stringByReplacingMatches(in: clean, range: NSRange(location: 0, length: (clean as NSString).length), withTemplate: "")
         }
         // Strip an incomplete trailing block while streaming.
-        if let re = try? NSRegularExpression(pattern: "<details type=\"(?:tool_calls|reasoning)\"[\\s\\S]*$", options: []) {
+        if let re = openBlock {
             let cns = clean as NSString
             if let mm = re.firstMatch(in: clean, range: NSRange(location: 0, length: cns.length)) {
                 clean = cns.replacingCharacters(in: mm.range, with: "")

@@ -306,12 +306,15 @@ extension ChatStore {
         conversationTurnToken = read.token
         if let headers = read.headers { conversationTurnHeaders = headers }
         let updateIDs = Set(read.updates.map(\.id))
-        conversationTurns.removeAll { watching.contains($0.id) && !updateIDs.contains($0.id) }
+        var turns = conversationTurns
+        turns.removeAll { watching.contains($0.id) && !updateIDs.contains($0.id) }
+        let removed = turns.count != conversationTurns.count
         for update in read.updates {
-            if let index = conversationTurns.firstIndex(where: { $0.id == update.id }) { conversationTurns[index] = update }
-            else { conversationTurns.append(update) }
+            if let index = turns.firstIndex(where: { $0.id == update.id }) { turns[index] = update }
+            else { turns.append(update) }
         }
-        conversationTurns.sort { $0.createdAt < $1.createdAt }
+        turns.sort { $0.createdAt < $1.createdAt }
+        if removed || !read.updates.isEmpty { conversationTurns = turns }
         for (id, execution) in turnExecutions {
             let saved = conversationTurns.first(where: { $0.id == id })
             if let completing = execution.completing, saved?.attempt == execution.record.attempt, saved?.state == completing { continue }
@@ -323,7 +326,7 @@ extension ChatStore {
                 turnStatuses[execution.record.assistantMessageID] = nil
             }
         }
-        generating = !turnExecutions.isEmpty
+        if generating != !turnExecutions.isEmpty { generating = !turnExecutions.isEmpty }
         let affected = Set(read.updates.filter { changed || previous[$0.id]?.state != $0.state || previous[$0.id]?.attempt != $0.attempt }
             .map(\.conversationID))
         synchronizeTurnMessages(conversationIDs: affected)
