@@ -254,6 +254,11 @@ enum NativeToolEvalScheduled {
         if driver.live, let conversationID = seen.conversationID,
            var chat = store.conversations.first(where: { $0.id == conversationID }) ?? (try? repository.listConversations())?.first(where: { $0.id == conversationID }) {
             chat.messages = (try? repository.messages(conversationID: conversationID)) ?? []
+            if let index = store.conversations.firstIndex(where: { $0.id == conversationID }) {
+                store.conversations[index].messages = chat.messages
+            } else {
+                store.conversations.append(chat)
+            }
             let runs = store.scheduleRunReferences
             let saved = chat.messages.filter { ScheduledRunLines.folded($0, runs: runs) }.count
             let shown = store.transcriptMessages(chat)
