@@ -217,6 +217,7 @@ struct ToolCallGroup: Identifiable {
 
 enum ToolCallParser {
     static func parse(_ text: String) -> (clean: String, calls: [ToolCall]) {
+        IdleMeasureCounts.parsed()
         let ns = text as NSString
         var calls: [ToolCall] = []
         if let re = try? NSRegularExpression(
