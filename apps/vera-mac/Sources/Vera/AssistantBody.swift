@@ -77,6 +77,8 @@ struct AssistantBody: View {
         return CitationResolver.trailingTrimmed(cited.body) + "\n\n## Sources\n\n" + entries.joined(separator: "\n") + "\n"
     }
 
+    static func actionsMessage(_ message: Message, whole: Message?) -> Message { whole ?? message }
+
     static func listedSources(_ message: Message) -> [PulseSource] {
         replyCitations(ToolCallParser.parse(writtenText(message)).clean, of: message)?.listed ?? []
     }
@@ -114,7 +116,7 @@ struct AssistantBody: View {
             .padding(.vertical, companionThread ? ConversationMetrics.bubblePaddingV : 0)
             .background(companionThread ? Theme.assistantBubble : .clear)
             .clipShape(RoundedRectangle(cornerRadius: companionThread ? ConversationMetrics.bubbleRadius : 0, style: .continuous))
-            .modifier(MessageActionsBubble(message: whole ?? message, companionThread: companionThread, fill: Theme.assistantBubble,
+            .modifier(MessageActionsBubble(message: Self.actionsMessage(message, whole: whole), companionThread: companionThread, fill: Theme.assistantBubble,
                                            trailing: false, selectableText: Self.shownText(message, whole: whole)))
         } else if message.state == .streaming && message.toolActivities.isEmpty && message.ask == nil {
             TypingDots()

@@ -123,8 +123,10 @@ enum SourcesShownOnceSelftest {
         answer.text = "The city card is the better pick.\n\nSources: [Page 1](https://library.example.org/page1)"
         try require(AssistantBody.shownText(answer, whole: whole) == "The city card is the better pick." && AssistantBody.listedSources(whole).map(\.n) == [1],
                     "when only the answer part of a reply is drawn, the written list is hidden by what the whole reply cites")
-        try require(MessageActions.copiedText(whole).contains("1. Page 1 (https://library.example.org/page1)") && !MessageActions.copiedText(whole).contains("Sources: [Page 1]"),
-                    "copying a reply drawn in parts carries what the whole reply cites")
+        let acted = MessageActions.copiedText(AssistantBody.actionsMessage(answer, whole: whole))
+        try require(acted.contains("First I checked the city's page [1].") && acted.contains("1. Page 1 (https://library.example.org/page1)")
+                    && !acted.contains("Sources: [Page 1]"),
+                    "the actions on the answer part of a reply drawn in parts copy the whole reply with what it cites: \(acted)")
         let guide = [PulseSource(n: 1, title: "The guide", url: "https://docs.example.org/guide")]
         let further = reply("Start with the guide [1].\n\n## Sources\n- [Install](https://docs.example.org/guide/install)\n- [Tutorial](https://docs.example.org/guide/tutorial)\n- [Reference](https://docs.example.org/guide/reference)", sources: guide)
         try require(AssistantBody.shownText(further) == further.text, "pages that only share the start of a source's address are not that source, so a further-reading list stays")
