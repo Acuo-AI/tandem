@@ -304,7 +304,7 @@ enum ScheduledRunChatSelftest {
         store.reloadSchedules()
         let rows = ScheduledList.rows(store.schedules, in: .active, sort: .standard, madeHere: store.schedulesMadeHere).map(\.id)
         try require(rows == [other.id, created.id, reef.id],
-                    "Under Default order the newest task made here sits first, above one that runs sooner: \(rows)")
+                    "Under Default order the newest schedule made here sits first, above one that runs sooner: \(rows)")
     }
 
     static func ownChat() throws {
