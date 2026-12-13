@@ -25,7 +25,7 @@ Enforced in review:
 2. **Degrade gracefully.** Every capability must behave sensibly when its endpoint or integration is unconfigured: report itself as off in the config report, refuse politely at runtime, and never affect the rest of the stack.
 3. **One capability = one router.** New server-side capabilities are a single `APIRouter` module in `services/vera-api/routers/` plus one entry in the `CAPABILITIES` table in `main.py`. No new containers, no sidecars.
 4. **Typed throughout.** Python is type-hinted, Swift is Swift 6 strict.
-5. **Text names the companion through the app's companion name value.** User-visible text never hardcodes a name, and `mise run name-ratchet` (part of `mise run check`) fails when a new string literal contains `Vera`. A second check, `mise run words-ratchet` (also part of `mise run check`), keeps the words task, background, worker, agent and engine out of new text a person reads; run `python3 scripts/words-ratchet.py --list` to see every string it counts. `mise run symbol-ratchet` (also part of `mise run check`) fails when a system symbol is added to a file, because app icons come from the shared icon view.
+5. **Text names the companion through the app's companion name value.** User-visible text never hardcodes a name, and `mise run name-ratchet` (part of `mise run check`) fails when a new string literal contains the app's old name. A second check, `mise run words-ratchet` (also part of `mise run check`), keeps the words task, background, worker, agent and engine out of new text a person reads; run `python3 scripts/words-ratchet.py --list` to see every string it counts. `mise run symbol-ratchet` (also part of `mise run check`) fails when a system symbol is added to a file, because app icons come from the shared icon view.
 
 ## Project layout
 
@@ -36,6 +36,7 @@ services/dsh-runtime/   bundled execution loop with host-owned model and tool ac
 services/vera-image/    image-gen reference service (MLX; OpenAI Images API + native)
 services/vera-vision/   vision serving notes + launchd template
 services/vera-coder/    coding-agent harness for the coder endpoint
+prototypes/             earlier experiments the test suite still runs: assistant UI, native transport, Pi assistant
 scripts/                ops scripts; each documents its own env in its header
 docs/                   SETUP.md, TOOLS.md (adding a tool) + screenshots
 ```

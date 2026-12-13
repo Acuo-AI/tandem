@@ -471,6 +471,45 @@ extension ChatStore {
             .max { ($0.startedAt ?? $0.scheduledFor) < ($1.startedAt ?? $1.scheduledFor) }
     }
 
+    var scheduleRunReferences: Set<String> {
+        var references = Set(scheduleRunStarts.keys.map { $0.lowercased() })
+        for run in scheduleRuns.values.joined() {
+            if let reference = run.taskReferenceID { references.insert(reference.lowercased()) }
+        }
+        return references
+    }
+
+    func withoutRunLines(_ convo: Conversation) -> [Message] {
+        guard convo.originType == Self.scheduleOriginType else { return convo.messages }
+        let runs = scheduleRunReferences
+        return convo.messages.filter { !ScheduledRunLines.folded($0, runs: runs) }
+    }
+
+    func transcriptMessages(_ convo: Conversation) -> [Message] {
+        withoutRunLines(convo).filter { TranscriptVisibility.shows($0, in: convo) || scheduleRunWorking($0) }
+    }
+
+    func answeredReplies(_ convo: Conversation) -> [UUID] {
+        withoutRunLines(convo).filter(NewReplyMarker.counts).map(\.id)
+    }
+
+    func scheduleRunWorkingLines(_ message: Message) -> [String] {
+        guard scheduleRunWorking(message) else { return [] }
+        let id = message.id.uuidString.lowercased()
+        guard let run = runningScheduleRuns.first(where: { $0.messageID?.lowercased() == id && scheduleTaskWorking($0) }),
+              let reference = run.taskReferenceID,
+              let convo = conversations.first(where: { $0.id == run.conversationID }),
+              convo.originType == Self.scheduleOriginType else { return [] }
+        return ScheduledRunLines.lines(convo.messages, reference: reference)
+    }
+
+    func scheduledResultLines(_ message: Message) -> [String] {
+        guard let delivery = message.delivery, delivery.kind == NativeDeliveredMessage.result, !scheduledResultManual(message),
+              let convo = conversations.first(where: { $0.messages.contains { $0.id == message.id } }),
+              convo.originType == Self.scheduleOriginType else { return [] }
+        return ScheduledRunLines.lines(convo.messages, reference: delivery.referenceID)
+    }
+
     func scheduleRunWorking(_ message: Message) -> Bool {
         guard message.contentType == .runOrigin, message.role == .assistant, !runningScheduleRuns.isEmpty else { return false }
         let id = message.id.uuidString.lowercased()

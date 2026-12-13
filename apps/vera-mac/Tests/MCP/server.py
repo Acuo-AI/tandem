@@ -39,7 +39,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header('Content-Length', '0')
             self.end_headers()
             return
-        forbidden_headers = ['Cookie', 'X-Vera-MCP-Boundary', 'Proxy-Authorization']
+        forbidden_headers = ['Cookie', 'X-Tandem-MCP-Boundary', 'X-Vera-MCP-Boundary', 'Proxy-Authorization']
         if not bearer:
             forbidden_headers.append('Authorization')
         if any(self.headers.get(key) for key in forbidden_headers):

@@ -74,7 +74,7 @@ struct NativeTaskTransportTiming: Codable, Sendable {
 
     static func log(_ value: Self) {
         guard let data = try? JSONEncoder().encode(value), let text = String(data: data, encoding: .utf8) else { return }
-        Logger(subsystem: "Vera", category: "native_generation_timing").notice("native_generation_timing \(text, privacy: .public)")
+        Logger(subsystem: "app.tandem.mac", category: "native_generation_timing").notice("native_generation_timing \(text, privacy: .public)")
     }
 }
 
