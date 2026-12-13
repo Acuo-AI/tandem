@@ -3,14 +3,16 @@ import SwiftUI
 
 @MainActor
 enum TasksShot {
-    static let views: Set<String> = ["work-list", "work-empty", "work-detail-stopped"]
+    static let views: Set<String> = ["work-list", "work-empty", "work-detail-stopped", "work-actions", "work-mark-done", "work-marked-done", "work-steps-done", "work-steps-failed"]
+    static let shownName = "Apple pruning notes"
     static let chat = "work-list-shot"
     static let recorded = ["Searched for nurseries near you", "Read the Fernhollow Nursery page", "Compared bare root prices"]
 
     static func render(view: String, to path: String, appearance: String) {
         let scheme: ColorScheme = appearance == "light" ? .light : .dark
         NSApplication.shared.appearance = NSAppearance(named: scheme == .light ? .aqua : .darkAqua)
-        let store = ChatStore()
+        let store = ChatStore(veraAPI: VeraAPIClient(base: OngoingWorkFixture.engineBase), nativeConfig: nil, nativeTransport: nil,
+                              repository: try? LocalChatRepository(inMemory: true), nativeTaskClient: .live)
         store.adoptAssistantName("")
         store.conversations.insert(Conversation(id: chat, title: "Garden plans", messages: [], updatedAt: Date()), at: 0)
         store.section = .tasks
@@ -25,6 +27,24 @@ enum TasksShot {
             let references = listReferences()
             store.nativeTaskReferences = references.all
             store.selectedTaskID = references.stopped
+        case "work-actions":
+            let references = listReferences()
+            store.nativeTaskReferences = references.all
+            store.selectedTaskID = references.done
+            if let done = references.done { name(done, in: store) }
+        case "work-steps-done", "work-steps-failed":
+            let extra = stepReferences()
+            store.nativeTaskReferences = listReferences().all + [extra.done, extra.failed].compactMap { $0 }
+            store.selectedTaskID = view == "work-steps-done" ? extra.done?.id : extra.failed?.id
+        case "work-mark-done":
+            let references = listReferences()
+            store.nativeTaskReferences = references.all
+            store.selectedTaskID = references.stopped
+        case "work-marked-done":
+            let references = listReferences()
+            store.nativeTaskReferences = references.all
+            store.selectedTaskID = references.stopped
+            if let stopped = references.stopped { markDone(stopped, in: store) }
         default:
             FileHandle.standardError.write(Data("Unknown work list view\n".utf8))
             exit(1)
@@ -66,7 +86,40 @@ enum TasksShot {
         }
     }
 
-    static func listReferences() -> (all: [NativeTaskReference], working: UUID?, stopped: UUID?) {
+    static func stepReferences() -> (done: NativeTaskReference?, failed: NativeTaskReference?) {
+        let fixture = OngoingWorkFixture.self
+        let now = Date().timeIntervalSince1970
+        let lines = ["Searched for mulch suppliers near you", "Read two supplier price pages", "Compared delivery fees"]
+        let steps: [[String: Any]] = lines.map { ["tool": "web_search", "line": $0] }
+        let done = try? fixture.reference(conversationID: chat, title: "Price out a mulch delivery", workerType: "companion", state: "completed",
+                                          result: TasksSelftest.answer("Price out a mulch delivery"), updatedAt: now - 3 * 3600,
+                                          checkpoint: ["steps": steps])
+        let failed = try? fixture.reference(conversationID: chat, title: "Find a rain barrel in stock", workerType: "companion", state: "failed",
+                                            updatedAt: now - 1800, checkpoint: ["steps": ["Searched garden stores for rain barrels", "Checked stock at two stores nearby"].map { ["tool": "web_search", "line": $0] }])
+        return (done, failed)
+    }
+
+    static func markDone(_ id: UUID, in store: ChatStore) {
+        guard let local = store.repository as? LocalChatRepository else { return }
+        try? local.database.write { db in
+            try db.execute(sql: "INSERT OR IGNORE INTO native_task_outbox(id, intent_key, conversation_id, reference_json) VALUES (?, ?, ?, NULL)",
+                           arguments: [id.uuidString, id.uuidString, chat])
+        }
+        try? local.setTaskDone(id: id, at: Date())
+        store.reloadTaskMarks()
+    }
+
+    static func name(_ id: UUID, in store: ChatStore) {
+        guard let local = store.repository as? LocalChatRepository else { return }
+        try? local.database.write { db in
+            try db.execute(sql: "INSERT OR IGNORE INTO native_task_outbox(id, intent_key, conversation_id, reference_json) VALUES (?, ?, ?, NULL)",
+                           arguments: [id.uuidString, id.uuidString, chat])
+        }
+        _ = try? local.setTaskName(id: id, name: shownName)
+        store.reloadTaskMarks()
+    }
+
+    static func listReferences() -> (all: [NativeTaskReference], working: UUID?, stopped: UUID?, done: UUID?) {
         let fixture = OngoingWorkFixture.self
         let now = Date()
         func at(_ hoursAgo: Double) -> Double { now.addingTimeInterval(-hoursAgo * 3600).timeIntervalSince1970 }
@@ -84,6 +137,6 @@ enum TasksShot {
         let done = try? fixture.reference(conversationID: chat, title: "When to prune apple trees", workerType: "companion", state: "completed",
                                           result: TasksSelftest.answer("When to prune apple trees"), updatedAt: at(50))
         let all = [done, ready, stopped, waiting, working].compactMap { $0 }
-        return (all, working?.id, stopped?.id)
+        return (all, working?.id, stopped?.id, done?.id)
     }
 }
