@@ -129,12 +129,14 @@ struct ScheduleEditor: View {
     @State private var menu: ScheduleSheetMenu?
     @State private var pickingDay = false
     @State private var problem: String?
+    @State private var advanced: Bool
 
     init(target: ScheduleEditorTarget, draft: NativeScheduleDraft = NativeScheduleDraft(), opens: ScheduleSheetMenu? = nil,
-         onSave: @escaping (NativeScheduleDraft) -> Void) {
+         advanced: Bool = false, onSave: @escaping (NativeScheduleDraft) -> Void) {
         self.target = target
         self.onSave = onSave
         self.opens = opens
+        _advanced = State(initialValue: advanced || opens == .results)
         var first = draft
         if case .existing(let schedule) = target { first = NativeScheduleDraft(schedule) }
         _draft = State(initialValue: first)
@@ -154,6 +156,7 @@ struct ScheduleEditor: View {
     static func title(new: Bool) -> String { new ? "Schedule a task" : "Edit task" }
     static let promptPlaceholder = "Instructions..."
     static let switchLabel = "Repeat task"
+    static let advancedTitle = "Advanced"
 
     static func promptHeight(_ text: String) -> CGFloat {
         let width = ScheduleSheetLook.boxWidth - 43
@@ -240,7 +243,8 @@ struct ScheduleEditor: View {
                 if !isNew { nameBox }
                 promptBox
                 ruleBox
-                resultsBox
+                advancedToggle
+                if advanced { resultsBox }
             }
             .frame(width: ScheduleSheetLook.boxWidth, alignment: .leading)
             if let problem {
@@ -461,6 +465,21 @@ struct ScheduleEditor: View {
     private func timeRow(_ label: String, on day: Date? = nil) -> some View {
         row(label) { value(Self.timeText(rule.minute, zone: calendar.timeZone, on: day), sets: label, opens: .time) }
             .anchorPreference(key: ScheduleSheetMenuAnchor.self, value: .bounds) { [.time: $0] }
+    }
+
+    private var advancedToggle: some View {
+        Button { advanced.toggle() } label: {
+            HStack(spacing: 6) {
+                Text(Self.advancedTitle).font(.system(size: 13))
+                InterfaceIconView(icon: advanced ? .collapse : .expand, size: InterfaceIconSize.mark)
+            }
+            .foregroundStyle(ScheduleSheetLook.secondary)
+            .padding(.leading, 4)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(Self.advancedTitle)
+        .accessibilityValue(advanced ? "Shown" : "Hidden")
     }
 
     private var resultsBox: some View {

@@ -56,13 +56,18 @@ enum ScheduledListSelftest {
         try require(ScheduledList.section(missed, now: now) == .paused, "A one-time schedule that was missed never ran, so it isn't Completed")
         try require(ScheduledList.rows(all, in: .active, search: "INBOX").map(\.title) == ["Household inbox health"],
                     "Search keeps the schedules whose name matches")
-        try require(ScheduledSection.allCases.map(\.title) == ["Active", "Paused", "Completed"]
-                    && ScheduledSection.allCases.filter(\.startsFolded) == [.paused],
-                    "Sections read Active, Paused, Completed, with Paused folded")
-        try require(ScheduledSidebar.newTitle.hasPrefix("New ") && ScheduledSidebar.newTitle.split(separator: " ").count == 2, "The button above the list reads its two-word label")
-        try require(ScheduledSidebar.deleteTitle("Garden") == "Delete Garden?"
-                    && ScheduledSidebar.deleteLine.hasPrefix("This will permanently delete the scheduled ")
-                    && ScheduledSidebar.deleteLine.hasSuffix(" and stop future runs") && ScheduledSidebar.deleteButton.hasPrefix("Delete scheduled "),
+        var reads = try schedule("Weekend reads", .weekly(weekday: 7, minuteOfDay: 540), next: T.at(2026, 12, 12, 9, 0))
+        reads.instruction = "Find one long article about lighthouses."
+        try require(ScheduledList.rows(all + [reads], in: .active, search: "LIGHTHOUSES").map(\.title) == ["Weekend reads"]
+                    && ScheduledList.table(all + [reads], status: .all, search: "lighthouses").map(\.title) == ["Weekend reads"],
+                    "Search also keeps the schedules whose instructions match")
+        try require(ScheduledPage.title == "Scheduled" && ScheduledPage.addTitle == "Add" && ScheduledPage.searchPrompt == "Search"
+                    && ScheduledPage.taskColumn.split(separator: " ").count == 1
+                    && [ScheduledPage.nextRunColumn, ScheduledPage.scheduledColumn] == ["Next run", "Scheduled"],
+                    "The page reads Scheduled, with Add, Search and the three column headings")
+        try require(ScheduledPage.deleteTitle("Garden") == "Delete Garden?"
+                    && ScheduledPage.deleteLine.hasPrefix("This will permanently delete the scheduled ")
+                    && ScheduledPage.deleteLine.hasSuffix(" and stop future runs") && ScheduledPage.deleteButton.hasPrefix("Delete scheduled "),
                     "Delete asks first, in the reference's words")
     }
 
@@ -83,22 +88,44 @@ enum ScheduledListSelftest {
         let require = NativeTaskFixture.require
         let now = T.at(2026, 12, 9, 10, 0)
         let base = T.calendar(T.chicago)
-        let cases: [(NativeSchedule, String)] = [
-            (try schedule("a", .everyHours(1), next: T.at(2026, 12, 9, 11, 4)), "Today 11:04 AM · Hourly"),
-            (try schedule("b", .daily(minuteOfDay: 1410), next: T.at(2026, 12, 9, 23, 30)), "Today 11:30 PM · Daily at 11:30 PM"),
-            (try schedule("c", .daily(minuteOfDay: 480), next: T.at(2026, 12, 10, 8, 0)), "Tomorrow 8 AM · Daily at 8:00 AM"),
-            (try schedule("d", .weekly(weekday: 6, minuteOfDay: 540), next: T.at(2026, 12, 11, 9, 0)), "Dec 11 · Fridays at 9:00 AM"),
-            (try schedule("e", .once(T.at(2027, 2, 8, 10, 0)), next: T.at(2027, 2, 8, 10, 0)), "Feb 8, 2027, 10:00 AM"),
-            (try schedule("f", .once(T.at(2026, 12, 20, 10, 0)), next: T.at(2026, 12, 20, 10, 0)), "Dec 20, 10:00 AM"),
-            (try schedule("g", .daily(minuteOfDay: 1410), enabled: false), "Daily at 11:30 PM"),
+        let cases: [(NativeSchedule, String, String)] = [
+            (try schedule("a", .everyHours(1), next: T.at(2026, 12, 9, 11, 4)), "Today at 11:04 AM", "Hourly"),
+            (try schedule("b", .daily(minuteOfDay: 1410), next: T.at(2026, 12, 9, 23, 30)), "Today at 11:30 PM", "Daily at 11:30 PM"),
+            (try schedule("c", .daily(minuteOfDay: 480), next: T.at(2026, 12, 10, 8, 0)), "Tomorrow at 8:00 AM", "Daily at 8:00 AM"),
+            (try schedule("d", .weekly(weekday: 6, minuteOfDay: 540), next: T.at(2026, 12, 11, 9, 0)), "Dec 11, 9:00 AM", "Fridays at 9:00 AM"),
+            (try schedule("e", .weekdays(minuteOfDay: 510), next: T.at(2026, 12, 10, 8, 30)), "Tomorrow at 8:30 AM", "Weekdays at 8:30 AM"),
+            (try schedule("f", .once(T.at(2027, 2, 8, 10, 0)), next: T.at(2027, 2, 8, 10, 0)), "Feb 8, 2027, 10:00 AM", "Once"),
+            (try schedule("g", .once(T.at(2026, 12, 20, 10, 0)), next: T.at(2026, 12, 20, 10, 0)), "Dec 20, 10:00 AM", "Once"),
+            (try schedule("h", .daily(minuteOfDay: 1410), enabled: false), "Paused", "Daily at 11:30 PM"),
+            (try schedule("i", .once(T.at(2026, 12, 2, 9, 0)), enabled: false, last: T.at(2026, 12, 2, 9, 0), outcome: .completed), "Done", "Once"),
+            (try schedule("j", .once(T.at(2026, 12, 2, 9, 0)), enabled: false, last: T.at(2026, 12, 2, 9, 0), outcome: .missed), "Paused", "Once"),
         ]
-        let held = try schedule("h", .daily(minuteOfDay: 420), next: T.at(2026, 12, 10, 7, 0))
-        try require(T.plain(ScheduledList.line(held, now: now, locale: T.us, base: base, held: "Paused with Ada")) == "Paused with Ada · Daily at 7:00 AM",
-                    "A schedule waiting on the paused companion says so in place of its next run")
-        for (made, expected) in cases {
-            let shown = T.plain(ScheduledList.line(made, now: now, locale: T.us, base: base))
-            try require(shown == expected, "\(made.title) reads \(expected): \(shown)")
+        for (made, next, repeats) in cases {
+            let shown = T.plain(ScheduledList.nextRunWords(made, now: now, locale: T.us, base: base))
+            try require(shown == next, "\(made.title) runs next \(next): \(shown)")
+            let words = T.plain(ScheduledList.scheduledWords(made.cadence))
+            try require(words == repeats, "\(made.title) repeats \(repeats): \(words)")
         }
+        let held = try schedule("k", .daily(minuteOfDay: 420), next: T.at(2026, 12, 10, 7, 0))
+        try require(ScheduledList.nextRunWords(held, now: now, locale: T.us, base: base, held: "Paused with Ada") == "Paused with Ada",
+                    "A schedule waiting on the paused companion says so in place of its next run")
+        let on = try schedule("On", .daily(minuteOfDay: 60), next: T.at(2026, 12, 10, 1, 0))
+        let off = try schedule("Off", .daily(minuteOfDay: 60), enabled: false)
+        let done = cases[8].0
+        let all = [done, off, on]
+        try require(ScheduledList.table(all, status: .all, now: now).map(\.title) == ["On", "Off", "i"],
+                    "All lists running schedules first, then paused, then finished")
+        try require(ScheduledList.table(all, status: .active, now: now).map(\.title) == ["On"]
+                    && ScheduledList.table(all, status: .paused, now: now).map(\.title) == ["Off", "i"],
+                    "Active keeps running schedules, and Paused keeps paused and finished ones")
+        let zebra = try schedule("Zebra", .daily(minuteOfDay: 60), next: T.at(2026, 12, 10, 1, 0))
+        let apple = try schedule("Apple", .daily(minuteOfDay: 60), enabled: false)
+        try require(ScheduledList.table([zebra, apple, done], status: .all, now: now, sort: .name).map(\.title) == ["Apple", "i", "Zebra"],
+                    "Sorting by name orders the whole table, paused rows included")
+        try require(ScheduledList.table([zebra, apple, done], status: .all, now: now, sort: .standard).map(\.title) == ["Zebra", "Apple", "i"],
+                    "The default order keeps running schedules above paused and finished ones")
+        try require(ScheduledPage.narrow(500) && !ScheduledPage.narrow(900),
+                    "A narrow page folds Next run and Scheduled under the name, and a wide one keeps three columns")
     }
 
     static func menu() throws {
@@ -265,17 +292,14 @@ enum ScheduledListSelftest {
 
     static func filtering() throws {
         let require = NativeTaskFixture.require
-        try require(ScheduledSidebar.filterHeading == "Filter by" && ScheduledSidebar.statusTitle == "Status" && ScheduledSidebar.sortTitle == "Sort by"
-                    && ScheduledStatus.allCases.map(\.title) == ["All", "Active", "Paused", "Completed"]
+        try require(ScheduledPage.filterTitle == "Filter" && ScheduledPage.statusTitle == "Status" && ScheduledPage.sortTitle == "Sort by"
+                    && ScheduledStatus.allCases.map(\.title) == ["All", "Active", "Paused"]
                     && ScheduledSort.allCases.map(\.title) == ["Default", "Next run", "Recently updated", "Name"],
-                    "The filter menu reads Filter by, Status (All, Active, Paused, Completed), then Sort by (Default, Next run, Recently updated, Name)")
-        try require(ScheduledStatus.all.shows(.paused) && ScheduledStatus.active.shows(.active) && !ScheduledStatus.active.shows(.paused)
-                    && ScheduledStatus.completed.shows(.completed) && !ScheduledStatus.paused.shows(.completed),
-                    "Each status shows only its own section, and All shows every one")
-        let startsFolded = Set(ScheduledSection.allCases.filter(\.startsFolded))
-        try require(ScheduledStatus.paused.unfolding(startsFolded) == [] && ScheduledStatus.all.unfolding(startsFolded) == startsFolded
-                    && ScheduledStatus.active.unfolding(startsFolded) == startsFolded,
-                    "Choosing Paused opens the folded Paused section, so the filtered list never looks empty; All leaves folding as it was")
+                    "The filter menu reads Status (All, Active, Paused), then Sort by (Default, Next run, Recently updated, Name)")
+        try require(ScheduledStatus.all.shows(.paused) && ScheduledStatus.all.shows(.completed) && ScheduledStatus.active.shows(.active)
+                    && !ScheduledStatus.active.shows(.paused) && !ScheduledStatus.active.shows(.completed)
+                    && ScheduledStatus.paused.shows(.paused) && ScheduledStatus.paused.shows(.completed) && !ScheduledStatus.paused.shows(.active),
+                    "Active shows running schedules, Paused shows paused and finished ones, and All shows every one")
         let base = Date(timeIntervalSince1970: 1_800_000_000)
         var zebra = try schedule("Zebra check", .daily(minuteOfDay: 60), next: base.addingTimeInterval(300), created: base)
         var apple = try schedule("apple tally", .daily(minuteOfDay: 60), next: base.addingTimeInterval(600), created: base.addingTimeInterval(10))
@@ -327,18 +351,15 @@ enum ScheduledListSelftest {
 
     static func emptyState() throws {
         let require = NativeTaskFixture.require
-        try require(ScheduledEmptyState.title.hasPrefix("Schedule a ") && ScheduledEmptyState.line.hasPrefix("{name} can take care of ongoing ")
-                    && ScheduledEmptyState.line.hasSuffix(" so you don’t have to."),
-                    "The empty state reads its title and names the companion in its line")
-        try require(CompanionLine.named(ScheduledEmptyState.line).plain(name: "Ada").hasPrefix("Ada can take care of ongoing "),
-                    "A named companion appears by name in the line")
-        try require(ScheduledSuggestion.all.map(\.title) == ["Find weekend reads", "Price alerts", "Find concerts", "Plan my weekend"]
-                    && ScheduledSuggestion.all.map(\.prompt) == ["Send me a great article to read every Saturday.",
-                                                             "Check prices daily and alert me when my item costs less.",
-                                                             "Check weekly for new concerts that match my taste.",
-                                                             "Send me local weekend ideas every Thursday."],
-                    "Only the four general suggestions ship, in the reference's words and order")
-        try require(Set(ScheduledSuggestion.all.map(\.icon)).count == 4, "Each suggestion has its own icon")
+        let picked = ChatStore()
+        picked.section = .artifacts
+        picked.selectedScheduleID = "somewhere"
+        picked.openScheduledTable()
+        try require(picked.section == .scheduled && picked.selectedScheduleID == nil && ScheduledMain.shown(picked) == .empty,
+                    "Choosing Scheduled shows the table even after a schedule's chat was open")
+        try require(ScheduledPage.emptyLine == "Nothing is scheduled yet." && ScheduledPage.noMatchLine == "Nothing scheduled matches.",
+                    "An empty page says so in one line, and a search with no match says that instead")
+        try require(ScheduleEditor.advancedTitle == "Advanced", "The form keeps where results go under Advanced")
         let store = ChatStore()
         store.section = .scheduled
         try require(ScheduledMain.shown(store) == .empty, "With no schedules, Scheduled shows the empty state")
@@ -347,36 +368,14 @@ enum ScheduledListSelftest {
         try require(ScheduledMain.shown(store) == .empty, "With schedules but none selected, it still shows the empty state")
         store.openSchedule(own.id)
         try require(ScheduledMain.shown(store) == .titleOnly("Garden"), "Selecting a schedule replaces it")
-        try require(ScheduledSuggestion.all.map(\.sent) == [ScheduledSuggestion.all[0].prompt,
-            "Check the price of the item I want every day and let me know when it drops. Include the old price, new price, and a link to the offer.",
-            ScheduledSuggestion.all[2].prompt, ScheduledSuggestion.all[3].prompt],
-                    "Price alerts sends the reference's full prompt, and the others send their card line")
-        store.newConversation()
-        let blank = store.selectedID
-        store.draft = "remind me to call the bank"
+        store.scheduledTableChoices = ScheduledTableChoices(search: "garden", status: .paused, sort: .name)
+        store.section = .vera
         store.section = .scheduled
-        let before = store.conversations.count
-        let sent = ScheduledSuggestion.all[1].sent
-        store.startSuggestion(sent)
-        try require(store.section == .scheduled && store.conversations.count == before + 1 && store.suggestionChatID == store.selectedID
-                    && store.selectedID != blank && store.selectedScheduleID == nil,
-                    "A card opens a brand new chat beside the list while Scheduled stays selected, never an old blank one")
-        let opened = store.conversations.first { $0.id == store.selectedID }
-        let first = opened?.messages.first
-        try require((first?.role == .user && first?.text == sent) || (opened?.messages.isEmpty == true && store.draft == sent),
-                    "The card's full text is sent as the person's message, or waits in the message box if sending is refused")
-        try require(store.draft != "remind me to call the bank", "A draft from another chat never follows the card")
-        if case .chat(let opened) = ScheduledMain.shown(store) {
-            try require(opened.id == store.selectedID, "The main area shows that new chat")
-        } else {
-            throw NativeTaskFixture.Failure.assertion("The main area shows the new chat")
-        }
-        store.section = .chat
-        store.section = .scheduled
-        try require(store.suggestionChatID == nil && ScheduledMain.shown(store) == .empty,
-                    "Leaving Scheduled and coming back shows the empty state again, not the card's chat")
-        store.startSuggestion(sent)
-        store.openSchedule(own.id)
-        try require(store.suggestionChatID == nil && ScheduledMain.shown(store) == .titleOnly("Garden"), "Opening a schedule leaves that chat behind")
+        try require(store.scheduledTableChoices == ScheduledTableChoices(search: "garden", status: .paused, sort: .name),
+                    "The table's search, filter and sort survive leaving Scheduled, so Back returns to the same list")
+        store.section = .artifacts
+        store.openCompanionSchedules()
+        try require(store.section == .scheduled && store.selectedScheduleID == nil && ScheduledMain.shown(store) == .empty,
+                    "The companion profile's Scheduled action opens the table, not the last schedule")
     }
 }
