@@ -239,6 +239,7 @@ extension ChatStore {
 
     func runTurnSchedulingTick() async {
         guard !suspendsTurnScheduling, let turnRepository, let repository else { return }
+        let executing = Set(turnExecutions.keys)
         let unfinished = conversationTurns.filter { $0.state == .pending || $0.state == .running }
         let watching = Set(unfinished.map(\.id)).union(turnExecutions.keys)
         let previous = Dictionary(uniqueKeysWithValues: unfinished.map { ($0.id, $0) })
@@ -326,7 +327,7 @@ extension ChatStore {
                 turnStatuses[execution.record.assistantMessageID] = nil
             }
         }
-        if generating != !turnExecutions.isEmpty { generating = !turnExecutions.isEmpty }
+        if generating != !turnExecutions.isEmpty || executing != Set(turnExecutions.keys) { generating = !turnExecutions.isEmpty }
         let affected = Set(read.updates.filter { changed || previous[$0.id]?.state != $0.state || previous[$0.id]?.attempt != $0.attempt }
             .map(\.conversationID))
         synchronizeTurnMessages(conversationIDs: affected)

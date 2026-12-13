@@ -152,6 +152,47 @@ enum IdleMeasureSelftest {
         try require(store.conversationTurnToken != held && announced == 0,
                     "With a finished turn saved, a tick after an unrelated write announces nothing, announced \(announced)")
         try require(!store.generating, "Nothing is generating after quiet ticks")
-        print("  idle measure ticks OK (a tick after an unrelated write announces nothing, a newly saved turn is announced)")
+        try await finishedAmongRunning()
+        print("  idle measure ticks OK (a tick after an unrelated write announces nothing, a newly saved turn is announced, one answer finishing while another runs is announced)")
+    }
+
+    static func finishedAmongRunning() async throws {
+        let require = NativeTaskFixture.require
+        let repository = try LocalChatRepository(inMemory: true)
+        let store = ChatStore(nativeConfig: nil, nativeTransport: nil, repository: repository, artifactPersistenceEnabled: false)
+        var running: [NativeConversationTurn] = []
+        var answers: [Message] = []
+        for title in ["Garden notes", "Trip notes"] {
+            let conversation = Conversation(id: UUID().uuidString, title: title, messages: [], updatedAt: Date())
+            let ask = Message(role: .user, text: "What comes first?")
+            let answer = Message(role: .assistant, text: "", state: .streaming)
+            let turn = NativeConversationTurn(id: UUID(), conversationID: conversation.id, userMessageID: ask.id, assistantMessageID: answer.id,
+                mode: .chat, profile: "", enabledToolIDs: [], persona: "", userScope: "", instructions: "", grounding: [],
+                memorySettings: .fresh, createdAt: Date(), history: [NativeTurnHistoryMessage(ask)])
+            try repository.acceptTurn(turn, conversation: conversation, user: ask, reply: answer)
+            let claim = try repository.claimTurn(turn.id, attempt: UUID())
+            try require(claim != nil, "A saved turn can be claimed")
+            guard let claimed = claim else { return }
+            store.turnExecutions[claimed.id] = NativeTurnExecution(claimed)
+            running.append(claimed)
+            answers.append(answer)
+        }
+        store.generating = true
+        await store.runTurnSchedulingTick()
+        try require(store.turnExecutions.count == 2 && store.generating, "Two answers are running")
+        var announced = 0
+        let watching = store.$generating.dropFirst().sink { _ in announced += 1 }
+        defer { watching.cancel() }
+        var done = answers[0]
+        done.text = "Soil."
+        done.state = .complete
+        try repository.finishTurn(running[0].id, attempt: running[0].attempt, state: .complete, message: done, ordinal: 1)
+        await store.runTurnSchedulingTick()
+        try require(store.turnExecutions[running[0].id] == nil && store.turnExecutions[running[1].id] != nil,
+                    "The finished answer stops and the other keeps running")
+        try require(store.generating && announced > 0, "One answer finishing while another runs is announced, announced \(announced)")
+        announced = 0
+        await store.runTurnSchedulingTick()
+        try require(announced == 0, "With one answer still running and nothing new, a tick announces nothing, announced \(announced)")
     }
 }
