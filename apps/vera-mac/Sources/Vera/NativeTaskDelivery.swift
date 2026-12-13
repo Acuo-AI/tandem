@@ -667,7 +667,7 @@ extension LocalChatRepository {
             let startedHere = try NativeTaskDelivery.startedInOrdinaryChat(db, reference: reference)
             guard let built = NativeTaskDelivery.resultMessage(reference: reference, snapshot: snapshot, scheduled: scheduled,
                                                                scheduleChat: scheduleChat, originCardKept: startedHere, now: now) else { return [] }
-            message = built
+            message = TasksMarksStore.named(built, db: db, id: id)
             kind = NativeDeliveredMessage.result
         } else {
             guard !NativeTaskLineRules.quietStates.contains(snapshot.state), snapshot.checkpoint.note != nil else { return [] }

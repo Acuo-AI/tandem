@@ -193,6 +193,15 @@ extension SelfTest {
                     && slow(1000).hasSuffix("Stopped after 1 second because the command took too long")
                     && slow(60000).hasSuffix("Stopped after 1 minute because the command took too long"),
                     "A command that took too long says how long in whole seconds or minutes")
+        func line(_ outcome: NativeCommandRun.Outcome, _ milliseconds: Int, exit: Int? = 0, signal: Int? = nil) -> String {
+            NativeCommandRun(id: "t", command: "ls", directory: "", outcome: outcome, exitCode: exit, signal: signal,
+                             durationMilliseconds: milliseconds).statusLine
+        }
+        try require(line(.ran, 840) == "Finished in less than a second" && line(.ran, 1000) == "Finished in 1 second"
+                    && line(.ran, 2300, exit: 1) == "Ended with an error after 2 seconds"
+                    && line(.ran, 59_600) == "Finished in 1 minute" && line(.ran, 3000, exit: nil, signal: 9) == "Ended early after 3 seconds"
+                    && line(.canceled, 1200, exit: nil) == "Stopped by you after 1 second" && line(.timedOut, 400, exit: nil).hasPrefix("Stopped after less than a second"),
+                    "A command card says how long it took in plain words, with no milliseconds, decimals or exit numbers")
 
         let started = Date()
         let timed = try await NativeCommandRunner.run(command: "sleep 30 & echo $!; wait", directory: directory, timeout: .seconds(1))

@@ -408,6 +408,10 @@ private struct MemoryRow: View {
                 ForEach(upcoming) { entry in
                     UpcomingCareView(entry: entry, size: 11)
                 }
+                if memory.domainEntityID != nil {
+                    Text(MemoryScreenCopy.workedOut)
+                        .font(.system(size: 11)).foregroundStyle(Theme.textSecondary)
+                }
                 if sourceGone {
                     Text(MemoryScreenCopy.sourceGone)
                         .font(.system(size: 11)).foregroundStyle(Theme.textSecondary)

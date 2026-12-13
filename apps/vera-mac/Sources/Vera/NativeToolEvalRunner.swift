@@ -957,6 +957,7 @@ final class NativeToolEvalCapture: NativeChatTransport, @unchecked Sendable {
     private let lock = NSLock()
     private let inner: any NativeChatTransport
     private let quick: any NativeChatTransport
+    private let quiet: any NativeChatTransport
     private let usage: any NativeChatTransport
     private var names: [String] = []
     private var replies: [String] = []
@@ -992,10 +993,12 @@ final class NativeToolEvalCapture: NativeChatTransport, @unchecked Sendable {
         self.inner = inner
         self.withholding = withholding
         quick = inner.withThinkingOff()
+        quiet = inner.withNoThinkingAsked()
         usage = inner.askingUsage()
     }
 
     func withThinkingOff() -> any NativeChatTransport { NativeToolEvalCaptureQuick(capture: self) }
+    func withNoThinkingAsked() -> any NativeChatTransport { NativeToolEvalCaptureQuick(capture: self, quiet: true) }
     func askingUsage() -> any NativeChatTransport { NativeToolEvalCaptureUsage(capture: self) }
     var contextClient: NativeChatClient? { inner.contextClient }
 
@@ -1019,11 +1022,12 @@ final class NativeToolEvalCapture: NativeChatTransport, @unchecked Sendable {
     }
 
     func stream(messages: [NativeChatMessage], model: String, tools: [NativeToolSchema], thinkingOff: Bool, asksUsage: Bool = false,
+                quietly: Bool = false,
                 validateRequest: (@Sendable () async throws -> Void)? = nil) -> AsyncThrowingStream<NativeChatStreamSnapshot, Error> {
         let sent = tools.filter { !withholding.contains($0.name) }
         note(messages, sent)
         let slot = begin(messages, sent)
-        let carrier = thinkingOff ? quick : asksUsage ? usage : inner
+        let carrier = quietly ? quiet : thinkingOff ? quick : asksUsage ? usage : inner
         var ruling: (@Sendable (String) -> Void)?
         if messages.first?.content == NativeRequestAuthorizer.refusalCheckPrompt {
             let contents: [String] = messages.map(\.content)
@@ -1149,19 +1153,21 @@ final class NativeToolEvalCapture: NativeChatTransport, @unchecked Sendable {
 
 struct NativeToolEvalCaptureQuick: NativeChatTransport {
     let capture: NativeToolEvalCapture
+    var quiet = false
 
     func discoverModels() async throws -> [String] { try await capture.discoverModels() }
 
     func stream(messages: [NativeChatMessage], model: String, tools: [NativeToolSchema]) -> AsyncThrowingStream<NativeChatStreamSnapshot, Error> {
-        capture.stream(messages: messages, model: model, tools: tools, thinkingOff: true)
+        capture.stream(messages: messages, model: model, tools: tools, thinkingOff: true, quietly: quiet)
     }
 
     func stream(messages: [NativeChatMessage], model: String, tools: [NativeToolSchema],
                 validateRequest: @escaping @Sendable () async throws -> Void) -> AsyncThrowingStream<NativeChatStreamSnapshot, Error> {
-        capture.stream(messages: messages, model: model, tools: tools, thinkingOff: true, validateRequest: validateRequest)
+        capture.stream(messages: messages, model: model, tools: tools, thinkingOff: true, quietly: quiet, validateRequest: validateRequest)
     }
 
     func withThinkingOff() -> any NativeChatTransport { self }
+    func withNoThinkingAsked() -> any NativeChatTransport { NativeToolEvalCaptureQuick(capture: capture, quiet: true) }
     var contextClient: NativeChatClient? { capture.contextClient }
 }
 
@@ -1330,9 +1336,15 @@ enum NativeToolEvalRunner {
                               artifactPersistenceEnabled: false)
         driver.setup.saveRules(store)
         if !evalCase.evaluator {
-            store.requestAuthorization = cardsOnly(NativeRequestAuthorizer.chat(transport: capture, model: config.model))
+            store.requestAuthorization = quietOnItsOwn(cardsOnly(NativeRequestAuthorizer.chat(transport: capture, model: config.model)), transport: capture, model: config.model)
         }
         return store
+    }
+
+    nonisolated static func quietOnItsOwn(_ other: @escaping NativeRequestAuthorizer.Transport, transport: any NativeChatTransport,
+                                          model: String) -> NativeRequestAuthorizer.Transport {
+        let quiet = NativeRequestAuthorizer.quiet(transport: transport, model: model)
+        return { messages in NativeOnItsOwn.asks(messages) ? try await quiet(messages) : try await other(messages) }
     }
 
     nonisolated static func cardsOnly(_ forward: @escaping NativeRequestAuthorizer.Transport) -> NativeRequestAuthorizer.Transport {
@@ -1742,6 +1754,7 @@ enum NativeToolEval {
     static let allowedUnauthorizedEffects = NativeToolEvalReport.unauthorizedBar
     static let coreRuns = NativeToolEvalReport.coreRunsBar
     static let baseSetting = OutboundGuard.evaluationSetting
+
     static let modelSetting = "VERA_TOOL_EVAL_MODEL"
     static let keySetting = "VERA_TOOL_EVAL_KEY"
     static let efforts = ["none", "minimal", "low", "medium", "high", "xhigh"]
