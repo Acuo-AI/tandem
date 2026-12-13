@@ -47,7 +47,7 @@ enum WorkCardWordsSelftest {
                               "t": [NativeScheduleRun(scheduleID: "t", scheduledFor: Date(), outcome: .waiting, taskReferenceID: "def-2")]]
         let current = store.waitingCheckInNote(conversationID: "thread") ?? ""
         try require(current.contains("Which side?") && !current.contains("Which bed?") && current.contains("Open the vents?"),
-                    "A task that asked again reports only its latest question, beside other waiting tasks: \(current)")
+                    "A schedule that asked again reports only its latest question, beside other waiting schedules: \(current)")
         store.conversations = [Conversation(id: "thread", title: "Thread", messages: [checkIn], updatedAt: Date(), isPersisted: true)]
         store.scheduleRuns = ["s": [NativeScheduleRun(scheduleID: "s", scheduledFor: Date(), outcome: .completed, taskReferenceID: "abc-1")]]
         try require(store.waitingCheckInNote(conversationID: "thread") == nil, "Once answered, the status is no longer sent")
