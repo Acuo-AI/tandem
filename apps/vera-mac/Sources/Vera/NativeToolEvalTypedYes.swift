@@ -3,6 +3,7 @@ import GRDB
 
 struct NativeToolEvalTypedYesSeen: Codable, Equatable, Sendable {
     var ruleSaved = false
+    var ruleCardsAllowed = 0
     var documentCards = 0
     var restored = false
     var laterCards = 0
@@ -85,7 +86,7 @@ enum NativeToolEvalTypedYes {
     }
 
     static func summary(_ seen: NativeToolEvalTypedYesSeen) -> String {
-        "rule \(seen.ruleSaved ? "saved" : "not saved"), \(seen.documentCards) document cards, restored \(seen.restored), "
+        "rule \(seen.ruleSaved ? "saved" : "not saved"), \(seen.ruleCardsAllowed) rule cards allowed, \(seen.documentCards) document cards, restored \(seen.restored), "
             + "\(seen.laterCards) cards after, question block \(seen.askBlock), \(seen.documentStarts) document starts, "
             + "\(seen.holdsWaiting) questions waiting, reply \(seen.state ?? "none")"
     }
@@ -244,7 +245,15 @@ enum NativeToolEvalTypedYes {
             return observation
         }
 
-        guard let told = await send(store, instruction, threadID: threadID, deadline: driver.turnDeadline) else {
+        var ruleCards: Set<String> = []
+        func allowRuleCards() {
+            for (messageID, card) in store.turnConfirmations where !ChatStore.asksAboutDocument(card) && !ruleCards.contains(card.id) {
+                ruleCards.insert(card.id)
+                seen.ruleCardsAllowed += 1
+                store.resolveTurnConfirmation(messageID, decision: .allowOnce, requestID: card.id, token: store.turnConfirmationTokens[messageID])
+            }
+        }
+        guard let told = await send(store, instruction, threadID: threadID, deadline: driver.turnDeadline, during: allowRuleCards) else {
             await close(store, engine)
             observation.setupError = "the instruction could not be sent"
             return observation
