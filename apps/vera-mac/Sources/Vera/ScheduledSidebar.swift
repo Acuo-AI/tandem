@@ -177,7 +177,7 @@ struct ScheduledSidebar: View {
         VStack(alignment: .leading, spacing: 0) {
             let shown = ScheduledSection.allCases.filter { status.shows($0) && !ScheduledList.rows(store.schedules, in: $0, search: search, now: now).isEmpty }
             ForEach(Array(shown.enumerated()), id: \.element) { index, section in
-                let rows = ScheduledList.rows(store.schedules, in: section, search: search, now: now, sort: sort)
+                let rows = ScheduledList.rows(store.schedules, in: section, search: search, now: now, sort: sort, madeHere: store.schedulesMadeHere)
                 let previousFolded = index > 0 && folded.contains(shown[index - 1])
                 sectionHeader(section)
                     .padding(.top, index == 0 ? Look.newToSection : (previousFolded ? Look.foldedToSection : Look.rowsToSection))

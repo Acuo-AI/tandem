@@ -78,13 +78,14 @@ enum ScheduledList {
     }
 
     static func rows(_ schedules: [NativeSchedule], in section: ScheduledSection, search: String = "", now: Date = Date(),
-                     sort: ScheduledSort = .standard) -> [NativeSchedule] {
+                     sort: ScheduledSort = .standard, madeHere: [String] = []) -> [NativeSchedule] {
         let needle = search.trimmingCharacters(in: .whitespacesAndNewlines)
         let matching = schedules
             .filter { self.section($0, now: now) == section }
             .filter { needle.isEmpty || $0.title.range(of: needle, options: [.caseInsensitive, .diacriticInsensitive]) != nil }
         switch sort {
-        case .standard, .nextRun: return byNextRun(matching)
+        case .standard: return madeHereFirst(matching, madeHere: madeHere)
+        case .nextRun: return byNextRun(matching)
         case .recentlyUpdated:
             return matching.sorted { $0.updatedAt != $1.updatedAt ? $0.updatedAt > $1.updatedAt : $0.createdAt > $1.createdAt }
         case .name:
@@ -93,6 +94,12 @@ enum ScheduledList {
                 return order == .orderedSame ? $0.createdAt < $1.createdAt : order == .orderedAscending
             }
         }
+    }
+
+    static func madeHereFirst(_ schedules: [NativeSchedule], madeHere: [String]) -> [NativeSchedule] {
+        let order = Dictionary(madeHere.enumerated().map { ($1, $0) }, uniquingKeysWith: { _, last in last })
+        let fresh = schedules.filter { order[$0.id] != nil }.sorted { (order[$0.id] ?? 0) > (order[$1.id] ?? 0) }
+        return fresh + byNextRun(schedules.filter { order[$0.id] == nil })
     }
 
     static func byNextRun(_ schedules: [NativeSchedule]) -> [NativeSchedule] {

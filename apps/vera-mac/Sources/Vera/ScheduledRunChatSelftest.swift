@@ -297,6 +297,14 @@ enum ScheduledRunChatSelftest {
         store.openSchedule(other.id)
         try require(store.selectedScheduleID == other.id && (try repository.messages(conversationID: chatID)).count == 1,
                     "A schedule that goes to the companion is selected after Create, and no instructions message is added anywhere")
+        var reef = try NativeSchedule(owner: .conversation, workerType: "research", title: "Reef check", instruction: "Check the reef.",
+                                      cadence: .everyHours(1), timeZone: .current)
+        reef.nextRunAt = Date().addingTimeInterval(60)
+        try store.nativeScheduleStore?.save(reef)
+        store.reloadSchedules()
+        let rows = ScheduledList.rows(store.schedules, in: .active, sort: .standard, madeHere: store.schedulesMadeHere).map(\.id)
+        try require(rows == [other.id, created.id, reef.id],
+                    "Under Default order the newest task made here sits first, above one that runs sooner: \(rows)")
     }
 
     static func ownChat() throws {
