@@ -25,7 +25,7 @@ Enforced in review:
 2. **Degrade gracefully.** Every capability must behave sensibly when its endpoint or integration is unconfigured: report itself as off in the config report, refuse politely at runtime, and never affect the rest of the stack.
 3. **One capability = one router.** New server-side capabilities are a single `APIRouter` module in `services/vera-api/routers/` plus one entry in the `CAPABILITIES` table in `main.py`. No new containers, no sidecars.
 4. **Typed throughout.** Python is type-hinted, Swift is Swift 6 strict.
-5. **Text names the companion through the app's companion name value.** User-visible text never hardcodes a name, and `mise run name-ratchet` (part of `mise run check`) fails when a new string literal contains `Vera`. A second check, `mise run words-ratchet` (also part of `mise run check`), keeps the words task, background, worker, agent and engine out of new text a person reads; run `python3 scripts/words-ratchet.py --list` to see every string it counts. `mise run symbol-ratchet` (also part of `mise run check`) fails when a system symbol is added to a file, because app icons come from the shared icon view.
+5. **Text names the companion through the app's companion name value.** User-visible text never hardcodes a name, and `mise run name-ratchet` (part of `mise run check`) fails when a new string literal contains the app's old name. A second check, `mise run words-ratchet` (also part of `mise run check`), keeps the words task, background, worker, agent and engine out of new text a person reads; run `python3 scripts/words-ratchet.py --list` to see every string it counts. `mise run symbol-ratchet` (also part of `mise run check`) fails when a system symbol is added to a file, because app icons come from the shared icon view.
 
 ## Project layout
 
@@ -36,6 +36,7 @@ services/dsh-runtime/   bundled execution loop with host-owned model and tool ac
 services/vera-image/    image-gen reference service (MLX; OpenAI Images API + native)
 services/vera-vision/   vision serving notes + launchd template
 services/vera-coder/    coding-agent harness for the coder endpoint
+prototypes/             earlier experiments the test suite still runs: assistant UI, native transport, Pi assistant
 scripts/                ops scripts; each documents its own env in its header
 docs/                   SETUP.md, TOOLS.md (adding a tool) + screenshots
 ```
@@ -84,13 +85,17 @@ Task-engine tests include deterministic fake workers, process-kill recovery, can
 
 The native app broker tests also exercise the persistent conversation against a disposable runtime over authenticated loopback SSE. They check event-driven updates without polling, task placement in the original turn, cursor replay, owner shutdown and restart, and task control boundaries. UI library selftests cover stale event callbacks, refresh failures and cursor persistence. For an offscreen transcript fixture, run the built app with `--pi-native-selftest --task-card-shot /tmp/task-transcript.png`; this renders synthetic task cards without launching the ordinary app or accessing saved configuration.
 
-**Mac app** (no XCTest by design; the app validates through its own harness):
+**Mac app** (no XCTest by design; the app validates through its own harness). In a fresh checkout, resolve packages and install the bundled runtime's dependencies first (it needs Node 24.22.3 or newer), or the selftest's runtime checks fail:
 
 ```sh
 cd apps/vera-mac
+swift package resolve
+mise run dsh-deps
 swift build
 .build/debug/Tandem --selftest
 ```
+
+The app on its own needs no server for any of this. vera-api's suite below only matters if you change `services/vera-api`.
 
 A new environment setting that runs a single selftest suite on its own has to be registered in `SelfTestGroup.dispatchKeys` in `SelfTest.swift`. `mise run selftest-groups-check`, part of `mise run check`, fails and says so until it is, and it also fails when a suite sits outside the three groups CI runs in parallel.
 
@@ -125,7 +130,7 @@ Run all of the above before opening a PR. CI must be green to merge.
 
 ## Filing issues
 
-**Bugs**: include the output of `GET /version`, the startup config report from the container log (`docker compose logs vera-api | head -60`, secrets are masked), and what you expected vs. what you saw.
+**Bugs**: include the app version from Settings, About and what you expected vs. what you saw. For a vera-api problem, also include the output of `GET /version` and the startup config report from the container log (`docker compose logs vera-api | head -60`, secrets are masked).
 
 **Feature requests**: describe the problem before the solution. The Tandem server stays one shared container with parameterized capabilities; proposals that fit that shape are straightforward to land.
 

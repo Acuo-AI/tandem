@@ -1,16 +1,16 @@
-# Vera (macOS app)
+# Tandem (macOS app)
 
-Native SwiftUI client for Vera. Text chat streams directly from a configured OpenAI-compatible
-`/v1` endpoint and stores conversations in `~/.tandem/vera.sqlite`. Pulse, Memory,
-and the Agentic canvas remain optional surfaces backed by vera-api. Veins are managed from
-the Pulse header; the Plugins manager lives in Settings.
+Native SwiftUI client for Tandem. Text chat streams directly from a configured OpenAI-compatible
+`/v1` endpoint and stores conversations in `~/.tandem/vera.sqlite`. Chat, the companion,
+Library, Scheduled, Plugins (in the rail), memory, projects and work in folders you add all run
+in the app with no other service. vera-api is optional and only adds its own server features.
 
 ## Develop
 ```bash
 swift run                       # dev build + launch
 swift build                     # compile check
 .build/debug/Tandem --selftest    # headless: native transport, persistence, importers, stores
-.build/debug/Tandem --shot out.png --view chat|pulse|memory|agentic|veins|settings-plugins|settings|settings-advanced|onboarding   # render a screenshot
+.build/debug/Tandem --shot out.png --view chats   # render a screenshot; other views include scheduled, artifacts, integrations, memory, settings and onboarding
 .build/debug/Tandem --dump-context   # print the assembled per-request system context, section by section
 ```
 Config lives in `~/.tandem/config.json`, editable in-app via Settings (⌘,): `model_base`,
@@ -22,17 +22,16 @@ surface degrades cleanly when its optional service is unset.
 
 Chat history starts fresh on a native install by design; prior Open WebUI conversations are
 not imported. Knowledge collections are the one dataset carried over, migrated server-side
-into the vera-api document store (see `docs/SETUP.md`). Pulse keeps working whenever the
-optional vera-api URL is configured, and Continue in chat lands the card in the local
-database as a native conversation: text, citations, and provenance persist locally and
-reopen offline, while remote card images stay uncached and use the normal failure
-placeholders if their source goes away.
+into the vera-api document store (see `docs/SETUP.md`). The app has no Pulse screen. Pulse
+cards that were continued into a chat earlier stay in that chat as native conversations, with
+their text, citations and provenance saved locally.
 
 Native tools live in Settings, Tools and are disabled by default. Apple Reminders runs
-locally after macOS permission. Web search and deep research call the configured vera-api
-(`vera_api_base`); with no vera-api URL set they are unavailable and their rows show the
-unconfigured hint. Deep research runs on its own 300-second deadline, and its report renders
-with citation chips and a numbered sources row that persist with the conversation.
+locally after macOS permission. Web search and research use the SearXNG URL saved in Settings,
+Search; with no search URL they are unavailable and their rows say so. Reading a page you link
+needs no search URL.
+Research reports render with citation chips and a numbered sources row that persist with the
+conversation.
 
 Advanced model controls (Settings, Model, Advanced) tune per-model request parameters:
 sampling, tokens and stops, reasoning, streaming, a context-length ceiling, and custom
@@ -86,16 +85,15 @@ python3 scripts/tests/packaged_runtime_contract.py --app /tmp/vera-portable/Tand
 These are offline fixture checks. Clean-user onboarding, real provider access, signing distribution policy and target-device validation remain separate requirements. User settings, conversations and credentials are never package inputs.
 
 ```bash
-scripts/package.sh              # -> build/Tandem.app (ad-hoc signed)
+scripts/package.sh              # -> build/Tandem.app
 scripts/deploy.sh               # package + install to /Applications (+ a second Mac if configured)
 VERA_STUDIO_HOST=user@my-other-mac scripts/deploy.sh    # also push to a second Mac
 ```
-Bump `VERSION` for a new release version (the build number is the git short sha).
+The version comes from the root `VERSION` file, and the build number is the git short sha. Packaging signs ad-hoc unless a local signing identity is configured, see [stable signing for local builds](../../docs/SETUP.md#stable-signing-for-local-builds). Weather needs a Developer ID build with its WeatherKit profile, see [Apple Weather signing](../../docs/SETUP.md#apple-weather-signing).
 
-### First launch (ad-hoc signed)
-The app is **ad-hoc signed** (no Developer ID), so Gatekeeper will block a double-click
-on a fresh copy. `deploy.sh` clears the quarantine attribute on install. If you ever
-copy it manually, either right-click → **Open** once, or:
+### First launch of an ad-hoc build
+An ad-hoc signed build isn't notarized, so Gatekeeper will block a double-click
+on a downloaded copy. A copy you build and install with `deploy.sh` isn't downloaded, so macOS doesn't quarantine it, and installing keeps whatever attributes the copy had. For a downloaded copy, either right-click → **Open** once, or:
 ```bash
 xattr -dr com.apple.quarantine /Applications/Tandem.app
 ```
@@ -104,7 +102,7 @@ xattr -dr com.apple.quarantine /Applications/Tandem.app
 
 ## Persistent assistant experiment
 
-The Pi experiment uses the existing native window, sidebar, transcript, composer and task cards. The Vera destination is separate from focused chats created with New chat. Assistant messages and pending requests stay in the isolated Pi session journal; they are not inserted into focused-chat history or submitted to its turn scheduler. Leaving Vera keeps its background tasks running.
+The Pi experiment uses the existing native window, sidebar, transcript, composer and task cards. The companion conversation is separate from focused chats created with New chat. Assistant messages and pending requests stay in the isolated Pi session journal; they are not inserted into focused-chat history or submitted to its turn scheduler. Leaving the companion conversation keeps its background tasks running.
 
 Normal launch preserves the existing configuration and shows the assistant as disconnected until an app-owned session is supplied. There is no automatic test runtime or cloud connection. The old standalone prototype shell is not the native app frontend.
 

@@ -282,7 +282,7 @@ private final class NativeMCPNetworkBoundary: Sendable {
 }
 
 private final class NativeMCPBoundedURLProtocol: URLProtocol, URLSessionDataDelegate, @unchecked Sendable {
-    static let marker = "X-Vera-MCP-Boundary"
+    static let marker = "X-Tandem-MCP-Boundary"
     static let boundaries = Mutex<[String: NativeMCPNetworkBoundary]>([:])
     private var guardrail: NativeMCPNetworkBoundary?
     private var session: URLSession?
