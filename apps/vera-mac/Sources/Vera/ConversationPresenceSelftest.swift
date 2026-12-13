@@ -51,10 +51,10 @@ extension SelfTest {
         let require = NativeTaskFixture.require
         let asking = NativeToolActivity(id: "ask", toolID: NativeCommandTools.toolID, name: NativeCommandTools.runName, title: "Run a command", round: 1,
                                         request: "{\"command\":\"make pdf\"}", result: nil, state: .pending, confirmationRequired: true)
-        try require(NativeToolActivityChip.icon(for: asking, awaitingDecision: true) == .needsYou
-                    && !NativeToolActivityChip.showsSpinner(asking, awaitingDecision: true),
+        try require(NativeToolActivityText.icon(for: asking, awaitingDecision: true) == .needsYou
+                    && !NativeToolActivityText.showsSpinner(asking, awaitingDecision: true),
                     "A row waiting on the person's decision shows the hand, not a spinner")
-        try require(NativeToolActivityChip.showsSpinner(asking, awaitingDecision: false), "A row that is running keeps its spinner")
+        try require(NativeToolActivityText.showsSpinner(asking, awaitingDecision: false), "A row that is running keeps its spinner")
 
         let ran = NativeToolActivity(id: "ran", toolID: NativeCommandTools.toolID, name: NativeCommandTools.runName, title: "Run a command", round: 1,
                                      request: "{\"command\":\"make check\"}", result: "{\"exit_code\":0}", state: .succeeded, confirmationRequired: true)

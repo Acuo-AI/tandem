@@ -131,7 +131,7 @@ enum ReplyWorkSelftest {
                     "a failed step keeps its own row with one plain line saying what went wrong")
         let raw = home("r", "get_updates", state: .failed, result: "{\"code\":17,\"detail\":{\"a\":1}}")
         try require(ReplyWorkModel.rows([raw])[0].problem == "This didn't work.", "a failure with nothing plain to say never shows its raw result")
-        let declined = home("d", "call_service", state: .failed, result: NativeToolActivityChip.declineMarkers[0])
+        let declined = home("d", "call_service", state: .failed, result: NativeToolActivityText.declineMarkers[0])
         let stopped = home("x", "call_service", state: .canceled, result: nil)
         try require(ReplyWorkModel.rows([declined])[0].problem == "You declined this." && ReplyWorkModel.rows([stopped])[0].problem == "This was stopped before it finished.",
                     "a declined or stopped step says so")
