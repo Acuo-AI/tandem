@@ -796,7 +796,7 @@ final class ChatStore: ObservableObject {
     }
 
     func openCompanionSchedule(_ id: String) {
-        scheduleNotice = nil
+        clearScheduleNotice()
         ensureVeraThread()
         guard let thread = veraThreadID else { return }
         select(thread)

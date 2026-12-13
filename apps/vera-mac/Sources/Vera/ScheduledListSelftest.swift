@@ -55,6 +55,11 @@ enum ScheduledListSelftest {
         try require(store.scheduleNotice == ScheduledRunNow.couldNotStart, "With nothing able to run, Run now says it couldn't start")
         store.openSchedule(own.id)
         try require(store.scheduleNotice == nil, "Opening a schedule clears the line")
+        store.scheduleNotice = ScheduledRunNow.couldNotStart
+        let pending = store.scheduleNoticeGeneration
+        store.openCompanionSchedule(own.id)
+        try require(store.scheduleNotice == nil && store.scheduleNoticeGeneration != pending,
+                    "Opening a companion schedule clears the line too, so a late result can't bring it back")
     }
 
     static func schedule(_ title: String, _ cadence: NativeScheduleCadence, enabled: Bool = true, next: Date? = nil, last: Date? = nil,
