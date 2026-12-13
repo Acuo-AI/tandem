@@ -139,8 +139,7 @@ struct NativeTaskCardView: View {
         }
         let underHeading = companionThread ? card.milestone : Self.underHeading(card.milestone, card: card)
         if underHeading != card.milestone { return .literal(underHeading) }
-        let spoken = Self.spokenMilestone(card.milestone, companionThread: companionThread)
-        return spoken == card.milestone ? card.milestoneLine : .literal(spoken)
+        return card.milestoneLine
     }
 
     private var opensAlone: Bool {
@@ -164,10 +163,6 @@ struct NativeTaskCardView: View {
         guard let lead, milestone.hasPrefix(lead) else { return milestone }
         let rest = String(milestone.dropFirst(lead.count))
         return rest.isEmpty ? milestone : rest
-    }
-
-    static func spokenMilestone(_ milestone: String, companionThread: Bool) -> String {
-        companionThread ? SavedWording.spoken(milestone) : milestone
     }
 
     private var isApproval: Bool {

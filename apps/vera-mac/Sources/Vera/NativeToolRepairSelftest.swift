@@ -277,14 +277,14 @@ extension SelfTest {
         let offered = try NativeToolResultBudget.serialized(NativeToolRepair.unknown(unavailable, offered: ["shelf_lookup"]).value, maximumBytes: 20000)
         let unsure = try NativeToolResultBudget.serialized(NativeToolRepair.uncertain(NativeToolLoop.timedOutMessage).value, maximumBytes: 20000)
         let again = try NativeToolResultBudget.serialized(NativeToolRepair.repeatedWrite().value, maximumBytes: 20000)
-        try require(NativeToolActivityChip.shownResult(closedArguments) == NativeToolActivityChip.incomplete,
-                    "A closed call shows the incomplete line: \(NativeToolActivityChip.shownResult(closedArguments))")
-        try require(NativeToolActivityChip.shownResult(closedUnknown) == NativeToolActivityChip.unavailable
-                    && NativeToolActivityChip.shownResult(offered) == NativeToolActivityChip.unavailable,
+        try require(NativeToolActivityText.shownResult(closedArguments) == NativeToolActivityText.incomplete,
+                    "A closed call shows the incomplete line: \(NativeToolActivityText.shownResult(closedArguments))")
+        try require(NativeToolActivityText.shownResult(closedUnknown) == NativeToolActivityText.unavailable
+                    && NativeToolActivityText.shownResult(offered) == NativeToolActivityText.unavailable,
                     "An unknown name shows the unavailable line, open or closed")
-        try require(NativeToolActivityChip.shownResult(unsure) == NativeToolLoop.timedOutMessage
-                    && NativeToolActivityChip.shownResult(again) == NativeToolRepair.repeated,
-                    "An unconfirmed write shows only its sentence: \(NativeToolActivityChip.shownResult(unsure))")
+        try require(NativeToolActivityText.shownResult(unsure) == NativeToolLoop.timedOutMessage
+                    && NativeToolActivityText.shownResult(again) == NativeToolRepair.repeated,
+                    "An unconfirmed write shows only its sentence: \(NativeToolActivityText.shownResult(unsure))")
         return "the activity row shows one plain line for every corrective result"
     }
 
@@ -309,7 +309,7 @@ extension SelfTest {
                     && broken["repairs_left"] == NativeJSONValue.number(2) && broken["fix"] == NativeJSONValue.string(NativeToolRepair.correct)
                     && repairText(broken["error"]).hasPrefix(lead),
                     "Arguments that are not JSON are answered as malformed and nothing runs: \(broken)")
-        try require(NativeToolActivityChip.shownResult(malformed?.activities.first?.result ?? "") == NativeToolActivityChip.incomplete,
+        try require(NativeToolActivityText.shownResult(malformed?.activities.first?.result ?? "") == NativeToolActivityText.incomplete,
                     "A malformed call shows the incomplete line")
 
         let cases: [(raw: String, problems: [NativeSchemaProblem], label: String)] = [
@@ -344,7 +344,7 @@ extension SelfTest {
                 try require(fields["error"] == NativeJSONValue.string(lead + "Field '\(first.path)' " + first.expected),
                             "\(item.label) gives the exact string requirement and counts only strings: \(fields)")
             }
-            try require(NativeToolActivityChip.shownResult(checked?.activities.first?.result ?? "") == NativeToolActivityChip.incomplete,
+            try require(NativeToolActivityText.shownResult(checked?.activities.first?.result ?? "") == NativeToolActivityText.incomplete,
                         "\(item.label) shows the incomplete line")
         }
 
@@ -375,7 +375,7 @@ extension SelfTest {
                     && repairNames(refusal["offered"]) == ["shelf_count", "shelf_lookup"] && refusal["repairs_left"] == NativeJSONValue.number(2)
                     && refusal["fix"] == NativeJSONValue.string(NativeToolRepair.choose),
                     "An unknown name is answered with the names that are offered and nothing runs: \(refusal)")
-        try require(NativeToolActivityChip.shownResult(missing?.activities.first?.result ?? "") == NativeToolActivityChip.unavailable,
+        try require(NativeToolActivityText.shownResult(missing?.activities.first?.result ?? "") == NativeToolActivityText.unavailable,
                     "An unknown name shows the unavailable line")
 
         let patterned = NativeToolDefinition(
@@ -456,7 +456,7 @@ extension SelfTest {
                     && spentSchemas.prefix(3).allSatisfy { !$0.isEmpty } && spentSchemas[3].isEmpty
                     && spent?.content == "I couldn't look that up." && spent?.isPartial == false,
                     "After a name closes the turn asks once more without tools and ends with that answer: \(spentSchemas.map(\.count))")
-        try require(NativeToolActivityChip.shownResult(spent?.activities.first(where: { $0.id == "ex-3" })?.result ?? "") == NativeToolActivityChip.incomplete,
+        try require(NativeToolActivityText.shownResult(spent?.activities.first(where: { $0.id == "ex-3" })?.result ?? "") == NativeToolActivityText.incomplete,
                     "A closed call shows the incomplete line")
 
         log.clear()
@@ -689,7 +689,7 @@ extension SelfTest {
                         && fields["not_run"] == NativeJSONValue.bool(true) && fields["repairs_left"] == NativeJSONValue.number(2)
                         && fields["error"] == NativeJSONValue.string(refusal),
                         "\(label) refused by the connected-service check are answered as unsupported and nothing runs: \(fields)")
-            try require(NativeToolActivityChip.shownResult(refused?.activities.first?.result ?? "") == NativeToolActivityChip.incomplete,
+            try require(NativeToolActivityText.shownResult(refused?.activities.first?.result ?? "") == NativeToolActivityText.incomplete,
                         "\(label) show the incomplete line")
         }
         log.clear()
@@ -827,7 +827,7 @@ extension SelfTest {
                     && repairFields(sizedResults["z-2"])["repairs_left"] == NativeJSONValue.number(1)
                     && repairFields(sizedResults["z-3"])["closed"] == NativeJSONValue.bool(true)
                     && runs.count == runsBeforeSized && saves.count == savesBeforeSized
-                    && sized?.activities.allSatisfy({ NativeToolActivityChip.shownResult($0.result ?? "") == NativeToolActivityChip.incomplete }) == true,
+                    && sized?.activities.allSatisfy({ NativeToolActivityText.shownResult($0.result ?? "") == NativeToolActivityText.incomplete }) == true,
                     "An oversized call counts as a refusal, closes after three, starts nothing and shows the incomplete line")
         let crowd = try arguments("document", "Write a short guide.", (1...3000).map { _ in "p" })
         let crowdValues = try sample.validatedArguments(crowd)
@@ -858,7 +858,7 @@ extension SelfTest {
         let titleAction = "Write the document \"" + String(repeating: "t", count: 80) + "...\""
         let titledRow = try NativeToolResultBudget.serialized(NativeJSONValue.object(titled.fields), maximumBytes: 20000)
         try require(titled.fields["action"] == NativeJSONValue.string(titleAction)
-                    && NativeToolActivityChip.shownResult(titledRow) == NativeToolActivityChip.incomplete,
+                    && NativeToolActivityText.shownResult(titledRow) == NativeToolActivityText.incomplete,
                     "The refusal names the action and the activity row still shows only the incomplete line: \(titled.fields)")
         try require(titled.fields["fault"] == invalid && titled.fields["error"] == NativeJSONValue.string(titleSentence)
                     && repairProblems(titled.fields).first?.path == "title" && titled.fields["not_run"] == NativeJSONValue.bool(true),
@@ -1512,7 +1512,7 @@ extension SelfTest {
                     && repairFields(measuredResults["ms-3"])["closed"] == NativeJSONValue.bool(true),
                     "A handler refusing its input is answered like any invalid call and closes after three: \(firstMeasure)")
         try require(measures.count == 3 && measuredTransport.schemas.last?.isEmpty == true
-                    && measured?.activities.allSatisfy({ NativeToolActivityChip.shownResult($0.result ?? "") == NativeToolActivityChip.incomplete }) == true,
+                    && measured?.activities.allSatisfy({ NativeToolActivityText.shownResult($0.result ?? "") == NativeToolActivityText.incomplete }) == true,
                     "The handler did run each time, and each refusal is counted and shown as incomplete: \(measures.count)")
 
         let repository = try LocalChatRepository(inMemory: true)
@@ -1682,7 +1682,7 @@ extension SelfTest {
                     && rows.contains { $0.state == .completed },
                     "The refused repeat leaves no row of its own: \(rows.map(\.state))")
         try require(watered?.activities.map(\.state) == [NativeToolActivityState.failed, .failed, .succeeded]
-                    && NativeToolActivityChip.shownResult(watered?.activities.first?.result ?? "") == NativeToolLoop.timedOutMessage,
+                    && NativeToolActivityText.shownResult(watered?.activities.first?.result ?? "") == NativeToolLoop.timedOutMessage,
                     "The activity row shows the timeout sentence alone")
 
         let composed = "{\"bed\":\"Caf\u{00E9}\"}"

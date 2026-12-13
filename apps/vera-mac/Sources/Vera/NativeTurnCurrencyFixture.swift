@@ -475,8 +475,9 @@ enum NativeTurnCurrencyFixture {
         let repository = NativeSessionReadFailureRepository(base)
         repository.failReadsAfterAcceptance = false
         let staleFailure = DispatchSemaphore(value: 0)
+        let held = DispatchSemaphore(value: 0)
         repository.completeFailGate = staleFailure
-        repository.completeHold = 0.3
+        repository.completeHoldGate = held
         let transport = NativeSessionFixtureTransport()
         let store = ChatStore(nativeConfig: NativeSessionFixture.config, nativeTransport: transport,
             repository: repository, artifactPersistenceEnabled: false)
@@ -484,19 +485,30 @@ enum NativeTurnCurrencyFixture {
         store.newConversation()
         store.sendText("replace the attempt while the first completion fails")
         guard let conversationID = store.selectedID else { throw NativeTaskFixture.Failure.assertion("The sent message has a conversation") }
-        try await NativeSessionFixture.eventually("The first attempt enters completion") {
-            store.turnExecutions.values.contains { $0.completing != nil }
+        try require(await repository.completeEntered.wait(), "The first attempt enters completion")
+        guard let stale = store.turnExecutions.values.first, stale.completing != nil else {
+            throw NativeTaskFixture.Failure.assertion("The first attempt owns its completion")
         }
         guard let messageID = store.selected?.messages.last?.id else { throw NativeTaskFixture.Failure.assertion("The answer exists") }
         store.stopAnswer(messageID)
         store.retryAnswer(messageID)
-        try await NativeSessionFixture.eventually("The replacement attempt commits its completion") { repository.completeLanded.value }
+        try require(await repository.completeLanded.wait(), "The replacement attempt commits its completion and holds")
+        guard let replacement = store.turnExecutions.values.first, replacement !== stale else {
+            throw NativeTaskFixture.Failure.assertion("The replacement attempt owns the turn")
+        }
+        try require(!repository.completeReturned.value, "The stale attempt's completion is still held when the replacement's lands")
         staleFailure.signal()
-        try await Task.sleep(for: .milliseconds(60))
+        try require(await repository.completeReturned.wait(), "The stale attempt's completion fails late")
+        try await NativeSessionFixture.eventually("The stale attempt handles its late failure") {
+            stale.completing == nil || replacement.completing != .complete
+        }
+        try require(store.turnExecutions.values.first === replacement && replacement.completing == .complete,
+                    "A stale attempt's late failure leaves the replacement's completion marker alone")
         store.scheduleConversationTurns()
         try await NativeSessionFixture.eventually("A scheduler tick runs while the replacement is held") { !store.isSchedulingTurns }
         try require(store.turnExecutions.count == 1 && store.turnExecutions.values.first?.completing == .complete,
-                    "A stale attempt's late failure leaves the replacement's completion marker alone")
+                    "A scheduler tick during the held completion keeps the replacement's marker")
+        held.signal()
         try await NativeSessionFixture.eventually("The replacement's completion effects run") {
             store.conversations.first(where: { $0.id == conversationID })?.titleSource == .generated
         }

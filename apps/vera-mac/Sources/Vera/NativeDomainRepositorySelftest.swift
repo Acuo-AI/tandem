@@ -358,6 +358,7 @@ enum NativeDomainRepositorySelftest {
         try futureOnlyCare(directory)
         try upcomingLibraryRevision(directory)
         try upcomingExpiryFilters()
+        try WorkedOutMemorySelftest.run(directory)
         try await sourceChangeRefresh(directory)
         try libraryLoadProjects(directory)
         try await reloadProjectsDueCare(directory)

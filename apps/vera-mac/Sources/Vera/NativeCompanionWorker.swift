@@ -1943,7 +1943,7 @@ struct NativeCompanionRun {
             }
         }
         checkpoint.pending = NativeCompanionPending(kind: "reconcile", callID: call.id, digest: record.digest, title: title)
-        return try NativeCompanionWorker.decide(checkpoint, "\(CompanionSavedText.marker) can't tell whether this happened: \(CompanionSavedText.sanitized(title)). Please check, then say what you found.",
+        return try NativeCompanionWorker.decide(checkpoint, "Did this happen: \(CompanionSavedText.sanitized(title))?",
                                           ["it_happened", "it_did_not", "stop"])
     }
 
@@ -2127,7 +2127,7 @@ struct NativeCompanionRun {
                     return nil
                 }
                 checkpoint.pending = pending
-                return try NativeCompanionWorker.decide(checkpoint, "\(CompanionSavedText.marker) can't tell whether this happened: \(CompanionSavedText.sanitized(title)). Please check, then say what you found.",
+                return try NativeCompanionWorker.decide(checkpoint, "Did this happen: \(CompanionSavedText.sanitized(title))?",
                                                   ["it_happened", "it_did_not", "stop"])
             }
         case NativeCompanionWorker.documentKind:

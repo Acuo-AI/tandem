@@ -391,6 +391,7 @@ struct OngoingWorkPanel: View {
 struct OngoingWorkAllSheet: View {
     @EnvironmentObject private var store: ChatStore
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.renderSafe) private var renderSafe
     let onGo: (NativeTaskReference) -> Void
 
     var body: some View {
@@ -409,27 +410,34 @@ struct OngoingWorkAllSheet: View {
             }
             .padding(20)
             Rectangle().fill(Theme.cardStroke).frame(height: 1)
-            ScrollView {
-                VStack(alignment: .leading, spacing: 22) {
-                    ForEach(groups) { group in
-                        VStack(alignment: .leading, spacing: 8) {
-                            Text(group.title)
-                                .font(.system(size: 13, weight: .semibold))
-                                .foregroundStyle(Theme.warmTextSecondary)
-                                .lineLimit(1)
-                                .accessibilityAddTraits(.isHeader)
-                            ForEach(group.items) { item in
-                                row(item, canGo: group.conversationID != nil)
-                            }
-                        }
-                    }
-                }
-                .padding(20)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            if renderSafe {
+                list(groups)
+                Spacer(minLength: 0)
+            } else {
+                ScrollView { list(groups) }
             }
         }
         .frame(minWidth: 480, idealWidth: 560, minHeight: 360, idealHeight: 520)
         .background(Theme.conversationBackground)
+    }
+
+    private func list(_ groups: [OngoingWorkGroup]) -> some View {
+        VStack(alignment: .leading, spacing: 22) {
+            ForEach(groups) { group in
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(group.title)
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(Theme.warmTextSecondary)
+                        .lineLimit(1)
+                        .accessibilityAddTraits(.isHeader)
+                    ForEach(group.items) { item in
+                        row(item, canGo: group.conversationID != nil)
+                    }
+                }
+            }
+        }
+        .padding(20)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func row(_ item: OngoingWorkItem, canGo: Bool) -> some View {
@@ -449,10 +457,12 @@ struct OngoingWorkAllSheet: View {
             Spacer(minLength: 8)
             if let stopTitle = item.stopTitle {
                 Button(stopTitle) { store.stopOngoingWork(item) }
+                    .buttonStyle(ConversationButtonStyle(kind: .secondary)).fixedSize()
                     .accessibilityLabel("\(stopTitle), \(item.title)")
             }
             if canGo, let reference = item.reference {
                 Button("Go") { onGo(reference) }
+                    .buttonStyle(ConversationButtonStyle(kind: .secondary)).fixedSize()
                     .accessibilityLabel("Go to \(item.title)")
             }
         }

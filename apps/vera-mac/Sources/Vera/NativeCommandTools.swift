@@ -35,25 +35,22 @@ struct NativeCommandRun: Codable, Equatable, Hashable, Identifiable, Sendable {
     var statusLine: String {
         switch outcome {
         case .ran:
-            if let exitCode { return exitCode == 0 ? "Finished in \(durationText)" : "Exit status \(exitCode) after \(durationText)" }
-            if let signal { return "Ended by signal \(signal) after \(durationText)" }
-            return "Finished in \(durationText)"
-        case .timedOut: return "Stopped after \(plainDuration) because the command took too long"
-        case .canceled: return "Stopped by you after \(durationText)"
+            if let exitCode, exitCode != 0 { return "Ended with an error after \(spokenDuration)" }
+            if signal != nil { return "Ended early after \(spokenDuration)" }
+            return "Finished in \(spokenDuration)"
+        case .timedOut: return "Stopped after \(spokenDuration) because the command took too long"
+        case .canceled: return "Stopped by you after \(spokenDuration)"
         case .declined: return "You declined it, so it was not run"
         case .refused: return note ?? "It was not run"
         }
     }
 
-    var plainDuration: String {
+    var spokenDuration: String {
+        guard durationMilliseconds >= 1000 else { return "less than a second" }
         let seconds = Int((Double(durationMilliseconds) / 1000).rounded())
         if seconds < 60 { return seconds == 1 ? "1 second" : "\(seconds) seconds" }
         let minutes = Int((Double(seconds) / 60).rounded())
         return minutes == 1 ? "1 minute" : "\(minutes) minutes"
-    }
-
-    var durationText: String {
-        durationMilliseconds < 1000 ? "\(durationMilliseconds) ms" : String(format: "%.1f s", Double(durationMilliseconds) / 1000)
     }
 
     var decisionLine: String? {

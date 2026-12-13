@@ -1,23 +1,23 @@
 import SwiftUI
 
 enum StoppedStepCopy {
-    static let leftRest = " did not run this step. It's left to you."
-    static let notAllowedRest = " did not run this step. It's not allowed."
-    static let declined = "You declined this step. It was not run."
-    static let unconfirmed = "You stopped this work. Check whether this step happened."
+    static let left = "Not run"
+    static let notAllowed = "Not run: not allowed"
+    static let declined = "Declined, not run"
+    static let unconfirmed = "Stopped before this step was confirmed. Check whether it happened."
     static let stepLabel = "Step: "
 
     static func line(_ reason: String, why: NativeRuleWhy? = nil) -> CompanionLine {
         switch reason {
         case NativeTaskStop.declined: return .literal(declined)
         case NativeTaskStop.unconfirmed: return .literal(unconfirmed)
-        default: return .parts([.name, .text(rest(why))])
+        default: return .literal(rest(why))
         }
     }
 
     static func rest(_ why: NativeRuleWhy?) -> String {
-        guard let why, RefusalCopy.label(why) == RefusalCopy.notAllowed else { return leftRest }
-        return notAllowedRest
+        guard let why, RefusalCopy.label(why) == RefusalCopy.notAllowed else { return left }
+        return notAllowed
     }
 
     static func plain(_ stop: NativeTaskStop, why: NativeRuleWhy?, places: RulePlaces, name: String?) -> String {
@@ -28,8 +28,7 @@ enum StoppedStepCopy {
     }
 
     static func strings(name: String?) -> [String] {
-        let lines: [String] = [NativeTaskStop.left, NativeTaskStop.declined, NativeTaskStop.unconfirmed].map { line($0).plain(name: name) }
-        return lines + [CompanionLine.parts([.name, .text(notAllowedRest)]).plain(name: name), stepLabel]
+        [left, notAllowed, declined, unconfirmed, stepLabel]
     }
 }
 

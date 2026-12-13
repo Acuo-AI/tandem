@@ -192,7 +192,7 @@ final class ChatStore: ObservableObject {
     var preferenceClassifierTimeout: Duration = .seconds(30)
     var instructionCheckTimeout: Duration = NativeRequestAuthorizer.standardDeadline
     var requestAuthorization: NativeRequestAuthorizer.Transport?
-    var onItsOwnDecisions: [UUID: @Sendable () async -> Bool] = [:]
+    var onItsOwnDecisions: [NativeOnItsOwnKey: @Sendable () async -> Bool] = [:]
     var companionChangeSettled: (@MainActor (NativeConversationTurn, String?) -> Void)?
     let requestRestrictionCache = NativeRequestRestrictionCache()
     @Published var permissionCheckFailures = 0
@@ -808,7 +808,7 @@ final class ChatStore: ObservableObject {
         let references = Set(runs.compactMap { $0.taskReferenceID?.lowercased() })
         let replies = Set(runs.compactMap { $0.messageID?.lowercased() })
         guard let conversation = conversations.first(where: { $0.id == conversationID }) else { return nil }
-        return conversation.messages.last { message in
+        return withoutRunLines(conversation).last { message in
             let triggered = message.delivery.map { references.contains($0.referenceID.lowercased()) } ?? false
             return (triggered || replies.contains(message.id.uuidString.lowercased())) && TranscriptVisibility.shows(message, in: conversation)
         }?.id
@@ -1978,7 +1978,7 @@ final class ChatStore: ObservableObject {
         guard let veraThreadID, let thread = conversations.first(where: { $0.id == veraThreadID }) else { return [] }
         return thread.messages.filter { message in
             guard message.role == .assistant, message.state == .complete, message.contentType != .runOrigin else { return false }
-            return message.delivery != nil ? TranscriptVisibility.shows(message) : !message.text.isEmpty
+            return message.delivery != nil ? TranscriptVisibility.shows(message) : !message.text.isEmpty || message.checkIn != nil
         }
     }
 
@@ -2428,16 +2428,26 @@ final class ChatStore: ObservableObject {
         return memorySelectionIsCurrent(selected)
     }
 
-    func onItsOwnDecision(_ turn: NativeConversationTurn, said: String) -> (@Sendable () async -> Bool)? {
-        if let decided = onItsOwnDecisions[turn.id] { return decided }
+    func onItsOwnDecision(_ turn: NativeConversationTurn, said: String, work: String) -> (@Sendable () async -> Bool)? {
+        let key = NativeOnItsOwnKey(turn: turn.id, work: NativeOnItsOwn.plain(work))
+        if let decided = onItsOwnDecisions[key] { return decided }
         let ask = requestAuthorization ?? nativeTransport.flatMap { transport in
-            nativeConfig.map { NativeRequestAuthorizer.chat(transport: transport, model: $0.model) }
-        } ?? compactionModel().map { model in NativeRequestAuthorizer.chat(transport: model.transport, model: model.name) }
-        guard let decision = NativeOnItsOwn.once(NativeOnItsOwn.check(said: said, ask: ask)) else { return nil }
+            nativeConfig.map { NativeRequestAuthorizer.quiet(transport: transport, model: $0.model) }
+        } ?? compactionModel().map { model in NativeRequestAuthorizer.quiet(transport: model.transport, model: model.name) }
+        guard let decision = NativeOnItsOwn.once(NativeOnItsOwn.check(said: said, work: work, ask: ask)) else { return nil }
         let live = Set(conversationTurns.filter { $0.state == .pending || $0.state == .running }.map(\.id))
-        onItsOwnDecisions = onItsOwnDecisions.filter { live.contains($0.key) }
-        onItsOwnDecisions[turn.id] = decision
+        onItsOwnDecisions = onItsOwnDecisions.filter { live.contains($0.key.turn) }
+        onItsOwnDecisions[key] = decision
         return decision
+    }
+
+    func decideOnItsOwn(_ turn: NativeConversationTurn, said: String, work: String) async -> Bool {
+        guard let decide = onItsOwnDecision(turn, said: said, work: work) else { return false }
+        return await decide()
+    }
+
+    func onItsOwnChecks(_ turn: NativeConversationTurn, said: String) -> @Sendable (String) async -> Bool {
+        { [weak self] work in await self?.decideOnItsOwn(turn, said: said, work: work) ?? false }
     }
 
     func turnToolRegistry(for turn: NativeConversationTurn, typed: NativeTypedWords, grantsAvailable: Bool,
@@ -2461,7 +2471,7 @@ final class ChatStore: ObservableObject {
                         searchAvailable: nativeSearchAvailable, allowedWorkerTypes: { workerTypes },
                         general: isVeraThread(id) ? companionHandOff(said: typed.said, restrictions: restrictions, profile: profile) : nil,
                         refusals: handOffRefusals(said: typed.said, restrictions: restrictions),
-                        onItsOwn: onItsOwnDecision(turn, said: typed.said),
+                        onItsOwn: onItsOwnChecks(turn, said: typed.said),
                         documents: {
                             let resolver = documentRules.resolver(for: id, requestText: documentSaid, typed: typed)
                             let query = NativeRuleQuery(action: .documents, toolID: NativeTaskTools.toolID)
@@ -2828,6 +2838,7 @@ final class ChatStore: ObservableObject {
                 let companionInstruction = companionProfileInstruction(for: turn)
                 let talkSection = talk?.section
                 let eventInstruction = turn.companionEvent?.instruction
+                let waitingNote = waitingCheckInNote(conversationID: id)
                 let composeSystem: @Sendable (String?, [String]) -> String = { rules, preferences in
                     var input = contextInput
                     input.rules = rules
@@ -2835,7 +2846,7 @@ final class ChatStore: ObservableObject {
                     return NativeSystemPrompt.compose(
                         assembled: NativeContextAssembler.assemble(input), companionInstruction: companionInstruction,
                         talkSection: talkSection, grantNote: grantNote, revisionNote: revisionNote, preferenceNote: preferenceNote,
-                        otherWorkRule: otherWorkRule, companionEventInstruction: eventInstruction)
+                        otherWorkRule: otherWorkRule, companionEventInstruction: eventInstruction, waitingNote: waitingNote)
                 }
                 let ruleSource = nativeRuleSource
                 let readRules: @Sendable () throws -> String? = { try NativeRulePrompt.section(ruleSource, conversationID: id) }

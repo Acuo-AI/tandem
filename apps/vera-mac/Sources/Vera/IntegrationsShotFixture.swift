@@ -173,19 +173,19 @@ enum IntegrationsShotFixture {
         }
         switch variant {
         case "integrations-reconnecting", "integrations-failed":
-            return Seeded(store: store, config: config, tab: .personal, search: "", selection: codeID)
+            return Seeded(store: store, config: config, tab: .all, search: "", selection: codeID)
         case "integrations-reports", "integrations-manage-reports", "integrations-manage-rules", "integrations-manage-allowed", "integrations-signed-in", "integrations-locked":
-            return Seeded(store: store, config: config, tab: .personal, search: "", selection: nil)
+            return Seeded(store: store, config: config, tab: .all, search: "", selection: nil)
         case "integrations-public":
-            return Seeded(store: store, config: config, tab: .catalogue, search: "", selection: "home-assistant")
+            return Seeded(store: store, config: config, tab: .all, search: "", selection: "home-assistant")
         case "integrations-public-installed", "integrations-wide", "integrations-menu":
-            return Seeded(store: store, config: config, tab: .catalogue, search: "", selection: codeID)
+            return Seeded(store: store, config: config, tab: .all, search: "", selection: codeID)
         case "integrations-listed":
-            return Seeded(store: store, config: config, tab: .personal, search: "", selection: reportsID)
+            return Seeded(store: store, config: config, tab: .all, search: "", selection: reportsID)
         case "integrations-no-match":
-            return Seeded(store: store, config: config, tab: .catalogue, search: "nothing like this", selection: nil)
+            return Seeded(store: store, config: config, tab: .all, search: "nothing like this", selection: nil)
         default:
-            return Seeded(store: store, config: config, tab: .personal, search: "", selection: rows.isEmpty ? nil : changes ? codeID : wikiID)
+            return Seeded(store: store, config: config, tab: .all, search: "", selection: rows.isEmpty ? nil : changes ? codeID : wikiID)
         }
     }
 
