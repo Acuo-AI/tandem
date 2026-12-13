@@ -116,15 +116,18 @@ struct LibraryItemMenuItems: View {
 struct LibraryGrid: View {
     let records: [ArtifactRecord]
     let handlers: LibraryItemHandlers
+    @FocusState private var focusedID: String?
+    @Environment(\.rowShotFocusFirst) private var shotFocusFirst
 
     static let columns = [GridItem(.adaptive(minimum: 220, maximum: 360), spacing: 20, alignment: .top)]
 
     var body: some View {
         LazyVGrid(columns: Self.columns, alignment: .leading, spacing: 26) {
             ForEach(records) { record in
-                LibraryCard(record: record, handlers: handlers)
+                LibraryCard(record: record, handlers: handlers, focus: $focusedID, shotFocused: shotFocusFirst && record.id == records.first?.id)
             }
         }
+        .onChange(of: records.map(\.id)) { _, ids in focusedID = RowFocus.kept(focusedID, in: ids) }
     }
 }
 
@@ -132,8 +135,12 @@ struct LibraryCard: View {
     @EnvironmentObject var store: ChatStore
     let record: ArtifactRecord
     let handlers: LibraryItemHandlers
+    var focus: FocusState<String?>.Binding
+    var shotFocused = false
     @State private var hovering = false
-    @FocusState private var focused: Bool
+    @FocusState private var menuFocused: Bool
+
+    private var focused: Bool { focus.wrappedValue == record.id || shotFocused }
 
     var body: some View {
         Button { handlers.open(record) } label: {
@@ -148,8 +155,9 @@ struct LibraryCard: View {
                         }
                     }
                     .clipShape(RoundedRectangle(cornerRadius: 12))
-                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(hovering ? Theme.textSecondary.opacity(0.5) : Theme.hairline,
-                                                                       lineWidth: 1))
+                    .overlay(RoundedRectangle(cornerRadius: 12)
+                        .stroke(focused ? Theme.accent : hovering ? Theme.textSecondary.opacity(0.5) : Theme.hairline,
+                                lineWidth: focused ? RowFocus.outline + 0.5 : 1))
                 Text(record.title).font(.system(size: 13, weight: .medium)).foregroundStyle(Theme.textPrimary)
                     .lineLimit(1).truncationMode(.tail)
                     .padding(.top, 10).padding(.horizontal, 4)
@@ -160,15 +168,16 @@ struct LibraryCard: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .focused($focused)
+        .focused(focus, equals: record.id)
         .accessibilityLabel("\(record.kind.label), \(record.title)")
         .accessibilityValue(LibraryTime.activity(record))
         .accessibilityHint("Opens it")
         .overlay(alignment: .topTrailing) {
             LibraryItemMenu(record: record, handlers: handlers)
+                .focused($menuFocused)
                 .background(Circle().fill(Theme.surface.opacity(0.92)))
                 .padding(8)
-                .opacity(hovering || focused ? 1 : 0)
+                .opacity(RowFocus.showsMenu(hovering: hovering, focused: focused, menuFocused: menuFocused) ? 1 : 0)
         }
         .onHover { hovering = $0 }
         .contextMenu { LibraryItemMenuItems(record: record, handlers: handlers) }
@@ -178,20 +187,27 @@ struct LibraryCard: View {
 struct LibraryList: View {
     let records: [ArtifactRecord]
     let handlers: LibraryItemHandlers
+    @FocusState private var focusedID: String?
+    @Environment(\.rowShotFocusFirst) private var shotFocusFirst
 
     var body: some View {
         LazyVStack(spacing: 2) {
             ForEach(records) { record in
-                LibraryListRow(record: record, handlers: handlers)
+                LibraryListRow(record: record, handlers: handlers, focus: $focusedID, shotFocused: shotFocusFirst && record.id == records.first?.id)
             }
         }
+        .onChange(of: records.map(\.id)) { _, ids in focusedID = RowFocus.kept(focusedID, in: ids) }
     }
 }
 
 struct LibraryListRow: View {
     let record: ArtifactRecord
     let handlers: LibraryItemHandlers
+    var focus: FocusState<String?>.Binding
+    var shotFocused = false
     @State private var hovering = false
+
+    private var focused: Bool { focus.wrappedValue == record.id || shotFocused }
 
     var body: some View {
         HStack(spacing: 12) {
@@ -211,6 +227,7 @@ struct LibraryListRow: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .focused(focus, equals: record.id)
             .accessibilityLabel("\(record.kind.label), \(record.title)")
             .accessibilityValue(LibraryTime.activity(record))
             .accessibilityHint("Opens it")
@@ -218,7 +235,8 @@ struct LibraryListRow: View {
                 .copyFeedback(handlers.copies, id: record.id, placement: .before)
         }
         .padding(.horizontal, 8).padding(.vertical, 6)
-        .background(RoundedRectangle(cornerRadius: 8).fill(hovering ? Theme.surfaceHover : Color.clear))
+        .background(RoundedRectangle(cornerRadius: 8).fill(hovering || focused ? Theme.surfaceHover : Color.clear))
+        .overlay(RoundedRectangle(cornerRadius: 8).stroke(focused ? Theme.accent : Color.clear, lineWidth: RowFocus.outline))
         .onHover { hovering = $0 }
         .contextMenu { LibraryItemMenuItems(record: record, handlers: handlers) }
     }

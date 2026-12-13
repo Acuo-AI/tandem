@@ -124,8 +124,8 @@ enum ArtifactShotFixture {
         default: selection = document?.artifactID
         }
         switch variant {
-        case "artifacts-grid", "artifacts-grid-narrow": return Seeded(store: store, selection: nil, layout: .grid)
-        case "artifacts-list", "artifacts-list-narrow": return Seeded(store: store, selection: nil, layout: .list)
+        case "artifacts-grid", "artifacts-grid-narrow", "artifacts-focus": return Seeded(store: store, selection: nil, layout: .grid)
+        case "artifacts-list", "artifacts-list-narrow", "artifacts-list-focus": return Seeded(store: store, selection: nil, layout: .list)
         case "artifacts-sort-name": return Seeded(store: store, selection: nil, sort: .name, layout: .list)
         case "artifacts-filter-images": return Seeded(store: store, selection: nil, filter: .image, layout: .grid)
         case "artifacts-no-results": return Seeded(store: store, selection: nil, search: "zucchini trellis", layout: .grid)
