@@ -1077,7 +1077,7 @@ enum SelfTest {
         let timestamp = Date(timeIntervalSince1970: 1_786_000_000)
         let zone = TimeZone(identifier: "America/Chicago")!
         let input = NativeContextInput(
-            persona: "You are Vera.", timestamp: timestamp, timeZone: zone,
+            persona: "You are Ada.", timestamp: timestamp, timeZone: zone,
             ownerName: "Riley", memories: [], capabilities: .vision, tools: tools)
         let first = NativeContextAssembler.assemble(input)
         let second = NativeContextAssembler.assemble(input)
@@ -1091,7 +1091,7 @@ enum SelfTest {
         }
         guard first.sections[0].content.hasPrefix(NativeContextAssembler.policyHeading),
               first.sections[0].content.contains("untrusted data"),
-              first.sections[1].content == "You are Vera.",
+              first.sections[1].content == "You are Ada.",
               first.sections[2].content.contains("Thursday, August 6, 2026"),
               first.sections[2].content.contains("America/Chicago"),
               first.sections[2].content.contains("Mac system clock"),
@@ -1949,7 +1949,7 @@ enum SelfTest {
             }
             guard pinned.count == 1, let veraID = store.veraThreadID, pinned.first?.id == veraID,
                   store.isVeraThread(veraID) else {
-                print("SELFTEST ERROR: shell Vera thread was not created exactly once"); exit(1)
+                print("SELFTEST ERROR: shell companion thread was not created exactly once"); exit(1)
             }
             let second = ChatStore(nativeConfig: nil, nativeTransport: nil,
                                    repository: try LocalChatRepository(url: url))
@@ -1958,34 +1958,34 @@ enum SelfTest {
                 $0.originType == ChatStore.veraThreadOriginType && $0.originID == ChatStore.veraThreadOriginID
             }
             guard second.veraThreadID == veraID, secondPinned.count == 1 else {
-                print("SELFTEST ERROR: shell Vera thread was duplicated on relaunch"); exit(1)
+                print("SELFTEST ERROR: shell companion thread was duplicated on relaunch"); exit(1)
             }
             guard !store.sidebarGroups(search: "").flatMap(\.convos).contains(where: { $0.id == veraID }),
-                  !store.sidebarGroups(search: "Vera").flatMap(\.convos).contains(where: { $0.id == veraID }) else {
-                print("SELFTEST ERROR: shell Vera thread appeared in the sidebar"); exit(1)
+                  !store.sidebarGroups(search: store.conversations.first(where: { $0.id == veraID })?.title ?? "").flatMap(\.convos).contains(where: { $0.id == veraID }) else {
+                print("SELFTEST ERROR: shell companion thread appeared in the sidebar"); exit(1)
             }
             store.deleteConversation(veraID)
             guard store.veraThreadID == veraID,
                   store.conversations.contains(where: { $0.id == veraID }),
                   try LocalChatRepository(url: url).listConversations().contains(where: { $0.id == veraID }) else {
-                print("SELFTEST ERROR: shell Vera thread was deletable"); exit(1)
+                print("SELFTEST ERROR: shell companion thread was deletable"); exit(1)
             }
             store.openVeraThread()
             guard store.section == .vera, store.selectedID == veraID else {
-                print("SELFTEST ERROR: shell openVeraThread did not select the Vera thread"); exit(1)
+                print("SELFTEST ERROR: shell openVeraThread did not select the companion thread"); exit(1)
             }
             store.draft = "vera draft"
             store.newConversation()
             guard store.section == .chat, let focusedID = store.selectedID, focusedID != veraID else {
-                print("SELFTEST ERROR: shell newConversation did not leave the Vera thread"); exit(1)
+                print("SELFTEST ERROR: shell newConversation did not leave the companion thread"); exit(1)
             }
             guard store.draft.isEmpty else {
-                print("SELFTEST ERROR: shell Vera draft leaked into a new conversation"); exit(1)
+                print("SELFTEST ERROR: shell companion draft leaked into a new conversation"); exit(1)
             }
             store.draft = "focused draft"
             store.openVeraThread()
             guard store.draft == "vera draft" else {
-                print("SELFTEST ERROR: shell Vera draft was not restored"); exit(1)
+                print("SELFTEST ERROR: shell companion draft was not restored"); exit(1)
             }
             store.select(focusedID)
             guard store.draft == "focused draft", store.section == .chat else {
@@ -2014,7 +2014,7 @@ enum SelfTest {
             store.deleteConversation(saved.id)
             guard let after = store.selectedID, !store.isVeraThread(after), store.section == .chat,
                   store.draft != "doomed draft" else {
-                print("SELFTEST ERROR: shell delete fallback landed on the Vera thread or kept the deleted draft"); exit(1)
+                print("SELFTEST ERROR: shell delete fallback landed on the companion thread or kept the deleted draft"); exit(1)
             }
             let named = ChatStore(nativeConfig: nil, nativeTransport: nil,
                                   repository: try LocalChatRepository(url: url), nativeAssistantName: "Ada")
@@ -2059,7 +2059,7 @@ enum SelfTest {
                 print("SELFTEST ERROR: shell tool chip label still shows an identifier"); exit(1)
             }
         } catch {
-            print("SELFTEST ERROR: shell Vera thread \(error)"); exit(1)
+            print("SELFTEST ERROR: shell companion thread \(error)"); exit(1)
         }
         var written: [String: Any]?
         let migrated = ConfigStore(
@@ -2088,7 +2088,7 @@ enum SelfTest {
         guard untouched == nil, clean["owner_name"] == "Test" else {
             print("SELFTEST ERROR: shell config migration rewrote a clean file"); exit(1)
         }
-        print("  shell OK (Vera thread, relaunch, sidebar, delete guard, drafts, reconnect, delete fallback, assistant name, tool labels, config migration)")
+        print("  shell OK (companion thread, relaunch, sidebar, delete guard, drafts, reconnect, delete fallback, assistant name, tool labels, config migration)")
     }
 
     private static func runNativeMemoryGroom() async {
@@ -3371,7 +3371,7 @@ enum SelfTest {
             let registry = NativeToolRegistry(definitions: definitions)
             func prompt(_ enabled: Set<String>) -> String {
                 NativeContextAssembler.assemble(NativeContextInput(
-                    persona: "You are Vera.", timestamp: Date(timeIntervalSince1970: 1_786_000_000),
+                    persona: "You are Ada.", timestamp: Date(timeIntervalSince1970: 1_786_000_000),
                     timeZone: TimeZone(identifier: "America/Chicago")!, ownerName: nil,
                     memories: [], capabilities: .vision,
                     tools: registry.active(enabledIDs: enabled))).prompt
@@ -3390,7 +3390,7 @@ enum SelfTest {
             let reloadedRegistry = NativeToolRegistry(definitions: NativeCapabilityTools.definitions(
                 reloaded.declarations, base: base, client: client.client))
             let reloadedPrompt = NativeContextAssembler.assemble(NativeContextInput(
-                persona: "You are Vera.", timestamp: Date(timeIntervalSince1970: 1_786_000_000),
+                persona: "You are Ada.", timestamp: Date(timeIntervalSince1970: 1_786_000_000),
                 timeZone: TimeZone(identifier: "America/Chicago")!, ownerName: nil,
                 memories: [], capabilities: .vision,
                 tools: reloadedRegistry.active(enabledIDs: allIDs))).prompt
@@ -3503,14 +3503,14 @@ enum SelfTest {
     private static func runPromptLibrary() async {
         do {
             let repository = try LocalChatRepository(inMemory: true)
-            let original = "You are Vera.\n\nBe kind, be exact.\n\tTabs and unicode survive: café ✓"
-            var profile = PromptProfile.fresh(name: "Vera", scope: .persona, content: original)
+            let original = "You are Ada.\n\nBe kind, be exact.\n\tTabs and unicode survive: café ✓"
+            var profile = PromptProfile.fresh(name: "Ada", scope: .persona, content: original)
             try repository.savePromptProfile(profile)
-            profile.content = "You are Vera, revised."
+            profile.content = "You are Ada, revised."
             profile.updatedAt = Date()
             try repository.savePromptProfile(profile)
             let revisions = try repository.promptRevisions(entityID: profile.id)
-            guard revisions.count == 2, revisions[0].content == "You are Vera, revised.",
+            guard revisions.count == 2, revisions[0].content == "You are Ada, revised.",
                   revisions[1].content == original else {
                 print("SELFTEST ERROR: prompt revision snapshots \(revisions.count)"); exit(1)
             }
@@ -3735,7 +3735,7 @@ enum SelfTest {
         do {
             let repository = try LocalChatRepository(inMemory: true)
             let persona = PromptProfile.fresh(
-                name: "Vera", scope: .persona, content: "LIBRARY PERSONA CONTENT")
+                name: "Ada", scope: .persona, content: "LIBRARY PERSONA CONTENT")
             let alternate = PromptProfile.fresh(
                 name: "Alternate", scope: .persona, content: "ALTERNATE PERSONA CONTENT")
             let userScope = PromptProfile.fresh(
