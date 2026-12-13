@@ -877,7 +877,25 @@ final class ConfigStore: ObservableObject {
 
     func chooseNativeModel(_ model: String) throws {
         selectNativeModel(model)
-        try save()
+        guard let id = nativeSettings.activeProfileID else { return }
+        var saved = NativeChatSettings.load(from: raw)
+        guard saved.profiles.contains(where: { $0.id == id }) else { return }
+        let savedActive = saved.activeProfileID
+        saved.activeProfileID = id
+        saved.selectModel(model, basis: .user)
+        saved.activeProfileID = savedActive
+        var merged = saved.merging(into: raw)
+        var revisions = raw["pi_profile_revisions"] as? [String: String] ?? [:]
+        if piCommittedSettings.profiles.first(where: { $0.id == id })?.selectedModel != model {
+            revisions[id] = UUID().uuidString.lowercased()
+        }
+        merged["pi_profile_revisions"] = revisions
+        try writeConfiguration(merged)
+        raw = merged
+        let committedActive = piCommittedSettings.activeProfileID
+        piCommittedSettings.activeProfileID = id
+        piCommittedSettings.selectModel(model, basis: .user)
+        piCommittedSettings.activeProfileID = committedActive
     }
 
     func apiKeyBinding() -> Binding<String> {

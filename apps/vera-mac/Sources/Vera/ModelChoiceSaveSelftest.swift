@@ -42,6 +42,20 @@ enum ModelChoiceSaveSelftest {
         try require(store().activeNativeProfile?.selectedModel == "garden-small",
                     "model choice: choosing again replaces the saved model")
 
+        let savedPrompt = store().nativeSettings.systemPrompt
+        first.systemPromptBinding().wrappedValue = "An unsaved draft prompt."
+        first.updateCapability(model: "garden-small") { $0.supportsTools = !$0.supportsTools }
+        let savedOverrides = store().nativeSettings.capabilityOverrides
+        try first.chooseNativeModel("garden-large")
+        let reopened = store()
+        try require(reopened.activeNativeProfile?.selectedModel == "garden-large"
+                    && reopened.nativeSettings.systemPrompt == savedPrompt
+                    && reopened.nativeSettings.capabilityOverrides == savedOverrides,
+                    "model choice: choosing a model writes only the model, never an unsaved edit elsewhere on the tab")
+        try require(first.nativeSettings.systemPrompt == "An unsaved draft prompt." && first.nativeSettings.capabilityOverrides != savedOverrides,
+                    "model choice: the unsaved edits stay pending until Save")
+        try first.chooseNativeModel("garden-small")
+
         disk.refuses = true
         var reported = false
         do { try first.chooseNativeModel("garden-large") } catch { reported = true }
