@@ -1408,6 +1408,9 @@ enum NativeToolEvalRunner {
         if evalCase.group == .windowReply {
             return await NativeToolEvalWindowReply.run(case: evalCase, runIndex: runIndex, driver: driver)
         }
+        if evalCase.group == .companionHistory {
+            return await NativeToolEvalCompanionResearch.run(case: evalCase, runIndex: runIndex, driver: driver)
+        }
         if evalCase.thread == .companion {
             return await NativeToolEvalCompanion.run(case: evalCase, runIndex: runIndex, driver: driver, deliveryDeadline: deliveryDeadline)
         }
