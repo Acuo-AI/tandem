@@ -41,6 +41,9 @@ enum ModelChoiceSaveSelftest {
                     "model choice: a chosen model is on disk at once, so quitting and reopening keeps it")
         try require(disk.saved["unrelated_saved"] as? String == "kept",
                     "model choice: everything else already on disk is left as it was")
+        let held = (first.raw["native_chat"] as? [String: Any])?["profiles"] as? [[String: Any]]
+        try require(first.raw["model"] as? String == "garden-small" && held?.first?["selectedModel"] as? String == "garden-small",
+                    "model choice: the settings the app writes back later hold the chosen model, so a later change can't restore the old one")
 
         try first.chooseNativeModel("garden-large")
         try require(store().activeNativeProfile?.selectedModel == "garden-large",
