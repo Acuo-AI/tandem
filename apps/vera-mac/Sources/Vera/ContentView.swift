@@ -460,7 +460,7 @@ struct ChatPane: View {
     private func transcriptRows(_ convo: Conversation) -> some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 22) {
-                let visible = convo.messages.filter { TranscriptVisibility.shows($0, in: convo) || store.scheduleRunWorking($0) }
+                let visible = store.transcriptMessages(convo)
                 let summaryAnchor = store.summaryAnchor(in: convo, visible: visible)
                 ForEach(visible) { msg in
                     let confirmation = store.turnConfirmations[msg.id]
@@ -544,16 +544,16 @@ struct ChatPane: View {
     }
 
     private func answeredReplies(_ convo: Conversation) -> [UUID] {
-        convo.messages.filter(NewReplyMarker.counts).map(\.id)
+        store.answeredReplies(convo)
     }
 
     private func noteSeen(_ convo: Conversation) {
         guard store.isVeraThread(convo.id) else { return }
-        transcriptContinuity.seen(newest: convo.messages.last?.id, answered: answeredReplies(convo).count, conversationID: convo.id)
+        transcriptContinuity.seen(newest: store.withoutRunLines(convo).last?.id, answered: answeredReplies(convo).count, conversationID: convo.id)
     }
 
     private func noteReplies(_ conversationID: String, _ replies: [UUID]) {
-        let rows = conversation?.messages.map(\.id) ?? []
+        let rows = conversation.map { store.withoutRunLines($0).map(\.id) } ?? []
         followBox.replies = replies
         follow(conversationID) { $0.replies(replies, rows: rows, covered: !enabled) }
     }
@@ -1069,9 +1069,15 @@ struct MessageRow: View {
                                                    worked: companionThread || !scheduleChat ? nil : store.scheduledResultWorked(message)) {
                     case .ran(let date): ScheduledRunTimeLine(date: date)
                     case .worked(let seconds):
-                        ScheduledRunWorkedLine(seconds: seconds, steps: store.scheduledResultSteps(message), icon: { store.scheduledStepIcon($0) },
+                        ScheduledRunWorkedLine(seconds: seconds, steps: store.scheduledResultSteps(message), said: store.scheduledResultLines(message),
+                                               icon: { store.scheduledStepIcon($0) },
                                                startsOpen: shownSteps > 0, listStartsOpen: shownSteps > 1)
                     case .none: EmptyView()
+                    }
+                    if scheduleChat, !companionThread {
+                        ForEach(Array(store.scheduleRunWorkingLines(message).enumerated()), id: \.offset) { _, line in
+                            ReplyWorkSaid(text: line)
+                        }
                     }
                     let work = ReplyWorkModel.work(drawn, running: drawn.state == .streaming)
                     if let work {

@@ -70,7 +70,7 @@ enum ScheduledRunSendSelftest {
         }
     }
 
-    static func scene(starts: Bool, open: Bool, opened: Bool = false) async throws -> Scene {
+    static func scene(starts: Bool, open: Bool, opened: Bool = false, manual: Bool = false) async throws -> Scene {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("scheduled-run-send-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let artifacts = directory.appendingPathComponent("artifacts", isDirectory: true)
@@ -85,7 +85,7 @@ enum ScheduledRunSendSelftest {
         schedule.conversationID = conversation.id
         try scheduleStore.save(schedule)
         try repository.saveConversation(conversation)
-        var prompt = Message(role: .user, text: instruction)
+        var prompt = Message(role: .user, text: manual ? "" : instruction)
         prompt.contentType = .runOrigin
         var reply = Message(role: .assistant, text: "", state: .complete, modelID: NativeSessionFixture.config.model)
         reply.contentType = .runOrigin

@@ -251,6 +251,17 @@ enum NativeToolEvalScheduled {
                 && messages.filter { $0.delivery?.isResult == true }.count == 2
                 && prompts.count == 2 && prompts.last?.text.isEmpty == true
         }
+        if driver.live, let conversationID = seen.conversationID,
+           var chat = store.conversations.first(where: { $0.id == conversationID }) ?? (try? repository.listConversations())?.first(where: { $0.id == conversationID }) {
+            chat.messages = (try? repository.messages(conversationID: conversationID)) ?? []
+            let runs = store.scheduleRunReferences
+            let saved = chat.messages.filter { ScheduledRunLines.folded($0, runs: runs) }.count
+            let shown = store.transcriptMessages(chat)
+            let drawn = shown.filter { ScheduledRunLines.folded($0, runs: runs) }.count
+            let results = shown.filter { $0.delivery?.isResult == true }
+            let under = results.map { store.scheduledResultLines($0).count }.map(String.init).joined(separator: " and ")
+            print("tool-eval: the schedule chat in \(evalCase.id) run \(runIndex) holds \(saved) progress lines from its runs, \(drawn) drawn as replies of their own, \(results.count) results drawn, lines under each result's Worked for: \(under.isEmpty ? "none" : under)")
+        }
         await close()
 
         observation.scheduled = seen

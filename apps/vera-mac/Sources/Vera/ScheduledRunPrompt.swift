@@ -244,6 +244,7 @@ struct ScheduledRunStepIcon: View {
 struct ScheduledRunWorkedLine: View {
     let seconds: TimeInterval
     var steps: [NativeRunStep] = []
+    var said: [String] = []
     var icon: (String?) -> String? = { _ in nil }
     var startsOpen = false
     var listStartsOpen = false
@@ -252,6 +253,8 @@ struct ScheduledRunWorkedLine: View {
     @State private var hovering = false
 
     private typealias Look = ScheduledRunLook
+    static func opens(steps: [NativeRunStep], said: [String]) -> Bool { !steps.isEmpty || !said.isEmpty }
+
     private var isOpen: Bool { open ?? startsOpen }
     private var isListOpen: Bool { listOpen ?? listStartsOpen }
 
@@ -261,7 +264,7 @@ struct ScheduledRunWorkedLine: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            if steps.isEmpty {
+            if !Self.opens(steps: steps, said: said) {
                 Text(NativeScheduleClock.worked(seconds))
             } else {
                 Button { open = !isOpen } label: {
@@ -272,6 +275,14 @@ struct ScheduledRunWorkedLine: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                if isOpen, !said.isEmpty {
+                    VStack(alignment: .leading, spacing: Look.stepGap) {
+                        ForEach(Array(said.enumerated()), id: \.offset) { _, line in
+                            Text(line).fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                    .padding(.top, Look.headerGap)
+                }
                 if isOpen, let summary = ScheduledRunSteps.summary(steps), let lead = ScheduledRunSteps.lead(steps) {
                     Button { listOpen = !isListOpen } label: {
                         HStack(spacing: 0) {
