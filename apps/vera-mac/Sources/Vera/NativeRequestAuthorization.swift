@@ -945,6 +945,26 @@ struct NativeRequestAuthorizer: Sendable {
         }
     }
 
+    static func quiet(transport: any NativeChatTransport, model: String) -> Transport {
+        let asked = chat(transport: transport.withNoThinkingAsked(), model: model)
+        let plain = chat(transport: transport, model: model)
+        return { messages in
+            do {
+                return try await asked(messages)
+            } catch let error as NativeChatClient.ClientError where rejectsRequest(error) {
+                return try await plain(messages)
+            }
+        }
+    }
+
+    static func rejectsRequest(_ error: NativeChatClient.ClientError) -> Bool {
+        switch error {
+        case .http(let status, _): return (400..<500).contains(status) && ![401, 403, 408, 429].contains(status)
+        case .provider: return true
+        default: return false
+        }
+    }
+
     static func handedOff(model: @escaping NativeCompanionWorker.Model, phase: String, attempt: String, seconds: Double,
                           stopped: @escaping @Sendable () -> Bool) -> Transport {
         { messages in
