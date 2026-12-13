@@ -95,7 +95,7 @@ enum TasksShot {
                                           result: TasksSelftest.answer("Price out a mulch delivery"), updatedAt: now - 3 * 3600,
                                           checkpoint: ["steps": steps])
         let failed = try? fixture.reference(conversationID: chat, title: "Find a rain barrel in stock", workerType: "companion", state: "failed",
-                                            updatedAt: now - 1800, checkpoint: ["steps": Array(steps.prefix(2))])
+                                            updatedAt: now - 1800, checkpoint: ["steps": ["Searched garden stores for rain barrels", "Checked stock at two stores nearby"].map { ["tool": "web_search", "line": $0] }])
         return (done, failed)
     }
 
