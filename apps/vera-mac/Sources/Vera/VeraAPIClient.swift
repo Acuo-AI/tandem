@@ -15,10 +15,14 @@ struct VeraAPIClient: Sendable {
         }
     }
 
+    static func environmentRemote(_ environment: [String: String]) -> String? {
+        if let read = SettingsEnvironment(environment)["TANDEM_API_BASE"] { return read.value }
+        return SettingsEnvironment.bothNames("TANDEM_API_BASE").contains { environment[$0] == "" } ? "" : nil
+    }
+
     static func resolvedBase() -> URL? {
-        let env = ProcessInfo.processInfo.environment
         let file = ConfigFile.read()
-        let remote = env["VERA_API_BASE"] ?? file["vera_api_base"] as? String
+        let remote = environmentRemote(ProcessInfo.processInfo.environment) ?? file["vera_api_base"] as? String
         let port = (file["engine_port"] as? Int)
             ?? Int((file["engine_port"] as? String)?.trimmingCharacters(in: .whitespaces) ?? "")
             ?? 8089

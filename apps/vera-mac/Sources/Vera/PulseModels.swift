@@ -1,24 +1,13 @@
 import Foundation
 
 enum AppSection: String, CaseIterable, Identifiable {
-    case vera, chat, projects, artifacts, scheduled, integrations, memory
+    case vera, chat, projects, artifacts, scheduled, tasks, integrations, memory
     var id: String { rawValue }
     var title: String {
         switch self {
         case .vera: "Your companion"; case .chat: "Chats"; case .projects: "Projects"
-        case .artifacts: "Library"; case .scheduled: "Scheduled"; case .integrations: "Plugins"
+        case .artifacts: "Library"; case .scheduled: "Scheduled"; case .tasks: "Tasks"; case .integrations: "Plugins"
         case .memory: "Memory"
-        }
-    }
-    var icon: String {
-        switch self {
-        case .vera: "sparkle"
-        case .chat: "bubble.left"
-        case .projects: "folder"
-        case .artifacts: "books.vertical"
-        case .scheduled: "calendar.badge.clock"
-        case .integrations: "puzzlepiece.extension"
-        case .memory: "tray.full"
         }
     }
     var glyph: InterfaceIcon {
@@ -28,6 +17,7 @@ enum AppSection: String, CaseIterable, Identifiable {
         case .projects: .projects
         case .artifacts: .library
         case .scheduled: .scheduled
+        case .tasks: .activity
         case .integrations: .plugins
         case .memory: .memory
         }

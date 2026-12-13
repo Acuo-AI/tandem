@@ -11,6 +11,7 @@ final class RuleOfferTransport: NativeChatTransport, @unchecked Sendable {
     func discoverModels() async throws -> [String] { ["local-model"] }
 
     func stream(messages: [NativeChatMessage], model: String, tools: [NativeToolSchema]) -> AsyncThrowingStream<NativeChatStreamSnapshot, Error> {
+        if NativeOnItsOwn.asks(messages) { return NativeRequestAuthorizer.answered("{\"on_its_own\": false}") }
         if NativeRequestAuthorizer.asksClaim(messages) { return NativeRequestAuthorizer.answered(NativeRequestAuthorizer.plainClaim(messages)) }
         if NativeRequestAuthorizer.asksRestrictions(messages) { return NativeRequestAuthorizer.answered(NativeRequestAuthorizer.noRestrictions) }
         let snapshot: NativeChatStreamSnapshot = locked {

@@ -18,8 +18,33 @@ enum SourcesShownOnceSelftest {
 
     static func run() throws {
         try row()
+        try memories()
         try chips()
         try list()
+    }
+
+    static func memories() throws {
+        let remembered = NativeMemoryCitation.sources([NativeMemoryRanked(
+            record: SelfTest.memoryFixtureRecord("dog", title: "My dog", details: ["Name: Biscuit"], now: Date(timeIntervalSince1970: 2_000_000_000)),
+            score: 1, revision: 1)])
+        let alone = reply("Your dog is called Biscuit.", sources: remembered)
+        try require(AssistantBody.listedSources(alone).map(\.title) == ["Memory: My dog"],
+                    "a reply that used a saved memory shows it in the row even though the reply cites no number")
+        let mixed = reply("Cards are free for residents [1].", sources: found() + remembered)
+        try require(AssistantBody.listedSources(mixed).map(\.title) == ["Page 1", "Memory: My dog"],
+                    "the memory comes after the cited pages, and the row's count is everything that opens")
+        let cited = reply("Your dog is Biscuit [\(NativeMemoryCitation.offset)].", sources: remembered)
+        try require(AssistantBody.listedSources(cited).count == 1, "a memory the reply does cite is listed once")
+        try require(AssistantBody.listedSources(reply("Thanks!", sources: [])).isEmpty, "a reply that used no memory and cites nothing has no row")
+        let listedByHand = reply("Your dog is called Biscuit.\n\n## Sources\n- Memory: My dog", sources: remembered)
+        try require(AssistantBody.listedSources(listedByHand).map(\.title) == ["Memory: My dog"]
+                    && !AssistantBody.shownText(listedByHand).contains("## Sources"),
+                    "a sources list the reply wrote out itself is folded into the row, so the memory shows once")
+        let page = PulseSource(n: 1, title: "Kennel club guide", url: "https://kennel.example.org/names")
+        let mixedByHand = reply("Biscuit is a common name.\n\n## Sources\n- Kennel club guide\n- Memory: My dog", sources: [page] + remembered)
+        let mixedRow = AssistantBody.listedSources(mixedByHand).map(\.title)
+        try require(!AssistantBody.shownText(mixedByHand).contains("## Sources") && mixedRow == ["Kennel club guide", "Memory: My dog"],
+                    "a page the written list named stays in the row when that list is folded in: \(mixedRow)")
     }
 
     static func row() throws {
@@ -59,10 +84,14 @@ enum SourcesShownOnceSelftest {
             let message = reply(text)
             try require(AssistantBody.shownText(message) == body && AssistantBody.listedSources(message).map(\.n) == [1, 3],
                         "with the row shown, a sources list the model wrote is not shown: \(text.suffix(60))")
-            try require(AssistantBody.copiedText(message) == CitationResolver.exportText(text, sources: message.sources)
-                        && AssistantBody.copiedText(message).contains("library.example.org/page1"),
-                        "copying gives what it gave before, with the sources in it")
+            try require(AssistantBody.copiedText(message) == CitationResolver.exportText(body, sources: message.sources.filter { [1, 3].contains($0.n) }),
+                        "copying carries the row's sources, written the way copy writes them, in place of the model's list: \(text.suffix(60))")
         }
+        let cites = reply(body)
+        let copied = AssistantBody.copiedText(cites)
+        let carried = cites.sources.filter { copied.contains($0.url) }.map(\.n)
+        try require(carried == [1, 3] && copied.hasPrefix(body) && copied.contains("## Sources"),
+                    "copying a reply that cites two of the sources found carries only those two: \(copied)")
         let uncited = "Cards are free for residents."
         for tail in ["\n\n## Sources\n1. [Page 1](https://library.example.org/page1)", "\n\nSources: [Page 1](https://library.example.org/page1)"] {
             let message = reply(uncited + tail)
@@ -73,8 +102,14 @@ enum SourcesShownOnceSelftest {
         try require(AssistantBody.shownText(asked) == asked.text && AssistantBody.listedSources(asked).map(\.n) == [1],
                     "a list he asked for under a Sources heading stays, because it isn't a list of the reply's own sources")
         let local = reply("You prefer short answers [1].\n\nSources:\n1. A saved note", sources: [PulseSource(n: 1, title: "A saved note", url: "")])
-        try require(AssistantBody.shownText(local) == "You prefer short answers [1]." && AssistantBody.copiedText(local) == local.text,
-                    "a written list naming a saved note is hidden beside the row, and copying keeps it")
+        try require(AssistantBody.shownText(local) == "You prefer short answers [1]." && AssistantBody.copiedText(local) == "You prefer short answers [1].\n\n## Sources\n\n1. A saved note\n",
+                    "a written list naming a saved note is hidden beside the row, and copying names the note: \(AssistantBody.copiedText(local))")
+        let note = PulseSource(n: 11, title: "A saved note", url: "")
+        let mixedList = (1...10).map { "\($0). [Page \($0)](\(found()[$0 - 1].url))" }.joined(separator: "\n") + "\n11. A saved note"
+        let mixed = reply("Cards are free for residents [1]. You like the branch downtown [11].\n\n## Sources\n" + mixedList, sources: found() + [note])
+        let mixedCopy = AssistantBody.copiedText(mixed)
+        try require(found().filter { mixedCopy.contains($0.url) }.map(\.n) == [1] && mixedCopy.contains("11. A saved note"),
+                    "copying a reply that cites a page and a saved note carries just those two, not the rest of the model's list: \(mixedCopy)")
         let arriving = "Cards are free for residents [1].\n\n## Sources\n1. [Page 1](https://library.example.org/page1)\n2"
         var partial = reply(arriving)
         partial.state = .streaming
@@ -88,6 +123,10 @@ enum SourcesShownOnceSelftest {
         answer.text = "The city card is the better pick.\n\nSources: [Page 1](https://library.example.org/page1)"
         try require(AssistantBody.shownText(answer, whole: whole) == "The city card is the better pick." && AssistantBody.listedSources(whole).map(\.n) == [1],
                     "when only the answer part of a reply is drawn, the written list is hidden by what the whole reply cites")
+        let acted = MessageActions.copiedText(AssistantBody.actionsMessage(answer, whole: whole))
+        try require(acted.contains("First I checked the city's page [1].") && acted.contains("1. Page 1 (https://library.example.org/page1)")
+                    && !acted.contains("Sources: [Page 1]"),
+                    "the actions on the answer part of a reply drawn in parts copy the whole reply with what it cites: \(acted)")
         let guide = [PulseSource(n: 1, title: "The guide", url: "https://docs.example.org/guide")]
         let further = reply("Start with the guide [1].\n\n## Sources\n- [Install](https://docs.example.org/guide/install)\n- [Tutorial](https://docs.example.org/guide/tutorial)\n- [Reference](https://docs.example.org/guide/reference)", sources: guide)
         try require(AssistantBody.shownText(further) == further.text, "pages that only share the start of a source's address are not that source, so a further-reading list stays")
@@ -106,6 +145,9 @@ enum SourcesShownOnceSelftest {
         let only = reply("Cards are free for residents. Fines stopped last year.\n\n---\n\n*Sources: [1], [3]*")
         try require(AssistantBody.shownText(only) == "Cards are free for residents. Fines stopped last year." && AssistantBody.listedSources(only).map(\.n) == [1, 3],
                     "a reply whose only citations are its closing line of source numbers still gets its row, and the line is hidden")
+        let onlyCopy = AssistantBody.copiedText(only)
+        try require(found().filter { onlyCopy.contains($0.url) }.map(\.n) == [1, 3] && !onlyCopy.contains("*Sources:"),
+                    "copying that reply carries the row's two sources in place of the hidden line: \(onlyCopy)")
         for line in ["Sources: [1, 3]", "**Sources:** [1-3]", "Sources: [1], [2\u{2013}3] and [4]"] {
             let grouped = reply(body + "\n\n---\n\n" + line)
             try require(AssistantBody.shownText(grouped) == body, "source numbers written as a group or a range are the same closing line: \(line)")

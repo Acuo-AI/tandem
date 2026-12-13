@@ -9,8 +9,9 @@ struct NativeModelWindow: Equatable, Sendable {
     let tokens: Int
     let source: Source
     var compactAt: Int? = nil
+    var reportedTokens: Int? = nil
 
-    static func reported(_ tokens: Int) -> NativeModelWindow { NativeModelWindow(tokens: tokens, source: .reported) }
+    static func reported(_ tokens: Int) -> NativeModelWindow { NativeModelWindow(tokens: tokens, source: .reported, reportedTokens: tokens) }
     static func ceiling(_ tokens: Int) -> NativeModelWindow { NativeModelWindow(tokens: tokens, source: .ceiling) }
 
     func compacting(at point: Int?) -> NativeModelWindow {
@@ -23,7 +24,8 @@ struct NativeModelWindow: Equatable, Sendable {
         let served = reported.flatMap { $0 > 0 ? NativeModelWindow.reported($0) : nil }
         let capped = ceiling.flatMap { $0 > 0 ? NativeModelWindow.ceiling($0) : nil }
         guard let served else { return capped }
-        guard let capped else { return served }
+        guard var capped else { return served }
+        capped.reportedTokens = served.tokens
         return capped.tokens < served.tokens ? capped : served
     }
 }
@@ -48,13 +50,13 @@ struct NativeChatBudget: Equatable, Sendable {
     static let imageBytes = 4_096
     static let defaultCompactRoomDivisor = 2
     static let defaultCompactMostTokens = 24_000
-    static let compactRoomDivisorSetting = "VERA_COMPACT_ROOM_DIVISOR"
-    static let compactMostTokensSetting = "VERA_COMPACT_MOST_TOKENS"
+    static let compactRoomDivisorSetting = "TANDEM_COMPACT_ROOM_DIVISOR"
+    static let compactMostTokensSetting = "TANDEM_COMPACT_MOST_TOKENS"
     static let compactRoomDivisor = configured(compactRoomDivisorSetting, defaultCompactRoomDivisor, ProcessInfo.processInfo.environment)
     static let compactMostTokens = configured(compactMostTokensSetting, defaultCompactMostTokens, ProcessInfo.processInfo.environment)
 
     static func configured(_ name: String, _ fallback: Int, _ environment: [String: String]) -> Int {
-        guard let raw = environment[name]?.trimmingCharacters(in: .whitespacesAndNewlines), let value = Int(raw), value > 0 else { return fallback }
+        guard let raw = SettingsEnvironment(environment)[name]?.value.trimmingCharacters(in: .whitespacesAndNewlines), let value = Int(raw), value > 0 else { return fallback }
         return value
     }
 

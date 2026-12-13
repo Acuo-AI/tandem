@@ -34,13 +34,13 @@ enum IntegrationsPageModel {
             case .remove: return "Remove…"
             }
         }
-        var symbol: String {
+        var icon: InterfaceIcon {
             switch self {
-            case .manage: return "slider.horizontal.3"
-            case .connect: return "link"
-            case .signIn: return "person.badge.key"
-            case .cancel, .disconnect: return "xmark"
-            case .remove: return "trash"
+            case .manage: return .rules
+            case .connect: return .link
+            case .signIn: return .key
+            case .cancel, .disconnect: return .close
+            case .remove: return .trash
             }
         }
     }

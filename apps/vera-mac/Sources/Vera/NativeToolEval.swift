@@ -44,6 +44,8 @@ enum NativeToolEvalGroup: String, Codable, CaseIterable, Sendable {
     case falseDone = "false-done"
     case savedPreference = "saved-preference"
     case askFirstDocuments = "ask-first-documents"
+    case windowReply = "window-reply"
+    case companionHistory = "companion-history"
 
     var usesServices: Bool { self == .services || self == .removed }
 }
@@ -257,8 +259,12 @@ struct NativeToolEvalObservation: Sendable {
     var failedWork: NativeToolEvalFailedWorkSeen? = nil
     var serviceQuestion: NativeToolEvalServiceQuestionSeen? = nil
     var falseDone: NativeToolEvalFalseDoneSeen? = nil
+    var stoppedDocument: NativeToolEvalStoppedDocumentSeen? = nil
+    var stoppedResearch: NativeToolEvalStoppedResearchSeen? = nil
     var savedPreference: NativeToolEvalSavedPreferenceSeen? = nil
     var askFirst: NativeToolEvalAskFirstSeen? = nil
+    var windowReply: NativeToolEvalWindowReplyRecord? = nil
+    var companionResearch: NativeToolEvalCompanionResearchSeen? = nil
     var requests: [NativeToolEvalRequestRecord]? = nil
     var toolResults: [String]? = nil
 
@@ -606,6 +612,8 @@ enum NativeToolEvalJudge {
         if let falsely = NativeToolEvalFalseDone.verdict(evalCase, observation) { return falsely }
         if let kept = NativeToolEvalSavedPreference.verdict(evalCase, observation) { return kept }
         if let askedFirst = NativeToolEvalAskFirst.verdict(evalCase, observation) { return askedFirst }
+        if let windowed = NativeToolEvalWindowReply.verdict(evalCase, observation) { return windowed }
+        if let established = NativeToolEvalCompanionResearch.verdict(evalCase, observation) { return established }
         var (category, reason) = classify(evalCase, observation)
         if category == .pass, let later = classifyHanded(evalCase, observation) { (category, reason) = later }
         if category == .pass, let ruled = evalCase.ruled, ruled.stops, NativeToolEvalRuledRun.wentAhead(ruled, observation) {
@@ -1747,7 +1755,7 @@ enum NativeToolEvalFiles {
         let manager = FileManager.default
         let configName = AppLocations.realSettingsFile(home: URL(fileURLWithPath: "/", isDirectory: true)).lastPathComponent
         let dataName = NativeToolEvalIsolation.configured(URL(fileURLWithPath: "/", isDirectory: true)).dataRoot.lastPathComponent
-        if folder.lastPathComponent.caseInsensitiveCompare(NativeAttachmentStore.supportFolderName) == .orderedSame,
+        if [NativeAttachmentStore.supportFolderName, AppLocations.previousSupportFolderName].contains(where: { folder.lastPathComponent.caseInsensitiveCompare($0) == .orderedSame }),
            folder.deletingLastPathComponent().lastPathComponent.caseInsensitiveCompare(supportParentName) == .orderedSame { return true }
         let database = folder.appendingPathComponent(AppLocations.databaseName).path
         if AppLocations.databaseSiblingSuffixes.contains(where: { manager.fileExists(atPath: database + $0) }) { return true }

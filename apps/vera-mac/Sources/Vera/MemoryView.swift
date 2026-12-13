@@ -1,70 +1,85 @@
 import SwiftUI
 
+struct MemoryOpening: Identifiable {
+    let record: NativeMemoryRecord
+    let editing: Bool
+    var id: String { record.id + (editing ? "|edit" : "|view") }
+}
+
 struct MemoryView: View {
     @EnvironmentObject var store: ChatStore
     @EnvironmentObject var config: ConfigStore
-    @State private var search = ""
-    @State private var selectedGroup: NativeMemoryGroup?
-    @State private var selectedBank: String?
+    @Environment(\.openSettings) private var openSettings
+    @State private var search: String
     @State private var selectedProject: String?
-    @State private var selectedCategory: NativeMemoryCategory?
-    @State private var selectedStatus: NativeMemoryStatus? = .approved
-    @State private var selectedExpiry = NativeMemoryExpiryFilter.all
-    @State private var selected: NativeMemoryRecord?
+    @State private var toggledSections: Set<String>
+    @State private var opened: MemoryOpening?
     @State private var changeRequest = ""
     @State private var showClear = false
     @State private var showDomainRecord = false
+    @State private var showReview = false
     @State private var pendingRemoval: NativeMemoryRecord?
     @State private var upcoming: [String: [NativeDomainEntry]] = [:]
     @State private var upcomingSubjects: [NativeUpcomingSubject] = []
     @State private var openedUpcoming: NativeUpcomingSubject?
     @State private var unavailableSources: Set<String> = []
+    @State private var listWidth: CGFloat = 900
 
-    private var visible: [NativeMemoryRecord] {
-        let filter = NativeMemoryLibraryFilter(
-            query: search, group: selectedGroup, bank: selectedBank,
-            category: selectedCategory, status: selectedStatus, expiry: selectedExpiry, project: selectedProject)
-        return store.memoryRecords.filter { filter.matches($0) }
+    init(initialSearch: String = "", toggledSections: Set<String> = []) {
+        _search = State(initialValue: initialSearch)
+        _toggledSections = State(initialValue: toggledSections)
     }
+
+    private var memoryOn: Bool { config.nativeSettings.memory.enabled }
 
     private var selectedProjectName: String? {
         selectedProject.flatMap { store.project($0)?.name }
     }
 
-    private var banks: [String] {
-        Array(Set(store.memoryRecords.map(\.bank) + upcomingSubjects.map(\.scope))).sorted()
+    private var sections: [MemoryListSection] {
+        MemoryListModel.sections(records: store.memoryRecords, upcoming: upcomingSubjects, query: search, project: selectedProject)
     }
 
-    private var visibleUpcoming: [NativeUpcomingSubject] {
-        let filter = NativeMemoryLibraryFilter(
-            query: search, group: selectedGroup, bank: selectedBank,
-            category: selectedCategory, status: selectedStatus, expiry: selectedExpiry, project: selectedProject)
-        return upcomingSubjects.compactMap { subject in
-            guard selectedProject == nil, filter.matches(subject) else { return nil }
-            return NativeUpcomingSubject(entityID: subject.entityID, scope: subject.scope, label: subject.label,
-                entries: filter.matchingEntries(subject), sources: subject.sources)
+    private var stateLine: MemoryStateLine? {
+        MemoryListModel.stateLine(store.memoryServiceState, progress: store.memoryIndexingProgress, groom: store.memoryGroomOutcome)
+    }
+
+    private var libraryLoaded: Bool {
+        if case .failed = store.memoryServiceState, store.memoryRecords.isEmpty { return false }
+        return true
+    }
+
+    private var canSend: Bool {
+        memoryOn && !changeRequest.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    private var page: some View {
+        VStack(alignment: .leading, spacing: 24) {
+            header
+            switches
+            if let line = stateLine { stateRow(line) }
+            if let entry = MemoryListModel.reviewEntry(store.memoryProposals) { reviewEntry(entry) }
+            list
         }
+        .frame(maxWidth: 940)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { listWidth = $0 }
+        .frame(maxWidth: .infinity)
+        .padding(.horizontal, 30)
+        .padding(.vertical, 24)
     }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 22) {
-                header
-                statusCard
-                controls
-                changeComposer
-                if !store.memoryProposals.isEmpty { reviewQueue }
-                library
+        VStack(spacing: 0) {
+            ScrollView {
+                page
             }
-            .frame(maxWidth: 940)
-            .frame(maxWidth: .infinity)
-            .padding(.horizontal, 30)
-            .padding(.vertical, 24)
+            changeBox
         }
         .background(Theme.bg)
-        .sheet(item: $selected) { MemoryDetailView(memory: $0) }
+        .sheet(item: $opened) { MemoryDetailView(memory: $0.record, startEditing: $0.editing) }
         .sheet(item: $openedUpcoming) { NativeUpcomingSubjectView(subject: $0) }
         .sheet(isPresented: $showDomainRecord) { NativeDomainRecordView() }
+        .sheet(isPresented: $showReview) { MemoryReviewList() }
         .confirmationDialog(
             MemoryScreenCopy.clearQuestion, isPresented: $showClear,
             titleVisibility: .visible
@@ -75,7 +90,11 @@ struct MemoryView: View {
             Text(MemoryScreenCopy.clearMessage)
         }
         .memoryRemovalConfirmation($pendingRemoval)
-        .task { store.loadMemoryLibrary(); loadLibraryState() }
+        .task {
+            store.loadMemoryLibrary()
+            loadLibraryState()
+            await store.probeMemoryEndpoint()
+        }
         .onChange(of: store.memoryRecords) { _, _ in loadLibraryState() }
         .onChange(of: store.memoryLibraryRevision) { _, _ in loadLibraryState() }
     }
@@ -88,252 +107,427 @@ struct MemoryView: View {
     }
 
     private var header: some View {
-        HStack(alignment: .firstTextBaseline) {
-            VStack(alignment: .leading, spacing: 5) {
-                Text(MemoryScreenCopy.title).font(.system(size: 26, weight: .bold))
-                    .accessibilityAddTraits(.isHeader)
-                Text(MemoryScreenCopy.subtitle)
-                    .font(.system(size: 13)).foregroundStyle(Theme.textSecondary)
+        HStack(alignment: .center, spacing: 10) {
+            Text(MemoryScreenCopy.title).font(.system(size: 26, weight: .bold))
+                .lineLimit(1).fixedSize()
+                .accessibilityAddTraits(.isHeader)
+            Spacer(minLength: 12)
+            searchField
+            if !store.projects.isEmpty { projectMenu }
+            moreMenu
+        }
+    }
+
+    private var searchField: some View {
+        HStack(spacing: 6) {
+            InterfaceIconView(icon: .search, size: InterfaceIconSize.small)
+                .foregroundStyle(Theme.textSecondary)
+            TextField(MemoryScreenCopy.search, text: $search)
+                .textFieldStyle(.plain)
+                .font(.system(size: 13))
+                .accessibilityLabel(MemoryScreenCopy.search)
+        }
+        .padding(.horizontal, 10).padding(.vertical, 6)
+        .frame(minWidth: 120, idealWidth: 220, maxWidth: 220)
+        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 8))
+        .overlay(RoundedRectangle(cornerRadius: 8).stroke(Theme.hairline))
+    }
+
+    private var projectMenu: some View {
+        Menu {
+            Button(MemoryScreenCopy.allProjects) { selectedProject = nil }
+            ForEach(store.projects) { project in
+                Button(project.name) { selectedProject = project.id }
             }
-            Spacer()
+        } label: {
+            Text(selectedProjectName ?? MemoryScreenCopy.project).lineLimit(1).truncationMode(.tail)
+        }
+        .menuStyle(.borderlessButton)
+        .frame(maxWidth: 160)
+        .fixedSize(horizontal: false, vertical: true)
+        .accessibilityLabel(MemoryScreenCopy.filterProject)
+        .accessibilityValue(selectedProjectName ?? MemoryScreenCopy.allProjects)
+    }
+
+    private var moreMenu: some View {
+        Menu {
             Button(MemoryScreenCopy.recordFromEvidence) { showDomainRecord = true }
-                .disabled(!config.nativeSettings.memory.enabled)
-                .accessibilityLabel(MemoryScreenCopy.recordFromEvidence)
+                .disabled(!memoryOn)
                 .accessibilityHint(MemoryScreenCopy.recordFromEvidenceHint)
-        }
-    }
-
-    private var statusCard: some View {
-        HStack(spacing: 12) {
-            Image(systemName: statusIcon)
-                .font(.system(size: 18, weight: .semibold)).foregroundStyle(statusColor)
-                .frame(width: 34, height: 34).background(statusColor.opacity(0.12), in: Circle())
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 3) {
-                Text(store.memoryServiceState.label).font(.system(size: 13, weight: .semibold))
-                if !statusDetail.isEmpty {
-                    Text(statusDetail).font(.system(size: 11)).foregroundStyle(Theme.textSecondary)
-                }
-                if let progress = store.memoryIndexingProgress {
-                    Text(progress.label).font(.system(size: 11)).foregroundStyle(Theme.textSecondary)
-                }
-                if let outcome = store.memoryGroomOutcome {
-                    Text(outcome.label).font(.system(size: 11))
-                        .foregroundStyle(outcome.error == nil ? Theme.textSecondary : .red)
-                }
-            }
-            Spacer()
-            SettingsSectionLink(MemoryScreenCopy.settings, tab: .memory)
-                .accessibilityLabel(MemoryScreenCopy.settings)
+            Button(MemoryScreenCopy.settings) { OpenSettingsSection(store: store, openSettings: openSettings)(.memory) }
                 .accessibilityHint(MemoryScreenCopy.settingsHint)
+            Divider()
+            Button(MemoryScreenCopy.clearAll, role: .destructive) { showClear = true }
+        } label: {
+            InterfaceIconView(icon: .more, size: InterfaceIconSize.regular)
+                .foregroundStyle(Theme.textSecondary)
+                .frame(width: 28, height: 28)
+                .contentShape(Rectangle())
         }
-        .padding(14).background(Theme.surface, in: RoundedRectangle(cornerRadius: 12))
-        .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.hairline))
-        .task { await store.probeMemoryEndpoint() }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .help(MemoryScreenCopy.moreMemoryActions)
+        .accessibilityLabel(MemoryScreenCopy.moreMemoryActions)
     }
 
-    private var statusIcon: String {
-        switch store.memoryServiceState {
-        case .ready: "checkmark.circle.fill"
-        case .off: "pause.circle.fill"
-        case .indexing: "arrow.triangle.2.circlepath"
-        case .pendingReview, .maintenanceNeeded: "tray.full.fill"
-        case .setupRequired: "gearshape.fill"
-        case .unreachable, .retrievalUnavailable, .failed: "exclamationmark.triangle.fill"
-        case .notice: "info.circle.fill"
-        }
-    }
-
-    private var statusColor: Color {
-        switch store.memoryServiceState {
-        case .ready: .green
-        case .pendingReview, .maintenanceNeeded: .orange
-        case .unreachable, .retrievalUnavailable, .failed: .red
-        case .notice: Theme.textSecondary
-        default: Theme.accent
-        }
-    }
-
-    private var statusDetail: String {
-        MemoryScreenCopy.detail(store.memoryServiceState)
-    }
-
-    private var controls: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text(MemoryScreenCopy.buildLibrary).font(.system(size: 16, weight: .semibold))
-                .accessibilityAddTraits(.isHeader)
-            HStack(spacing: 12) {
-                MemoryActionCard(
-                    icon: "text.magnifyingglass",
-                    title: config.nativeSettings.memory.searchPastChats ? MemoryScreenCopy.searchPastChatsAgain : MemoryScreenCopy.searchPastChats,
-                    detail: MemoryScreenCopy.searchPastChatsDetail,
-                    action: searchPastChats)
-                MemoryActionCard(
-                    icon: "sparkles",
-                    title: config.nativeSettings.memory.generateFromChats ? MemoryScreenCopy.chatSuggestionsOn : MemoryScreenCopy.chatSuggestionsOff,
-                    detail: MemoryScreenCopy.chatSuggestionsDetail,
-                    action: { toggle(\.generateFromChats) })
+    private var switches: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if let notice = store.memorySettingsNotice {
+                HStack(spacing: 6) {
+                    InterfaceIconView(icon: .warning, size: InterfaceIconSize.mark)
+                    Text(notice).font(.system(size: 12))
+                }
+                .foregroundStyle(Theme.textSecondary)
+                .accessibilityElement(children: .combine)
+                .padding(.bottom, 8)
             }
+            switchRow(MemorySettingsCopy.useMemory, MemoryScreenCopy.useMemoryDetail, \.enabled) { EmptyView() }
+            Divider().overlay(Theme.hairline)
+            switchRow(MemorySettingsCopy.searchPastChats, MemoryScreenCopy.searchPastChatsDetail, \.searchPastChats) {
+                Button(MemoryScreenCopy.searchNow) { store.scanPastChatsIfAllowed() }
+                    .disabled(!config.nativeSettings.memory.searchPastChats)
+                    .accessibilityLabel(MemoryScreenCopy.searchNowLabel)
+            }
+            Divider().overlay(Theme.hairline)
+            switchRow(MemorySettingsCopy.suggest, MemoryScreenCopy.chatSuggestionsDetail, \.generateFromChats) { EmptyView() }
         }
     }
 
-    private var changeComposer: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text(MemoryScreenCopy.askToChange).font(.system(size: 16, weight: .semibold))
-                .accessibilityAddTraits(.isHeader)
-            Text(MemoryScreenCopy.composerHelper)
-                .font(.system(size: 12)).foregroundStyle(Theme.textSecondary)
+    private func switchRow<Accessory: View>(
+        _ title: String, _ detail: String, _ keyPath: WritableKeyPath<NativeMemorySettings, Bool>,
+        @ViewBuilder accessory: () -> Accessory
+    ) -> some View {
+        HStack(alignment: .center, spacing: 12) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title).font(.system(size: 13)).foregroundStyle(Theme.textPrimary)
+                Text(detail).font(.system(size: 12)).foregroundStyle(Theme.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            accessory()
+            Toggle(isOn: config.liveMemoryBinding(keyPath, store: store)) { Text(title) }
+                .labelsHidden()
+                .toggleStyle(.switch)
+                .accessibilityHint(detail)
+        }
+        .padding(.vertical, 12)
+    }
+
+    private func stateRow(_ line: MemoryStateLine) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            if line.isProblem {
+                InterfaceIconView(icon: .warning, size: InterfaceIconSize.mark)
+                    .foregroundStyle(Theme.textSecondary)
+            }
+            Text(line.text).font(.system(size: 12)).foregroundStyle(Theme.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+            if line.settingsLink {
+                SettingsSectionLink(MemoryScreenCopy.settings, tab: .memory)
+                    .buttonStyle(.link)
+                    .font(.system(size: 12))
+                    .accessibilityHint(MemoryScreenCopy.settingsHint)
+            }
+            Spacer(minLength: 0)
+        }
+    }
+
+    private func reviewEntry(_ text: String) -> some View {
+        Button { showReview = true } label: {
             HStack(spacing: 10) {
-                TextField(MemoryScreenCopy.composerPlaceholder, text: $changeRequest)
-                    .textFieldStyle(.roundedBorder)
-                    .onSubmit { submitChange() }
-                    .accessibilityLabel(MemoryScreenCopy.composerLabel)
-                    .accessibilityHint(MemoryScreenCopy.composerHint)
-                Button(MemoryScreenCopy.addSuggestion) { submitChange() }
-                    .disabled(changeRequest.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                    .accessibilityLabel(MemoryScreenCopy.addSuggestion)
-                    .accessibilityHint(MemoryScreenCopy.addSuggestionHint)
-            }
-        }
-        .padding(16).background(Theme.surface, in: RoundedRectangle(cornerRadius: 12))
-        .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.hairline))
-    }
-
-    private var reviewQueue: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Text(MemoryScreenCopy.review).font(.system(size: 16, weight: .semibold))
-                    .accessibilityAddTraits(.isHeader)
-                Text("\(store.memoryProposals.count)")
-                    .font(.system(size: 11, weight: .bold)).padding(.horizontal, 7).padding(.vertical, 2)
-                    .background(.orange.opacity(0.16), in: Capsule())
-                    .accessibilityLabel(MemoryScreenCopy.waiting(store.memoryProposals.count))
-            }
-            ForEach(store.memoryProposals) { proposal in
-                MemoryProposalRow(proposal: proposal)
-            }
-        }
-    }
-
-    private var library: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack {
-                Text(MemoryScreenCopy.library).font(.system(size: 16, weight: .semibold))
-                    .accessibilityAddTraits(.isHeader)
+                Text(text).font(.system(size: 13, weight: .medium)).foregroundStyle(Theme.textPrimary)
                 Spacer()
-                Menu {
-                    Button(MemoryScreenCopy.clearApproved, role: .destructive) { showClear = true }
-                } label: {
-                    Image(systemName: "ellipsis.circle")
-                }
-                .accessibilityLabel(MemoryScreenCopy.moreLibraryActions)
+                Text(MemoryScreenCopy.review).font(.system(size: 12)).foregroundStyle(Theme.accent)
+                InterfaceIconView(icon: .next, size: InterfaceIconSize.mark)
+                    .foregroundStyle(Theme.textSecondary)
             }
-            HStack(spacing: 8) {
-                TextField(MemoryScreenCopy.search, text: $search).textFieldStyle(.roundedBorder)
-                    .accessibilityLabel(MemoryScreenCopy.search)
-                Menu(selectedGroup?.rawValue ?? MemoryScreenCopy.group) {
-                    Button(MemoryScreenCopy.allGroups) { selectedGroup = nil }
-                    ForEach(NativeMemoryGroup.allCases) { group in
-                        Button(group.rawValue) { selectedGroup = group }
-                    }
-                }
-                .accessibilityLabel(MemoryScreenCopy.filterGroup)
-                .accessibilityValue(selectedGroup?.rawValue ?? MemoryScreenCopy.allGroups)
-                Menu(selectedBank ?? MemoryScreenCopy.bank) {
-                    Button(MemoryScreenCopy.allBanks) { selectedBank = nil }
-                    ForEach(banks, id: \.self) { bank in
-                        Button(bank) { selectedBank = bank }
-                    }
-                }
-                .accessibilityLabel(MemoryScreenCopy.filterBank)
-                .accessibilityValue(selectedBank ?? MemoryScreenCopy.allBanks)
-                if !store.projects.isEmpty {
-                    Menu(selectedProjectName ?? MemoryScreenCopy.project) {
-                        Button(MemoryScreenCopy.allProjects) { selectedProject = nil }
-                        ForEach(store.projects) { project in
-                            Button(project.name) { selectedProject = project.id }
-                        }
-                    }
-                    .accessibilityLabel(MemoryScreenCopy.filterProject)
-                    .accessibilityValue(selectedProjectName ?? MemoryScreenCopy.allProjects)
-                }
-                Menu(selectedCategory?.rawValue.capitalized ?? MemoryScreenCopy.category) {
-                    Button(MemoryScreenCopy.allCategories) { selectedCategory = nil }
-                    ForEach(NativeMemoryCategory.allCases) { category in
-                        Button(category.rawValue.capitalized) { selectedCategory = category }
-                    }
-                }
-                .accessibilityLabel(MemoryScreenCopy.filterCategory)
-                .accessibilityValue(selectedCategory?.rawValue.capitalized ?? MemoryScreenCopy.allCategories)
-                Menu(selectedStatus.map(MemoryScreenCopy.statusName) ?? MemoryScreenCopy.status) {
-                    Button(MemoryScreenCopy.allStatuses) { selectedStatus = nil }
-                    ForEach(MemoryScreenCopy.filterStatuses, id: \.self) { status in
-                        Button(MemoryScreenCopy.statusName(status)) { selectedStatus = status }
-                    }
-                }
-                .accessibilityLabel(MemoryScreenCopy.filterStatus)
-                .accessibilityValue(selectedStatus.map(MemoryScreenCopy.statusName) ?? MemoryScreenCopy.allStatuses)
-                Menu(selectedExpiry == .all ? MemoryScreenCopy.expiry : selectedExpiry.rawValue) {
-                    ForEach(NativeMemoryExpiryFilter.allCases) { expiry in
-                        Button(expiry.rawValue) { selectedExpiry = expiry }
-                    }
-                }
-                .accessibilityLabel(MemoryScreenCopy.filterExpiry)
-                .accessibilityValue(selectedExpiry.rawValue)
-            }
-            ForEach(NativeMemoryGroup.allCases) { group in
-                let items = visible.filter { $0.libraryGroup == group }
-                let planned = visibleUpcoming.filter { $0.libraryGroup == group }
-                if selectedGroup == nil || selectedGroup == group {
-                    MemoryGroupSection(group: group, items: items, upcoming: upcoming, upcomingSubjects: planned,
-                        unavailableSources: unavailableSources, selected: $selected, pendingRemoval: $pendingRemoval,
-                        openedUpcoming: $openedUpcoming)
+            .padding(.horizontal, 14).padding(.vertical, 11)
+            .background(Theme.surface, in: RoundedRectangle(cornerRadius: 10))
+            .overlay(RoundedRectangle(cornerRadius: 10).stroke(Theme.hairline))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(text)
+        .accessibilityHint(MemoryScreenCopy.reviewEntryHint)
+        .accessibilityAddTraits(.isButton)
+    }
+
+    @ViewBuilder private var list: some View {
+        let shown = sections
+        if let empty = MemoryListModel.emptyState(sections: shown, records: store.memoryRecords, upcoming: upcomingSubjects,
+                                                  query: search, project: selectedProject, loaded: libraryLoaded) {
+            Text(empty.text).font(.system(size: 13)).foregroundStyle(Theme.textSecondary)
+                .padding(.vertical, 8)
+        } else {
+            VStack(alignment: .leading, spacing: 22) {
+                ForEach(shown) { section in
+                    MemorySectionView(
+                        section: section, expanded: MemoryListModel.isExpanded(section.kind, toggled: toggledSections),
+                        toggle: { toggledSections = MemoryListModel.toggling(section.kind, in: toggledSections) },
+                        upcoming: upcoming, unavailableSources: unavailableSources, now: Date(), compact: listWidth < 640,
+                        opened: $opened, pendingRemoval: $pendingRemoval, openedUpcoming: $openedUpcoming)
                 }
             }
         }
+    }
+
+    private var changeBox: some View {
+        HStack(spacing: 8) {
+            TextField(MemoryScreenCopy.changePlaceholder(name: store.companionName), text: $changeRequest)
+                .textFieldStyle(.plain)
+                .font(.system(size: 13))
+                .onSubmit { submitChange() }
+                .disabled(!memoryOn)
+                .accessibilityLabel(MemoryScreenCopy.composerLabel)
+                .accessibilityHint(MemoryScreenCopy.composerHint)
+            Button { submitChange() } label: {
+                InterfaceIconView(icon: .send, size: InterfaceIconSize.small)
+                    .foregroundStyle(canSend ? Theme.onAccent : Theme.textSecondary)
+                    .frame(width: 28, height: 28)
+                    .background(Circle().fill(canSend ? Theme.accent : Theme.surfaceHover))
+                    .contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .disabled(!canSend)
+            .accessibilityLabel(MemoryScreenCopy.addSuggestion)
+            .accessibilityHint(MemoryScreenCopy.addSuggestionHint)
+        }
+        .padding(.leading, 16).padding(.trailing, 6).padding(.vertical, 6)
+        .background(Capsule().fill(Theme.surface))
+        .overlay(Capsule().strokeBorder(Theme.hairline))
+        .clipShape(Capsule())
+        .frame(maxWidth: 940)
+        .frame(maxWidth: .infinity)
+        .padding(.horizontal, 30)
+        .padding(.vertical, 14)
+        .background(Theme.bg)
     }
 
     private func submitChange() {
+        guard canSend else { return }
         let request = changeRequest
         changeRequest = ""
         store.requestMemoryChange(request)
     }
-
-    private func toggle(_ keyPath: WritableKeyPath<NativeMemorySettings, Bool>) {
-        config.updateMemory { $0[keyPath: keyPath].toggle() }
-        try? config.save()
-        store.updateNativeMemory(
-            settings: config.nativeSettings.memory,
-            service: config.nativeMemoryService)
-    }
-
-    private func searchPastChats() {
-        store.scanPastChatsIfAllowed()
-    }
-
 }
 
-private struct MemoryActionCard: View {
-    let icon: String
-    let title: String
-    let detail: String
-    let action: () -> Void
+private struct MemorySectionView: View {
+    @EnvironmentObject var store: ChatStore
+    let section: MemoryListSection
+    let expanded: Bool
+    let toggle: () -> Void
+    let upcoming: [String: [NativeDomainEntry]]
+    let unavailableSources: Set<String>
+    let now: Date
+    let compact: Bool
+    @Binding var opened: MemoryOpening?
+    @Binding var pendingRemoval: NativeMemoryRecord?
+    @Binding var openedUpcoming: NativeUpcomingSubject?
 
     var body: some View {
-        Button(action: action) {
-            VStack(alignment: .leading, spacing: 8) {
-                Image(systemName: icon).foregroundStyle(Theme.accent)
-                Text(title).font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.textPrimary)
-                Text(detail).font(.system(size: 11)).foregroundStyle(Theme.textSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
+        VStack(alignment: .leading, spacing: 0) {
+            Button(action: toggle) {
+                HStack(spacing: 6) {
+                    InterfaceIconView(icon: expanded ? .expand : .next, size: InterfaceIconSize.mark)
+                        .foregroundStyle(Theme.textSecondary)
+                    Text(section.title).font(.system(size: 14, weight: .semibold)).foregroundStyle(Theme.textPrimary)
+                    Spacer()
+                }
+                .padding(.vertical, 8)
+                .contentShape(Rectangle())
             }
-            .frame(maxWidth: .infinity, minHeight: 100, alignment: .topLeading)
-            .padding(14).background(Theme.surface, in: RoundedRectangle(cornerRadius: 12))
-            .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.hairline))
+            .buttonStyle(.plain)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(section.title)
+            .accessibilityValue(expanded ? MemoryScreenCopy.expanded : MemoryScreenCopy.collapsed)
+            .accessibilityAddTraits([.isHeader, .isButton])
+            if expanded {
+                Divider().overlay(Theme.hairline)
+                ForEach(section.records) { memory in
+                    MemoryRow(
+                        memory: memory, upcoming: upcoming[memory.id] ?? [], sourceGone: unavailableSources.contains(memory.id), now: now,
+                        compact: compact,
+                        open: { editing in opened = MemoryOpening(record: memory, editing: editing) },
+                        forget: { pendingRemoval = memory },
+                        restore: restoreAction(memory))
+                    Divider().overlay(Theme.hairline)
+                }
+                ForEach(section.upcoming) { subject in
+                    MemoryUpcomingRow(subject: subject, open: { openedUpcoming = subject })
+                    Divider().overlay(Theme.hairline)
+                }
+            }
         }
+    }
+
+    private func restoreAction(_ memory: NativeMemoryRecord) -> (() -> Void)? {
+        guard section.kind == .notInUse, MemoryListModel.canRestore(memory) else { return nil }
+        return { _ = store.restoreNativeMemory(memory) }
+    }
+}
+
+private struct MemoryRow: View {
+    let memory: NativeMemoryRecord
+    let upcoming: [NativeDomainEntry]
+    let sourceGone: Bool
+    let now: Date
+    let compact: Bool
+    let open: (Bool) -> Void
+    let forget: () -> Void
+    let restore: (() -> Void)?
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 14) {
+            Button { open(false) } label: { content }
+                .buttonStyle(.plain)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(MemoryListModel.rowAccessibilityLabel(memory, now: now))
+                .accessibilityHint(MemoryScreenCopy.opensDetails)
+                .accessibilityAddTraits(.isButton)
+            if compact { actionMenu } else { actionButtons }
+        }
+        .padding(.vertical, 10)
+    }
+
+    private var content: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 14) {
+            Text(memory.title).font(.system(size: 13)).foregroundStyle(Theme.textPrimary)
+                .lineLimit(1).truncationMode(.tail)
+                .frame(width: compact ? 140 : 180, alignment: .leading)
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    MemoryLineView(text: memory.summary, size: 13, color: Theme.textSecondary)
+                        .lineLimit(1).truncationMode(.tail)
+                    if memory.sensitiveConsent == true {
+                        InterfaceIconView(icon: .locked, size: InterfaceIconSize.mark)
+                            .foregroundStyle(Theme.textSecondary)
+                    }
+                }
+                ForEach(upcoming) { entry in
+                    UpcomingCareView(entry: entry, size: 11)
+                }
+                if sourceGone {
+                    Text(MemoryScreenCopy.sourceGone)
+                        .font(.system(size: 11)).foregroundStyle(Theme.textSecondary)
+                }
+            }
+            .frame(minWidth: 60, idealWidth: 160, maxWidth: .infinity, alignment: .leading)
+            Text(MemoryListModel.changed(memory.updatedAt, now: now))
+                .font(.system(size: 12)).foregroundStyle(Theme.textSecondary)
+                .lineLimit(1).fixedSize()
+        }
+        .contentShape(Rectangle())
+    }
+
+    private var actionButtons: some View {
+        HStack(spacing: 12) {
+            action(MemoryScreenCopy.view, MemoryScreenCopy.viewMemory(memory.title)) { open(false) }
+            if let restore {
+                action(MemoryScreenCopy.useAgain, MemoryScreenCopy.useAgain(memory.title), restore)
+            } else {
+                action(MemoryScreenCopy.edit, MemoryScreenCopy.editMemory(memory.title)) { open(true) }
+            }
+            action(MemoryScreenCopy.forget, MemoryScreenCopy.forgetMemory(memory.title), forget)
+        }
+        .fixedSize()
+    }
+
+    private func action(_ title: String, _ label: String, _ perform: @escaping () -> Void) -> some View {
+        Button(title, action: perform)
+            .buttonStyle(.borderless)
+            .font(.system(size: 12))
+            .foregroundStyle(Theme.textSecondary)
+            .accessibilityLabel(label)
+    }
+
+    private var actionMenu: some View {
+        Menu {
+            Button(MemoryScreenCopy.view) { open(false) }
+            if let restore {
+                Button(MemoryScreenCopy.useAgain, action: restore)
+            } else {
+                Button(MemoryScreenCopy.edit) { open(true) }
+            }
+            Button(MemoryScreenCopy.forget, role: .destructive, action: forget)
+        } label: {
+            InterfaceIconView(icon: .more, size: InterfaceIconSize.small)
+                .foregroundStyle(Theme.textSecondary)
+                .frame(width: 24, height: 20)
+                .contentShape(Rectangle())
+        }
+        .menuStyle(.button)
         .buttonStyle(.plain)
-        .accessibilityLabel(title)
-        .accessibilityHint(detail)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .accessibilityLabel(MemoryScreenCopy.moreActions(memory.title))
+    }
+}
+
+private struct MemoryUpcomingRow: View {
+    let subject: NativeUpcomingSubject
+    let open: () -> Void
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 14) {
+            Button(action: open) {
+                HStack(alignment: .firstTextBaseline, spacing: 14) {
+                    Text(subject.label).font(.system(size: 13)).foregroundStyle(Theme.textPrimary)
+                        .lineLimit(1).truncationMode(.tail)
+                        .frame(width: 180, alignment: .leading)
+                    VStack(alignment: .leading, spacing: 3) {
+                        ForEach(subject.entries) { entry in
+                            UpcomingCareView(entry: entry, size: 12)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    Text(MemoryScreenCopy.upcoming).font(.system(size: 12)).foregroundStyle(Theme.accent)
+                        .fixedSize()
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(MemoryScreenCopy.upcomingLabel(subject.label))
+            .accessibilityHint(MemoryScreenCopy.upcomingHint)
+            .accessibilityAddTraits(.isButton)
+            Button(MemoryScreenCopy.view, action: open)
+                .buttonStyle(.borderless)
+                .font(.system(size: 12))
+                .foregroundStyle(Theme.textSecondary)
+                .accessibilityLabel(MemoryScreenCopy.viewMemory(subject.label))
+        }
+        .padding(.vertical, 10)
+    }
+}
+
+private struct MemoryReviewList: View {
+    @EnvironmentObject var store: ChatStore
+    @Environment(\.dismiss) var dismiss
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack {
+                Text(MemoryScreenCopy.reviewChanges).font(.system(size: 18, weight: .semibold))
+                    .accessibilityAddTraits(.isHeader)
+                Spacer()
+                Button(MemoryScreenCopy.done) { dismiss() }
+                    .keyboardShortcut(.cancelAction)
+                    .accessibilityLabel(MemoryScreenCopy.done)
+            }
+            ScrollView {
+                VStack(spacing: 10) {
+                    ForEach(store.memoryProposals) { proposal in
+                        MemoryProposalRow(proposal: proposal)
+                    }
+                }
+            }
+        }
+        .padding(24).frame(width: 640, height: 520)
+        .onChange(of: store.memoryProposals.isEmpty) { _, empty in
+            if empty { dismiss() }
+        }
     }
 }
 
@@ -344,7 +538,7 @@ struct NativeCareLineView: View {
 
     var body: some View {
         HStack(spacing: 6) {
-            Image(systemName: line.state.symbol).foregroundStyle(color).accessibilityHidden(true)
+            InterfaceIconView(icon: line.state.icon, size: InterfaceIconSize.small).foregroundStyle(color)
             Text(line.activity).font(.system(size: size))
             Text(dateText.map(MemoryScreenCopy.upcomingOn) ?? line.state.label)
                 .font(.system(size: max(size - 1, 9), weight: .semibold)).foregroundStyle(color)
@@ -395,7 +589,7 @@ private struct MemoryRemovalConfirmation: ViewModifier {
 
     func body(content: Content) -> some View {
         content.confirmationDialog(
-            MemoryScreenCopy.deleteQuestion,
+            MemoryScreenCopy.forgetQuestion,
             isPresented: Binding(get: { memory != nil }, set: { if !$0 { memory = nil } }),
             titleVisibility: .visible, presenting: memory
         ) { item in
@@ -406,14 +600,14 @@ private struct MemoryRemovalConfirmation: ViewModifier {
                     onLeave()
                 }
             }
-            Button(MemoryScreenCopy.delete, role: .destructive) {
+            Button(MemoryScreenCopy.forget, role: .destructive) {
                 memory = nil
                 store.deleteNativeMemory(item)
                 onLeave()
             }
             Button(MemoryScreenCopy.cancel, role: .cancel) { memory = nil }
         } message: { _ in
-            Text(MemoryScreenCopy.deleteMessage)
+            Text(MemoryScreenCopy.forgetMessage)
         }
     }
 }
@@ -421,104 +615,6 @@ private struct MemoryRemovalConfirmation: ViewModifier {
 extension View {
     fileprivate func memoryRemovalConfirmation(_ memory: Binding<NativeMemoryRecord?>, onLeave: @escaping () -> Void = {}) -> some View {
         modifier(MemoryRemovalConfirmation(memory: memory, onLeave: onLeave))
-    }
-}
-
-private struct MemoryGroupSection: View {
-    @EnvironmentObject var store: ChatStore
-    let group: NativeMemoryGroup
-    let items: [NativeMemoryRecord]
-    let upcoming: [String: [NativeDomainEntry]]
-    let upcomingSubjects: [NativeUpcomingSubject]
-    let unavailableSources: Set<String>
-    @Binding var selected: NativeMemoryRecord?
-    @Binding var pendingRemoval: NativeMemoryRecord?
-    @Binding var openedUpcoming: NativeUpcomingSubject?
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Text(group.rawValue).font(.system(size: 14, weight: .semibold))
-                    .accessibilityAddTraits(.isHeader)
-                Text("\(items.count + upcomingSubjects.count)").font(.system(size: 11)).foregroundStyle(Theme.textSecondary)
-                    .accessibilityLabel(MemoryScreenCopy.items(items.count + upcomingSubjects.count))
-            }
-            if items.isEmpty && upcomingSubjects.isEmpty {
-                Text(MemoryScreenCopy.emptySection)
-                    .font(.system(size: 12)).foregroundStyle(Theme.textSecondary)
-                    .padding(.vertical, 8)
-            }
-            if !items.isEmpty {
-                VStack(spacing: 0) {
-                    ForEach(items) { memory in
-                        HStack(spacing: 12) {
-                            Button { selected = memory } label: {
-                                VStack(alignment: .leading, spacing: 3) {
-                                    Text(memory.title).font(.system(size: 13, weight: .semibold))
-                                    MemoryLineView(text: memory.summary, color: Theme.textSecondary)
-                                        .lineLimit(1)
-                                    ForEach(upcoming[memory.id] ?? []) { entry in
-                                        UpcomingCareView(entry: entry, size: 11)
-                                    }
-                                    if unavailableSources.contains(memory.id) {
-                                        Text(MemoryScreenCopy.sourceGone)
-                                            .font(.system(size: 11)).foregroundStyle(Theme.textSecondary)
-                                    }
-                                }
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityHint(MemoryScreenCopy.opensDetails)
-                            if memory.sensitiveConsent == true {
-                                Image(systemName: "lock")
-                                    .font(.system(size: 11)).foregroundStyle(Theme.textSecondary)
-                                    .accessibilityLabel(MemoryScreenCopy.sensitive)
-                            }
-                            Text(memory.updatedAt.formatted(date: .abbreviated, time: .omitted))
-                                .font(.system(size: 11)).foregroundStyle(Theme.textSecondary)
-                                .accessibilityLabel(MemoryScreenCopy.updated(memory.updatedAt.formatted(date: .long, time: .omitted)))
-                            Menu {
-                                Button(MemoryScreenCopy.openDetails) { selected = memory }
-                                Button(MemoryScreenCopy.delete, role: .destructive) { pendingRemoval = memory }
-                            } label: {
-                                Image(systemName: "ellipsis").foregroundStyle(Theme.textSecondary)
-                            }
-                            .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-                            .accessibilityLabel(MemoryScreenCopy.moreActions(memory.title))
-                        }
-                        .padding(.horizontal, 14).padding(.vertical, 11)
-                        if memory.id != items.last?.id { Divider().overlay(Theme.hairline) }
-                    }
-                }
-                .background(Theme.surface, in: RoundedRectangle(cornerRadius: 12))
-                .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.hairline))
-            }
-            ForEach(upcomingSubjects) { subject in
-                Button { openedUpcoming = subject } label: {
-                    VStack(alignment: .leading, spacing: 4) {
-                        HStack(spacing: 8) {
-                            Text(subject.label).font(.system(size: 13, weight: .semibold))
-                            Text(MemoryScreenCopy.upcoming).font(.system(size: 10, weight: .semibold)).foregroundStyle(Theme.accent)
-                                .padding(.horizontal, 7).padding(.vertical, 2)
-                                .background(Theme.accent.opacity(0.12), in: Capsule())
-                        }
-                        ForEach(subject.entries) { entry in
-                            UpcomingCareView(entry: entry, size: 11)
-                        }
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 14).padding(.vertical, 11)
-                    .background(Theme.surface, in: RoundedRectangle(cornerRadius: 12))
-                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.hairline))
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityElement(children: .combine)
-                .accessibilityLabel(MemoryScreenCopy.upcomingLabel(subject.label))
-                .accessibilityHint(MemoryScreenCopy.upcomingHint)
-            }
-        }
     }
 }
 
@@ -571,7 +667,7 @@ private struct MemoryProposalRow: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
-            Image(systemName: proposalIcon).foregroundStyle(.orange)
+            InterfaceIconView(icon: proposalIcon, size: InterfaceIconSize.regular).foregroundStyle(.orange)
                 .frame(width: 30, height: 30).background(.orange.opacity(0.12), in: Circle())
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 4) {
@@ -592,14 +688,14 @@ private struct MemoryProposalRow: View {
         .sheet(isPresented: $showReview) { MemoryProposalReviewView(proposal: proposal) }
     }
 
-    private var proposalIcon: String {
+    private var proposalIcon: InterfaceIcon {
         switch proposal.kind {
-        case .create: "plus"
-        case .update: "pencil"
-        case .merge, .consolidate: "arrow.triangle.merge"
-        case .suppress: "eye.slash"
-        case .expire: "calendar.badge.clock"
-        case .delete, .cleanup: "trash"
+        case .create: .add
+        case .update: .edit
+        case .merge, .consolidate: .bridged
+        case .suppress: .withheld
+        case .expire: .scheduled
+        case .delete, .cleanup: .trash
         }
     }
 }
@@ -665,7 +761,7 @@ struct MemoryProposalReviewView: View {
                             Text(affected.count == 1 ? MemoryScreenCopy.affectsOne : MemoryScreenCopy.affectsMany)
                                 .font(.system(size: 12, weight: .semibold))
                             ForEach(affected) { record in
-                                Label(record.title, systemImage: "tray.full")
+                                Label { Text(record.title) } icon: { InterfaceIconView(icon: .memory, size: InterfaceIconSize.small) }
                                     .font(.system(size: 12))
                             }
                         }
@@ -771,6 +867,7 @@ struct MemoryDetailView: View {
     let memory: NativeMemoryRecord
     let citedRevision: Int?
     var trace: NativeMemoryRetrievalTrace? = nil
+    @State private var editing: Bool
     @State private var title: String
     @State private var summary: String
     @State private var details: String
@@ -781,10 +878,11 @@ struct MemoryDetailView: View {
     @State private var upcoming: [NativeDomainEntry] = []
     @State private var correcting = false
 
-    init(memory: NativeMemoryRecord, citedRevision: Int? = nil, trace: NativeMemoryRetrievalTrace? = nil) {
+    init(memory: NativeMemoryRecord, citedRevision: Int? = nil, trace: NativeMemoryRetrievalTrace? = nil, startEditing: Bool = false) {
         self.memory = memory
         self.citedRevision = citedRevision
         self.trace = trace
+        _editing = State(initialValue: startEditing && MemoryListModel.freelyEditable(memory))
         _title = State(initialValue: memory.title)
         _summary = State(initialValue: memory.summary)
         _details = State(initialValue: memory.details.joined(separator: "\n"))
@@ -802,77 +900,47 @@ struct MemoryDetailView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            HStack {
-                Text(MemoryScreenCopy.detailTitle).font(.system(size: 18, weight: .semibold))
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                Text(editing ? MemoryScreenCopy.editTitle : memory.title).font(.system(size: 18, weight: .semibold))
                     .accessibilityAddTraits(.isHeader)
                 Spacer()
-                Button(MemoryScreenCopy.cancel) { dismiss() }
-                    .keyboardShortcut(.cancelAction)
-                    .accessibilityLabel(MemoryScreenCopy.cancel)
-                    .accessibilityHint(MemoryScreenCopy.cancelHint)
-            }
-            if let citedRevision, evidence.first?.revision != citedRevision, !evidence.isEmpty {
-                Text(MemoryScreenCopy.changedSinceAnswer)
-                    .font(.system(size: 12)).foregroundStyle(Theme.textSecondary)
-            }
-            Label(durability, systemImage: memory.expiry == nil ? "infinity" : "calendar.badge.clock")
-                .font(.system(size: 12)).foregroundStyle(Theme.textSecondary)
-            if let project = memory.projectID.flatMap({ store.project($0) }) {
-                Label(MemoryScreenCopy.fromProject(project.name), systemImage: AppSection.projects.icon)
-                    .font(.system(size: 12)).foregroundStyle(Theme.textSecondary)
-            }
-            if memory.sensitiveConsent == true {
-                Label(MemoryScreenCopy.sensitive, systemImage: "lock")
-                    .font(.system(size: 12)).foregroundStyle(Theme.textSecondary)
-            }
-            if let trace, !trace.entry(for: memory.id).isEmpty {
-                MemoryRecallTraceView(trace: trace, memoryID: memory.id)
-            }
-            TextField(MemoryScreenCopy.name, text: $title).textFieldStyle(.roundedBorder).disabled(memory.domainEntityID != nil)
-                .accessibilityLabel(MemoryScreenCopy.name)
-            TextField(MemoryScreenCopy.summary, text: $summary).textFieldStyle(.roundedBorder).disabled(memory.domainEntityID != nil)
-                .accessibilityLabel(MemoryScreenCopy.summary)
-            Text(MemoryScreenCopy.details).font(.system(size: 12, weight: .semibold))
-            if memory.domainEntityID != nil {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 6) {
-                        ForEach(Array(memory.details.enumerated()), id: \.offset) { _, line in
-                            MemoryLineView(text: line, size: 13)
-                        }
-                        ForEach(upcoming) { entry in
-                            UpcomingCareView(entry: entry, size: 13)
-                        }
+                if editing {
+                    Button(MemoryScreenCopy.cancel) { stopEditing() }
+                        .keyboardShortcut(.cancelAction)
+                        .accessibilityLabel(MemoryScreenCopy.cancel)
+                        .accessibilityHint(MemoryScreenCopy.cancelHint)
+                } else {
+                    if MemoryListModel.freelyEditable(memory) {
+                        Button(MemoryScreenCopy.edit) { editing = true }
+                            .accessibilityLabel(MemoryScreenCopy.editMemory(memory.title))
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .textSelection(.enabled)
+                    Button(MemoryScreenCopy.done) { dismiss() }
+                        .keyboardShortcut(.cancelAction)
+                        .accessibilityLabel(MemoryScreenCopy.done)
                 }
-                .frame(minHeight: 120)
-                .padding(8).background(Theme.surface, in: RoundedRectangle(cornerRadius: 8))
-                Text(MemoryScreenCopy.calculated)
-                    .font(.system(size: 12)).foregroundStyle(Theme.textSecondary)
-            } else {
-                TextEditor(text: $details).font(.system(size: 13)).frame(minHeight: 180)
-                    .padding(6).background(Theme.surface, in: RoundedRectangle(cornerRadius: 8))
-                    .accessibilityLabel(MemoryScreenCopy.details)
-                    .accessibilityHint(MemoryScreenCopy.detailsHint)
+            }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    if editing { editFields } else { readContent }
+                    if !evidence.isEmpty {
+                        DisclosureGroup(MemoryScreenCopy.sourcesAndChanges) {
+                            VStack(alignment: .leading, spacing: 12) {
+                                ForEach(Array(evidence.enumerated()), id: \.element.id) { index, item in
+                                    evidenceRow(item, current: index == 0)
+                                }
+                            }
+                            .padding(.top, 6)
+                        }
+                        .accessibilityLabel(MemoryScreenCopy.sourcesAndChanges)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
             if let saveError {
                 Text(saveError).font(.system(size: 12)).foregroundStyle(.red)
             }
             if let evidenceError {
                 Text(evidenceError).font(.system(size: 12)).foregroundStyle(.red)
-            }
-            if !evidence.isEmpty {
-                DisclosureGroup(MemoryScreenCopy.sourcesAndChanges) {
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: 12) {
-                            ForEach(Array(evidence.enumerated()), id: \.element.id) { index, item in
-                                evidenceRow(item, current: index == 0)
-                            }
-                        }
-                    }.frame(maxHeight: 150)
-                }
-                .accessibilityLabel(MemoryScreenCopy.sourcesAndChanges)
             }
             HStack {
                 if memory.sourceConversationID != nil {
@@ -886,17 +954,17 @@ struct MemoryDetailView: View {
                         .font(.system(size: 11)).foregroundStyle(Theme.textSecondary)
                 }
                 Spacer()
-                Button(MemoryScreenCopy.delete, role: .destructive) { pendingRemoval = memory }
-                    .accessibilityLabel(MemoryScreenCopy.deleteMemory)
-                    .accessibilityHint(MemoryScreenCopy.deleteHint)
-                if memory.domainEntityID != nil {
+                Button(MemoryScreenCopy.forget, role: .destructive) { pendingRemoval = memory }
+                    .accessibilityLabel(MemoryScreenCopy.forgetMemory(memory.title))
+                    .accessibilityHint(MemoryScreenCopy.forgetHint)
+                if !MemoryListModel.freelyEditable(memory) {
                     Button(MemoryScreenCopy.correct) { correcting = true }
                         .buttonStyle(.borderedProminent)
                         .keyboardShortcut(.defaultAction)
                         .disabled(evidence.isEmpty)
                         .accessibilityLabel(MemoryScreenCopy.correct)
                         .accessibilityHint(MemoryScreenCopy.correctHint)
-                } else {
+                } else if editing {
                     Button(MemoryScreenCopy.save) {
                         if store.editNativeMemory(
                             memory, title: title, summary: summary,
@@ -911,7 +979,7 @@ struct MemoryDetailView: View {
                 }
             }
         }
-        .padding(24).frame(width: 620, height: 660)
+        .padding(24).frame(width: 620, height: 640)
         .task {
             do { evidence = try store.memoryEvidence(memory.id) }
             catch {
@@ -926,13 +994,81 @@ struct MemoryDetailView: View {
         .memoryRemovalConfirmation($pendingRemoval) { dismiss() }
     }
 
+    private var readContent: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            MemoryLineView(text: memory.summary, size: 13, color: Theme.textSecondary)
+                .textSelection(.enabled)
+            if let citedRevision, evidence.first?.revision != citedRevision, !evidence.isEmpty {
+                Text(MemoryScreenCopy.changedSinceAnswer)
+                    .font(.system(size: 12)).foregroundStyle(Theme.textSecondary)
+            }
+            Text(MemoryScreenCopy.details).font(.system(size: 12, weight: .semibold))
+                .accessibilityAddTraits(.isHeader)
+            VStack(alignment: .leading, spacing: 6) {
+                ForEach(Array(memory.details.enumerated()), id: \.offset) { _, line in
+                    MemoryLineView(text: line, size: 13)
+                }
+                ForEach(upcoming) { entry in
+                    UpcomingCareView(entry: entry, size: 13)
+                }
+            }
+            .textSelection(.enabled)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(12).background(Theme.surface, in: RoundedRectangle(cornerRadius: 8))
+            if memory.domainEntityID != nil {
+                Text(MemoryScreenCopy.calculated)
+                    .font(.system(size: 12)).foregroundStyle(Theme.textSecondary)
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                Text(durability)
+                if let project = memory.projectID.flatMap({ store.project($0) }) {
+                    Text(MemoryScreenCopy.fromProject(project.name))
+                }
+                if memory.sensitiveConsent == true {
+                    HStack(spacing: 6) {
+                        InterfaceIconView(icon: .locked, size: InterfaceIconSize.mark)
+                        Text(MemoryScreenCopy.sensitive)
+                    }
+                    .accessibilityElement(children: .combine)
+                }
+            }
+            .font(.system(size: 12)).foregroundStyle(Theme.textSecondary)
+        }
+    }
+
+    private var editFields: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            if let citedRevision, evidence.first?.revision != citedRevision, !evidence.isEmpty {
+                Text(MemoryScreenCopy.changedSinceAnswer)
+                    .font(.system(size: 12)).foregroundStyle(Theme.textSecondary)
+            }
+            TextField(MemoryScreenCopy.name, text: $title).textFieldStyle(.roundedBorder)
+                .accessibilityLabel(MemoryScreenCopy.name)
+            TextField(MemoryScreenCopy.summary, text: $summary).textFieldStyle(.roundedBorder)
+                .accessibilityLabel(MemoryScreenCopy.summary)
+            Text(MemoryScreenCopy.details).font(.system(size: 12, weight: .semibold))
+            TextEditor(text: $details).font(.system(size: 13)).frame(minHeight: 180)
+                .padding(6).background(Theme.surface, in: RoundedRectangle(cornerRadius: 8))
+                .accessibilityLabel(MemoryScreenCopy.details)
+                .accessibilityHint(MemoryScreenCopy.detailsHint)
+        }
+    }
+
+    private func stopEditing() {
+        title = memory.title
+        summary = memory.summary
+        details = memory.details.joined(separator: "\n")
+        saveError = nil
+        editing = false
+    }
+
     private func evidenceRow(_ item: NativeMemoryEvidence, current: Bool) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 6) {
                 Text(current ? MemoryScreenCopy.current : MemoryScreenCopy.earlierVersion)
                     .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(current ? Theme.accent : Theme.textSecondary)
-                Text(item.record.updatedAt.formatted(date: .abbreviated, time: .shortened))
+                Text(item.record.updatedAt.formatted(date: .abbreviated, time: .omitted))
                     .font(.system(size: 11)).foregroundStyle(Theme.textSecondary)
                 if item.revision == citedRevision {
                     Text(MemoryScreenCopy.usedInAnswer).font(.system(size: 11, weight: .semibold)).foregroundStyle(Theme.accent)
@@ -943,8 +1079,9 @@ struct MemoryDetailView: View {
             ForEach(item.domainSources) { source in
                 VStack(alignment: .leading, spacing: 3) {
                     if source.superseded {
-                        Label(source.supersededAt.map { MemoryScreenCopy.supersededOn($0.formatted(date: .abbreviated, time: .shortened)) } ?? MemoryScreenCopy.superseded,
-                              systemImage: "arrow.uturn.backward")
+                        Label {
+                            Text(source.supersededAt.map { MemoryScreenCopy.supersededOn($0.formatted(date: .abbreviated, time: .omitted)) } ?? MemoryScreenCopy.superseded)
+                        } icon: { InterfaceIconView(icon: .undo, size: InterfaceIconSize.small) }
                             .font(.system(size: 11)).foregroundStyle(Theme.textSecondary)
                     }
                     Text(source.text).font(.system(size: 12)).textSelection(.enabled)
@@ -978,39 +1115,35 @@ struct MemoryDetailView: View {
 struct NativeMemoryShotSurface: View {
     let variant: String
     private let rows = NativeMemoryRecord.shotLibrary
+    private let now = Date(timeIntervalSince1970: 1_785_600_000 + 3 * 86_400)
+
+    private static let sampleRequest = "Remember that I prefer morning meetings"
+    private static let sampleName = "Response style"
 
     var body: some View {
         HStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 14) {
                 HStack { VeraMark(size: 20); Text("Tandem").font(.system(size: 15, weight: .semibold)) }
-                Label("Pulse", systemImage: "newspaper")
-                Label("Memory", systemImage: "tray.full").foregroundStyle(Theme.accent)
-                Divider().overlay(Theme.hairline)
-                Text("CHATS").font(.system(size: 10, weight: .bold)).foregroundStyle(Theme.textSecondary)
-                Text("New chat").font(.system(size: 12))
+                ForEach(SidebarDestination.primary + SidebarDestination.secondary) { destination in
+                    Label { Text(destination.title) } icon: { InterfaceIconView(icon: destination.glyph, size: InterfaceIconSize.regular) }
+                        .foregroundStyle(destination == .memory ? Theme.accent : Theme.textPrimary)
+                }
                 Spacer()
             }
             .padding(18).frame(width: 238).frame(maxHeight: .infinity, alignment: .topLeading)
             .background(Theme.sidebar)
             Rectangle().fill(Theme.hairline).frame(width: 1)
             ZStack {
-                VStack(alignment: .leading, spacing: 16) {
-                    HStack {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text("Memory").font(.system(size: 25, weight: .bold))
-                            Text("A local, reviewable library of what Tandem may remember about you.")
-                                .font(.system(size: 12)).foregroundStyle(Theme.textSecondary)
-                        }
-                        Spacer()
-                        Text("\(rows.count) approved").font(.system(size: 11, weight: .semibold))
-                            .padding(.horizontal, 9).padding(.vertical, 4)
-                            .background(Theme.surface, in: Capsule())
+                VStack(alignment: .leading, spacing: 18) {
+                    header
+                    switches
+                    if let line = stateLine {
+                        Text(line).font(.system(size: 11)).foregroundStyle(Theme.textSecondary)
                     }
-                    stateCard
-                    if variant == "memory-change" { changeCard }
-                    if ["memory-review", "memory-duplicate", "memory-expiry"].contains(variant) { proposalCard }
+                    if ["memory-review", "memory-duplicate", "memory-expiry"].contains(variant) { reviewEntry }
                     library
                     Spacer()
+                    changeBox
                 }
                 .padding(26)
                 .blur(radius: overlayVariant ? 1.5 : 0)
@@ -1022,85 +1155,110 @@ struct NativeMemoryShotSurface: View {
         .foregroundStyle(Theme.textPrimary)
     }
 
-    private var stateCard: some View {
-        let state: (String, String, String, Color) = switch variant {
-        case "memory-off": ("Memory is off", "While Memory is off, Tandem doesn't learn new memories or use them in chat.", "pause.circle.fill", Theme.accent)
-        case "memory-setup": ("Set up memory suggestions", "Choose a model in Memory settings so Tandem can suggest memories. The ones you approved work without it.", "gearshape.fill", Theme.accent)
-        case "memory-unavailable": ("Memory recall is unavailable", "The memory endpoint could not be reached. Chat still works.", "exclamationmark.triangle.fill", .red)
-        default: ("Ready", "Tandem only uses memories you approved.", "checkmark.circle.fill", .green)
-        }
-        return HStack(spacing: 10) {
-            Image(systemName: state.2).foregroundStyle(state.3)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(state.0).font(.system(size: 12, weight: .semibold))
-                Text(state.1).font(.system(size: 10)).foregroundStyle(Theme.textSecondary)
-            }
+    private var header: some View {
+        HStack(spacing: 10) {
+            Text(MemoryScreenCopy.title).font(.system(size: 25, weight: .bold))
             Spacer()
-            Text("Memory settings").font(.system(size: 11)).foregroundStyle(Theme.accent)
+            HStack(spacing: 6) {
+                InterfaceIconView(icon: .search, size: InterfaceIconSize.mark)
+                Text(MemoryScreenCopy.search).font(.system(size: 11))
+            }
+            .foregroundStyle(Theme.textSecondary)
+            .padding(.horizontal, 9).padding(.vertical, 5)
+            .frame(width: 180, alignment: .leading)
+            .background(Theme.surface, in: RoundedRectangle(cornerRadius: 7))
+            .overlay(RoundedRectangle(cornerRadius: 7).stroke(Theme.hairline))
+            InterfaceIconView(icon: .more, size: InterfaceIconSize.small).foregroundStyle(Theme.textSecondary)
+        }
+    }
+
+    private var switches: some View {
+        let items: [(String, String, Bool)] = [
+            (MemorySettingsCopy.useMemory, MemoryScreenCopy.useMemoryDetail, variant != "memory-off"),
+            (MemorySettingsCopy.searchPastChats, MemoryScreenCopy.searchPastChatsDetail, true),
+            (MemorySettingsCopy.suggest, MemoryScreenCopy.chatSuggestionsDetail, true),
+        ]
+        return VStack(spacing: 0) {
+            ForEach(Array(items.enumerated()), id: \.offset) { index, item in
+                if index > 0 { Divider().overlay(Theme.hairline) }
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(item.0).font(.system(size: 12))
+                        Text(item.1).font(.system(size: 10)).foregroundStyle(Theme.textSecondary)
+                    }
+                    Spacer()
+                    Toggle(item.0, isOn: .constant(item.2)).labelsHidden().toggleStyle(.switch).controlSize(.small)
+                }
+                .padding(.vertical, 8)
+            }
+        }
+    }
+
+    private var stateLine: String? {
+        switch variant {
+        case "memory-off": return MemoryScreenCopy.offDetail
+        case "memory-setup": return MemoryScreenCopy.setupDetail
+        case "memory-unavailable": return MemoryScreenCopy.unreachable + " " + MemoryScreenCopy.chatStillWorks
+        default: return nil
+        }
+    }
+
+    private var reviewEntry: some View {
+        HStack {
+            Text(MemoryScreenCopy.changesToReview(variant == "memory-review" ? 3 : 1)).font(.system(size: 12, weight: .medium))
+            Spacer()
+            Text(MemoryScreenCopy.review).font(.system(size: 11)).foregroundStyle(Theme.accent)
+            InterfaceIconView(icon: .next, size: InterfaceIconSize.badge).foregroundStyle(Theme.textSecondary)
         }
         .padding(12).background(Theme.surface, in: RoundedRectangle(cornerRadius: 10))
         .overlay(RoundedRectangle(cornerRadius: 10).stroke(Theme.hairline))
     }
 
-    private var changeCard: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Ask Memory to change").font(.system(size: 13, weight: .semibold))
-            HStack {
-                Text("Remember that I prefer morning meetings")
-                    .font(.system(size: 11)).foregroundStyle(Theme.textSecondary)
-                    .padding(8).frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Theme.bg, in: RoundedRectangle(cornerRadius: 6))
-                Text("Create proposal").font(.system(size: 11, weight: .semibold)).foregroundStyle(Theme.accent)
-            }
-            Text("This request becomes a reviewable proposal. It does not write approved memory.")
-                .font(.system(size: 10)).foregroundStyle(Theme.textSecondary)
-        }
-        .padding(12).background(Theme.surface, in: RoundedRectangle(cornerRadius: 10))
-    }
-
-    private var proposalCard: some View {
-        let content: (String, String, String) = switch variant {
-        case "memory-duplicate": ("Review similar memory", "A similar response preference already exists.", "Merge")
-        case "memory-expiry": ("Conference plan expired", "This episodic item stopped appearing in recall on Aug 1, 2026.", "Delete")
-        default: ("Meeting preference", "Prefers morning meetings when possible.", "Accept")
-        }
-        return HStack {
-            Image(systemName: "tray.full.fill").foregroundStyle(.orange)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(content.0).font(.system(size: 12, weight: .semibold))
-                Text(content.1).font(.system(size: 10)).foregroundStyle(Theme.textSecondary)
-            }
-            Spacer()
-            Text("Dismiss").font(.system(size: 10)).foregroundStyle(Theme.textSecondary)
-            Text(content.2).font(.system(size: 10, weight: .semibold)).foregroundStyle(Theme.accent)
-        }
-        .padding(12).background(Theme.surface, in: RoundedRectangle(cornerRadius: 10))
-        .overlay(RoundedRectangle(cornerRadius: 10).stroke(.orange.opacity(0.35)))
-    }
-
     private var library: some View {
-        HStack(alignment: .top, spacing: 12) {
+        VStack(alignment: .leading, spacing: 14) {
             ForEach(NativeMemoryGroup.allCases) { group in
-                VStack(alignment: .leading, spacing: 7) {
-                    Text(group.rawValue).font(.system(size: 13, weight: .semibold))
-                    ForEach(rows.filter { $0.libraryGroup == group }) { memory in
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text(memory.title).font(.system(size: 11, weight: .semibold))
-                            MemoryLineView(text: memory.summary, size: 10, color: Theme.textSecondary)
-                                .lineLimit(2)
-                            ForEach(Array(memory.details.dropFirst().enumerated()), id: \.offset) { _, line in
-                                MemoryLineView(text: line, size: 10, color: Theme.textSecondary).lineLimit(1)
-                            }
-                            Text(memory.updatedAt.formatted(date: .abbreviated, time: .omitted))
-                                .font(.system(size: 9)).foregroundStyle(Theme.textSecondary)
+                let items = rows.filter { $0.libraryGroup == group }
+                if !items.isEmpty {
+                    VStack(alignment: .leading, spacing: 0) {
+                        HStack(spacing: 6) {
+                            InterfaceIconView(icon: .expand, size: InterfaceIconSize.badge).foregroundStyle(Theme.textSecondary)
+                            Text(MemoryScreenCopy.groupName(group)).font(.system(size: 13, weight: .semibold))
                         }
-                        .padding(10).frame(maxWidth: .infinity, minHeight: 82, alignment: .topLeading)
-                        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 9))
-                        .overlay(RoundedRectangle(cornerRadius: 9).stroke(Theme.hairline))
+                        .padding(.bottom, 6)
+                        Divider().overlay(Theme.hairline)
+                        ForEach(items) { memory in
+                            HStack(spacing: 12) {
+                                Text(memory.title).font(.system(size: 11)).lineLimit(1).frame(width: 150, alignment: .leading)
+                                Text(memory.summary).font(.system(size: 11)).foregroundStyle(Theme.textSecondary)
+                                    .lineLimit(1).truncationMode(.tail).frame(maxWidth: .infinity, alignment: .leading)
+                                Text(MemoryListModel.changed(memory.updatedAt, now: now)).font(.system(size: 10)).foregroundStyle(Theme.textSecondary)
+                                Text(MemoryScreenCopy.view).font(.system(size: 10)).foregroundStyle(Theme.textSecondary)
+                                Text(MemoryScreenCopy.edit).font(.system(size: 10)).foregroundStyle(Theme.textSecondary)
+                                Text(MemoryScreenCopy.forget).font(.system(size: 10)).foregroundStyle(Theme.textSecondary)
+                            }
+                            .padding(.vertical, 7)
+                            Divider().overlay(Theme.hairline)
+                        }
                     }
-                }.frame(maxWidth: .infinity)
+                }
             }
         }
+    }
+
+    private var changeBox: some View {
+        HStack {
+            Text(variant == "memory-change" ? Self.sampleRequest : MemoryScreenCopy.changePlaceholder(name: nil))
+                .font(.system(size: 11))
+                .foregroundStyle(variant == "memory-change" ? Theme.textPrimary : Theme.textSecondary)
+            Spacer()
+            InterfaceIconView(icon: .send, size: InterfaceIconSize.mark)
+                .foregroundStyle(Theme.onAccent)
+                .frame(width: 22, height: 22)
+                .background(Circle().fill(Theme.accent))
+        }
+        .padding(.leading, 14).padding(.trailing, 5).padding(.vertical, 5)
+        .background(RoundedRectangle(cornerRadius: 16).fill(Theme.surface))
+        .overlay(RoundedRectangle(cornerRadius: 16).stroke(Theme.hairline))
     }
 
     private var overlayVariant: Bool {
@@ -1111,21 +1269,30 @@ struct NativeMemoryShotSurface: View {
         switch variant {
         case "memory-detail":
             VStack(alignment: .leading, spacing: 14) {
-                HStack { Text("Response style").font(.system(size: 18, weight: .semibold)); Spacer(); Text("Done").foregroundStyle(Theme.accent) }
+                HStack {
+                    Text(Self.sampleName).font(.system(size: 18, weight: .semibold))
+                    Spacer()
+                    Text(MemoryScreenCopy.edit).foregroundStyle(Theme.accent)
+                    Text(MemoryScreenCopy.done).foregroundStyle(Theme.accent)
+                }
                 Text("Prefers direct practical answers").font(.system(size: 13)).foregroundStyle(Theme.textSecondary)
-                Label("Kept until removed", systemImage: "infinity").font(.system(size: 11)).foregroundStyle(Theme.textSecondary)
-                Text("Details").font(.system(size: 11, weight: .semibold))
+                Text(MemoryScreenCopy.details).font(.system(size: 11, weight: .semibold))
                 Text("Prefers direct practical answers with clear tradeoffs")
                     .font(.system(size: 12)).padding(12).frame(maxWidth: .infinity, alignment: .leading)
                     .background(Theme.bg, in: RoundedRectangle(cornerRadius: 8))
-                HStack { Text("Open source conversation").font(.system(size: 10)).foregroundStyle(Theme.accent); Spacer(); Text("Delete").foregroundStyle(.red); Text("Save").foregroundStyle(Theme.accent) }
+                Text(MemoryScreenCopy.keptUntilRemoved).font(.system(size: 11)).foregroundStyle(Theme.textSecondary)
+                HStack {
+                    Text(MemoryScreenCopy.openSourceConversation).font(.system(size: 10)).foregroundStyle(Theme.accent)
+                    Spacer()
+                    Text(MemoryScreenCopy.forget).foregroundStyle(.red)
+                }
             }.padding(22).frame(width: 560).background(Theme.surface, in: RoundedRectangle(cornerRadius: 14))
         case "memory-clear":
             VStack(alignment: .leading, spacing: 14) {
-                Text("Clear all approved memory?").font(.system(size: 18, weight: .semibold))
-                Text("This removes approved memory from later chat requests. Conversation history is not changed.")
+                Text(MemoryScreenCopy.clearQuestion).font(.system(size: 18, weight: .semibold))
+                Text(MemoryScreenCopy.clearMessage)
                     .font(.system(size: 12)).foregroundStyle(Theme.textSecondary)
-                HStack { Spacer(); Text("Cancel"); Text("Clear approved memory").foregroundStyle(.red) }
+                HStack { Spacer(); Text(MemoryScreenCopy.cancel); Text(MemoryScreenCopy.clearApproved).foregroundStyle(.red) }
             }.padding(22).frame(width: 500).background(Theme.surface, in: RoundedRectangle(cornerRadius: 14))
         default: EmptyView()
         }
@@ -1152,7 +1319,7 @@ struct MemoryRecallTraceView: View {
             }
             .padding(.top, 4)
         } label: {
-            Label(MemoryScreenCopy.whyUsed, systemImage: "magnifyingglass")
+            Label { Text(MemoryScreenCopy.whyUsed) } icon: { InterfaceIconView(icon: .search, size: InterfaceIconSize.small) }
                 .font(.system(size: 12)).foregroundStyle(Theme.textSecondary)
         }
     }

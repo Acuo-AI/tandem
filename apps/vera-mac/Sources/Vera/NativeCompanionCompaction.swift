@@ -3,7 +3,7 @@ import GRDB
 
 enum NativeCompanionCompaction {
     static let defaultPointDivisor = 2
-    static let pointDivisorSetting = "VERA_COMPACT_COMPANION_DIVISOR"
+    static let pointDivisorSetting = "TANDEM_COMPACT_COMPANION_DIVISOR"
     static let pointDivisor = NativeChatBudget.configured(pointDivisorSetting, defaultPointDivisor, ProcessInfo.processInfo.environment)
     static let quiet = "Carry on as one unbroken conversation. Don't tell the person that earlier conversation was summarized, and don't mention a summary."
 

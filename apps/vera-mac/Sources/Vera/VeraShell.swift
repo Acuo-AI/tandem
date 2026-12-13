@@ -227,8 +227,8 @@ struct VeraSidebar: View {
             if wide {
                 Rectangle().fill(Theme.hairline).frame(width: 1).padding(.top, Self.topInset)
                 VStack(spacing: 0) {
-                    if store.section == .scheduled {
-                        ScheduledSidebar()
+                    if store.section == .tasks {
+                        TasksSidebar()
                     } else {
                         contextColumn
                     }
@@ -468,6 +468,7 @@ struct VeraSidebar: View {
         case .projects: onSelect(.projects)
         case .library: onSelect(.artifacts)
         case .scheduled: onSelect(.scheduled)
+        case .tasks: onSelect(.tasks)
         case .integrations: onSelect(.integrations)
         case .memory: onSelect(.memory)
         }

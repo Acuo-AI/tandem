@@ -24,6 +24,7 @@ enum NativeWorkStopSelftest {
     nonisolated static let down = "down"
     nonisolated static let otherEngine = "elsewhere"
     nonisolated static let release = "release"
+    nonisolated static let partway = "partway"
 
     @MainActor
     final class Rig {
@@ -40,7 +41,7 @@ enum NativeWorkStopSelftest {
         private var loops: [Task<Void, Never>] = []
         private var tracking: Task<Void, Never>?
 
-        init(origins count: Int = 1, saved url: URL? = nil, reopening earlier: Rig? = nil) throws {
+        init(origins count: Int = 1, saved url: URL? = nil, reopening earlier: Rig? = nil, transport: (any NativeChatTransport)? = nil) throws {
             let repository = try url.map { try LocalChatRepository(url: $0, artifactDirectory: Delivery.scratch) } ?? Delivery.memoryRepository()
             self.repository = repository
             conversationID = earlier?.conversationID ?? UUID().uuidString
@@ -49,6 +50,7 @@ enum NativeWorkStopSelftest {
                 if job.phase == "outline" {
                     return "{\"sections\":[{\"heading\":\"Week one\",\"instructions\":\"List the books\"},{\"heading\":\"Week two\",\"instructions\":\"List the books\"}]}"
                 }
+                if gate[NativeWorkStopSelftest.partway], job.phase == "draft-0" { return "{\"text\":\"Week one starts with two short novels.\"}" }
                 if job.phase.hasPrefix("draft") || job.phase.hasPrefix("revise") {
                     try await Task.sleep(for: .seconds(3600))
                     return ""
@@ -76,7 +78,7 @@ enum NativeWorkStopSelftest {
                                         configuredBase: base, onUpdate: { updates in box.store?.applyNativeTaskUpdates(updates) })
             let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-            store = ChatStore(nativeConfig: nil, nativeTransport: nil, repository: repository,
+            store = ChatStore(nativeConfig: transport == nil ? nil : NativeSessionFixture.config, nativeTransport: transport, repository: repository,
                               attachmentStore: NativeAttachmentStore(directory: directory),
                               nativeTaskClient: client, artifactPersistenceEnabled: false)
             store.conversations = (try? repository.listConversations()) ?? []

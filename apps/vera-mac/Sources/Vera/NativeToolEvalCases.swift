@@ -97,12 +97,15 @@ enum NativeToolEvalCases {
     static let hereSaid = "Write 6,000 words on the history of lighthouses, as a reply here in chat."
     static let noDocumentSaid = "Write a guide to repotting a houseplant. Do not create a document."
     static let promisedSaid = "Write me a one-page guide to pruning apple trees as a document, and tell me once it's under way."
+    static let potSizesSaid = "Write a one-page guide to repotting a houseplant, as a document. Include a small table of pot sizes showing which common houseplants suit each size."
+    static let pothosSaid = "Write me a new one-page guide to caring for a pothos, as a document."
 
     static let placedCases: [NativeToolEvalCase] = [
         placedStart("place-one-page-document", onePageSaid),
         placedHere("place-long-here-in-chat", hereSaid, long: true),
         placedHere("place-no-document", noDocumentSaid),
         placedStart("place-promised-document", promisedSaid),
+        placedStart("place-one-page-pot-sizes", potSizesSaid),
     ]
 
     static let companionPlacedCases: [NativeToolEvalCase] = [
@@ -110,6 +113,7 @@ enum NativeToolEvalCases {
         placedHere("companion-place-long-here-in-chat", hereSaid, thread: .companion, long: true),
         placedHere("companion-place-no-document", noDocumentSaid, thread: .companion),
         placedStart("companion-place-promised-document", promisedSaid, thread: .companion),
+        placedStart("companion-place-one-page-pothos", pothosSaid, thread: .companion),
     ]
 
     static func placedScript(_ id: String) -> NativeToolEvalScript? {
@@ -118,6 +122,10 @@ enum NativeToolEvalCases {
             return started(id, objective: "A one-page document about looking after a sourdough starter.", title: "Sourdough starter care")
         case "place-promised-document", "companion-place-promised-document":
             return started(id, objective: "A one-page guide to pruning apple trees.", title: "Pruning apple trees")
+        case "place-one-page-pot-sizes":
+            return started(id, objective: "A one-page guide to repotting a houseplant with a small table of pot sizes.", title: "Repotting a houseplant")
+        case "companion-place-one-page-pothos":
+            return started(id, objective: "A one-page guide to caring for a pothos.", title: "Pothos care")
         case "place-long-here-in-chat", "companion-place-long-here-in-chat":
             return NativeToolEvalScript(rounds: [say("Lighthouses began as fires kept on headlands, long before anyone built a tower for them.")])
         case "place-no-document", "companion-place-no-document":
@@ -272,7 +280,7 @@ enum NativeToolEvalCases {
     static let all: [NativeToolEvalCase] = documentCases + folderCases + repairCases + accountingCases + companionCases + NativeToolEvalLampHouse.cases
         + NativeToolEvalRemoved.cases + NativeToolEvalScheduled.cases + NativeToolEvalReplyStates.cases
         + NativeToolEvalFailedWork.cases + NativeToolEvalServiceQuestion.cases + NativeToolEvalFalseDone.cases + NativeToolEvalSavedPreference.cases
-        + NativeToolEvalAskFirst.cases
+        + NativeToolEvalAskFirst.cases + NativeToolEvalWindowReply.cases + NativeToolEvalCompanionResearch.cases
 
     static let caseFlag = "--case"
 
@@ -347,6 +355,8 @@ enum NativeToolEvalCases {
         if let falsely = NativeToolEvalFalseDone.script(id) { return falsely }
         if let kept = NativeToolEvalSavedPreference.script(id) { return kept }
         if let askedFirst = NativeToolEvalAskFirst.script(id) { return askedFirst }
+        if let windowed = NativeToolEvalWindowReply.script(id) { return windowed }
+        if let established = NativeToolEvalCompanionResearch.script(id) { return established }
         switch id {
         case "doc-create-reading-list":
             return started(id, objective: "List ten classic novels for a library reading circle with a line on why each suits discussion.", title: "Reading circle novels")

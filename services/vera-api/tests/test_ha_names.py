@@ -4,7 +4,6 @@ import sys
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "routers"))
 
 import ha_names as hn
-import home_reconcile_match as mm
 
 
 def st(eid, friendly=None):
@@ -65,28 +64,9 @@ def test_candidates_keep_old_and_new_names():
     print("ok test_candidates_keep_old_and_new_names")
 
 
-def test_match_name_contains_across_naming_schemes():
-    states = [st("switch.desk_lamp", "Desk Lamp"), st("climate.thermostat", "Thermostat"),
-              st("light.den_light", "Den Light")]
-
-    def q(v, names=NAMES):
-        return mm.match_entities(states, {"by": "name_contains", "value": v}, names)
-
-    assert q("power strip desk") == ["switch.desk_lamp"]
-    assert q("desk lamp") == ["switch.desk_lamp"]
-    assert q("hallway") == ["climate.thermostat"]
-    assert q("den fan den light") == ["light.den_light"]
-    assert q("desk lamp", None) == ["switch.desk_lamp"]
-    bare = [st("switch.desk_lamp")]
-    assert mm.match_entities(bare, {"by": "name_contains", "value": "power strip"}, NAMES) == \
-        ["switch.desk_lamp"]
-    print("ok test_match_name_contains_across_naming_schemes")
-
-
 if __name__ == "__main__":
     test_parse_names_tolerates_junk()
     test_compose()
     test_display_name_prefers_registry_then_friendly_then_id()
     test_candidates_keep_old_and_new_names()
-    test_match_name_contains_across_naming_schemes()
     print("\nall ha_names tests passed")

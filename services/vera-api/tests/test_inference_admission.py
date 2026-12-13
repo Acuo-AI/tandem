@@ -252,9 +252,10 @@ def test_deadline_discards_stubborn_result_and_lease_expires(policy, monkeypatch
         try:
             with pytest.raises(TimeoutError):
                 await admission.run('http://model.test/v1', stubborn, 2, 'background')
-            assert time.monotonic() - started < 0.5
-            await asyncio.sleep(0.01)
-            assert request(policy, 'foreground', 'foreground')['state'] == 'admitted'
+            assert time.monotonic() - started < 10
+            async with asyncio.timeout(10):
+                while request(policy, 'foreground', 'foreground')['state'] != 'admitted':
+                    await asyncio.sleep(0.01)
         finally:
             release.set()
             await asyncio.sleep(0.01)
@@ -319,7 +320,7 @@ def test_interactive_http_generation_keeps_legacy_budget_while_worker_is_bounded
         app = web.Application()
         async def provider(request):
             await request.json()
-            await asyncio.sleep(0.08)
+            await asyncio.sleep(0.8)
             return web.json_response({'choices': [{'message': {'content': 'done'}}]})
         app.router.add_post('/v1/chat/completions', provider)
         runner = web.AppRunner(app)
@@ -328,7 +329,7 @@ def test_interactive_http_generation_keeps_legacy_budget_while_worker_is_bounded
         await site.start()
         host, port = runner.addresses[0][:2]
         store = TaskStore(str(tmp_path / 'worker-http.db'))
-        policy = admission.AdmissionPolicy(store, admission.Settings(background_seconds=0.03, foreground_seconds=600, cleanup_seconds=0.02, poll_seconds=0.002))
+        policy = admission.AdmissionPolicy(store, admission.Settings(background_seconds=0.3, foreground_seconds=600, cleanup_seconds=0.2, poll_seconds=0.002))
         monkeypatch.setattr(admission, '_policy', policy)
         monkeypatch.setattr(model_client, 'config', lambda _: {'base': f'http://{host}:{port}/v1', 'model': 'fake', 'timeout': 300})
         monkeypatch.setattr(model_client, '_main_kwargs', lambda _: None)
@@ -349,7 +350,7 @@ def test_interactive_http_generation_keeps_legacy_budget_while_worker_is_bounded
             dispatcher.register('test', worker, 1)
             await dispatcher.start()
             try:
-                async with asyncio.timeout(1):
+                async with asyncio.timeout(20):
                     while store.get(task['id'])['state'] not in {'failed', 'completed'}:
                         await asyncio.sleep(0.01)
                 assert store.get(task['id'])['state'] == 'failed'

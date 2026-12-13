@@ -129,12 +129,14 @@ struct ScheduleEditor: View {
     @State private var menu: ScheduleSheetMenu?
     @State private var pickingDay = false
     @State private var problem: String?
+    @State private var advanced: Bool
 
     init(target: ScheduleEditorTarget, draft: NativeScheduleDraft = NativeScheduleDraft(), opens: ScheduleSheetMenu? = nil,
-         onSave: @escaping (NativeScheduleDraft) -> Void) {
+         advanced: Bool = false, onSave: @escaping (NativeScheduleDraft) -> Void) {
         self.target = target
         self.onSave = onSave
         self.opens = opens
+        _advanced = State(initialValue: advanced || opens == .results)
         var first = draft
         if case .existing(let schedule) = target { first = NativeScheduleDraft(schedule) }
         _draft = State(initialValue: first)
@@ -154,6 +156,7 @@ struct ScheduleEditor: View {
     static func title(new: Bool) -> String { new ? "Schedule a task" : "Edit task" }
     static let promptPlaceholder = "Instructions..."
     static let switchLabel = "Repeat task"
+    static let advancedTitle = "Advanced"
 
     static func promptHeight(_ text: String) -> CGFloat {
         let width = ScheduleSheetLook.boxWidth - 43
@@ -240,11 +243,12 @@ struct ScheduleEditor: View {
                 if !isNew { nameBox }
                 promptBox
                 ruleBox
-                resultsBox
+                advancedToggle
+                if advanced { resultsBox }
             }
             .frame(width: ScheduleSheetLook.boxWidth, alignment: .leading)
             if let problem {
-                Label(problem, systemImage: "exclamationmark.triangle").font(.system(size: 12)).foregroundStyle(ScheduleSheetLook.secondary).padding(.top, 10)
+                Label { Text(problem) } icon: { InterfaceIconView(icon: .warning, size: InterfaceIconSize.small) }.font(.system(size: 12)).foregroundStyle(ScheduleSheetLook.secondary).padding(.top, 10)
             }
             buttons
         }
@@ -277,7 +281,7 @@ struct ScheduleEditor: View {
             Text(Self.title(new: isNew)).font(.system(size: 15.5, weight: .semibold)).foregroundStyle(ScheduleSheetLook.primary)
             Spacer(minLength: 0)
             Button { if menu != nil { menu = nil } else { dismiss() } } label: {
-                Image(systemName: "xmark").font(.system(size: 12, weight: .semibold)).foregroundStyle(ScheduleSheetLook.quiet)
+                InterfaceIconView(icon: .close, size: InterfaceIconSize.small).foregroundStyle(ScheduleSheetLook.quiet)
                     .frame(width: 24, height: 24).contentShape(Rectangle()).offset(y: -1)
             }
             .buttonStyle(.plain)
@@ -349,7 +353,7 @@ struct ScheduleEditor: View {
         Button { menu = menu == choice ? nil : choice } label: {
             HStack(spacing: 13) {
                 Text(text).font(.system(size: ScheduleSheetLook.textSize)).foregroundStyle(color)
-                Image(systemName: "chevron.down").font(.system(size: 9, weight: .bold)).foregroundStyle(color)
+                InterfaceIconView(icon: .expand, size: InterfaceIconSize.mark).foregroundStyle(color)
             }
             .contentShape(Rectangle())
         }
@@ -416,7 +420,7 @@ struct ScheduleEditor: View {
         Button { picking.wrappedValue = true } label: {
             HStack(spacing: 13) {
                 Text(NativeScheduleClock.formatter("yMMMd", calendar: calendar, locale: .current).string(from: day))
-                Image(systemName: "chevron.down").font(.system(size: 9, weight: .bold))
+                InterfaceIconView(icon: .expand, size: InterfaceIconSize.mark)
             }
             .font(.system(size: ScheduleSheetLook.textSize)).foregroundStyle(ScheduleSheetLook.secondary).contentShape(Rectangle())
         }
@@ -461,6 +465,21 @@ struct ScheduleEditor: View {
     private func timeRow(_ label: String, on day: Date? = nil) -> some View {
         row(label) { value(Self.timeText(rule.minute, zone: calendar.timeZone, on: day), sets: label, opens: .time) }
             .anchorPreference(key: ScheduleSheetMenuAnchor.self, value: .bounds) { [.time: $0] }
+    }
+
+    private var advancedToggle: some View {
+        Button { advanced.toggle() } label: {
+            HStack(spacing: 6) {
+                Text(Self.advancedTitle).font(.system(size: 13))
+                InterfaceIconView(icon: advanced ? .collapse : .expand, size: InterfaceIconSize.mark)
+            }
+            .foregroundStyle(ScheduleSheetLook.secondary)
+            .padding(.leading, 4)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(Self.advancedTitle)
+        .accessibilityValue(advanced ? "Shown" : "Hidden")
     }
 
     private var resultsBox: some View {
@@ -564,7 +583,7 @@ struct ScheduleSheetDropdown: View {
                         Text(items[index].0).font(.system(size: ScheduleSheetLook.textSize)).foregroundStyle(ScheduleSheetLook.primary)
                         Spacer(minLength: 8)
                         if items[index].1 {
-                            Image(systemName: "checkmark").font(.system(size: 11, weight: .regular)).foregroundStyle(ScheduleSheetLook.primary)
+                            InterfaceIconView(icon: .tick, size: InterfaceIconSize.small).foregroundStyle(ScheduleSheetLook.primary)
                         }
                     }
                     .padding(.leading, 8.5)
@@ -609,8 +628,12 @@ struct ShotSafeScroll<Content: View>: View {
     @ViewBuilder let content: () -> Content
 
     var body: some View {
-        if renderSafe {
-            VStack(spacing: 0) { content() }.frame(maxWidth: .infinity, maxHeight: axis == .vertical ? .infinity : nil, alignment: .topLeading)
+        if renderSafe, axis == .vertical {
+            Color.clear.frame(maxWidth: .infinity, maxHeight: .infinity)
+                .overlay(alignment: .topLeading) { VStack(spacing: 0) { content() }.frame(maxWidth: .infinity, alignment: .topLeading) }
+                .clipped()
+        } else if renderSafe {
+            VStack(spacing: 0) { content() }.frame(maxWidth: .infinity, alignment: .topLeading)
         } else {
             ScrollView(axis, showsIndicators: axis.contains(.horizontal)) { content() }
         }

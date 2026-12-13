@@ -289,7 +289,7 @@ struct NativeTaskGenerationJob: Codable, Equatable, Sendable {
         let index = parts[1]
         let digits = name == "work" ? 1...9 : 1...6
         guard digits.contains(index.count), index.allSatisfy(\.isNumber), Int(index) != nil else { return false }
-        return ["draft", "revise", "condense", "notes", "work"].contains(name)
+        return ["draft", "revise", "condense", "notes", "work", "tighten"].contains(name)
     }
 
     static func validCall(_ call: NativeTaskGenerationToolCall) -> Bool {

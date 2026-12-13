@@ -75,7 +75,7 @@ enum SelectedCredentialAuthorization {
     }
 
     static func authorize(_ request: Request, configuration: [String: Any],
-                          verifyIdentity: () throws -> Void, operations: Operations) -> Result {
+                          verifyIdentity: () throws -> Void, operations: Operations, services: [String]) -> Result {
         do {
             try verifyIdentity()
             guard let settings = configuration["native_chat"] as? [String: Any],
@@ -91,27 +91,33 @@ enum SelectedCredentialAuthorization {
             guard enabled == errSecSuccess else {
                 return Result(outcome: "interaction_unavailable", credentialReads: 0, status: enabled)
             }
-            let query: [String: Any] = [
-                kSecClass as String: kSecClassGenericPassword,
-                kSecAttrService as String: "org.displacedforest.vera.native-chat",
-                kSecAttrAccount as String: selected,
-                kSecReturnData as String: true,
-                kSecMatchLimit as String: kSecMatchLimitOne,
-                kSecUseAuthenticationUI as String: kSecUseAuthenticationUIAllow
-            ]
-            var value: CFTypeRef?
-            let readStatus = operations.read(query as CFDictionary, &value)
-            let valid = (value as? Data).map { !$0.isEmpty && String(data: $0, encoding: .utf8) != nil } ?? false
-            value = nil
+            var readStatus = errSecItemNotFound
+            var valid = false
+            var reads = 0
+            for service in services where readStatus == errSecItemNotFound {
+                let query: [String: Any] = [
+                    kSecClass as String: kSecClassGenericPassword,
+                    kSecAttrService as String: service,
+                    kSecAttrAccount as String: selected,
+                    kSecReturnData as String: true,
+                    kSecMatchLimit as String: kSecMatchLimitOne,
+                    kSecUseAuthenticationUI as String: kSecUseAuthenticationUIAllow
+                ]
+                var value: CFTypeRef?
+                readStatus = operations.read(query as CFDictionary, &value)
+                reads += 1
+                valid = (value as? Data).map { !$0.isEmpty && String(data: $0, encoding: .utf8) != nil } ?? false
+                value = nil
+            }
             let restored = operations.setInteraction(wasAllowed)
             guard restored == errSecSuccess else {
-                return Result(outcome: "interaction_restore_failed", credentialReads: 1, status: restored)
+                return Result(outcome: "interaction_restore_failed", credentialReads: reads, status: restored)
             }
             if readStatus == errSecSuccess && valid {
-                return Result(outcome: "credential_read_succeeded", credentialReads: 1, status: readStatus)
+                return Result(outcome: "credential_read_succeeded", credentialReads: reads, status: readStatus)
             }
             return Result(outcome: readStatus == errSecItemNotFound ? "credential_missing" : "credential_unavailable",
-                          credentialReads: 1, status: readStatus)
+                          credentialReads: reads, status: readStatus)
         } catch {
             return Result(outcome: "scope_rejected", credentialReads: 0, status: nil)
         }
@@ -129,13 +135,13 @@ enum SelectedCredentialAuthorization {
         }
     }
 
-    static func main(_ arguments: [String], configuration: () -> [String: Any]) -> Never {
+    static func main(_ arguments: [String], configuration: () -> [String: Any], services: [String]) -> Never {
         let result: Result
         do {
             let request = try Request(arguments)
             try verifyIdentity(request)
             result = authorize(request, configuration: configuration(),
-                               verifyIdentity: { try verifyIdentity(request) }, operations: .live)
+                               verifyIdentity: { try verifyIdentity(request) }, operations: .live, services: services)
         } catch {
             result = Result(outcome: "scope_rejected", credentialReads: 0, status: nil)
         }

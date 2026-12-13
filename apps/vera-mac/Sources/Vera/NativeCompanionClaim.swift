@@ -104,7 +104,14 @@ enum NativeCompanionClaim {
             .components(separatedBy: .newlines).filter { !$0.isEmpty }.joined(separator: "; ")
         let named = details.isEmpty ? activity.title : activity.title + " (" + details + ")"
         let capped = named.count > earlierCharacters ? String(named.prefix(earlierCharacters - 3)) + "..." : named
-        return capped + ": it succeeded"
+        return capped + (stopped(activity.result) ? stoppedTail : ": it succeeded")
+    }
+
+    static let stoppedTail = ": it started, then was stopped"
+
+    static func stopped(_ result: String?) -> Bool {
+        guard let data = result?.data(using: .utf8), let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return false }
+        return object["status"] as? String == "stopped"
     }
 
     static func isJudge(_ content: String?) -> Bool {
@@ -242,10 +249,10 @@ struct NativeClaimContextLimits: Sendable, Equatable {
     static let defaultMessageCharacters = 400
     static let countRange = 1...200
     static let characterRange = 20...4000
-    static let actionsSetting = "VERA_CLAIM_EARLIER_ACTIONS"
-    static let actionCharactersSetting = "VERA_CLAIM_ACTION_CHARACTERS"
-    static let messagesSetting = "VERA_CLAIM_EARLIER_MESSAGES"
-    static let messageCharactersSetting = "VERA_CLAIM_MESSAGE_CHARACTERS"
+    static let actionsSetting = "TANDEM_CLAIM_EARLIER_ACTIONS"
+    static let actionCharactersSetting = "TANDEM_CLAIM_ACTION_CHARACTERS"
+    static let messagesSetting = "TANDEM_CLAIM_EARLIER_MESSAGES"
+    static let messageCharactersSetting = "TANDEM_CLAIM_MESSAGE_CHARACTERS"
     static let configured = NativeClaimContextLimits(environment: ProcessInfo.processInfo.environment)
 
     var actions: Int
@@ -261,8 +268,9 @@ struct NativeClaimContextLimits: Sendable, Equatable {
     }
 
     init(environment: [String: String]) {
+        let settings = SettingsEnvironment(environment)
         func number(_ name: String, _ fallback: Int, _ range: ClosedRange<Int>) -> Int {
-            guard let raw = environment[name]?.trimmingCharacters(in: .whitespacesAndNewlines),
+            guard let raw = settings[name]?.value.trimmingCharacters(in: .whitespacesAndNewlines),
                   let value = Int(raw), range.contains(value) else { return fallback }
             return value
         }

@@ -7,6 +7,7 @@ struct NativeTaskLocalStatus: Error, Sendable {
 }
 
 final class NativeTaskEngineLock: @unchecked Sendable {
+    static let suffix = ".engine.lock"
     private static let registry = NSLock()
     nonisolated(unsafe) private static var owners: Set<String> = []
     private let lock = NSLock()
@@ -18,7 +19,7 @@ final class NativeTaskEngineLock: @unchecked Sendable {
     init(database: DatabaseQueue) {
         let databasePath = database.path
         let inMemory = databasePath.isEmpty || databasePath == ":memory:" || databasePath.hasPrefix("file::memory:")
-        path = inMemory ? nil : databasePath + ".engine.lock"
+        path = inMemory ? nil : databasePath + Self.suffix
         key = inMemory ? "memory:\(ObjectIdentifier(database).hashValue)" : "file:" + databasePath
     }
 
@@ -228,9 +229,11 @@ final class NativeTaskLocalEngine: Sendable {
     init(database: DatabaseQueue, admission: @escaping @Sendable () -> NativeInferenceAdmission? = { .configured() },
          pollSeconds: Double = 0.1, graceSeconds: Double = 1,
          queueSeconds: Double = NativeTaskTransportLimits.configured.request,
+         presenceWaitSeconds: Double = NativeTaskGenerationExchange.presenceSeconds,
          workers: (NativeTaskGenerationExchange) -> [String: NativeTaskWorker] = { _ in [:] }) {
         let store = NativeTaskStore(database: database)
-        let exchange = NativeTaskGenerationExchange(store: store, admission: admission, queueSeconds: queueSeconds)
+        let exchange = NativeTaskGenerationExchange(store: store, admission: admission, queueSeconds: queueSeconds,
+                                                    presenceWaitSeconds: presenceWaitSeconds)
         let lock = NativeTaskEngineLock(database: database)
         let ownership = NativeTaskEngineOwnership(lock: lock, store: store)
         let relay = NativeTaskRetirementRelay()

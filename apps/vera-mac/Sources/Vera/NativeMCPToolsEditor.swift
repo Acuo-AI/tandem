@@ -104,7 +104,7 @@ struct NativeMCPOAuthReviewEditor: View {
                 Spacer()
                 Button("Cancel") { manager.cancelOAuthReview(review.configuration.id, reviewID: review.id); dismiss() }
                     .controlSize(.small).keyboardShortcut(.cancelAction)
-                IntegrationsAction(title: "Sign in", symbol: "person.badge.key", prominent: true,
+                IntegrationsAction(title: "Sign in", icon: .key, prominent: true,
                                    disabled: manager.oauthProgress[review.configuration.id] != nil) {
                     Task {
                         await manager.signIn(review.configuration.id, reviewID: review.id)

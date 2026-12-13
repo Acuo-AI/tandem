@@ -106,15 +106,24 @@ struct NativeChatCompactionPolicy: Sendable {
     }
 
     let decide: @Sendable (Input) -> Decision?
+    var summaryTimeout: Duration = .seconds(300)
 
     static let backstopPercent = 85
     static let keptShareDivisor = 5
     static let idleShareDivisor = 2
     static let worthShareDivisor = 10
-    static let idleSecondsSetting = "VERA_COMPACT_IDLE_SECONDS"
-    static let keptToolResultsSetting = "VERA_COMPACT_KEPT_TOOL_RESULTS"
+    static let idleSecondsSetting = "TANDEM_COMPACT_IDLE_SECONDS"
+    static let keptToolResultsSetting = "TANDEM_COMPACT_KEPT_TOOL_RESULTS"
     static let idleSeconds = NativeChatBudget.configured(idleSecondsSetting, 600, ProcessInfo.processInfo.environment)
     static let keptToolResults = NativeChatBudget.configured(keptToolResultsSetting, 3, ProcessInfo.processInfo.environment)
+
+    static let idleRetrySeconds: Double = 60
+    static let idleRetryMostSeconds: Double = 600
+
+    static func idleRetryDelay(after attempts: Int) -> Double {
+        let doubled = idleRetrySeconds * pow(2, Double(max(0, attempts - 1)))
+        return min(doubled, idleRetryMostSeconds)
+    }
 
     static let off = NativeChatCompactionPolicy { _ in nil }
 
@@ -327,5 +336,21 @@ enum NativeChatCompactor {
             guard let first = try await group.next(), let summary = first else { throw Failure.timedOut }
             return summary
         }
+    }
+}
+
+struct NativeIdleCompaction: Equatable {
+    let budget: NativeChatBudget
+    var attempts = 0
+    var retryAt: Date? = nil
+    var freed = 0
+
+    func waiting(_ now: Date) -> Bool { retryAt.map { now < $0 } ?? false }
+
+    func tried(at now: Date) -> NativeIdleCompaction {
+        var next = self
+        next.attempts += 1
+        next.retryAt = now.addingTimeInterval(NativeChatCompactionPolicy.idleRetryDelay(after: next.attempts))
+        return next
     }
 }

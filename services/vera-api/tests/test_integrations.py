@@ -15,7 +15,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 from routers import env_compat as ec
 from routers import integrations as ig  # noqa: E402
 from routers import integrations_store as ist  # noqa: E402
-from routers import conversation_extract, home, home_model, home_reconcile, knowledge_groom, learn, pulse
+from routers import conversation_extract, home, home_model, knowledge_groom, learn, pulse
 
 _ENV_VARS = ["SAMPLE_SERVICE_BASE", "SAMPLE_SERVICE_KEY", "SAMPLE_SERVICE_URL",
              "SAMPLE_SERVICE_API_KEY", "SAMPLE_A_URL", "SAMPLE_B_URL",
@@ -231,13 +231,30 @@ def test_scheduler_manual_run_refused_when_gated(vein_shapes):
     assert getattr(e.value, "status_code", None) == 409
 
 
-# --- apple_reminders -----------------------------------------------------------------------
-
-def test_apple_reminders_unconfigured_off():
-    assert ig.integration("apple_reminders") is None
-    assert _entry("apple_reminders")["status"] == "unconfigured"
-
-
-def test_apple_reminders_env_enabled(monkeypatch):
+def test_retired_reminders_bridge_is_gone(monkeypatch):
     monkeypatch.setenv("VERA_REMINDERS_URL", "http://bridge.example/")
-    assert ig.integration("apple_reminders") == {"url": "http://bridge.example"}
+    assert "apple_reminders" not in ig.REGISTRY
+    assert ig.integration("apple_reminders") is None
+    listed = asyncio.run(ig.list_integrations())["integrations"]
+    assert "apple_reminders" not in {e["id"] for e in listed}
+
+
+def test_retired_reminders_bridge_is_never_probed(monkeypatch):
+    calls = []
+
+    class _NoSession:
+        def __init__(self, *a, **k):
+            calls.append("session")
+
+    monkeypatch.setattr("routers.integrations_probes.aiohttp.ClientSession", _NoSession)
+    with pytest.raises(Exception) as e:
+        asyncio.run(ig.test_integration("apple_reminders"))
+    assert getattr(e.value, "status_code", None) == 404
+    assert calls == []
+
+
+def test_old_reminders_setting_survives_other_saves():
+    ist.update("apple_reminders", fields={"url": "http://bridge.example"}, enabled=True)
+    _put("sample_service", fields={"url": "http://sample.example", "api_key": "k"})
+    assert ist.load()["apple_reminders"]["fields"]["url"] == "http://bridge.example"
+    assert ig.integration("apple_reminders") is None

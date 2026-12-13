@@ -30,7 +30,7 @@ struct NativeWebSearchClient: Sendable {
 
 enum NativeWebSearch {
     static let configKey = "search_base"
-    static let envName = "VERA_SEARXNG_BASE"
+    static let envName = "TANDEM_SEARXNG_BASE"
     static let maximumResults = 10
     static let defaultResults = 5
     static let snippetCharacters = 600
@@ -40,7 +40,7 @@ enum NativeWebSearch {
     static let unavailableNote = "Web search is not set up. If asked to search the web, look something up online or research a topic, say that plainly and point to the Search tab in Settings. Never invent search results."
 
     static func resolvedBase() -> URL? {
-        let env = ProcessInfo.processInfo.environment[envName]
+        let env = SettingsEnvironment()[envName]?.value
         let raw = (env?.isEmpty == false ? env : nil) ?? ConfigFile.read()[configKey] as? String
         return base(from: raw)
     }

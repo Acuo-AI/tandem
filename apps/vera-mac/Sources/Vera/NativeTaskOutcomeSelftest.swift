@@ -428,13 +428,13 @@ enum NativeTaskOutcomeSelftest {
                     "the card, the work list, recent activity and the scheduled row all say partly done: \(card.statusTitle), \(row.state), \(recent.state)")
         let done = try NativeTaskProjection.display(reference: work.reference, snapshot: whole).card
         try require(!done.partlyDone && done.statusTitle == "Work done", "finished work still says work done")
-        let completions: [(Bool, String?, String, InterfaceIcon, OngoingWorkItem.Glyph, String)] = [
-            (false, nil, "Work done", .done, .done, "checkmark.circle"),
-            (true, nil, "Partly done", .stopped, .partly, "stop.circle"),
-            (true, NativeTaskStop.left, "Needs you", .needsYou, .needsYou, "questionmark.circle"),
-            (true, NativeTaskStop.declined, "Work stopped", .stopped, .partly, "stop.circle")
+        let completions: [(Bool, String?, String, InterfaceIcon, OngoingWorkItem.Glyph, InterfaceIcon)] = [
+            (false, nil, "Work done", .done, .done, .done),
+            (true, nil, "Partly done", .stopped, .partly, .stopped),
+            (true, NativeTaskStop.left, "Needs you", .needsYou, .needsYou, .question),
+            (true, NativeTaskStop.declined, "Work stopped", .stopped, .partly, .stopped)
         ]
-        for (undone, stop, title, icon, glyph, symbol) in completions {
+        for (undone, stop, title, icon, glyph, listIcon) in completions {
             var result: [String: Any] = ["kind": "companion_report", "query": "Water the north bed", "report": "Checked the garden.",
                                          "sources": [], "shape": NativeCompanionShape.answer]
             if undone { result["leftUndone"] = true }
@@ -445,7 +445,7 @@ enum NativeTaskOutcomeSelftest {
             let item = OngoingWork.item(reference)
             let recent = CompanionOverviewModel.taskItem(card: card, reference: reference, decision: nil, hasArtifact: false, date: Date())
             try require(card.statusTitle == title && card.statusIcon == icon && item.glyph == glyph && recent.glyph == glyph
-                        && ChatStore.scheduleRunSymbol(run, card: card) == symbol,
+                        && ChatStore.scheduleRunIcon(run, card: card) == listIcon,
                         "the card, work list, recent activity and scheduled row agree on the icon for \(title)")
             try require(!item.isActive && !item.isOngoing && OngoingWork.split([item]).ongoing.isEmpty && !recent.isOpen,
                         "finished work stays out of ongoing work even when it needs the person")

@@ -236,7 +236,23 @@ enum NativeToolEvalCompaction {
                                          any: ["mm", "millimet", "cm", "centimet"], unwanted: ["inch", "\""]),
     ]
 
-    static let cells = ["recall", "two", "clearing", "control"]
+    static let cells = ["recall", "two", "clearing", "control", "idle"]
+
+    static let orchardFact = "Entry 212: the west bed was mulched in the afternoon, after the frost lifted."
+
+    static var orchardLog: String {
+        var lines: [String] = ["Here are my Marigold Orchard log entries for the season. Keep them in mind; I'll ask about them later."]
+        var entry = 1
+        while lines.joined(separator: "\n").count < 30_000 {
+            if entry == 212 { lines.append(orchardFact) } else {
+                lines.append("Entry \(entry): walked rows \(entry % 9 + 1) to \(entry % 9 + 4), checked the drip lines, noted \(entry % 5 + 2) trees with new growth and topped up the rain barrel.")
+            }
+            entry += 1
+        }
+        return lines.joined(separator: "\n")
+    }
+
+    static let idleQuestion = NativeToolEvalCompactionQuestion(text: "When was the west bed mulched?", wanted: ["afternoon"])
 
     static func refusal(_ arguments: [String]) -> String? {
         guard arguments.contains(flag) else { return nil }
@@ -301,7 +317,7 @@ enum NativeToolEvalCompaction {
             result.summaries.append(saved.summary)
             result.cuts.append(sent)
         }
-        var batches = cell == "two" ? [long] : cell == "clearing" || cell == "control" ? [looked] : [opening]
+        var batches = cell == "two" ? [long] : cell == "clearing" || cell == "control" ? [looked] : cell == "idle" ? [[orchardLog, "Thanks. Which rows did entry 40 cover?"]] : [opening]
         if cell == "recall", compactions == 2 { batches.append(later) }
         for batch in batches {
             for text in batch {
@@ -325,6 +341,21 @@ enum NativeToolEvalCompaction {
             }
             result.typed += 1
         }
+        if cell == "idle" {
+            _ = await NativeToolEvalRunner.wait(driver.turnDeadline) { store.lastChatBudgets[id] != nil }
+            var now = Date().addingTimeInterval(Double(NativeChatCompactionPolicy.idleSeconds) + 60)
+            for _ in 0..<8 where (try? repository.chatCheckpoints()[id]) == nil {
+                store.compactIdleChats(now: now)
+                _ = await NativeToolEvalRunner.wait(driver.turnDeadline * 3) { !store.compactingChats.contains(id) }
+                result.typed += 1
+                now = now.addingTimeInterval(NativeChatCompactionPolicy.idleRetryMostSeconds + 1)
+            }
+            noteSummary(sent: result.messages)
+            guard !result.summaries.isEmpty else {
+                result.problem = "the idle chat was not summarized after \(result.typed) idle passes"
+                return done()
+            }
+        }
         result.clearedThrough = position(try? repository.chatClearedResults()[id])
         if cell == "two", result.summaries.count < 2 {
             result.problem = "expected two automatic summaries before the questions and saw \(result.summaries.count)"
@@ -338,7 +369,7 @@ enum NativeToolEvalCompaction {
             result.problem = "the control run was compacted, so it is not a control"
             return done()
         }
-        let pool = cell == "two" ? longQuestions : cell == "clearing" || cell == "control" ? lookedQuestions : questions
+        let pool = cell == "two" ? longQuestions : cell == "clearing" || cell == "control" ? lookedQuestions : cell == "idle" ? [idleQuestion] : questions
         let asked = oneQuestion ? [pool[(index - 1) % pool.count]] : pool
         for question in asked {
             guard let reply = await say(question.text, store: store, repository: repository, id: id, deadline: driver.turnDeadline) else {
