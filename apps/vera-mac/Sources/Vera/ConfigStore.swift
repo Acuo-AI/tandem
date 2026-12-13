@@ -878,20 +878,21 @@ final class ConfigStore: ObservableObject {
     func chooseNativeModel(_ model: String) throws {
         selectNativeModel(model)
         guard let id = nativeSettings.activeProfileID else { return }
-        var saved = NativeChatSettings.load(from: raw)
-        guard saved.profiles.contains(where: { $0.id == id }) else { return }
-        let savedActive = saved.activeProfileID
-        saved.activeProfileID = id
-        saved.selectModel(model, basis: .user)
-        saved.activeProfileID = savedActive
-        var merged = saved.merging(into: raw)
-        var revisions = raw["pi_profile_revisions"] as? [String: String] ?? [:]
+        var disk = readConfiguration()
+        guard var chat = disk["native_chat"] as? [String: Any], var profiles = chat["profiles"] as? [[String: Any]],
+              let index = profiles.firstIndex(where: { $0["id"] as? String == id }) else { return }
+        profiles[index]["selectedModel"] = model
+        profiles[index]["selectionBasis"] = ModelSelectionBasis.user.rawValue
+        chat["profiles"] = profiles
+        disk["native_chat"] = chat
+        if chat["activeProfileID"] as? String == id { disk["model"] = model }
+        var revisions = disk["pi_profile_revisions"] as? [String: String] ?? [:]
         if piCommittedSettings.profiles.first(where: { $0.id == id })?.selectedModel != model {
             revisions[id] = UUID().uuidString.lowercased()
         }
-        merged["pi_profile_revisions"] = revisions
-        try writeConfiguration(merged)
-        raw = merged
+        disk["pi_profile_revisions"] = revisions
+        try writeConfiguration(disk)
+        raw["pi_profile_revisions"] = revisions
         let committedActive = piCommittedSettings.activeProfileID
         piCommittedSettings.activeProfileID = id
         piCommittedSettings.selectModel(model, basis: .user)

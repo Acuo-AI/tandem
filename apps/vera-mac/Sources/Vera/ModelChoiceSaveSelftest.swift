@@ -31,28 +31,36 @@ enum ModelChoiceSaveSelftest {
         first.addNativeProfile()
         first.cacheDiscoveredModels(["garden-small", "garden-large"])
         try first.save()
-        try require(store().activeNativeProfile?.discoveredModels == ["garden-small", "garden-large"],
-                    "model choice: the scratch settings hold an endpoint with two models")
+        try require(store().activeNativeProfile?.discoveredModels == ["garden-large", "garden-small"]
+                    && store().activeNativeProfile?.selectedModel == "garden-large",
+                    "model choice: the scratch settings hold an endpoint with two models and the first one chosen")
+        disk.saved["unrelated_saved"] = "kept"
+
+        try first.chooseNativeModel("garden-small")
+        try require(store().activeNativeProfile?.selectedModel == "garden-small" && disk.saved["model"] as? String == "garden-small",
+                    "model choice: a chosen model is on disk at once, so quitting and reopening keeps it")
+        try require(disk.saved["unrelated_saved"] as? String == "kept",
+                    "model choice: everything else already on disk is left as it was")
 
         try first.chooseNativeModel("garden-large")
         try require(store().activeNativeProfile?.selectedModel == "garden-large",
-                    "model choice: a chosen model is on disk at once, so quitting and reopening keeps it")
-
-        try first.chooseNativeModel("garden-small")
-        try require(store().activeNativeProfile?.selectedModel == "garden-small",
                     "model choice: choosing again replaces the saved model")
+        try first.chooseNativeModel("garden-small")
 
         let savedPrompt = store().nativeSettings.systemPrompt
         first.systemPromptBinding().wrappedValue = "An unsaved draft prompt."
         first.updateCapability(model: "garden-small") { $0.supportsTools = !$0.supportsTools }
         let savedOverrides = store().nativeSettings.capabilityOverrides
+        first["appearance"] = "light"
         try first.chooseNativeModel("garden-large")
         let reopened = store()
         try require(reopened.activeNativeProfile?.selectedModel == "garden-large"
                     && reopened.nativeSettings.systemPrompt == savedPrompt
-                    && reopened.nativeSettings.capabilityOverrides == savedOverrides,
-                    "model choice: choosing a model writes only the model, never an unsaved edit elsewhere on the tab")
-        try require(first.nativeSettings.systemPrompt == "An unsaved draft prompt." && first.nativeSettings.capabilityOverrides != savedOverrides,
+                    && reopened.nativeSettings.capabilityOverrides == savedOverrides
+                    && disk.saved["appearance"] == nil,
+                    "model choice: choosing a model writes only the model, never an unsaved edit on this tab or another")
+        try require(first.nativeSettings.systemPrompt == "An unsaved draft prompt." && first.nativeSettings.capabilityOverrides != savedOverrides
+                    && first["appearance"] == "light",
                     "model choice: the unsaved edits stay pending until Save")
         try first.chooseNativeModel("garden-small")
 
