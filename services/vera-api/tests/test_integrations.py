@@ -231,8 +231,6 @@ def test_scheduler_manual_run_refused_when_gated(vein_shapes):
     assert getattr(e.value, "status_code", None) == 409
 
 
-# --- retired Reminders bridge -------------------------------------------------------------
-
 def test_retired_reminders_bridge_is_gone(monkeypatch):
     monkeypatch.setenv("VERA_REMINDERS_URL", "http://bridge.example/")
     assert "apple_reminders" not in ig.REGISTRY
