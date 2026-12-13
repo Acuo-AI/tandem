@@ -22,11 +22,15 @@ enum WorkCardWordsSelftest {
         checkIn.contentType = .checkIn
         checkIn.checkIn = record
         let asked = Message(role: .user, text: "What's waiting?", state: .complete)
-        let history = NativeTurnHistoryMessage.snapshot([checkIn, asked], current: asked).map(\.text)
-        try require(history.contains { $0.hasPrefix(NativeCheckInRecord.modelLead) && $0.contains("Bed check") && $0.contains("Which bed?") },
-                    "The model learns a scheduled run is waiting, through the read-only record")
-        try require(!history.contains { $0.hasPrefix("The scheduled") || $0 == "Which bed?" },
-                    "No check-in words reach the model as something it said: \(history)")
+        let snapshot = NativeTurnHistoryMessage.snapshot([checkIn, asked], current: asked)
+        let request = NativeChatHistoryBuilder.build(messages: snapshot.map(\.message), systemPrompt: "Be brief.")
+        try require(request.first?.role == "system" && request.first?.content.hasPrefix("Be brief.") == true
+                    && request.first?.content.contains(NativeCheckInRecord.modelLead) == true
+                    && request.first?.content.contains("Which bed?") == true,
+                    "The model learns a scheduled run is waiting, from the app's read-only status in the opening section")
+        try require(!request.contains { $0.role == "assistant" && ($0.content.contains("Which bed?") || $0.content.contains("Bed check")) },
+                    "No check-in words reach the model as something it said: \(request.map(\.role))")
+        try require(CompanionPanelView.shownText(checkIn) == "Bed check: Which bed?", "The companion panel shows the check-in's facts")
         let repository = try LocalChatRepository(inMemory: true)
         var conversation = Conversation(id: "check-in", title: "Check-in", messages: [checkIn], updatedAt: Date(), isPersisted: true)
         try repository.saveConversation(conversation)

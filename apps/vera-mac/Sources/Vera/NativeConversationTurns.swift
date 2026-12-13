@@ -19,11 +19,13 @@ struct NativeTurnHistoryMessage: Codable, Sendable {
     let activities: [NativeToolActivity]
     var ask: VeraAsk?
     var interrupted: NativeInterruptedEnd?
+    var checkIn: NativeCheckInRecord?
 
     init(_ message: Message) {
         id = message.id
         role = message.role.rawValue
-        text = message.checkIn?.modelText ?? message.delivery.map { NativeTaskDelivery.modelText($0.modelWords(shown: message.text)) } ?? message.text
+        checkIn = message.checkIn
+        text = message.checkIn != nil ? "" : message.delivery.map { NativeTaskDelivery.modelText($0.modelWords(shown: message.text)) } ?? message.text
         attachments = message.attachments
         routeNote = message.routeNote
         activities = message.toolActivities
@@ -31,8 +33,13 @@ struct NativeTurnHistoryMessage: Codable, Sendable {
     }
 
     var message: Message {
-        Message(id: id, role: Message.Role(rawValue: role) ?? .user, text: text, ask: ask,
-                attachments: attachments, toolActivities: activities, routeNote: routeNote)
+        var rebuilt = Message(id: id, role: Message.Role(rawValue: role) ?? .user, text: text, ask: ask,
+                              attachments: attachments, toolActivities: activities, routeNote: routeNote)
+        if let checkIn {
+            rebuilt.contentType = .checkIn
+            rebuilt.checkIn = checkIn
+        }
+        return rebuilt
     }
 
     static func snapshot(_ messages: [Message], current: Message, mode: NativeSessionMode = .chat,

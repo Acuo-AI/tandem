@@ -1978,7 +1978,7 @@ final class ChatStore: ObservableObject {
         guard let veraThreadID, let thread = conversations.first(where: { $0.id == veraThreadID }) else { return [] }
         return thread.messages.filter { message in
             guard message.role == .assistant, message.state == .complete, message.contentType != .runOrigin else { return false }
-            return message.delivery != nil ? TranscriptVisibility.shows(message) : !message.text.isEmpty
+            return message.delivery != nil ? TranscriptVisibility.shows(message) : !message.text.isEmpty || message.checkIn != nil
         }
     }
 
