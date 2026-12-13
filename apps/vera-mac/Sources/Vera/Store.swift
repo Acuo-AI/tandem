@@ -2761,14 +2761,15 @@ final class ChatStore: ObservableObject {
                 turnMessages = NativeInterruptedHistory.settled(turnMessages, history: turn.history) { [nativeTaskReferences] reply, interrupted in
                     NativeInterruptedHistory.started(by: reply, in: nativeTaskReferences, interrupted: interrupted)
                 }
-                let previousReply = NativeInterruptedHistory.note(
-                    turn.history, current: turn.userMessageID, messages: turnMessages,
-                    directlyAfter: .some(turnLocation(turn).flatMap { location in
-                        location.user.flatMap { $0 > 0 ? conversations[location.conversation].messages[$0 - 1].id : nil }
-                    }))
+                let directlyBefore = turnLocation(turn).flatMap { location in
+                    location.user.flatMap { $0 > 0 ? conversations[location.conversation].messages[$0 - 1].id : nil }
+                }
+                let interruptedReply = NativeInterruptedHistory.note(
+                    turn.history, current: turn.userMessageID, messages: turnMessages, directlyAfter: .some(directlyBefore))
                 let preferenceOutcome = await capturePreference(for: turn, text: text, transport: nativeTransport, model: nativeConfig.model)
                 let spokenAskNote = settleSpokenAsk(preferenceOutcome, turn: turn, text: text, typedHere: typedHere, unread: askFirst, held: spokenHeld)
-                let documentNote = await answerWaitingDocumentQuestion(turn: turn, typedHere: CompanionTalkTools.typed(turn, typed, captured: firstTyped), said: typed.said, authorizer: authorizer)
+                let documentAnswer = await answerWaitingDocumentQuestion(turn: turn, typedHere: CompanionTalkTools.typed(turn, typed, captured: firstTyped), said: typed.said, authorizer: authorizer)
+                let previousReply = NativeDocumentQuestionNote.beside(documentAnswer, previousReply: interruptedReply, directlyBefore: directlyBefore)
                 try await ensureTurnCurrent(turn)
                 var selectedMemories: [NativeMemoryRanked] = []
                 let retrieval = await retrieveApprovedMemory(text, history: turn.history.filter { $0.id != turn.userMessageID },
@@ -2806,7 +2807,7 @@ final class ChatStore: ObservableObject {
                         (groundingAssembly?.sources ?? []) + NativeMemoryCitation.sources(selectedMemories)
                 }
                 let preferences = activePreferenceStatements()
-                let preferenceNote = NativeDocumentQuestionNote.joined(documentNote, spokenAskNote ?? currentPreferenceNote(preferenceOutcome, turn: turn))
+                let preferenceNote = spokenAskNote ?? currentPreferenceNote(preferenceOutcome, turn: turn)
                 let contextInput = NativeContextInput(
                     persona: persona, userScope: scopes.userScope, preferences: preferences,
                     conversationInstructions: scopes.instructions, projectName: turn.projectName,

@@ -10,9 +10,32 @@ struct NativeWaitingDocumentQuestion: Sendable {
     let source: Source
 }
 
+struct NativeDocumentQuestionAnswer: Equatable, Sendable {
+    let note: String
+    let askedIn: UUID
+}
+
 enum NativeDocumentQuestionNote {
-    static let allowed = "The person said yes to the waiting question, and the document has been allowed. Tell them so in a few words. Do not start it again."
+    static let lead = "A note from the app, not from the person: this message answered yes to the question that was waiting about "
+    static let started = " The app has started it, and the finished document will appear in this conversation when it is ready."
+    static let saving = " The work is saving it now, and the document will appear in this conversation when it is ready."
+    static let settled = " Nothing else is waiting on the person for it. Do not start it again or ask them to confirm it again."
     static let workLead = "Save the document"
+
+    static func named(_ title: String) -> String {
+        let clean = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        return clean.isEmpty ? "a document." : "the document \"" + clean + "\"."
+    }
+
+    static func allowed(_ title: String) -> String { lead + named(title) + started + settled }
+
+    static func saved(_ title: String) -> String { lead + named(title) + saving + settled }
+
+    static func beside(_ answer: NativeDocumentQuestionAnswer?, previousReply: String?, directlyBefore: UUID?) -> String? {
+        guard let answer else { return previousReply }
+        if let directlyBefore, directlyBefore == answer.askedIn { return answer.note }
+        return joined(previousReply, answer.note)
+    }
 
     static func joined(_ first: String?, _ second: String?) -> String? {
         let notes = [first, second].compactMap { $0 }
@@ -277,7 +300,7 @@ extension ChatStore {
     }
 
     func answerWaitingDocumentQuestion(turn: NativeConversationTurn, typedHere: Bool, said: String,
-                                       authorizer: NativeRequestAuthorizer) async -> String? {
+                                       authorizer: NativeRequestAuthorizer) async -> NativeDocumentQuestionAnswer? {
         guard typedHere else { return nil }
         let waiting = waitingDocumentQuestions(conversationID: turn.conversationID, besides: turn.assistantMessageID, sentAt: turn.createdAt)
         guard waiting.count == 1, let only = waiting.first else { return nil }
@@ -287,11 +310,14 @@ extension ChatStore {
         case .hold(let hold, let messageID):
             guard (try? documentHoldStore?.answer(id: hold.id, allow: true, by: .typed, owes: true)) == true else { return nil }
             if restoredDocumentQuestions[messageID] != nil { restoredDocumentQuestions[messageID] = nil }
-            return await startHeldDocument(hold, messageID: messageID) ? NativeDocumentQuestionNote.allowed : nil
+            guard await startHeldDocument(hold, messageID: messageID) else { return nil }
+            return NativeDocumentQuestionAnswer(note: NativeDocumentQuestionNote.allowed(hold.title), askedIn: messageID)
         case .work(let id, let decisionID):
             guard let tracker = nativeTaskTracker,
                   await tracker.decide(id, choice: NativeCardChoiceKind.allowOnce.rawValue, expecting: decisionID) else { return nil }
-            return NativeDocumentQuestionNote.allowed
+            let title = String(only.question.description.dropFirst(NativeDocumentQuestionNote.workLead.count))
+            let askedIn = UUID(uuidString: only.question.messageID ?? "") ?? turn.assistantMessageID
+            return NativeDocumentQuestionAnswer(note: NativeDocumentQuestionNote.saved(title), askedIn: askedIn)
         }
     }
 }

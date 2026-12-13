@@ -19,6 +19,14 @@ enum NativeTaskTools {
         definition.id == toolID && definition.name == toolName && createsDocument(arguments)
     }
 
+    static let documentDeclined = "The user did not approve this call, so the document was not created and nothing was started. This question is settled: do not ask about this document again or offer it again unless the person asks for it."
+
+    static func declined(_ definition: NativeToolDefinition?, raw: String, otherwise: String) -> String {
+        guard let definition, let data = raw.data(using: .utf8), let arguments = try? NativeJSONValue.piRead(data).piObject,
+              startsDocument(definition, arguments) else { return otherwise }
+        return documentDeclined
+    }
+
     static let placeKey = "asked_for_in"
 
     static func asked(inRequest request: String) -> String? {
