@@ -1,5 +1,6 @@
 import Foundation
 import GRDB
+import Synchronization
 
 enum MessageState: String, Sendable, Hashable {
     case streaming
@@ -56,6 +57,7 @@ final class LocalChatRepository: ChatRepository, NativeMemoryRepository, NativeP
     let artifactDirectory: URL
     let projectsDirectory: URL
     let createdThisLaunch: Bool
+    let taskReferencesRead = Mutex<(token: [Int64], references: [NativeTaskReference])?>(nil)
 
     static var defaultURL: URL { AppLocations.current.database }
 

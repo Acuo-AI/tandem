@@ -49,13 +49,18 @@ enum IdleMeasure {
         return value
     }
 
-    static func prepare(_ arguments: [String]) throws {
+    static func isolated() throws -> URL {
         guard AppLocations.isHeadless, let root = AppLocations.headlessRoot else {
             throw SavedRunShot.Refused(description: "This measurement keeps its own files and can't start without them.")
         }
         if let setting = NativeToolEvalIsolation.liveRefusal(ProcessInfo.processInfo.environment) {
             throw SavedRunShot.Refused(description: "Unset \(setting) first. This measurement keeps its own files and settings.")
         }
+        return root
+    }
+
+    static func prepare(_ arguments: [String]) throws {
+        let root = try isolated()
         guard let path = NativeToolEval.value(storeFlag, in: arguments), !path.isEmpty else {
             throw SavedRunShot.Refused(description: "Pass \(storeFlag) with a copy of a saved conversation file to measure.")
         }
@@ -109,8 +114,7 @@ enum IdleMeasure {
         }
     }
 
-    static func runHeadless() async {
-        guard let context else { exit(2) }
+    static func measuredStore(_ context: Context) -> ChatStore {
         let locations = AppLocations.current
         let repository: LocalChatRepository
         do {
@@ -124,12 +128,29 @@ enum IdleMeasure {
                               nativeTaskConfiguration: NativeTaskConfiguration(settings: { config.nativeSettings },
                                                                                savedTemplate: { config["chat_template_kwargs"] }))
         store.companionDefaults = AppLocations.scratchPreferences()
+        return store
+    }
+
+    static func runHeadless() async {
+        guard let context else { exit(2) }
+        let store = measuredStore(context)
         await store.connect()
         watch(store)
         while true { try? await Task.sleep(for: .seconds(3600)) }
     }
 
     static func main(_ arguments: [String]) -> Never {
+        if arguments.contains(IdleMeasureTools.fixtureFlag) { IdleMeasureTools.writeFixture(arguments) }
+        if arguments.contains(IdleMeasureTools.figureFlag) {
+            let request: IdleMeasureTools.FigureRequest
+            do {
+                _ = try isolated()
+                request = try IdleMeasureTools.figureRequest(arguments)
+            } catch {
+                IdleMeasureTools.stop(error)
+            }
+            NativeApplicationEntry.runAsync { await IdleMeasureTools.figure(request) }
+        }
         do {
             try prepare(arguments)
         } catch let refused as SavedRunShot.Refused {
@@ -138,6 +159,15 @@ enum IdleMeasure {
         } catch {
             FileHandle.standardError.write(Data("The measurement couldn't start.\n".utf8))
             exit(1)
+        }
+        if arguments.contains(IdleMeasureTools.announceFlag) {
+            let request: IdleMeasureTools.AnnounceRequest
+            do {
+                request = try IdleMeasureTools.announceRequest(arguments)
+            } catch {
+                IdleMeasureTools.stop(error)
+            }
+            NativeApplicationEntry.runAsync { await IdleMeasureTools.announce(request) }
         }
         if arguments.contains(windowFlag) {
             DispatchQueue.main.asyncAfter(deadline: .now() + 20) {

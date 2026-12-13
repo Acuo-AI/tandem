@@ -456,6 +456,7 @@ struct CompanionAvatarView: View {
     @State private var attention = CompanionAttentionMotion()
     @State private var attentionFrame = CompanionAttentionFrame()
     @Environment(\.companionAttentionInput) private var attentionInput
+    @Environment(\.companionHostVisibleOverride) private var hostVisibleOverride
     @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
     @Environment(\.renderSafe) private var renderingShot
 
@@ -481,7 +482,7 @@ struct CompanionAvatarView: View {
     }
 
     private var paused: Bool {
-        renderSafe || renderingShot || (reduceMotion ?? systemReduceMotion) || !visible || !hostVisible || !attentionInput.active
+        renderSafe || renderingShot || (reduceMotion ?? systemReduceMotion) || !visible || !(hostVisibleOverride ?? hostVisible) || !attentionInput.active
     }
 
     private func eyePose(motion: CompanionMotion, elapsed: Double?, still: Bool) -> CompanionPose {
@@ -505,6 +506,7 @@ struct CompanionAvatarView: View {
                             eyes: eyePose(motion: motion, elapsed: elapsed, still: still),
                             size: size, prop: CompanionProp.of(state), propPose: motion.prop.pose(at: elapsed))
                 .onChange(of: context.date) { _, _ in
+                    IdleMeasureCounts.stepped()
                     attention.step(now: ProcessInfo.processInfo.systemUptime, input: attentionInput, frame: attentionFrame.frame,
                                    state: state, enabled: !still, random: { Double.random(in: 0...1) })
                 }
