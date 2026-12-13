@@ -198,7 +198,7 @@ struct ScheduledPage: View {
     }
 
     private var addButton: some View {
-        Button { editing = .new } label: {
+        Button { store.clearScheduleNotice(); editing = .new } label: {
             HStack(spacing: 5) {
                 InterfaceIconView(icon: .add, size: InterfaceIconSize.small)
                 Text(Self.addTitle).font(.system(size: 13, weight: .medium))
@@ -284,6 +284,7 @@ struct ScheduledPage: View {
     private func actions(_ schedule: NativeSchedule) -> some View {
         ForEach(NativeScheduleControls.controls(for: schedule, assistantPaused: store.isDotPaused), id: \.self) { control in
             Button {
+                store.clearScheduleNotice()
                 switch control {
                 case .runNow: store.runScheduleNow(schedule.id)
                 case .pause: store.setSchedule(schedule.id, enabled: false)
@@ -298,7 +299,7 @@ struct ScheduledPage: View {
             }
         }
         Divider()
-        Button(role: .destructive) { confirmingDelete = schedule } label: {
+        Button(role: .destructive) { store.clearScheduleNotice(); confirmingDelete = schedule } label: {
             Label { Text("Delete") } icon: { InterfaceTabImage.image(.trash) }
         }
     }
