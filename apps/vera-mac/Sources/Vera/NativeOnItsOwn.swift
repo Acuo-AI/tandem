@@ -4,10 +4,10 @@ enum NativeOnItsOwn {
     static let argument = "on_its_own"
     static let description = "Optional, and the app doesn't rely on it: whether the work runs on its own is decided from the person's own message."
     static let wordsKey = "words"
-    static let prompt = "You decide one thing for an app. You get a message a person typed to an assistant. You also get the work being started. Answer yes only if the person explicitly asks for that work to keep going by itself, without them, while they keep talking or do something else, and copy the words in the message that ask for that, exactly as written. Asking for research, a document or anything else is not enough. Asking for more than one thing, or saying what to do once the work has started, is not a request for the work to keep going by itself. Words about other work in the same message don't count. Reply with JSON only: {\"on_its_own\": true, \"words\": \"the person's exact words\"} or {\"on_its_own\": false}."
+    static let prompt = "You decide one thing for an app. You get a message a person typed to an assistant. You also get the work being started. Answer yes only if the person explicitly asks for that work to keep going by itself, without them, while they keep talking or do something else, and copy the words in the message that ask for that, exactly as written. Asking for research, a document or anything else is not enough. Asking for more than one thing, or saying what to do once the work has started, is not on its own a request for the work to keep going by itself. Look for words that ask for that. Words about other work in the same message don't count. Reply with JSON only: {\"on_its_own\": true, \"words\": \"the person's exact words\"} or {\"on_its_own\": false}."
     static let messageLabel = "Message:"
     static let workLabel = "Work being started:"
-    static let seconds = 4.0
+    static let seconds = 8.0
 
     static func messages(_ said: String, work: String) -> [NativeChatMessage] {
         [NativeChatMessage(role: "system", content: prompt),

@@ -92,12 +92,14 @@ protocol NativeChatTransport: Sendable {
         validateRequest: @escaping @Sendable () async throws -> Void
     ) -> AsyncThrowingStream<NativeChatStreamSnapshot, Error>
     func withThinkingOff() -> any NativeChatTransport
+    func withNoThinkingAsked() -> any NativeChatTransport
     func askingUsage() -> any NativeChatTransport
     var contextClient: NativeChatClient? { get }
 }
 
 extension NativeChatTransport {
     func withThinkingOff() -> any NativeChatTransport { self }
+    func withNoThinkingAsked() -> any NativeChatTransport { withThinkingOff() }
     func askingUsage() -> any NativeChatTransport { self }
     var contextClient: NativeChatClient? { nil }
 
@@ -270,6 +272,7 @@ struct NativeChatClient: NativeChatTransport, Sendable {
     var session: URLSession = URLSession.shared
     var admission: NativeInferenceAdmission? = nil
     var thinkingOff = false
+    var asksNoThinking = false
     var asksUsage = false
     var limits: NativeChatTransportLimits = .configured
     var clock: NativeChatLimitClock = .continuous
@@ -281,6 +284,12 @@ struct NativeChatClient: NativeChatTransport, Sendable {
     }
 
     func withThinkingOff() -> any NativeChatTransport { withoutThinking() }
+
+    func withNoThinkingAsked() -> any NativeChatTransport {
+        var copy = withoutThinking()
+        copy.asksNoThinking = true
+        return copy
+    }
 
     func withUsage() -> NativeChatClient {
         var copy = self
@@ -371,6 +380,10 @@ struct NativeChatClient: NativeChatTransport, Sendable {
         if thinkingOff {
             if payload["reasoning_effort"] != nil { payload["reasoning_effort"] = "low" }
             if var kwargs = payload["chat_template_kwargs"] as? [String: Any], kwargs["enable_thinking"] != nil {
+                kwargs["enable_thinking"] = false
+                payload["chat_template_kwargs"] = kwargs
+            } else if asksNoThinking {
+                var kwargs = payload["chat_template_kwargs"] as? [String: Any] ?? [:]
                 kwargs["enable_thinking"] = false
                 payload["chat_template_kwargs"] = kwargs
             }

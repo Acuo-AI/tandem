@@ -39,6 +39,8 @@ enum NativeReplyStopSelftest {
         try await documentQuestionOnItsOwn()
         try await checkedRequestKeepsGoing()
         try await otherWorkQuoteDoesNotCount()
+        try await quietCheck()
+        try await checkOverlapsStart()
         try await earlierWorkUntouched()
         try await lateStartRefused()
         try await appInterruptStopsNothing()
@@ -117,6 +119,51 @@ enum NativeReplyStopSelftest {
         let ended = try await rig.harness.wait(seconds: 10) { try rig.engineState(reference) == "canceled" && rig.card()?.status == .stopped }
         try require(ended, "Its own Stop stops it")
         await rig.stop()
+    }
+
+    static func checkOverlapsStart() async throws {
+        let rig = try Rig(origins: 1)
+        try await rig.start()
+        let pause = Duration.seconds(2)
+        let tool = NativeTaskTools.definition(service: rig.service, origin: rig.origins[0], profile: rig.harness.profile,
+                                              refusals: { try await Task.sleep(for: pause); return NativeCarriedRefusals(items: []) },
+                                              onItsOwn: { _ in try? await Task.sleep(for: pause); return true }, didSave: { _ in })
+        let raw = "{\"worker_type\":\"document\",\"objective\":\"Winter reading notes\",\"\(NativeTaskTools.placeKey)\":\"\(NativeTaskTools.asDocument)\"}"
+        let began = ContinuousClock.now
+        _ = try await tool.execute(try tool.validatedArguments(raw))
+        let took = began.duration(to: .now)
+        let saved = try rig.repository.taskReferences(conversationID: rig.conversationID)
+        try require(saved.count == 1 && saved[0].origin.onItsOwn == true && took < pause * 2,
+                    "The check runs alongside the start's other steps, so a slow check doesn't push the start past its limit: \(took)")
+        await rig.stop()
+    }
+
+    static func quietCheck() async throws {
+        let config = NativeChatConfig(baseURL: URL(string: "http://127.0.0.1:9/v1")!, apiKey: nil, model: "local-model", chatTemplateKwargs: nil)
+        let client = NativeChatClient(config: config)
+        let prompt = NativeOnItsOwn.messages("Let it carry on by itself while I keep talking.", work: "Notes")
+        func kwargs(_ transport: any NativeChatTransport) throws -> [String: Any]? {
+            guard let quiet = transport as? NativeChatClient, let data = try quiet.request(messages: prompt, model: "local-model").httpBody,
+                  let object = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+                throw NativeTaskFixture.Failure.assertion("The check builds a JSON request")
+            }
+            return object["chat_template_kwargs"] as? [String: Any]
+        }
+        try require(try kwargs(client.withNoThinkingAsked())?["enable_thinking"] as? Bool == false,
+                    "The check asks the server to skip thinking even when the profile sends no template settings")
+        try require(try kwargs(client.withThinkingOff()) == nil, "Other quick checks still send nothing the profile doesn't")
+        let set = NativeChatClient(config: NativeChatConfig(baseURL: config.baseURL, apiKey: nil, model: "local-model",
+                                                            chatTemplateKwargs: "{\"enable_thinking\": true, \"keep\": 1}"))
+        let carried = try kwargs(set.withNoThinkingAsked())
+        try require(carried?["enable_thinking"] as? Bool == false && carried?["keep"] as? Int == 1,
+                    "A profile's own template settings are kept, with thinking turned off")
+        for (status, retried) in [(400, true), (422, true), (401, false), (429, false)] {
+            let calls = CompanionTalkBox(0)
+            let transport = NativeOnItsOwnRejecting(status: status, calls: calls)
+            let answer = try? await NativeRequestAuthorizer.quiet(transport: transport, model: "local-model")(prompt)
+            try require((answer == "plain") == retried && calls.value == (retried ? 2 : 1),
+                        "A server that rejects the request (\(status)) \(retried ? "is asked once more without the setting" : "isn't asked again")")
+        }
     }
 
     static func otherWorkQuoteDoesNotCount() async throws {
@@ -243,7 +290,7 @@ enum NativeReplyStopSelftest {
         })
         let began = ContinuousClock.now
         let late = await slow?() ?? true
-        try require(!late && began.duration(to: .now) < .seconds(8),
+        try require(!late && began.duration(to: .now) < .seconds(NativeOnItsOwn.seconds + 1) && NativeOnItsOwn.seconds < 10,
                     "A check that takes too long is no, and it gives up well inside the time a start may take")
         let failed = await failing?() ?? true
         let unsure = await unclear?() ?? true
@@ -327,5 +374,34 @@ enum NativeReplyStopSelftest {
         try require(made.id == same.id && (try rig.repository.taskReferences(conversationID: rig.conversationID)).count == 2,
                     "After a stop where nothing was cancelled, trying again does not make a second copy")
         await rig.stop()
+    }
+}
+
+final class NativeOnItsOwnRejecting: NativeChatTransport, @unchecked Sendable {
+    let status: Int
+    let calls: CompanionTalkBox<Int>
+    let quiet: Bool
+
+    init(status: Int, calls: CompanionTalkBox<Int>, quiet: Bool = false) {
+        self.status = status
+        self.calls = calls
+        self.quiet = quiet
+    }
+
+    func discoverModels() async throws -> [String] { ["local-model"] }
+    func withNoThinkingAsked() -> any NativeChatTransport { NativeOnItsOwnRejecting(status: status, calls: calls, quiet: true) }
+
+    func stream(messages: [NativeChatMessage], model: String, tools: [NativeToolSchema]) -> AsyncThrowingStream<NativeChatStreamSnapshot, Error> {
+        calls.value += 1
+        let quiet = self.quiet
+        let status = self.status
+        return AsyncThrowingStream { continuation in
+            if quiet {
+                continuation.finish(throwing: NativeChatClient.ClientError.http(status, "unsupported"))
+            } else {
+                continuation.yield(NativeChatStreamSnapshot(content: "plain", toolCalls: [], finishReason: "stop"))
+                continuation.finish()
+            }
+        }
     }
 }

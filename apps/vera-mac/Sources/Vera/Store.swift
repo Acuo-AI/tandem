@@ -2432,8 +2432,8 @@ final class ChatStore: ObservableObject {
         let key = NativeOnItsOwnKey(turn: turn.id, work: NativeOnItsOwn.plain(work))
         if let decided = onItsOwnDecisions[key] { return decided }
         let ask = requestAuthorization ?? nativeTransport.flatMap { transport in
-            nativeConfig.map { NativeRequestAuthorizer.chat(transport: transport, model: $0.model) }
-        } ?? compactionModel().map { model in NativeRequestAuthorizer.chat(transport: model.transport, model: model.name) }
+            nativeConfig.map { NativeRequestAuthorizer.quiet(transport: transport, model: $0.model) }
+        } ?? compactionModel().map { model in NativeRequestAuthorizer.quiet(transport: model.transport, model: model.name) }
         guard let decision = NativeOnItsOwn.once(NativeOnItsOwn.check(said: said, work: work, ask: ask)) else { return nil }
         let live = Set(conversationTurns.filter { $0.state == .pending || $0.state == .running }.map(\.id))
         onItsOwnDecisions = onItsOwnDecisions.filter { live.contains($0.key.turn) }

@@ -517,7 +517,8 @@ enum NativeToolEvalReplyStates {
                               nativeSearchAvailable: { searching || (walking && standIn != nil) },
                               artifactPersistenceEnabled: false)
         driver.setup.saveRules(store)
-        store.requestAuthorization = NativeToolEvalRunner.cardsOnly(NativeRequestAuthorizer.chat(transport: capture, model: config.model))
+        store.requestAuthorization = NativeToolEvalRunner.quietOnItsOwn(NativeToolEvalRunner.cardsOnly(NativeRequestAuthorizer.chat(transport: capture, model: config.model)),
+                                                                         transport: capture, model: config.model)
         return store
     }
 
