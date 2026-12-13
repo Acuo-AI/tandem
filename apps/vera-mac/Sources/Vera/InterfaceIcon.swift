@@ -101,6 +101,9 @@ enum InterfaceIcon: String, CaseIterable, Sendable {
     case music
     case celebrate
     case canvas
+    case filter
+    case grid
+    case list
 
     var resource: String {
         switch self {
@@ -203,6 +206,9 @@ enum InterfaceIcon: String, CaseIterable, Sendable {
         case .music: "interface-music"
         case .celebrate: "interface-celebrate"
         case .canvas: "interface-canvas"
+        case .filter: "interface-filter"
+        case .grid: "interface-grid"
+        case .list: "interface-list"
         }
     }
 

@@ -712,6 +712,7 @@ enum Shot {
                  "artifacts-filter-images", "artifacts-no-results", "artifacts-saved", "artifacts-save-failed",
                  "artifacts-save-missing", "artifacts-cited-code", "artifacts-recovered", "artifacts-sources-open",
                  "artifacts-ambiguous", "artifacts-cited-code-narrow", "artifacts-recovered-narrow", "artifacts-collapsed",
+                 "artifacts-grid", "artifacts-list", "artifacts-grid-narrow", "artifacts-list-narrow", "artifacts-sort-name",
                  "artifacts-edited": section = .artifacts
             case "scheduled", "scheduled-paused", "scheduled-caught-up", "scheduled-anything": section = .scheduled
             case "integrations", "integrations-public", "integrations-empty", "integrations-changes", "integrations-reports", "integrations-reconnecting", "integrations-failed", "integrations-signed-in", "integrations-locked",
@@ -750,6 +751,8 @@ enum Shot {
                          artifactFilter: artifactSeed?.filter ?? .all,
                          artifactSearch: artifactSeed?.search ?? "",
                          artifactNotice: artifactSeed?.notice,
+                         artifactSort: artifactSeed?.sort ?? .lastOpened,
+                         artifactLayout: artifactSeed?.layout,
                          projectSelection: projectSeed?.selection,
                          integrationsSeed: integrationsSeed,
                          workColumn: view == "conversation-work",
