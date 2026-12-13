@@ -173,6 +173,8 @@ enum Shot {
             size = CGSize(width: 1180, height: 1320)
         } else if view.hasPrefix("settings-advanced") {
             size = CGSize(width: 1180, height: 1500)
+        } else if view == WeatherCreditShot.view {
+            size = CGSize(width: 640, height: 200)
         } else if view == "image-placeholder" {
             size = CGSize(width: 1800, height: 640)
         } else if view.hasPrefix("greeting-hello-") {
@@ -310,6 +312,12 @@ enum Shot {
                 }
                 .frame(width: size.width, height: size.height).background(Theme.conversationBackground)
                 .environment(\.renderSafe, true).environmentObject(store))
+        } else if view == WeatherCreditShot.view {
+            content = AnyView(
+                WeatherCreditShot()
+                    .environment(\.renderSafe, true)
+                    .frame(width: size.width, height: size.height)
+            )
         } else if view == "image-placeholder" {
             func activity(_ id: String, _ step: Int, size: String = "1024x1024") -> NativeToolActivity {
                 NativeToolActivity(
