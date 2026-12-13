@@ -14,6 +14,7 @@ struct NativeResearchSource: Codable, Equatable, Sendable {
 struct NativeResearchCheckpoint: Codable, Equatable, Sendable {
     var phase = NativeResearchPhase.plan.rawValue
     var subquestions: [String] = []
+    var queries: [String] = []
     var nextQuery = 0
     var sources: [NativeResearchSource] = []
     var errors: [String] = []
@@ -40,7 +41,7 @@ struct NativeResearchCheckpoint: Codable, Equatable, Sendable {
     var notesComplete = false
 
     private enum CodingKeys: String, CodingKey {
-        case phase, subquestions, sources, errors, retry, attempt, note, reviewed, notes, oversize, question
+        case phase, subquestions, queries, sources, errors, retry, attempt, note, reviewed, notes, oversize, question
         case condenseCalls = "condense_calls"
         case notesComplete = "notes_complete"
         case condenseTarget = "condense_target"
@@ -64,6 +65,7 @@ struct NativeResearchCheckpoint: Codable, Equatable, Sendable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         phase = try container.decodeIfPresent(String.self, forKey: .phase) ?? NativeResearchPhase.plan.rawValue
         subquestions = try container.decodeIfPresent([String].self, forKey: .subquestions) ?? []
+        queries = (try? container.decodeIfPresent([String].self, forKey: .queries)) ?? []
         nextQuery = try container.decodeIfPresent(Int.self, forKey: .nextQuery) ?? 0
         sources = try container.decodeIfPresent([NativeResearchSource].self, forKey: .sources) ?? []
         errors = try container.decodeIfPresent([String].self, forKey: .errors) ?? []
@@ -293,7 +295,7 @@ enum NativeResearchWorker {
     static let loopRules = "Loop discipline, non-negotiable:\n- A result you have not been handed does not exist: never state or use a result before it arrives, and never cite a source you were not given."
 
     static func planPrompt(identity: NativeWorkerIdentity) -> String {
-        "\(identity.opening), planning web research for \(identity.planningAudience). " + loopRules + "\n\nGiven a question, output 3-5 focused sub-questions that, researched and combined, would thoroughly answer it. Output ONLY a JSON object with a \"subquestions\" array of strings, nothing else. " + NativeTaskDelivery.notePrompt
+        "\(identity.opening), planning web research for \(identity.planningAudience). " + loopRules + "\n\nGiven a question, output 3-5 focused sub-questions that, researched and combined, would thoroughly answer it. For each one also give the web search query you would type to research it: a few plain words, at most \(NativeResourcePolicy.searchQueryWords), with no lists of organisations or examples. Output ONLY a JSON object with a \"subquestions\" array of objects, each with a \"question\" string and a \"query\" string, nothing else. " + NativeTaskDelivery.notePrompt
             + (identity.ruledOut.map { "\n\n" + $0 } ?? "")
             + (identity.rules.map { "\n\n" + $0 + "\n" + NativeRulePrompt.plannerLine } ?? "")
     }
@@ -478,14 +480,70 @@ enum NativeResearchWorker {
         return added
     }
 
-    static func parsePlan(_ response: String, cap: Int) -> [String]? {
+    struct PlannedSearch: Equatable, Sendable {
+        let question: String
+        let query: String
+    }
+
+    static func parsePlan(_ response: String, cap: Int) -> [PlannedSearch]? {
         var body = response.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let close = body.range(of: "</think>", options: .backwards) { body = String(body[close.upperBound...]) }
         if let start = body.firstIndex(of: "{"), let end = body.lastIndex(of: "}") { body = String(body[start...end]) }
         guard let data = body.data(using: .utf8),
               let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let raw = object["subquestions"] as? [Any] else { return nil }
-        let questions = raw.compactMap { $0 as? String }.map { text($0, NativeResourcePolicy.instructionCharacters) }.filter { !$0.isEmpty }
-        return questions.isEmpty ? nil : Array(questions.prefix(cap))
+        let planned = raw.compactMap { item -> PlannedSearch? in
+            let question: String
+            var query: String?
+            if let words = item as? String {
+                question = words
+            } else if let entry = item as? [String: Any], let words = (entry["question"] ?? entry["subquestion"]) as? String {
+                question = words
+                query = entry["query"] as? String
+            } else {
+                return nil
+            }
+            let cut = text(question, NativeResourcePolicy.instructionCharacters)
+            guard !cut.isEmpty else { return nil }
+            return PlannedSearch(question: cut, query: searchQuery(query ?? "", from: cut))
+        }
+        return planned.isEmpty ? nil : Array(planned.prefix(cap))
+    }
+
+    static let fillerWords: Set<String> = [
+        "a", "an", "the", "and", "or", "of", "for", "to", "in", "on", "at", "by", "with", "from", "about", "into", "as",
+        "is", "are", "was", "were", "be", "do", "does", "did", "what", "which", "who", "whom", "how", "why", "when", "where",
+        "that", "this", "these", "those", "their", "its", "it", "they", "them", "you", "your", "should", "would", "could",
+        "can", "say", "says", "e.g", "eg", "i.e", "ie", "etc", "such", "specifically", "particularly", "according",
+    ]
+
+    static func searchQuery(_ offered: String, from question: String) -> String {
+        let trimmed = offered.trimmingCharacters(in: .whitespacesAndNewlines)
+        let offeredWords = trimmed.split(whereSeparator: \.isWhitespace)
+        if !trimmed.isEmpty, offeredWords.count <= NativeResourcePolicy.searchQueryWords,
+           trimmed.count <= NativeResourcePolicy.searchQueryCharacters {
+            return trimmed
+        }
+        return shortQuery(trimmed.isEmpty ? question : trimmed)
+    }
+
+    static func shortQuery(_ sentence: String) -> String {
+        var plain = ""
+        var depth = 0
+        for character in sentence {
+            if character == "(" { depth += 1; continue }
+            if character == ")" { depth = max(0, depth - 1); continue }
+            if depth == 0 { plain.append(character) }
+        }
+        let words = plain.split(whereSeparator: { !$0.isLetter && !$0.isNumber && $0 != "-" && $0 != "'" })
+            .map(String.init)
+            .filter { !fillerWords.contains($0.lowercased()) }
+        var query: [String] = []
+        for word in words where query.count < NativeResourcePolicy.searchQueryWords {
+            guard (query + [word]).joined(separator: " ").count <= NativeResourcePolicy.searchQueryCharacters else { break }
+            query.append(word)
+        }
+        return query.joined(separator: " ")
     }
 
     static func citations(in report: String) -> (numbers: Set<Int>, valid: Bool) {
@@ -557,10 +615,13 @@ enum NativeResearchWorker {
                 NativeTaskGenerationMessage(role: "system", content: planPrompt(identity: identity)),
                 NativeTaskGenerationMessage(role: "user", content: checkpoint.question ?? [payload.query, payload.words].compactMap { $0 }.joined(separator: "\n\n")),
             ])
-            if let questions = parsePlan(response, cap: cap) {
-                checkpoint.subquestions = questions
+            if let planned = parsePlan(response, cap: cap) {
+                checkpoint.subquestions = planned.map(\.question)
+                checkpoint.queries = planned.map(\.query)
             } else {
-                checkpoint.subquestions = [text(checkpoint.question ?? payload.query, NativeResourcePolicy.instructionCharacters)]
+                let objective = text(checkpoint.question ?? payload.query, NativeResourcePolicy.instructionCharacters)
+                checkpoint.subquestions = [objective]
+                checkpoint.queries = [shortQuery(objective)]
                 checkpoint.note(["plan: the planner did not return usable sub-questions"])
             }
             checkpoint.note = NativeTaskDelivery.note(in: response)
@@ -613,11 +674,14 @@ enum NativeResearchWorker {
                 return try progress(checkpoint)
             }
             let question = checkpoint.subquestions[checkpoint.nextQuery]
+            let query = checkpoint.queries.indices.contains(checkpoint.nextQuery)
+                ? checkpoint.queries[checkpoint.nextQuery] : shortQuery(question)
             var added: [NativeResearchSource] = []
             do {
-                added = addSources(&checkpoint, try await search.perform(question, payload.pagesPerQuestion), policy: policy)
+                added = addSources(&checkpoint, try await search.perform(query, payload.pagesPerQuestion), policy: policy)
+                if added.isEmpty { checkpoint.note(["search '\(text(query, NativeResourcePolicy.noteQuestionCharacters))': nothing usable came back"]) }
             } catch {
-                checkpoint.note(["search '\(text(question, NativeResourcePolicy.noteQuestionCharacters))': \(error.localizedDescription)"])
+                checkpoint.note(["search '\(text(query, NativeResourcePolicy.noteQuestionCharacters))': \(error.localizedDescription)"])
             }
             checkpoint.nextQuery += 1
             if checkpoint.nextQuery == checkpoint.subquestions.count { checkpoint.phase = NativeResearchPhase.synthesize.rawValue }
@@ -674,7 +738,7 @@ enum NativeResearchWorker {
                 return try pause(&checkpoint, uncitedReportMessage)
             }
             let fields: [String: Any] = [
-                "kind": "research_report", "query": payload.query, "report": report, "subquestions": checkpoint.subquestions,
+                "kind": "research_report", "query": payload.query, "report": report, "subquestions": checkpoint.subquestions, "queries": checkpoint.queries,
                 "sources": checkpoint.sources.map { ["n": $0.n, "title": $0.title, "url": $0.url] }, "errors": checkpoint.errors,
             ]
             guard let result = try? NativeTaskStore.canonical(fields) else {

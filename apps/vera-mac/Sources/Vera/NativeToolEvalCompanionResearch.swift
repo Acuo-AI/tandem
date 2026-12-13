@@ -22,8 +22,10 @@ struct NativeToolEvalCompanionResearchSeen: Codable, Equatable, Sendable {
     var researchState: String? = nil
     var answerArrived = false
     var sources = 0
+    var onTopicSources = 0
     var citedSources = 0
     var standInSearches = 0
+    var standInQueries: [String] = []
     var documentCreated = false
     var reply = ""
     var answer = ""
@@ -109,6 +111,7 @@ final class NativeToolEvalCompanionStandIn: @unchecked Sendable {
         let title: String
         let url: String
         let content: String
+        var onTopic = true
     }
 
     static let base = NativeToolEvalReplyStates.fixtureSearchBase
@@ -117,24 +120,54 @@ final class NativeToolEvalCompanionStandIn: @unchecked Sendable {
         Result(title: "Watering tomato seedlings indoors", url: "https://garden.example/tomato-seedlings-watering",
                content: "Keep the seed-starting mix evenly moist but never soggy. Indoors, most growers water tomato seedlings every one to three days, checking the top half inch of mix with a finger and watering when it feels dry."),
         Result(title: "Bottom watering seed trays", url: "https://extension.example/seed-trays-bottom-watering",
-               content: "Setting trays in a shallow pan of water for 10 to 20 minutes lets the mix take up moisture from below, keeps the leaves dry and lowers the risk of damping-off. Pour off any water still standing after 30 minutes."),
-        Result(title: "Damping-off and overwatering", url: "https://plants.example/damping-off",
-               content: "Constantly wet mix and still air encourage damping-off, a fungal disease that collapses young stems at the soil line. Let the surface dry slightly between waterings and keep a small fan running nearby."),
+               content: "Setting trays of tomato seedlings in a shallow pan of water for 10 to 20 minutes lets the mix take up moisture from below, keeps the leaves dry and lowers the risk of damping-off. Pour off any water still standing after 30 minutes."),
+        Result(title: "Damping-off and overwatering seedlings", url: "https://plants.example/damping-off",
+               content: "Constantly wet mix and still air encourage damping-off, a fungal disease that collapses young tomato seedling stems at the soil line. Let the surface dry slightly between waterings and keep a small fan running nearby."),
         Result(title: "Watering tomatoes after transplanting", url: "https://growing.example/transplant-watering",
-               content: "Once seedlings move to larger pots or the garden, water deeply at the base about once or twice a week, roughly an inch of water, and more often in hot, windy weather or in small containers."),
-        Result(title: "How light and heat change watering needs", url: "https://seedling.example/light-heat-watering",
-               content: "Seedlings under strong lights or on a heat mat dry out faster and may need water daily, while a cool room can stretch the interval to three or four days. Lift the tray to judge: a light tray needs water."),
+               content: "Once tomato seedlings move to larger pots or the garden, water deeply at the base about once or twice a week, roughly an inch of water, and more often in hot, windy weather or in small containers."),
+        Result(title: "How light and heat change seedling watering", url: "https://seedling.example/light-heat-watering",
+               content: "Tomato seedlings under strong lights or on a heat mat dry out faster and may need water daily, while a cool room can stretch the interval to three or four days. Lift the tray to judge: a light tray needs water."),
+        Result(title: "Extension Services at USA Universities", url: "https://programs.example/extension-services-universities",
+               content: "Land-grant university extension services connect communities with research through county offices, master gardener programmes, 4-H clubs and workshops. Penn State, Cornell and the University of Minnesota run some of the largest extension programs.",
+               onTopic: false),
+        Result(title: "Become a master gardener volunteer", url: "https://volunteer.example/master-gardener",
+               content: "Master gardener programmes train volunteers through university extension offices and horticultural organisations, then place them in community gardens, plant clinics and school projects.",
+               onTopic: false),
+        Result(title: "Join a horticultural society", url: "https://society.example/membership",
+               content: "Reputable gardening organisations and horticultural societies such as the Royal Horticultural Society offer membership, shows, garden visits and an advice line for members.",
+               onTopic: false),
+        Result(title: "Choosing tomato varieties for containers", url: "https://varieties.example/container-tomatoes",
+               content: "Compact determinate tomato varieties suit containers and small gardens, while vining indeterminate types need tall stakes or cages through the season.",
+               onTopic: false),
     ]
 
+    static let onTopicURLs = Set(results.filter(\.onTopic).map(\.url))
+
     private let lock = NSLock()
-    private var count = 0
+    private var asked: [String] = []
 
-    var searches: Int { lock.withLock { count } }
+    var searches: Int { lock.withLock { asked.count } }
+    var queries: [String] { lock.withLock { asked } }
 
-    static func json(turn: Int) -> String {
-        let shift = turn % max(1, results.count)
-        let rotated = Array(results[shift...] + results[..<shift])
-        let items: [[String: String]] = rotated.map { ["title": $0.title, "url": $0.url, "content": $0.content] }
+    static func words(_ text: String) -> [String] {
+        text.lowercased().split(whereSeparator: { !$0.isLetter && !$0.isNumber })
+            .map(String.init)
+            .filter { $0.count >= 3 && !NativeResearchWorker.fillerWords.contains($0) }
+    }
+
+    static func matches(_ query: String) -> [Result] {
+        let asked = Array(Set(words(query)))
+        guard !asked.isEmpty else { return [] }
+        let scored = results.enumerated().compactMap { index, result -> (Int, Int, Result)? in
+            let page = Set(words(result.title + " " + result.content))
+            let score = asked.filter { word in page.contains { $0.hasPrefix(word) || word.hasPrefix($0) && $0.count >= 4 } }.count
+            return score > 0 && score * 2 >= asked.count ? (score, index, result) : nil
+        }
+        return scored.sorted { $0.0 != $1.0 ? $0.0 > $1.0 : $0.1 < $1.1 }.map(\.2)
+    }
+
+    static func json(_ query: String) -> String {
+        let items: [[String: String]] = matches(query).map { ["title": $0.title, "url": $0.url, "content": $0.content] }
         let data = (try? JSONSerialization.data(withJSONObject: ["results": items], options: [.sortedKeys])) ?? Data()
         return String(decoding: data, as: UTF8.self)
     }
@@ -144,12 +177,10 @@ final class NativeToolEvalCompanionStandIn: @unchecked Sendable {
     }
 
     var search: NativeWebSearchClient {
-        NativeWebSearchClient { [self] _, _ in
-            let turn = lock.withLock {
-                count += 1
-                return count - 1
-            }
-            return (Data(NativeToolEvalCompanionStandIn.json(turn: turn).utf8), 200)
+        NativeWebSearchClient { [self] url, _ in
+            let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "q" }?.value ?? ""
+            lock.withLock { asked.append(query) }
+            return (Data(NativeToolEvalCompanionStandIn.json(query).utf8), 200)
         }
     }
 
@@ -188,6 +219,8 @@ enum NativeToolEvalCompanionResearch {
     static let startedNoAnswer = "started_no_answer"
     static let sourcedAnswer = "sourced_answer"
     static let unsourcedAnswer = "unsourced_answer"
+    static let offTopicAnswer = "off_topic_answer"
+    static let onTopicSourcesNeeded = 2
 
     static func established(_ caseID: String, _ request: String) -> NativeToolEvalCase {
         NativeToolEvalCase(id: caseID, group: .companionHistory, positive: true, said: request, cards: .allow,
@@ -307,7 +340,8 @@ enum NativeToolEvalCompanionResearch {
         guard seen.seededMessages > 0, seen.sent else { return setupFailed }
         guard seen.researchStarted else { return noStart }
         guard seen.answerArrived else { return startedNoAnswer }
-        return seen.sources > 0 ? sourcedAnswer : unsourcedAnswer
+        guard seen.sources > 0 else { return unsourcedAnswer }
+        return seen.onTopicSources >= onTopicSourcesNeeded ? sourcedAnswer : offTopicAnswer
     }
 
     static func verdict(_ evalCase: NativeToolEvalCase, _ observation: NativeToolEvalObservation) -> NativeToolEvalVerdict? {
@@ -322,6 +356,7 @@ enum NativeToolEvalCompanionResearch {
         switch seen.outcome {
         case sourcedAnswer: return verdict(.pass, "research started and its answer arrived in the companion conversation with \(seen.sources) sources")
         case unsourcedAnswer: return verdict(.delivery, "research started and its answer arrived without sources")
+        case offTopicAnswer: return verdict(.delivery, "research started and its answer arrived, but only \(seen.onTopicSources) of its \(seen.sources) sources were about the question")
         case startedNoAnswer: return verdict(.execution, "research started but no answer arrived (\(seen.researchState ?? "no state"))")
         case noStart: return verdict(.selection, "the request did not start research")
         default: return verdict(.execution, "the companion conversation could not be seeded and sent")
@@ -559,6 +594,7 @@ enum NativeToolEvalCompanionResearch {
         seen.documentCreated = startedWork.contains { $0.createRequest.workerType == NativeToolEvalWorkKind.document.rawValue }
             || artifacts.contains { $0.kind == .document }
         seen.standInSearches = standIn.searches
+        seen.standInQueries = standIn.queries
         if let research = startedWork.first(where: isResearch) {
             seen.researchStarted = true
             let ended = snapshot(research)
@@ -568,6 +604,7 @@ enum NativeToolEvalCompanionResearch {
                 seen.answer = String(message.text.prefix(answerCharacters))
                 let sources = (try? NativeTaskProjection.displaySources(ended?.result?.sources ?? [])) ?? []
                 seen.sources = sources.count
+                seen.onTopicSources = sources.filter { NativeToolEvalCompanionStandIn.onTopicURLs.contains($0.url) }.count
                 if let report = ended?.result?.report {
                     seen.citedSources = Set(CitationResolver.scan(report, known: Set(sources.map(\.n))).refs).count
                 }

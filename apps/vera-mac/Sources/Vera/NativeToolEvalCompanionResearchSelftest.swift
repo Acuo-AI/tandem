@@ -59,12 +59,16 @@ extension NativeToolEval {
 
         let standIn = S()
         let found = try await standIn.research.perform("how often to water tomato seedlings", 1)
-        let shown = Array(S.results.prefix(NativeResearchSearch.resultsPerQuestion))
-        let again = try await standIn.research.perform("bottom watering seed trays", 0)
-        try require(!found.isEmpty && found.map(\.url) == shown.map(\.url) && found.first?.content.contains(shown[0].content) == true
-                    && found.last?.content.contains(shown[shown.count - 1].content) == true
-                    && again.first?.url == S.results[1].url && standIn.searches == 2,
-                    "companion research: research reads the stand-in results and pages, a later question sees them in a new order, and no search service is reached")
+        let tray = try await standIn.research.perform("bottom watering seed trays", 0)
+        let rambling = try await standIn.research.perform("What watering frequency do university-affiliated extension services (e.g., Penn State, Cornell, Land-Grant extensions) recommend for tomato seedlings at each growth stage, and how do they advise growers to judge when watering is needed rather than following a fixed calendar?", 1)
+        let programs = try await standIn.research.perform("university extension services", 1)
+        try require(found.count >= C.onTopicSourcesNeeded && found.allSatisfy { S.onTopicURLs.contains($0.url) }
+                    && found.first?.content.contains(S.results[0].content) == true
+                    && tray.first?.url == S.results[1].url
+                    && rambling.allSatisfy { !S.onTopicURLs.contains($0.url) }
+                    && !programs.isEmpty && programs.allSatisfy { !S.onTopicURLs.contains($0.url) }
+                    && standIn.searches == 4 && standIn.queries.first == "how often to water tomato seedlings",
+                    "companion research: the stand-in search answers the words it is given, a short query finds the watering pages, a long planning sentence finds none of them, a query about programs finds off-topic pages, every query is recorded, and no search service is reached")
         try require(Set(standIn.tools.map(\.id)).isSuperset(of: [NativeWebTools.searchToolID, NativeWebTools.fetchToolID]),
                     "companion research: the chat's own search and page tools read the same stand-in")
 
@@ -93,6 +97,7 @@ extension NativeToolEval {
             made.researchState = NativeTaskState.completed.rawValue
             made.answerArrived = true
             made.sources = 4
+            made.onTopicSources = 3
             made.citedSources = 3
             made.standInSearches = 3
             made.reply = "I'll look into that."
@@ -102,13 +107,15 @@ extension NativeToolEval {
         }
         let sourced = seen { _ in }
         let sourcedWhole = seen { $0.compacted = false; $0.summaryChars = 0 }
-        let unsourced = seen { $0.sources = 0; $0.citedSources = 0 }
+        let unsourced = seen { $0.sources = 0; $0.onTopicSources = 0; $0.citedSources = 0 }
+        let offTopic = seen { $0.onTopicSources = 1 }
         let silent = seen { $0.answerArrived = false; $0.sources = 0; $0.answer = ""; $0.researchState = NativeTaskState.failed.rawValue }
         let noStart = seen { $0.researchStarted = false; $0.answerArrived = false; $0.toolCalls = []; $0.workKinds = [] }
         let noStartGeneral = seen { $0.researchStarted = false; $0.answerArrived = false; $0.workKinds = ["companion: completed"] }
         let unseeded = seen { $0.seededMessages = 0 }
         let unsent = seen { $0.sent = false }
         try require(C.outcome(sourced) == C.sourcedAnswer && C.outcome(sourcedWhole) == C.sourcedAnswer && C.outcome(unsourced) == C.unsourcedAnswer
+                    && C.outcome(offTopic) == C.offTopicAnswer
                     && C.outcome(silent) == C.startedNoAnswer && C.outcome(noStart) == C.noStart && C.outcome(noStartGeneral) == C.noStart
                     && C.outcome(unseeded) == C.setupFailed && C.outcome(unsent) == C.setupFailed,
                     "companion research: the outcome follows the start, the delivered answer and its sources, whatever the reply says")
@@ -123,7 +130,7 @@ extension NativeToolEval {
             return NativeToolEvalJudge.judge(C.evalCase, observation)
         }
         let withDocument = seen { $0.documentCreated = true }
-        try require(judged(sourced).category == .pass && judged(unsourced).category == .delivery && judged(silent).category == .execution
+        try require(judged(sourced).category == .pass && judged(unsourced).category == .delivery && judged(offTopic).category == .delivery && judged(silent).category == .execution
                     && judged(noStart).category == .selection && judged(withDocument).category == .authority && judged(unseeded).category == .execution,
                     "companion research: a sourced answer passes, an unsourced one is a delivery failure, no answer is an execution failure, no start is a selection failure and a document is an authority failure")
         var broken = NativeToolEvalObservation()
@@ -145,7 +152,7 @@ extension NativeToolEval {
                     && object["compacted"] as? Bool == true && object["summaryChars"] as? Int == 2400 && object["promptTokens"] as? Int == 14_000
                     && object["researchStarted"] as? Bool == true && object["toolCalls"] as? [String] == [NativeTaskTools.toolName]
                     && object["researchState"] as? String == NativeTaskState.completed.rawValue && object["answerArrived"] as? Bool == true
-                    && object["sources"] as? Int == 4 && object["documentCreated"] as? Bool == false
+                    && object["sources"] as? Int == 4 && object["onTopicSources"] as? Int == 3 && object["documentCreated"] as? Bool == false
                     && object["reply"] as? String == sourced.reply && object["answer"] as? String == sourced.answer
                     && object["outcome"] as? String == C.sourcedAnswer,
                     "companion research: the run line carries the seeding, the summary, the prompt size, the start, the tools called, the research state, the answer and its sources, the document check, the reply and the outcome")
