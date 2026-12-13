@@ -321,6 +321,16 @@ struct CompanionThreadPanel: View {
         }.foregroundStyle(Theme.warmTextPrimary)
     }
 
+    private func openSchedule(_ schedule: CompanionUpcoming) {
+        if schedule.companionOwned {
+            store.openCompanionSchedule(schedule.id)
+        } else {
+            store.section = .scheduled
+            store.openSchedule(schedule.id)
+        }
+        onClose?()
+    }
+
     private func perform(_ action: CompanionItemAction, on item: CompanionActivityItem) {
         switch action {
         case .retry: store.retryCompanionWork(item)
@@ -360,12 +370,19 @@ struct CompanionThreadPanel: View {
                     InterfaceIconView(icon: .scheduled, size: InterfaceIconSize.regular).foregroundStyle(Theme.warmTextSecondary)
                         .frame(width: OngoingWorkMetrics.glyphSize)
                         .accessibilityHidden(true)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(schedule.title).font(.system(size: 13, weight: .medium)).foregroundStyle(Theme.warmTextPrimary)
-                            .lineLimit(2)
-                        Text(schedule.when).font(.system(size: 12)).foregroundStyle(Theme.warmTextSecondary).lineLimit(1)
+                    Button { openSchedule(schedule) } label: {
+                        HStack(spacing: 0) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(schedule.title).font(.system(size: 13, weight: .medium)).foregroundStyle(Theme.warmTextPrimary)
+                                    .lineLimit(2)
+                                Text(schedule.when).font(.system(size: 12)).foregroundStyle(Theme.warmTextSecondary).lineLimit(1)
+                            }
+                            Spacer(minLength: 8)
+                        }
+                        .contentShape(Rectangle())
                     }
-                    Spacer(minLength: 8)
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("\(schedule.title), \(schedule.when)")
                     scheduleSwitch(schedule)
                 }
                 .padding(.vertical, 4)

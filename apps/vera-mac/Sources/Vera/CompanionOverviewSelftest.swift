@@ -372,8 +372,25 @@ extension SelfTest {
                     "Other rows keep their state line")
         try require(profile.upcoming.map(\.id) == ["profile-morning", "profile-friday"]
                     && profile.upcoming.map(\.enabled) == [true, false]
-                    && profile.upcoming[0].when == CompanionOverviewFixture.profileSchedules()[0].cadenceSummary,
-                    "Upcoming lists only the companion's schedules in the Scheduled screen's words")
+                    && profile.upcoming[0].when == ScheduledList.nextRunWords(CompanionOverviewFixture.profileSchedules()[0], now: Date())
+                    && profile.upcoming[1].when == ScheduledList.pausedWords,
+                    "Upcoming lists only the companion's schedules, each with its next run in the Scheduled screen's words")
+        let upcomingZone = TimeZone(identifier: "America/Chicago") ?? .current
+        let upcomingClock = Date(timeIntervalSince1970: 2_000_000_000)
+        let upcomingSchedules = [
+            try? NativeSchedule(id: "later", owner: .dot, workerType: "research", title: "Later", instruction: "Later.",
+                                cadence: .daily(minuteOfDay: 9 * 60), timeZone: upcomingZone, nextRunAt: upcomingClock.addingTimeInterval(30 * 3600)),
+            try? NativeSchedule(id: "held", owner: .dot, workerType: "research", title: "Held", instruction: "Held.",
+                                cadence: .daily(minuteOfDay: 7 * 60), timeZone: upcomingZone, enabled: false, nextRunAt: upcomingClock.addingTimeInterval(3600)),
+            try? NativeSchedule(id: "soon", owner: .dot, workerType: "research", title: "Soon", instruction: "Soon.",
+                                cadence: .daily(minuteOfDay: 8 * 60), timeZone: upcomingZone, nextRunAt: upcomingClock.addingTimeInterval(2 * 3600)),
+        ].compactMap { $0 }
+        let nextRows = CompanionOverviewModel.upcoming(upcomingSchedules, now: upcomingClock)
+        try require(nextRows.map(\.id) == ["soon", "later", "held"]
+                    && zip(nextRows, ["soon", "later", "held"]).allSatisfy { row, id in
+                        row.when == ScheduledList.nextRunWords(upcomingSchedules.first { $0.id == id }!, now: upcomingClock) }
+                    && nextRows.allSatisfy(\.companionOwned),
+                    "Upcoming runs soonest first with paused schedules last, in exactly the Scheduled list's words: \(nextRows.map(\.when))")
         try require(!profile.isEmpty && unnamed.isEmpty && unnamed.upcoming.isEmpty && unnamed.lastActive == nil,
                     "An empty profile is recognised as empty")
 
