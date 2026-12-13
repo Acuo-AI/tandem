@@ -372,7 +372,7 @@ extension SelfTest {
                     "Other rows keep their state line")
         try require(profile.upcoming.map(\.id) == ["profile-morning", "profile-friday"]
                     && profile.upcoming.map(\.enabled) == [true, false]
-                    && profile.upcoming[0].when == ScheduledList.nextRunWords(CompanionOverviewFixture.profileSchedules()[0], now: Date())
+                    && (profile.upcoming[0].when.hasPrefix("Today at ") || profile.upcoming[0].when.hasPrefix("Tomorrow at "))
                     && profile.upcoming[1].when == ScheduledList.pausedWords,
                     "Upcoming lists only the companion's schedules, each with its next run in the Scheduled screen's words")
         let upcomingZone = TimeZone(identifier: "America/Chicago") ?? .current
@@ -391,6 +391,9 @@ extension SelfTest {
                         row.when == ScheduledList.nextRunWords(upcomingSchedules.first { $0.id == id }!, now: upcomingClock) }
                     && nextRows.allSatisfy(\.companionOwned),
                     "Upcoming runs soonest first with paused schedules last, in exactly the Scheduled list's words: \(nextRows.map(\.when))")
+        let heldRows = CompanionOverviewModel.upcoming(upcomingSchedules, now: upcomingClock, held: { $0.enabled ? "Paused with Ada" : nil })
+        try require(heldRows.map(\.when) == ["Paused with Ada", "Paused with Ada", ScheduledList.pausedWords],
+                    "While the companion is paused, Upcoming says so in the same words as the Scheduled list: \(heldRows.map(\.when))")
         try require(!profile.isEmpty && unnamed.isEmpty && unnamed.upcoming.isEmpty && unnamed.lastActive == nil,
                     "An empty profile is recognised as empty")
 

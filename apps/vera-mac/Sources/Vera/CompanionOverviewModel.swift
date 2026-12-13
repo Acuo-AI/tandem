@@ -132,10 +132,11 @@ struct CompanionOverviewModel: Equatable, Sendable {
         CompanionOverviewResult(id: record.id, title: record.title, kind: record.kind, updatedAt: record.updatedAt)
     }
 
-    static func upcoming(_ schedules: [NativeSchedule], now: Date = Date()) -> [CompanionUpcoming] {
+    static func upcoming(_ schedules: [NativeSchedule], now: Date = Date(),
+                         held: (NativeSchedule) -> String? = { _ in nil }) -> [CompanionUpcoming] {
         let mine = schedules.filter(\.runsAsCompanion)
         return (ScheduledList.byNextRun(mine.filter(\.enabled)) + ScheduledList.byNextRun(mine.filter { !$0.enabled }))
-            .map { CompanionUpcoming(id: $0.id, title: $0.title, when: ScheduledList.nextRunWords($0, now: now), enabled: $0.enabled,
+            .map { CompanionUpcoming(id: $0.id, title: $0.title, when: ScheduledList.nextRunWords($0, now: now, held: held($0)), enabled: $0.enabled,
                                      companionOwned: $0.owner == .dot) }
     }
 
@@ -153,10 +154,11 @@ struct CompanionOverviewModel: Equatable, Sendable {
 
     static func build(name: String, profile: NativeDotProfile, rules: String,
                       activity: [CompanionActivityItem], results: [CompanionOverviewResult],
-                      schedules: [NativeSchedule] = [], lastMessage: Date? = nil, paused: Bool? = nil, now: Date = Date()) -> CompanionOverviewModel {
+                      schedules: [NativeSchedule] = [], lastMessage: Date? = nil, paused: Bool? = nil, now: Date = Date(),
+                      held: (NativeSchedule) -> String? = { _ in nil }) -> CompanionOverviewModel {
         CompanionOverviewModel(name: name, rules: rules, paused: paused ?? profile.isPaused,
                                activity: activity, outputs: results.sorted { $0.updatedAt > $1.updatedAt },
-                               upcoming: upcoming(schedules, now: now), lastActive: lastActive(lastMessage: lastMessage, activity: activity))
+                               upcoming: upcoming(schedules, now: now, held: held), lastActive: lastActive(lastMessage: lastMessage, activity: activity))
     }
 
     func selected(_ id: String?) -> CompanionActivityItem? {
