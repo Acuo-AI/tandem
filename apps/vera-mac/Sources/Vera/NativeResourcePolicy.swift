@@ -31,6 +31,8 @@ struct NativeResourcePolicy: Equatable, Hashable, Sendable {
     static let jobBytes = 1_048_576
     static let jobFrameBytes = 16_384
     static let noteQuestionCharacters = 40
+    static let searchQueryWords = 8
+    static let searchQueryCharacters = 100
     static let maximumRequestedBullets = 20
     static let legacyPromptBytes = 24_000
     static let legacyResearchReportCharacters = 16_000
@@ -89,6 +91,8 @@ struct NativeResourcePolicy: Equatable, Hashable, Sendable {
         "contextLookupSeconds": "Starting work waits at most this long for the model list before using the setting or the default, well inside the time a start may take.",
         "progressSources": "A progress update names only the first few new sources, so it stays inside one update's size.",
         "noteQuestionCharacters": "A troubleshooting note quotes only the start of the search it is about.",
+        "searchQueryWords": "A web search is a few plain words. A whole planning sentence finds nothing or only pages that match its names.",
+        "searchQueryCharacters": "A search query longer than this is cut back to its first words before it is sent.",
         "maximumRequestedBullets": "A brief asking for an exact number of bullets is followed exactly up to this many. A larger list is written as a normal document.",
         "legacyPromptBytes": "Documents started before this policy keep the prompt size they started with.",
         "legacyResearchReportCharacters": "Research started before this policy keeps the report size it started with.",

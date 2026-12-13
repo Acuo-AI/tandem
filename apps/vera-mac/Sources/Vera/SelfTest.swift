@@ -497,6 +497,8 @@ enum SelfTest {
         catch { print("SELFTEST ERROR: start timeout \(error)"); exit(1) }
         do { try await NativeWorkStopSelftest.run() }
         catch { print("SELFTEST ERROR: work stop \(error)"); exit(1) }
+        do { try await NativeDocumentRetrySelftest.run() }
+        catch { print("SELFTEST ERROR: document retry \(error)"); exit(1) }
         do { try await NativeReplyStopSelftest.run() }
         catch { print("SELFTEST ERROR: reply stop \(error)"); exit(1) }
         do { try await ConversationLoadSelftest.run() } catch { print("SELFTEST ERROR: conversation load \(error)"); exit(1) }
@@ -631,6 +633,7 @@ enum SelfTest {
         do { try SettingsIconsSelftest.run() } catch { print("SELFTEST ERROR: settings icons \(error)"); exit(1) }
         do { try CompanionUnreadCopySelftest.run() } catch { print("SELFTEST ERROR: quick ask new replies \(error)"); exit(1) }
         do { try ImageRevealSelftest.run() } catch { print("SELFTEST ERROR: image reveal \(error)"); exit(1) }
+        do { try ResearchSearchQuerySelftest.run() } catch { print("SELFTEST ERROR: research search queries \(error)"); exit(1) }
         do { try BrandHeaderSelftest.run() } catch { print("SELFTEST ERROR: sidebar logo \(error)"); exit(1) }
         do { try await SendArrivalSelftest.run() } catch { print("SELFTEST ERROR: send arrival \(error)"); exit(1) }
         do { try GreetingLogoSelftest.run() } catch { print("SELFTEST ERROR: greeting logo \(error)"); exit(1) }
