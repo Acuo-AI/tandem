@@ -8,7 +8,7 @@ extension ChatStore {
             times[reference.id] = messages.first { $0.id == reference.origin.assistantMessageID }?.createdAt
                 ?? messages.first { $0.id == reference.origin.userMessageID }?.createdAt
         }
-        return TasksRowsKey(references: nativeTaskReferences, newFlow: nativeTaskNewFlowIDs, times: times)
+        return TasksRowsKey(references: nativeTaskReferences, newFlow: nativeTaskNewFlowIDs, times: times, marks: taskRowsCache.marks)
     }
 
     func taskRows() -> [TasksRow] {
@@ -19,7 +19,8 @@ extension ChatStore {
 struct TasksSidebar: View {
     @EnvironmentObject var store: ChatStore
     @Environment(\.renderSafe) private var renderSafe
-    @State private var folded: Set<TasksGroup> = []
+    @State private var folded: Set<TasksGroup> = TasksGroup.foldedAtFirst
+    @State private var prompt: TasksPrompt?
     @State private var searching = false
     @State private var search = ""
     @State private var filter: TasksFilter = .all
@@ -50,6 +51,7 @@ struct TasksSidebar: View {
                     .onKeyPress(.downArrow) { move(rows, by: 1) }
                     .onKeyPress(.upArrow) { move(rows, by: -1) }
                     .onKeyPress(.return) { choose(rows) }
+                    .onKeyPress(.delete) { requestDelete(rows) }
                     .onChange(of: store.selectedTaskID) { _, selected in
                         guard keyboardMoved, let selected else { return }
                         keyboardMoved = false
@@ -60,6 +62,8 @@ struct TasksSidebar: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .onChange(of: filter) { _, chosen in folded = chosen.unfolding(folded) }
+        .onAppear { store.reloadTaskMarks() }
+        .modifier(TasksActionPrompts(prompt: $prompt))
     }
 
     private var header: some View {
@@ -193,7 +197,9 @@ struct TasksSidebar: View {
     }
 
     private func rowView(_ row: TasksRow, now: Date) -> some View {
-        TasksSidebarRow(row: row, now: now, selected: store.selectedTaskID == row.id) {
+        TasksSidebarRow(row: row, now: now, selected: store.selectedTaskID == row.id,
+                        actions: TasksActions.menu(store.taskActions(row)), disabled: store.disabledTaskActions(row),
+                        onAction: { prompt = store.runTaskAction($0, on: row) }) {
             store.selectedTaskID = row.id
             listFocused = true
         }
@@ -226,6 +232,13 @@ struct TasksSidebar: View {
         return .handled
     }
 
+    private func requestDelete(_ rows: [TasksRow]) -> KeyPress.Result {
+        guard !searchFocused, let selected = store.selectedTaskID,
+              ordered(rows).contains(selected), let row = rows.first(where: { $0.id == selected }) else { return .ignored }
+        prompt = .delete(row)
+        return .handled
+    }
+
     private func toggleSearch() {
         searching.toggle()
         if searching { searchFocused = true } else { search = "" }
@@ -244,6 +257,9 @@ struct TasksSidebarRow: View {
     let row: TasksRow
     let now: Date
     let selected: Bool
+    var actions: [TasksAction] = []
+    var disabled: Set<TasksAction> = []
+    var onAction: (TasksAction) -> Void = { _ in }
     let open: () -> Void
     @State private var hovering = false
 
@@ -280,6 +296,7 @@ struct TasksSidebarRow: View {
         .buttonStyle(.plain)
         .background(shape.fill(selected ? Look.selection : hovering && !renderSafe ? Theme.surfaceHover : .clear))
         .onHover { hovering = $0 }
+        .contextMenu { TasksActionMenu(actions: actions, disabled: disabled, onAction: onAction) }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(TasksList.accessibilityLabel(row, now: now))
         .accessibilityAddTraits(selected ? [.isButton, .isSelected] : [.isButton])

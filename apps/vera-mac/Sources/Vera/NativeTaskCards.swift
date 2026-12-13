@@ -67,30 +67,7 @@ struct NativeTaskCardView: View {
                     SourcesRow(sources: resolved.sources, numbered: false)
                 }
             }
-            if let details = card.details, !details.isEmpty, card.status == .needsInput {
-                let block = Text(plainDetails ? CompanionPermissionText.savedDetails(details, service: card.service?.service) : details)
-                    .font(.system(size: companionThread ? 13 : 11, design: plainDetails ? .default : .monospaced))
-                    .foregroundStyle(Theme.textPrimary)
-                    .textSelection(.enabled)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(10)
-                Group {
-                    if details.count > 700 || details.split(separator: "\n").count > 10 {
-                        ScrollView { block }.frame(height: 220)
-                    } else {
-                        block
-                    }
-                }
-                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Theme.bg))
-                .accessibilityLabel("Action details: " + (plainDetails ? CompanionPermissionText.savedDetails(details, service: card.service?.service) : details))
-            }
-            if let notice = card.notice, card.status == .needsInput {
-                Text(notice)
-                    .font(.system(size: 11))
-                    .foregroundStyle(Theme.attention)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
+            NativeTaskDecisionContext(card: card, companionThread: companionThread)
             if let note = card.connectionNote.map(SavedWording.current) {
                 Text(note)
                     .font(.system(size: 11))
@@ -153,13 +130,7 @@ struct NativeTaskCardView: View {
     }
 
     static func repeatsStatus(_ line: String, status: String) -> Bool {
-        func plain(_ text: String) -> String {
-            var value = text.trimmingCharacters(in: .whitespacesAndNewlines)
-            if value.hasSuffix(".") { value.removeLast() }
-            return value.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        }
-        if plain(status) == plain(NativeTaskCardPresentation.Status.failed.title), plain(line) == plain(NativeTaskProjection.couldNotFinish) { return true }
-        return plain(line) == plain(status)
+        NativeTaskCardPresentation.repeatsStatus(line, status: status)
     }
 
     private var showsAnswer: Bool {
@@ -292,6 +263,31 @@ struct NativeDisplayBlocksView: View {
     }
 
     static func displayed(_ card: NativeTaskCardPresentation, connected: Bool) -> (card: NativeTaskCardPresentation, waiting: Bool) {
+        card.displayed(connected: connected)
+    }
+
+    static func unconfirmedLine(_ card: NativeTaskCardPresentation) -> String {
+        card.unconfirmedLine
+    }
+}
+
+extension NativeTaskCardPresentation {
+    static func repeatsStatus(_ line: String, status: String) -> Bool {
+        func plain(_ text: String) -> String {
+            var value = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            if value.hasSuffix(".") { value.removeLast() }
+            return value.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        }
+        if plain(status) == plain(Status.failed.title), plain(line) == plain(NativeTaskProjection.couldNotFinish) { return true }
+        return plain(line) == plain(status)
+    }
+
+    var unconfirmedLine: String {
+        status == .stopping ? Self.stoppingBlockedLine : Self.waitingLine
+    }
+
+    func displayed(connected: Bool) -> (card: NativeTaskCardPresentation, waiting: Bool) {
+        let card = self
         let underWay = card.notStarted != true && [.preparing, .queued, .working, .stopping, .needsInput].contains(card.status)
         guard !connected else {
             guard underWay, let note = card.connectionNote.map(SavedWording.current),
@@ -300,19 +296,49 @@ struct NativeDisplayBlocksView: View {
             noted.canCancel = false
             noted.canRetry = false
             noted.choices = []
-            noted.connectionNote = unconfirmedLine(card)
+            noted.connectionNote = card.unconfirmedLine
             return (noted, true)
         }
         var saved = card
         saved.canCancel = card.notStarted == true && card.canCancel
         saved.canRetry = false
         saved.choices = []
-        saved.connectionNote = underWay ? unconfirmedLine(card) : nil
+        saved.connectionNote = underWay ? card.unconfirmedLine : nil
         return (saved, underWay)
     }
+}
 
-    static func unconfirmedLine(_ card: NativeTaskCardPresentation) -> String {
-        card.status == .stopping ? NativeTaskCardPresentation.stoppingBlockedLine : NativeTaskCardPresentation.waitingLine
+struct NativeTaskDecisionContext: View {
+    let card: NativeTaskCardPresentation
+    var companionThread = false
+
+    private var plainDetails: Bool { companionThread || card.isCompanion || card.service != nil }
+
+    var body: some View {
+        if let details = card.details, !details.isEmpty, card.status == .needsInput {
+            let block = Text(plainDetails ? CompanionPermissionText.savedDetails(details, service: card.service?.service) : details)
+                .font(.system(size: companionThread ? 13 : 11, design: plainDetails ? .default : .monospaced))
+                .foregroundStyle(Theme.textPrimary)
+                .textSelection(.enabled)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(10)
+            Group {
+                if details.count > 700 || details.split(separator: "\n").count > 10 {
+                    ScrollView { block }.frame(height: 220)
+                } else {
+                    block
+                }
+            }
+            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Theme.bg))
+            .accessibilityLabel("Action details: " + (plainDetails ? CompanionPermissionText.savedDetails(details, service: card.service?.service) : details))
+        }
+        if let notice = card.notice, card.status == .needsInput {
+            Text(notice)
+                .font(.system(size: 11))
+                .foregroundStyle(Theme.attention)
+                .fixedSize(horizontal: false, vertical: true)
+        }
     }
 }
 

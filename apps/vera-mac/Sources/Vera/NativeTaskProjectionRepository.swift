@@ -187,7 +187,7 @@ extension LocalChatRepository: NativeTaskProjectionRepository {
                      generation: Int64? = nil) throws -> NativeTaskMessageUpdate? {
         try database.write { db in
             if let lease { try Self.requireTaskLease(db, lease: lease) }
-            guard var reference = try Self.readTaskReference(db, id: id) else { return nil }
+            guard var reference = try Self.readTaskReference(db, id: id), try !TasksMarksStore.orphaned(db, id: id) else { return nil }
             if let generation {
                 let current = try Int64.fetchOne(db,
                     sql: "SELECT request_generation FROM native_task_projections WHERE reference_id = ?", arguments: [id.uuidString])
@@ -218,6 +218,7 @@ extension LocalChatRepository: NativeTaskProjectionRepository {
                     display.card.milestone = "Your answer is saved. Waiting to continue."
                 }
             }
+            if let name = TasksMarksStore.name(db, id: id) { display.card.title = name }
             let bytes: Data? = row["display_blocks_json"]
             var envelope = NativeMessageEnvelope(spokenText: row["spoken_text"] ?? "",
                 displayBlocks: try bytes.map { try JSONDecoder().decode([NativeDisplayBlock].self, from: $0) } ?? [])
