@@ -155,13 +155,19 @@ final class NativeToolEvalCompanionStandIn: @unchecked Sendable {
             .filter { $0.count >= 3 && !NativeResearchWorker.fillerWords.contains($0) }
     }
 
+    static let wateringTerms = "watering water waterings irrigation irrigate moisture moist frequency often schedule guidelines guide advice how-to"
+
+    static func indexed(_ result: Result) -> Set<String> {
+        Set(words(result.title + " " + result.content + (result.onTopic ? " " + wateringTerms : "")))
+    }
+
     static func matches(_ query: String) -> [Result] {
         let asked = Array(Set(words(query)))
         guard !asked.isEmpty else { return [] }
         let scored = results.enumerated().compactMap { index, result -> (Int, Int, Result)? in
-            let page = Set(words(result.title + " " + result.content))
-            let score = asked.filter { word in page.contains { $0.hasPrefix(word) || word.hasPrefix($0) && $0.count >= 4 } }.count
-            return score > 0 && score * 2 >= asked.count ? (score, index, result) : nil
+            let page = indexed(result)
+            let score = asked.filter { word in page.contains { $0 == word || ($0.count >= 4 && word.count >= 4 && ($0.hasPrefix(word) || word.hasPrefix($0))) } }.count
+            return score > 0 && score * 3 >= asked.count * 2 ? (score, index, result) : nil
         }
         return scored.sorted { $0.0 != $1.0 ? $0.0 > $1.0 : $0.1 < $1.1 }.map(\.2)
     }

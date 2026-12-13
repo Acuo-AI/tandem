@@ -62,13 +62,17 @@ extension NativeToolEval {
         let tray = try await standIn.research.perform("bottom watering seed trays", 0)
         let rambling = try await standIn.research.perform("What watering frequency do university-affiliated extension services (e.g., Penn State, Cornell, Land-Grant extensions) recommend for tomato seedlings at each growth stage, and how do they advise growers to judge when watering is needed rather than following a fixed calendar?", 1)
         let programs = try await standIn.research.perform("university extension services", 1)
+        let varieties = try await standIn.research.perform("tomato varieties", 1)
+        let irrigation = try await standIn.research.perform("tomato seedling irrigation frequency guidelines", 1)
         try require(found.count >= C.onTopicSourcesNeeded && found.allSatisfy { S.onTopicURLs.contains($0.url) }
                     && found.first?.content.contains(S.results[0].content) == true
                     && tray.first?.url == S.results[1].url
                     && rambling.allSatisfy { !S.onTopicURLs.contains($0.url) }
                     && !programs.isEmpty && programs.allSatisfy { !S.onTopicURLs.contains($0.url) }
-                    && standIn.searches == 4 && standIn.queries.first == "how often to water tomato seedlings",
-                    "companion research: the stand-in search answers the words it is given, a short query finds the watering pages, a long planning sentence finds none of them, a query about programs finds off-topic pages, every query is recorded, and no search service is reached")
+                    && !varieties.isEmpty && varieties.allSatisfy { !S.onTopicURLs.contains($0.url) }
+                    && irrigation.count >= C.onTopicSourcesNeeded && irrigation.allSatisfy { S.onTopicURLs.contains($0.url) }
+                    && standIn.searches == 6 && standIn.queries.first == "how often to water tomato seedlings",
+                    "companion research: the stand-in search answers the words it is given, a short query finds the watering pages, a long planning sentence finds none of them, a query about programs or varieties finds only off-topic pages, another fair wording still finds the watering pages, every query is recorded, and no search service is reached")
         try require(Set(standIn.tools.map(\.id)).isSuperset(of: [NativeWebTools.searchToolID, NativeWebTools.fetchToolID]),
                     "companion research: the chat's own search and page tools read the same stand-in")
 

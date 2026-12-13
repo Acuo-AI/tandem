@@ -23,8 +23,7 @@ enum ResearchSearchQuerySelftest {
 
         let missing = W.parsePlan(#"{"subquestions":[{"question":"Why do seedlings damp off?"},{"question":"Which pots drain best?","query":""}]}"#, cap: 4)
         let wordy = W.parsePlan(#"{"subquestions":[{"question":"Which pots drain best?","query":"\#(rambling)"}]}"#, cap: 4)
-        try require(missing?.map(\.query) == ["seedlings damp off", "pots drain best"]
-                    && (wordy?.first?.query.split(separator: " ").count ?? 99) <= NativeResourcePolicy.searchQueryWords,
+        try require(missing?.map(\.query) == ["seedlings damp off", "pots drain best"] && wordy?.first?.query == "pots drain best",
                     "a missing, empty or long query falls back to a short one, so the step never fails over it")
 
         let thinking = W.parsePlan("<think>The {plan} needs care.</think>\n{\"subquestions\":[{\"question\":\"What is Luma?\",\"query\":\"Luma moon\"}]}", cap: 4)

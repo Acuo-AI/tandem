@@ -524,7 +524,8 @@ enum NativeResearchWorker {
            trimmed.count <= NativeResourcePolicy.searchQueryCharacters {
             return trimmed
         }
-        return shortQuery(trimmed.isEmpty ? question : trimmed)
+        let made = shortQuery(question)
+        return made.isEmpty ? text(question, NativeResourcePolicy.searchQueryCharacters) : made
     }
 
     static func shortQuery(_ sentence: String) -> String {
@@ -621,7 +622,7 @@ enum NativeResearchWorker {
             } else {
                 let objective = text(checkpoint.question ?? payload.query, NativeResourcePolicy.instructionCharacters)
                 checkpoint.subquestions = [objective]
-                checkpoint.queries = [shortQuery(objective)]
+                checkpoint.queries = [searchQuery("", from: objective)]
                 checkpoint.note(["plan: the planner did not return usable sub-questions"])
             }
             checkpoint.note = NativeTaskDelivery.note(in: response)
@@ -674,12 +675,16 @@ enum NativeResearchWorker {
                 return try progress(checkpoint)
             }
             let question = checkpoint.subquestions[checkpoint.nextQuery]
-            let query = checkpoint.queries.indices.contains(checkpoint.nextQuery)
-                ? checkpoint.queries[checkpoint.nextQuery] : shortQuery(question)
+            if checkpoint.queries.count < checkpoint.subquestions.count {
+                checkpoint.queries += Array(repeating: "", count: checkpoint.subquestions.count - checkpoint.queries.count)
+            }
+            if checkpoint.queries[checkpoint.nextQuery].isEmpty { checkpoint.queries[checkpoint.nextQuery] = searchQuery("", from: question) }
+            let query = checkpoint.queries[checkpoint.nextQuery]
             var added: [NativeResearchSource] = []
             do {
-                added = addSources(&checkpoint, try await search.perform(query, payload.pagesPerQuestion), policy: policy)
-                if added.isEmpty { checkpoint.note(["search '\(text(query, NativeResourcePolicy.noteQuestionCharacters))': nothing usable came back"]) }
+                let found = try await search.perform(query, payload.pagesPerQuestion)
+                if found.isEmpty { checkpoint.note(["search '\(text(query, NativeResourcePolicy.noteQuestionCharacters))': nothing came back"]) }
+                added = addSources(&checkpoint, found, policy: policy)
             } catch {
                 checkpoint.note(["search '\(text(query, NativeResourcePolicy.noteQuestionCharacters))': \(error.localizedDescription)"])
             }
