@@ -11,6 +11,11 @@ ROOTS = [
 PACKAGE_MANIFEST = "apps/vera-mac/Package.swift"
 LOCAL_PACKAGE = re.compile(r'\.package\(\s*path:\s*"([^"]+)"')
 NAME = re.compile(r"\bVera\b")
+SAVED_DATA = {
+    ("apps/vera-mac/Sources/Vera/AppLocations.swift", "Vera"): 1,
+    ("apps/vera-mac/Sources/Vera/SafeAppReplacement.swift", ".Vera-replacement-"): 1,
+    ("apps/vera-mac/Sources/Vera/ConversationPresenceSelftest.swift", "Vera"): 3,
+}
 
 
 INTERPOLATION = "\x01"
@@ -257,6 +262,22 @@ def scan(root):
     return found
 
 
+def without_saved_data(found, allowed=None):
+    allowed = SAVED_DATA if allowed is None else allowed
+    kept = {}
+    for relative, hits in found.items():
+        left = {literal: count for (path, literal), count in allowed.items() if path == relative}
+        remaining = []
+        for number, literal in hits:
+            if left.get(literal, 0) > 0:
+                left[literal] -= 1
+            else:
+                remaining.append((number, literal))
+        if remaining:
+            kept[relative] = remaining
+    return kept
+
+
 def read_baseline(path):
     counts = {}
     if not os.path.exists(path):
@@ -297,7 +318,7 @@ def main():
             print("%s:%d: a local package path that is not a plain string can't be checked" % (PACKAGE_MANIFEST, number))
         print("name-ratchet: add the package's source folder to ROOTS in scripts/name-ratchet.py and spell its path as a string.")
         return 1
-    found = scan(root)
+    found = without_saved_data(scan(root))
     baseline = read_baseline(baseline_path)
 
     raised = [key for key in sorted(found) if len(found[key]) > baseline.get(key, 0)]

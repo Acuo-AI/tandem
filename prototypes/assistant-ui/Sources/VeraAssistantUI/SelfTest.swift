@@ -116,7 +116,7 @@ enum PrototypeSelfTest {
             try require(focusedID != store.saved.assistant.id, "Focused chat uses a separate identity")
             store.setDraft("One quick question")
             store.destination = .assistant
-            try require(store.conversation.draft == "Compare workshop insulation", "Vera draft survives navigation")
+            try require(store.conversation.draft == "Compare workshop insulation", "Companion draft survives navigation")
             let reopened = try PrototypeStore(configuration: configuration, client: client)
             try require(reopened.saved.assistantID == store.saved.assistantID && reopened.saved.assistant.id == store.saved.assistant.id, "Assistant identity survives restart")
             try require(reopened.saved.conversations.first?.draft == "One quick question", "Focused draft survives restart")

@@ -60,7 +60,8 @@ struct SafeAppReplacement {
         var checkpoint: (String) throws -> Void = { _ in }
     }
 
-    private static let transactionPrefix = ".Vera-replacement-"
+    private static let transactionPrefix = ".Tandem-replacement-"
+    private static let legacyTransactionPrefix = ".Vera-replacement-"
 
     static func replace(source: URL, target requestedTarget: URL, version: String,
                         identifier: String = "app.tandem.mac", allowFirstInstall: Bool = false,
@@ -140,7 +141,8 @@ struct SafeAppReplacement {
         let receiptName = "receipt.json"
         guard let installed = try? AppFileIdentity.read(target),
               let names = try? fm.contentsOfDirectory(atPath: directory.path) else { return }
-        for name in names where name.hasPrefix(transactionPrefix) && name != current.lastPathComponent {
+        for name in names where (name.hasPrefix(transactionPrefix) || name.hasPrefix(legacyTransactionPrefix))
+            && name != current.lastPathComponent {
             let folder = directory.appendingPathComponent(name, isDirectory: true)
             var info = stat()
             guard lstat(folder.path, &info) == 0, info.st_mode & S_IFMT == S_IFDIR, info.st_uid == geteuid(),
