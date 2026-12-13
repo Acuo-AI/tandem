@@ -287,6 +287,13 @@ enum ScheduledListSelftest {
         let order = { (sort: ScheduledSort) in ScheduledList.rows(all, in: .active, now: base, sort: sort).map(\.title) }
         try require(order(.standard) == ["Mango watch", "Zebra check", "apple tally"] && order(.nextRun) == order(.standard),
                     "Default and Next run both order by next run: \(order(.standard))")
+        let made = { (ids: [String]) in ScheduledList.rows(all, in: .active, now: base, sort: .standard, madeHere: ids).map(\.title) }
+        try require(made([apple.id]) == ["apple tally", "Mango watch", "Zebra check"],
+                    "Default puts a schedule made in this session first, then the rest by next run: \(made([apple.id]))")
+        try require(made([zebra.id, apple.id]) == ["apple tally", "Zebra check", "Mango watch"],
+                    "Default puts the newest of the schedules made in this session first: \(made([zebra.id, apple.id]))")
+        try require(ScheduledList.rows(all, in: .active, now: base, sort: .nextRun, madeHere: [apple.id]).map(\.title) == ["Mango watch", "Zebra check", "apple tally"],
+                    "Next run ignores which schedules were just made")
         try require(order(.recentlyUpdated) == ["Zebra check", "Mango watch", "apple tally"], "Recently updated puts the latest change first: \(order(.recentlyUpdated))")
         try require(order(.name) == ["apple tally", "Mango watch", "Zebra check"], "Name orders by name, ignoring case: \(order(.name))")
         let fresh = try NativeSchedule(owner: .conversation, workerType: NativeSchedule.companionWorkerType, title: "New", instruction: "Check it.",

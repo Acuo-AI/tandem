@@ -286,6 +286,7 @@ extension ChatStore {
             }
             try store.save(schedule)
             scheduleError = nil
+            schedulesMadeHere.append(schedule.id)
             reloadSchedules()
             if draft.namesItself { nameSchedule(schedule.id) }
             return schedule

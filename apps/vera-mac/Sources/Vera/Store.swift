@@ -308,6 +308,7 @@ final class ChatStore: ObservableObject {
     @Published var scheduleRunStarts: [String: Date] = [:]
     @Published var scheduleRunEnds: [String: Date] = [:]
     @Published var scheduleError: String?
+    @Published var schedulesMadeHere: [String] = []
     @Published var menuBarPreference: Bool?
     var nativeScheduleStore: NativeScheduleStore?
     @Published var dotProfile = NativeDotProfile()
