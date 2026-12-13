@@ -322,7 +322,7 @@ extension ChatStore {
                                 authorizer: NativeRequestAuthorizer) async -> NativeDocumentQuestionAnswer? {
         if let earlier = turn.documentAnswer { return earlier }
         guard let answer = await answerWaitingDocumentQuestion(turn: turn, typedHere: typedHere, said: said, authorizer: authorizer) else { return nil }
-        try? (repository as? LocalChatRepository)?.noteDocumentAnswer(turn.id, attempt: turn.attempt, answer: answer)
+        try? (repository as? LocalChatRepository)?.noteDocumentAnswer(turn.id, answer: answer)
         return answer
     }
 

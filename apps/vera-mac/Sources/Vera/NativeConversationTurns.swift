@@ -427,9 +427,9 @@ extension LocalChatRepository: NativeConversationTurnRepository {
         }
     }
 
-    func noteDocumentAnswer(_ id: UUID, attempt: UUID?, answer: NativeDocumentQuestionAnswer) throws {
+    func noteDocumentAnswer(_ id: UUID, answer: NativeDocumentQuestionAnswer) throws {
         try database.write { db in
-            guard var turn = try Self.readTurn(id, db: db), turn.state == .running, turn.attempt == attempt else { throw CancellationError() }
+            guard var turn = try Self.readTurn(id, db: db), turn.documentAnswer == nil else { return }
             turn.documentAnswer = answer
             try Self.writeTurn(turn, db: db)
         }

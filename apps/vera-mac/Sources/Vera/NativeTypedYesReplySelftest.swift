@@ -18,13 +18,14 @@ enum NativeTypedYesReplySelftest {
         try await relaunchTypedYes(require)
         try await liveDecline(require)
         try await retriedYes(require)
+        try await stoppedWhileStarting(require)
         try claimCheck(require)
         print("NATIVE TYPED YES REPLY SELFTEST OK (\(counter.value) checks)")
     }
 
     static func placing(_ require: Require) throws {
         let asked = UUID()
-        let answer = NativeDocumentQuestionAnswer(note: NativeDocumentQuestionNote.allowed("Mint"), askedIn: asked)
+        let answer = NativeDocumentQuestionAnswer(note: NativeDocumentQuestionNote.allowed("Mint"), askedIn: asked, ran: NativeDocumentQuestionNote.ranLine("Mint"))
         let earlier = "earlier reply note"
         try require(NativeDocumentQuestionNote.beside(nil, previousReply: earlier, directlyBefore: asked) == earlier,
                     "With nothing answered the earlier reply's note stays")
@@ -115,6 +116,37 @@ enum NativeTypedYesReplySelftest {
                     "The retried reply is told the same fact as the first try: \(told.count)")
         try require(try Rule.references(harness).count == 1 && Questions.waitingChecks(harness) == 1,
                     "Retrying checks nothing again and starts nothing more")
+    }
+
+    static func stoppedWhileStarting(_ require: Require) async throws {
+        let gate = NativeDocumentQuestionsBox(false)
+        let harness = try Questions.harness(client: Questions.client(gate: gate))
+        defer { harness.store.conversationTurnLoop?.cancel() }
+        let rule = try Rule.plant(harness)
+        let earlier = try await CompanionAskedWorkFixture.send(harness, Questions.hello, typed: true)
+        let hold = try Questions.holds(harness).open(NativeDocumentHold(conversationID: harness.threadID, messageID: earlier.id.uuidString,
+                                                                        title: Questions.fullTitle, request: Questions.fullArguments, ruleID: rule.id))
+        gate.value = true
+        try require(harness.store.sendText(Questions.yes, conversationID: harness.threadID, fromComposer: true), "The yes is accepted")
+        try await CompanionTalkControlFixture.eventually("The yes answers the question and the start waits") {
+            ((try? Questions.holds(harness).hold(id: hold.id))?.answeredBy == .typed) && harness.store.stoppableAnswer(in: harness.threadID) != nil
+        }
+        guard let yesReply = harness.store.stoppableAnswer(in: harness.threadID) else { throw Questions.fail("The reply to the yes is running") }
+        harness.store.stopAnswer(yesReply)
+        gate.value = false
+        try await CompanionTalkControlFixture.eventually("The start finishes after the stop") { ((try? Rule.references(harness)) ?? []).count == 1 }
+        try await CompanionTalkControlFixture.eventually("The answer is kept on the stopped reply") {
+            ((try? harness.repository.conversationTurns()) ?? []).first { $0.assistantMessageID == yesReply }?.documentAnswer != nil
+        }
+        try await Rule.settled(harness)
+        harness.store.retryAnswer(yesReply)
+        try await CompanionTalkControlFixture.eventually("The retried reply finishes") {
+            harness.store.conversationTurns.first { $0.assistantMessageID == yesReply }?.state == .complete
+        }
+        let told = Questions.heard(harness, said: Questions.yes)
+        try require(told.last?.contains(NativeDocumentQuestionNote.allowed(Questions.fullTitle)) == true,
+                    "A reply stopped while the document was starting still knows it on Retry")
+        try require(try Rule.references(harness).count == 1, "Retrying starts nothing more")
     }
 
     static func claimCheck(_ require: Require) throws {
