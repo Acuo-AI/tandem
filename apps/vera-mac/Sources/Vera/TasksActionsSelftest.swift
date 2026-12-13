@@ -198,7 +198,7 @@ enum TasksActionsSelftest {
 
         let finished = row(try fixture.reference(conversationID: chat, title: "Quick answer", workerType: "companion", state: "completed",
                                                  result: TasksSelftest.answer("Quick answer")))
-        try require(TasksActions.offered(finished) == [.markDone] + always, "Finished work offers Mark as done")
+        try require(TasksActions.offered(finished) == always, "Finished work is already in Done, so it isn't offered Mark as done")
         let stopped = row(try fixture.reference(conversationID: chat, title: "Halted", state: "canceled"))
         try require(TasksActions.offered(stopped) == [.markDone] + always, "Stopped work offers Mark as done")
         let markedDone = row(try fixture.reference(conversationID: chat, title: "Halted", state: "canceled"), TasksMarks(doneAt: 1))
@@ -393,9 +393,10 @@ enum TasksActionsSelftest {
         var copy = Message(role: .assistant, text: "", createdAt: Date(), state: .complete)
         copy.displayBlocks = try savedCards(repository, id: id).map { NativeDisplayBlock.taskCard($0) }
         try repository.saveMessage(copy, conversationID: elsewhere, ordinal: 0)
-        try repository.database.write { db in
+        let mirrored = [copy.id.uuidString, id.uuidString, elsewhere]
+        try await repository.database.write { db in
             try db.execute(sql: "INSERT OR REPLACE INTO native_task_card_mirrors(message_id, reference_id, conversation_id) VALUES(?, ?, ?)",
-                           arguments: [copy.id.uuidString, id.uuidString, elsewhere])
+                           arguments: StatementArguments(mirrored))
         }
         let finishing = try Delivery.work(repository, workerType: "research", title: "Quiet reading spaces", conversationID: chat)
         _ = try Delivery.save(repository, finishing, try Delivery.research(finishing))

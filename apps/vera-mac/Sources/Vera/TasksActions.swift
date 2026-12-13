@@ -139,7 +139,7 @@ enum TasksActions {
         }
         if row.marks.done {
             actions.append(.markNotDone)
-        } else if !isRunning {
+        } else if !isRunning, row.group != .done {
             actions.append(.markDone)
         }
         actions += [.rename, row.marks.archived ? TasksAction.unarchive : TasksAction.archive, .delete]
