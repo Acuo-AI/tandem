@@ -318,9 +318,9 @@ extension SelfTest {
         let checkPrompt = try blind.decision(unsure)["prompt"] as? String ?? ""
         try require(unsure.state == .needsDecision && (try blind.decision(unsure)["choices"] as? [String]) == ["it_happened", "it_did_not", "stop"],
                     "An unconfirmed write asks the person to check")
-        try requireQuestion(checkPrompt, "check", lead: "can't tell whether this happened: ", shown: shownHostile)
-        try require(checkPrompt == marker + " can't tell whether this happened: Water a bed: " + CompanionSavedText.sanitized(hostileJoined)
-                        + ". Please check, then say what you found.", "The check question sanitizes the outside title: \(checkPrompt)")
+        try require(checkPrompt == "Did this happen: Water a bed: " + CompanionSavedText.sanitized(hostileJoined) + "?"
+                        && !hasMarkerScalar(checkPrompt) && !checkPrompt.contains("Ada") && !checkPrompt.lowercased().contains("your companion"),
+                    "The check question asks plainly, never speaks for the companion and sanitizes the outside title: \(checkPrompt)")
         try blind.reply(unsure, "stop")
         let stopped = try await blind.runUntilSettled()
         let stopReport = try blind.result(stopped)
@@ -603,7 +603,9 @@ extension SelfTest {
         store.nativeScheduleStore = scheduleStore
         store.reloadSchedules()
         store.postScheduleCheckIns()
-        return try repository.messages(conversationID: origin.conversationID).last?.text
+        guard let posted = try repository.messages(conversationID: origin.conversationID).last else { return nil }
+        try NativeTaskFixture.require(posted.text.isEmpty && posted.contentType == .checkIn, "A check-in saves no words as the companion's")
+        return posted.checkIn?.question
     }
 
     private static func savedTextModelInput(_ reports: [String: [String: Any]]) async throws {
@@ -641,8 +643,7 @@ extension SelfTest {
         let expected: [(String?, String??, String)] = [("Ada", nil, "Ada"), ("Ada", .some("Moss"), "Moss"), (nil, nil, "Your companion")]
         for (name, rename, shown) in expected {
             let text = try waitingCheckIn(name: name, rename: rename) ?? ""
-            try require(text == "The scheduled \"Saved check\" stopped to ask: " + shown
-                            + " can't tell whether this happened: Water the north bed. Please check, then say what you found."
+            try require(text == shown + " can't tell whether this happened: Water the north bed. Please check, then say what you found."
                         && !hasMarkerScalar(text) && !text.contains("{name}"),
                         "The posted check-in fills the current name and carries no marker: \(text)")
         }

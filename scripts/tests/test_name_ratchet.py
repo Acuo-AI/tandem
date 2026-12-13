@@ -42,6 +42,28 @@ class NameRatchetTests(unittest.TestCase):
             text=True,
         )
 
+    def test_saved_data_literal_passes_with_an_empty_baseline(self):
+        self.write("AppLocations.swift", ['static let previousSupportFolderName = "Vera"'])
+        open(self.baseline, "w").close()
+        self.assertEqual(self.run_script().returncode, 0)
+
+    def test_new_literal_in_a_saved_data_file_still_fails(self):
+        self.write("AppLocations.swift", ['let a = "Vera"', 'let b = "Vera"'])
+        open(self.baseline, "w").close()
+        result = self.run_script()
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("AppLocations.swift", result.stdout)
+
+    def test_changed_saved_data_literal_with_the_same_first_line_fails(self):
+        self.write("AppLocations.swift", ['let a = "Vera\\nNew text"'])
+        open(self.baseline, "w").close()
+        self.assertEqual(self.run_script().returncode, 1)
+
+    def test_saved_data_text_elsewhere_still_fails(self):
+        self.write("Other.swift", ['let a = "Vera"'])
+        open(self.baseline, "w").close()
+        self.assertEqual(self.run_script().returncode, 1)
+
     def test_added_literal_fails_with_file_and_line(self):
         self.write("A.swift", ['let a = "Vera one"'])
         self.assertEqual(self.run_script("--update").returncode, 0)

@@ -84,7 +84,7 @@ extension SelfTest {
                     "The earlier line appears only when something ran or may have changed something")
         let shownStop = NativeTaskStop(reason: NativeTaskStop.declined, step: "Send a message\nTo: growers@example.com", earlier: "Earlier in this work: A.")
         try require(StoppedStepCopy.plain(shownStop, why: nil, places: RulePlaces(), name: nil)
-                        == "You declined this step. It was not run.\n\nSend a message\nTo: growers@example.com\n\nEarlier in this work: A.",
+                        == "Declined, not run\n\nSend a message\nTo: growers@example.com\n\nEarlier in this work: A.",
                     "The companion panel's detail says whether the step ran, shows the step and the earlier line")
 
         let mixed = try NativeCompanionHarness(rules: [.networkSends: .act, .trash: .handOff]) { messages in
@@ -207,12 +207,11 @@ extension SelfTest {
             }
         }
         let unnamed = StoppedStepCopy.line(NativeTaskStop.left).plain(name: nil)
-        try require(unnamed == "Your companion did not run this step. It's left to you."
-                        && StoppedStepCopy.line(NativeTaskStop.left).plain(name: "Ada") == "Ada did not run this step. It's left to you.",
-                    "The left sentence names the companion: \(unnamed)")
+        try require(unnamed == "Not run" && StoppedStepCopy.line(NativeTaskStop.left).plain(name: "Ada") == "Not run",
+                    "The left line is plain status that never speaks for the companion: \(unnamed)")
         for reason in [NativeTaskStop.left, NativeTaskStop.declined] {
             let text = StoppedStepCopy.line(reason).plain(name: nil)
-            try require(text.contains("not run"), "The sentence says the step was not run: \(text)")
+            try require(text.lowercased().contains("not run"), "The line says the step was not run: \(text)")
         }
         print("  stopped step OK (left to you, after an earlier step, declined with keep, unclear stop, nothing in the Library, old results and cards, unknown reasons, plain words named and unnamed)")
     }

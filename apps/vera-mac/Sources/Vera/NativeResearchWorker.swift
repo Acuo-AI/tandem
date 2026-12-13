@@ -220,7 +220,6 @@ enum NativeTaskWorkerFailures {
     }
 
     static let noAnswerLead = "Tandem couldn't get an answer just now."
-    static let companionNoAnswerLead = "I couldn't get an answer just now."
     static let noAnswerTryLater = noAnswerLead + " Try again in a moment."
     static let noAnswerRetryStep = noAnswerLead + " Try this step again?"
     static let tookTooLongMessage = noAnswerLead + " It took too long. Try this step again?"

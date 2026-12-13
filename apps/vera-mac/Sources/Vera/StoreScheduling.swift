@@ -98,9 +98,26 @@ extension ChatStore {
                                            || detail.hasPrefix(CompanionSavedText.marker))
     }
 
-    nonisolated static func checkInQuestion(_ prompt: String, companion: Bool) -> String {
-        let asked = SavedWording.question(prompt, scheduled: true)
-        return companion ? SavedWording.spoken(asked) : asked
+    nonisolated static func checkInQuestion(_ prompt: String) -> String {
+        SavedWording.question(prompt, scheduled: true)
+    }
+
+    func waitingCheckInNote(conversationID: String) -> String? {
+        guard let conversation = conversations.first(where: { $0.id == conversationID }) else { return nil }
+        let waiting = Set(scheduleRuns.values.flatMap { $0 }.filter { $0.outcome == .waiting }.compactMap { $0.taskReferenceID?.lowercased() })
+        guard !waiting.isEmpty else { return nil }
+        var latest: [(task: String, record: NativeCheckInRecord)] = []
+        for message in conversation.messages {
+            guard let record = message.checkIn else { continue }
+            let cards = message.displayBlocks.compactMap { block -> String? in
+                if case .taskCard(let card) = block { return card.id.lowercased() }
+                return nil
+            }
+            guard let task = cards.first(where: waiting.contains) else { continue }
+            latest.removeAll { $0.task == task }
+            latest.append((task, record))
+        }
+        return NativeCheckInRecord.note(latest.map(\.record))
     }
 
     func postScheduleCheckIns() {
@@ -130,9 +147,10 @@ extension ChatStore {
                 continue
             }
             guard let display = try? NativeTaskProjection.display(reference: reference, snapshot: snapshot) else { continue }
-            var message = Message(role: .assistant,
-                                  text: schedule.checkInSentence(CompanionSavedText.plain(Self.checkInQuestion(decision.prompt, companion: conversationID == veraThreadID), name: companionName, appWritten: reference.request.workerType == "companion")),
-                                  state: .complete)
+            var message = Message(role: .assistant, text: "", state: .complete)
+            message.contentType = .checkIn
+            message.checkIn = schedule.checkInRecord(CompanionSavedText.plain(Self.checkInQuestion(decision.prompt), name: companionName,
+                                                                              appWritten: reference.request.workerType == "companion"))
             message.displayBlocks = [.taskCard(display.card)]
             guard (try? local.postScheduleCheckIn(message, conversationID: conversationID, runID: run.id, key: key, referenceID: uuid,
                                                   decisionID: decision.id)) == true else { continue }
@@ -451,6 +469,45 @@ extension ChatStore {
     func openScheduleRun(in conversationID: String) -> NativeScheduleRun? {
         runningScheduleRuns.filter { $0.conversationID == conversationID && scheduleTaskWorking($0) }
             .max { ($0.startedAt ?? $0.scheduledFor) < ($1.startedAt ?? $1.scheduledFor) }
+    }
+
+    var scheduleRunReferences: Set<String> {
+        var references = Set(scheduleRunStarts.keys.map { $0.lowercased() })
+        for run in scheduleRuns.values.joined() {
+            if let reference = run.taskReferenceID { references.insert(reference.lowercased()) }
+        }
+        return references
+    }
+
+    func withoutRunLines(_ convo: Conversation) -> [Message] {
+        guard convo.originType == Self.scheduleOriginType else { return convo.messages }
+        let runs = scheduleRunReferences
+        return convo.messages.filter { !ScheduledRunLines.folded($0, runs: runs) }
+    }
+
+    func transcriptMessages(_ convo: Conversation) -> [Message] {
+        withoutRunLines(convo).filter { TranscriptVisibility.shows($0, in: convo) || scheduleRunWorking($0) }
+    }
+
+    func answeredReplies(_ convo: Conversation) -> [UUID] {
+        withoutRunLines(convo).filter(NewReplyMarker.counts).map(\.id)
+    }
+
+    func scheduleRunWorkingLines(_ message: Message) -> [String] {
+        guard scheduleRunWorking(message) else { return [] }
+        let id = message.id.uuidString.lowercased()
+        guard let run = runningScheduleRuns.first(where: { $0.messageID?.lowercased() == id && scheduleTaskWorking($0) }),
+              let reference = run.taskReferenceID,
+              let convo = conversations.first(where: { $0.id == run.conversationID }),
+              convo.originType == Self.scheduleOriginType else { return [] }
+        return ScheduledRunLines.lines(convo.messages, reference: reference)
+    }
+
+    func scheduledResultLines(_ message: Message) -> [String] {
+        guard let delivery = message.delivery, delivery.kind == NativeDeliveredMessage.result, !scheduledResultManual(message),
+              let convo = conversations.first(where: { $0.messages.contains { $0.id == message.id } }),
+              convo.originType == Self.scheduleOriginType else { return [] }
+        return ScheduledRunLines.lines(convo.messages, reference: delivery.referenceID)
     }
 
     func scheduleRunWorking(_ message: Message) -> Bool {

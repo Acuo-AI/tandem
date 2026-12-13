@@ -233,7 +233,7 @@ extension LocalChatRepository: NativeTaskProjectionRepository {
             if !shows { envelope.displayBlocks.removeAll { $0.id == block } }
             if let previous, previous.snapshot == canonical, previous.cursor >= cursor,
                previous.connectionNote == connectionNote, oldBlocks == envelope.displayBlocks,
-               reference.snapshot == canonical {
+               reference.snapshot == canonical || canonical == nil {
                 return NativeTaskMessageUpdate(conversationID: reference.origin.conversationID,
                     messageID: reference.origin.assistantMessageID, blocks: envelope.displayBlocks,
                     mirrors: try Self.refreshTaskCardMirrors(db, referenceID: id, card: display.card, artifact: artifact, shows: copies),

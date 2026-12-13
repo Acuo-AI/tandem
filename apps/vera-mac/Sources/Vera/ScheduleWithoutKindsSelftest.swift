@@ -300,7 +300,7 @@ extension SelfTest {
             }.first
         }
         try require(loadedCard()?.status == .needsInput, "The loaded companion conversation shows the question")
-        try require(posted?.text.hasPrefix("The scheduled \"Vent check\" stopped to ask: ") == true
+        try require(posted?.text.isEmpty == true && posted?.contentType == .checkIn && posted?.checkIn?.scheduleTitle == "Vent check"
                     && posted?.displayBlocks.contains { if case .taskCard(let card) = $0 { card.id == reference.id.uuidString } else { false } } == true,
                     "The question is posted with its card in the companion's conversation: \(posted?.text ?? "")")
         try require(try harness.repository.messages(conversationID: ownChat).count == ownBefore, "Nothing is posted in its own chat")
@@ -353,15 +353,15 @@ extension SelfTest {
             store.postScheduleCheckIns()
             let threadMessages = try store.veraThreadID.map { try repository.messages(conversationID: $0) } ?? []
             let originMessages = try repository.messages(conversationID: origin.conversationID)
-            return (threadMessages.count > threadBefore ? threadMessages.last?.text : nil, origin.conversationID,
-                    threadMessages.count > threadBefore ? threadMessages.last?.text : nil,
+            let posted = threadMessages.count > threadBefore ? threadMessages.last.map { $0.checkIn.map { "check-in: " + $0.scheduleTitle } ?? $0.text } : nil
+            return (posted, origin.conversationID, posted,
                     originMessages.count > originBefore ? originMessages.last?.text : nil)
         }
         let research = try checkIn(workerType: "research")
         try require(research.threadText == nil && research.originText == nil,
                     "An older research schedule's question posts no second message, since its own chat already shows the card: \(research)")
         let companion = try checkIn(workerType: NativeSchedule.companionWorkerType)
-        try require(companion.originText == nil && companion.threadText?.hasPrefix("The scheduled \"Bed check\" stopped to ask: ") == true,
+        try require(companion.originText == nil && companion.threadText == "check-in: Bed check",
                     "A companion run's question from its own chat posts in the companion's conversation: \(companion)")
     }
 
@@ -448,7 +448,6 @@ extension SelfTest {
         for schedule in schedules {
             shown.append(NativeScheduleControls.resultsLine("\(schedule.cadenceSummary). ", toCompanion: schedule.owner == .dot).plain(name: nil))
             shown.append(NativeScheduleControls.resultsLine(schedule.detailLead, toCompanion: schedule.owner == .dot, end: ".").plain(name: nil))
-            shown.append(schedule.checkInSentence("Which one?"))
         }
         var draft = NativeScheduleDraft()
         for owner in [NativeScheduleOwner.dot, .conversation] {
@@ -463,7 +462,7 @@ extension SelfTest {
                 "results_to": .string(owner == .dot ? "assistant" : "own_chat")])
             if case .object(let fields) = result, case .string(let message)? = fields["message"] { shown.append(message) }
         }
-        try require(shown.count == 1 + 9 + 4, "Every line was gathered")
+        try require(shown.count == 1 + 6 + 4, "Every line was gathered")
         let banned = Set(CompanionTalkControlFixture.banned + CompanionTalkControlFixture.pronouns + ["research", "document", "writing"])
         for text in shown {
             let words = text.lowercased().components(separatedBy: CharacterSet.letters.inverted).filter { !$0.isEmpty }
@@ -986,7 +985,7 @@ extension SelfTest {
         store.select(harness.threadID)
         store.postScheduleCheckIns()
         guard let posted = try harness.repository.messages(conversationID: harness.threadID).last,
-              posted.text.hasPrefix("The scheduled \"Vent check\" stopped to ask: ") else {
+              posted.checkIn?.scheduleTitle == "Vent check", posted.text.isEmpty else {
             throw NativeTaskFixture.Failure.assertion("The question is posted in the companion's conversation")
         }
         func loaded() -> Bool {

@@ -808,7 +808,7 @@ final class ChatStore: ObservableObject {
         let references = Set(runs.compactMap { $0.taskReferenceID?.lowercased() })
         let replies = Set(runs.compactMap { $0.messageID?.lowercased() })
         guard let conversation = conversations.first(where: { $0.id == conversationID }) else { return nil }
-        return conversation.messages.last { message in
+        return withoutRunLines(conversation).last { message in
             let triggered = message.delivery.map { references.contains($0.referenceID.lowercased()) } ?? false
             return (triggered || replies.contains(message.id.uuidString.lowercased())) && TranscriptVisibility.shows(message, in: conversation)
         }?.id
@@ -1978,7 +1978,7 @@ final class ChatStore: ObservableObject {
         guard let veraThreadID, let thread = conversations.first(where: { $0.id == veraThreadID }) else { return [] }
         return thread.messages.filter { message in
             guard message.role == .assistant, message.state == .complete, message.contentType != .runOrigin else { return false }
-            return message.delivery != nil ? TranscriptVisibility.shows(message) : !message.text.isEmpty
+            return message.delivery != nil ? TranscriptVisibility.shows(message) : !message.text.isEmpty || message.checkIn != nil
         }
     }
 
@@ -2828,6 +2828,7 @@ final class ChatStore: ObservableObject {
                 let companionInstruction = companionProfileInstruction(for: turn)
                 let talkSection = talk?.section
                 let eventInstruction = turn.companionEvent?.instruction
+                let waitingNote = waitingCheckInNote(conversationID: id)
                 let composeSystem: @Sendable (String?, [String]) -> String = { rules, preferences in
                     var input = contextInput
                     input.rules = rules
@@ -2835,7 +2836,7 @@ final class ChatStore: ObservableObject {
                     return NativeSystemPrompt.compose(
                         assembled: NativeContextAssembler.assemble(input), companionInstruction: companionInstruction,
                         talkSection: talkSection, grantNote: grantNote, revisionNote: revisionNote, preferenceNote: preferenceNote,
-                        otherWorkRule: otherWorkRule, companionEventInstruction: eventInstruction)
+                        otherWorkRule: otherWorkRule, companionEventInstruction: eventInstruction, waitingNote: waitingNote)
                 }
                 let ruleSource = nativeRuleSource
                 let readRules: @Sendable () throws -> String? = { try NativeRulePrompt.section(ruleSource, conversationID: id) }

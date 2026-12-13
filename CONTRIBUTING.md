@@ -25,7 +25,7 @@ Enforced in review:
 2. **Degrade gracefully.** Every capability must behave sensibly when its endpoint or integration is unconfigured: report itself as off in the config report, refuse politely at runtime, and never affect the rest of the stack.
 3. **One capability = one router.** New server-side capabilities are a single `APIRouter` module in `services/vera-api/routers/` plus one entry in the `CAPABILITIES` table in `main.py`. No new containers, no sidecars.
 4. **Typed throughout.** Python is type-hinted, Swift is Swift 6 strict.
-5. **Text names the companion through the app's companion name value.** User-visible text never hardcodes a name, and `mise run name-ratchet` (part of `mise run check`) fails when a new string literal contains `Vera`. A second check, `mise run words-ratchet` (also part of `mise run check`), keeps the words task, background, worker, agent and engine out of new text a person reads; run `python3 scripts/words-ratchet.py --list` to see every string it counts. `mise run symbol-ratchet` (also part of `mise run check`) fails when a system symbol is added to a file, because app icons come from the shared icon view.
+5. **Text names the companion through the app's companion name value.** User-visible text never hardcodes a name, and `mise run name-ratchet` (part of `mise run check`) fails when a new string literal contains the app's old name. A second check, `mise run words-ratchet` (also part of `mise run check`), keeps the words task, background, worker, agent and engine out of new text a person reads; run `python3 scripts/words-ratchet.py --list` to see every string it counts. `mise run symbol-ratchet` (also part of `mise run check`) fails when a system symbol is added to a file, because app icons come from the shared icon view.
 
 ## Project layout
 
@@ -36,6 +36,7 @@ services/dsh-runtime/   bundled execution loop with host-owned model and tool ac
 services/vera-image/    image-gen reference service (MLX; OpenAI Images API + native)
 services/vera-vision/   vision serving notes + launchd template
 services/vera-coder/    coding-agent harness for the coder endpoint
+prototypes/             earlier experiments the test suite still runs: assistant UI, native transport, Pi assistant
 scripts/                ops scripts; each documents its own env in its header
 docs/                   SETUP.md, TOOLS.md (adding a tool) + screenshots
 ```
@@ -84,13 +85,17 @@ Task-engine tests include deterministic fake workers, process-kill recovery, can
 
 The native app broker tests also exercise the persistent conversation against a disposable runtime over authenticated loopback SSE. They check event-driven updates without polling, task placement in the original turn, cursor replay, owner shutdown and restart, and task control boundaries. UI library selftests cover stale event callbacks, refresh failures and cursor persistence. For an offscreen transcript fixture, run the built app with `--pi-native-selftest --task-card-shot /tmp/task-transcript.png`; this renders synthetic task cards without launching the ordinary app or accessing saved configuration.
 
-**Mac app** (no XCTest by design; the app validates through its own harness):
+**Mac app** (no XCTest by design; the app validates through its own harness). In a fresh checkout, resolve packages and install the bundled runtime's dependencies first (it needs Node 24.22.3 or newer), or the selftest's runtime checks fail:
 
 ```sh
 cd apps/vera-mac
+swift package resolve
+mise run dsh-deps
 swift build
 .build/debug/Tandem --selftest
 ```
+
+The app on its own needs no server for any of this. vera-api's suite below only matters if you change `services/vera-api`.
 
 A new environment setting that runs a single selftest suite on its own has to be registered in `SelfTestGroup.dispatchKeys` in `SelfTest.swift`. `mise run selftest-groups-check`, part of `mise run check`, fails and says so until it is, and it also fails when a suite sits outside the three groups CI runs in parallel.
 
@@ -113,6 +118,8 @@ To draw a real run instead of a built-in example, keep its conversations with `-
 
 To see what the app costs while it sits idle, run `.build/debug/Tandem --idle-measure --store <file>` on a copy of a saved conversation file. It opens only its own copy, with no saved keys, no model and no window, runs the app's usual loops, and prints the share of one core it used and how often the store announced a change. `--settle <seconds>` and `--seconds <seconds>` set how long it waits and how long it reads, `--window` shows the app's window for the reading and `--companion` opens the companion's conversation in it. With `--window`, also pass `-NSTreatUnknownArgumentsAsOpen NO -ApplePersistenceIgnoreState YES`, or macOS takes the file path as a document to open and the window never appears; the run gives up after 20 seconds if that happens.
 
+To get a file to measure without using your own, `.build/debug/Tandem --idle-measure --idle-fixture <new file> --items <n>` writes a new conversation file with made-up chats and saved work. `--conversations <n>` and `--replies <n>` set how many chats there are and how many replies each holds (a companion conversation with the same number of replies is always added), `--items` sets how many finished work items there are, `--waiting <n>` adds work waiting for an answer, `--undeliverable <n>` adds work that was never handed off and can't be, and `--unprojected <n>` adds work whose card has no saved state yet. The file must not exist yet and can't be inside the app's own settings or data. Two more readings draw out of sight, so no window appears. `--idle-measure --store <file> --announce <n>` draws the app's main window offscreen on a copy of the file, sends `n` store changes one at a time, and prints the main thread's time and CPU for each one next to a pass with no change, plus how many times reply text was parsed; add `--companion` to measure the companion's conversation and `--settle <seconds>` (5 by default) to wait longer first. `--idle-measure --figure-frames <n>` measures the companion figure at `--size <points>` (76 by default): it first watches the live figure for `--seconds <seconds>` (5 by default) and says how many frames it drew, then times `n` frames of the figure's per-frame work done directly. A figure out of sight may not draw at all, and the output says so when that happens.
+
 Run all of the above before opening a PR. CI must be green to merge.
 
 ## Sending a change
@@ -125,7 +132,7 @@ Run all of the above before opening a PR. CI must be green to merge.
 
 ## Filing issues
 
-**Bugs**: include the output of `GET /version`, the startup config report from the container log (`docker compose logs vera-api | head -60`, secrets are masked), and what you expected vs. what you saw.
+**Bugs**: include the app version from Settings, About and what you expected vs. what you saw. For a vera-api problem, also include the output of `GET /version` and the startup config report from the container log (`docker compose logs vera-api | head -60`, secrets are masked).
 
 **Feature requests**: describe the problem before the solution. The Tandem server stays one shared container with parameterized capabilities; proposals that fit that shape are straightforward to land.
 

@@ -12,6 +12,57 @@ enum WorkCardWordsSelftest {
         try missingAnswerLines()
         try notFinishedReport()
         try copy()
+        try checkInRecord()
+    }
+
+    static func checkInRecord() throws {
+        let require = NativeTaskFixture.require
+        let record = NativeCheckInRecord(scheduleTitle: "Bed check", question: "Which bed?")
+        var checkIn = Message(role: .assistant, text: "", state: .complete)
+        checkIn.contentType = .checkIn
+        checkIn.checkIn = record
+        checkIn.displayBlocks = [.taskCard(NativeTaskCardPresentation(id: "ABC-1", title: "Bed check", status: .needsInput, milestone: "Which bed?"))]
+        let asked = Message(role: .user, text: "What's waiting?", state: .complete)
+        let snapshot = NativeTurnHistoryMessage.snapshot([checkIn, asked], current: asked)
+        let request = NativeChatHistoryBuilder.build(messages: snapshot.map(\.message), systemPrompt: "Be brief.")
+        try require(!request.contains { $0.content.contains("Which bed?") || $0.content.contains("Bed check") },
+                    "A check-in adds nothing to the conversation history the model reads as said: \(request.map(\.role))")
+        let store = ChatStore()
+        store.conversations = [Conversation(id: "thread", title: "Thread", messages: [checkIn], updatedAt: Date(), isPersisted: true)]
+        store.scheduleRuns = ["s": [NativeScheduleRun(scheduleID: "s", scheduledFor: Date(), outcome: .waiting, taskReferenceID: "abc-1")]]
+        let note = store.waitingCheckInNote(conversationID: "thread") ?? ""
+        try require(note.hasPrefix(NativeCheckInRecord.modelLead) && note.contains("Bed check") && note.contains("Which bed?"),
+                    "While the run waits, the model learns of it from the app's read-only status: \(note)")
+        let parts = NativeSystemPrompt.parts(assembled: NativeContextAssembler.assemble(NativeContextInput(persona: "", timestamp: Date(), timeZone: .current)), companionInstruction: "", waitingNote: note)
+        try require(parts.contains { $0.name == "waiting" && $0.text == note }, "The status goes in the system prompt, which is rebuilt for every request")
+        var second = checkIn
+        second.id = UUID()
+        second.checkIn = NativeCheckInRecord(scheduleTitle: "Bed check", question: "Which side?")
+        var other = checkIn
+        other.id = UUID()
+        other.checkIn = NativeCheckInRecord(scheduleTitle: "Vent check", question: "Open the vents?")
+        other.displayBlocks = [.taskCard(NativeTaskCardPresentation(id: "DEF-2", title: "Vent check", status: .needsInput, milestone: "Open the vents?"))]
+        store.conversations = [Conversation(id: "thread", title: "Thread", messages: [checkIn, other, second], updatedAt: Date(), isPersisted: true)]
+        store.scheduleRuns = ["s": [NativeScheduleRun(scheduleID: "s", scheduledFor: Date(), outcome: .waiting, taskReferenceID: "abc-1")],
+                              "t": [NativeScheduleRun(scheduleID: "t", scheduledFor: Date(), outcome: .waiting, taskReferenceID: "def-2")]]
+        let current = store.waitingCheckInNote(conversationID: "thread") ?? ""
+        try require(current.contains("Which side?") && !current.contains("Which bed?") && current.contains("Open the vents?"),
+                    "A schedule that asked again reports only its latest question, beside other waiting schedules: \(current)")
+        store.conversations = [Conversation(id: "thread", title: "Thread", messages: [checkIn], updatedAt: Date(), isPersisted: true)]
+        store.scheduleRuns = ["s": [NativeScheduleRun(scheduleID: "s", scheduledFor: Date(), outcome: .completed, taskReferenceID: "abc-1")]]
+        try require(store.waitingCheckInNote(conversationID: "thread") == nil, "Once answered, the status is no longer sent")
+        let many = (0..<9).map { NativeCheckInRecord(scheduleTitle: "Check \($0)", question: "Q\($0)?") }
+        let capped = NativeCheckInRecord.note(many) ?? ""
+        try require(!capped.contains("Check 3") && capped.contains("Check 8"), "Only the latest few waiting questions are sent")
+        try require(CompanionPanelView.shownText(checkIn) == "Bed check: Which bed?", "The companion panel shows the check-in's facts")
+        let repository = try LocalChatRepository(inMemory: true)
+        var conversation = Conversation(id: "check-in", title: "Check-in", messages: [checkIn], updatedAt: Date(), isPersisted: true)
+        try repository.saveConversation(conversation)
+        try repository.saveMessage(checkIn, conversationID: conversation.id, ordinal: 0)
+        conversation.messages = try repository.messages(conversationID: "check-in")
+        try require(conversation.messages.first?.contentType == .checkIn && conversation.messages.first?.checkIn == record
+                    && conversation.messages.first?.text.isEmpty == true,
+                    "A saved check-in keeps its record and no words")
     }
 
     static func waitingCards() throws {
@@ -63,16 +114,11 @@ enum WorkCardWordsSelftest {
                     "Work that hasn't started keeps its Stop button when nothing is set to run it")
         let retryLine = NativeTaskWorkerFailures.retryPrompt(NativeTaskWorkerFailures.pauseMessage("request_timeout"))
         for saved in [retryLine, "The model request took too long. Retry this step?"] {
-            let own = ChatStore.checkInQuestion(saved, companion: true)
-            let other = ChatStore.checkInQuestion(saved, companion: false)
-            try require(own.hasPrefix(NativeTaskWorkerFailures.companionNoAnswerLead) && other.hasPrefix(NativeTaskWorkerFailures.noAnswerLead)
-                        && !banned.contains { own.lowercased().contains($0) || other.lowercased().contains($0) },
-                        "A scheduled check-in in the companion's conversation asks in the first person: \(saved)")
+            let asked = ChatStore.checkInQuestion(saved)
+            try require(asked.hasPrefix(NativeTaskWorkerFailures.noAnswerLead) && !banned.contains { asked.lowercased().contains($0) }
+                        && !asked.hasPrefix("I "),
+                        "A scheduled check-in asks the same plain question in every conversation, never in the first person: \(saved)")
         }
-        try require(NativeTaskCardView.spokenMilestone(retryLine, companionThread: true).hasPrefix(NativeTaskWorkerFailures.companionNoAnswerLead)
-                    && NativeTaskCardView.spokenMilestone(retryLine, companionThread: false) == retryLine
-                    && NativeTaskCardView.spokenMilestone("Gathered one source.", companionThread: true) == "Gathered one source.",
-                    "In its own conversation the companion's retry line is in the first person, and other lines are left alone")
         var finished = NativeTaskCardPresentation(id: "finished-card", title: "Compare insulation options", status: .completed, milestone: "The report is ready.")
         finished.sources = sources
         let finishedAway = NativeDisplayBlocksView.displayed(finished, connected: false)
@@ -197,9 +243,6 @@ enum WorkCardWordsSelftest {
         try require(admission.allSatisfy { $0.localizedDescription == later }, "A missing answer in chat says what to do")
         try require(NativeTaskWorkerFailures.retryPrompt(NativeTaskWorkerFailures.pauseMessage("provider_response")) == step,
                     "A missing answer on a card asks once to try the step again")
-        try require(SavedWording.spoken(later) == "I couldn't get an answer just now. Try again in a moment."
-                    && SavedWording.spoken("Stopped.") == "Stopped.",
-                    "In its own conversation the companion says it couldn't get an answer")
     }
 
     static func notFinishedReport() throws {
@@ -313,8 +356,7 @@ enum WorkCardWordsSelftest {
                      "Research couldn't start.", "Writing couldn't start.", "Work couldn't start.",
                      NativeTaskWorkerFailures.noAnswerTryLater, NativeTaskWorkerFailures.noAnswerRetryStep,
                      NativeTaskWorkerFailures.tookTooLongMessage, NativeTaskWorkerFailures.lastTryUnsavedMessage,
-                     NativeTaskWorkerFailures.conflictMessage, NativeTaskWorkerFailures.automaticRetryNote,
-                     SavedWording.spoken(NativeTaskWorkerFailures.noAnswerTryLater)]
+                     NativeTaskWorkerFailures.conflictMessage, NativeTaskWorkerFailures.automaticRetryNote]
             + [NativeInferenceAdmission.AdmissionError.unavailable, .expired, .malformed].map(\.localizedDescription)
             + ["provider_response", "request_timeout", "previous_request_uncertain"].map { NativeTaskWorkerFailures.pauseMessage($0) }
             + actionableReasons.map(\.1)
