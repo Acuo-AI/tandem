@@ -297,6 +297,10 @@ enum NativeToolEvalTypedYes {
             }
             store = NativeToolEvalCompanion.makeStore(driver, evalCase: evalCase, repository: repository, capture: capture, sandbox: sandbox,
                                                       engine: nil, service: nil)
+            do { store.conversations = try repository.listConversations() } catch {
+                observation.setupError = "the saved conversations could not be read after reopening"
+                return observation
+            }
             prepare(store, driver: driver, evalCase: evalCase, capture: capture)
             guard store.veraThreadID == threadID, let reopened = store.nativeTaskLocalEngine else {
                 observation.setupError = "the companion thread did not come back after reopening"
