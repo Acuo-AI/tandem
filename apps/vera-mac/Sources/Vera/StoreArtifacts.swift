@@ -121,10 +121,13 @@ extension ChatStore {
         guard let artifactRepository, !artifacts.isEmpty else { return }
         let origin = artifactOriginTitle(conversationID: conversationID)
         let revisingDocument = target.flatMap { try? artifactRepository.artifact($0) }?.kind == .document
+        let asked = target == nil ? nil : (try? artifactRepository.revisionAsked(messageID: messageID)) ?? nil
         for (index, artifact) in artifacts.enumerated() {
-            recordArtifact(Self.canvasArtifactDraft(
+            var draft = Self.canvasArtifactDraft(
                 artifact, sourceKey: "canvas:\(messageID):\(index):\(artifact.id)", conversationID: conversationID,
-                originTitle: origin, messageID: messageID, asDocument: revisingDocument, sources: sources), revising: target)
+                originTitle: origin, messageID: messageID, asDocument: revisingDocument, sources: sources)
+            draft.askedAt = asked
+            recordArtifact(draft, revising: target)
         }
     }
 
@@ -167,43 +170,7 @@ extension ChatStore {
                 beforeText: change.before, truncated: change.truncated, contentAvailable: content != nil)), revising: target)
     }
 
-    static func taskArtifactSourceKey(_ id: String) -> String { "task:\(id)" }
-
-    func recordTaskArtifacts(_ blocks: [NativeDisplayBlock], conversationID: String, messageID: String) {
-        guard artifactRepository != nil else { return }
-        let origin = artifactOriginTitle(conversationID: conversationID)
-        let target = artifactRevisionTarget(messageID: messageID)
-        for block in blocks {
-            guard case .artifact(let artifact) = block,
-                  !artifact.report.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { continue }
-            let sourceKey = Self.taskArtifactSourceKey(artifact.id)
-            guard !recordedArtifactSourceKeys.contains(sourceKey) else { continue }
-            let made = companionMadeArtifact(artifact.id, conversationID: conversationID) ? CompanionSavedText.marker : origin
-            let draft = ArtifactDraft(
-                kind: .document, title: artifact.title, conversationID: conversationID, originTitle: made,
-                messageID: messageID, sourceKey: sourceKey, data: Data(artifact.report.utf8),
-                mime: "text/markdown", fileExtension: "md", details: ArtifactDetails(sources: artifact.sources))
-            if recordArtifact(draft, revising: target) != nil { recordedArtifactSourceKeys.insert(sourceKey) }
-        }
-    }
-
-    func companionMadeArtifact(_ artifactID: String, conversationID: String) -> Bool {
-        func made(_ reference: NativeTaskReference) -> Bool {
-            reference.remoteTaskID == artifactID || reference.id.uuidString == artifactID
-        }
-        let stored = ((try? nativeTaskRepository?.taskReferences(conversationID: conversationID)) ?? nil) ?? []
-        guard let reference = nativeTaskReferences.first(where: made) ?? stored.first(where: made) else { return false }
-        return reference.createRequest.workerType == NativeSchedule.companionWorkerType
-    }
-
-    func reconcileTaskArtifacts(conversationID: String) {
-        guard artifactRepository != nil,
-              let conversation = conversations.first(where: { $0.id == conversationID }) else { return }
-        for message in conversation.messages where message.role == .assistant {
-            guard message.displayBlocks.contains(where: { if case .artifact = $0 { true } else { false } }) else { continue }
-            recordTaskArtifacts(message.displayBlocks, conversationID: conversationID, messageID: message.id.uuidString)
-        }
-    }
+    nonisolated static func taskArtifactSourceKey(_ id: String) -> String { "task:\(id)" }
 
     static let revisionContentCap = 24_000
 
@@ -257,6 +224,10 @@ extension ChatStore {
 
     func setArtifactRevisionTarget(messageID: String, artifactID: String) {
         try? artifactRepository?.setRevisionTarget(messageID: messageID, artifactID: artifactID)
+    }
+
+    func carryArtifactRevisionTarget(from messageID: String, to other: String) {
+        try? artifactRepository?.carryRevisionTarget(from: messageID, to: other)
     }
 
     func clearArtifactRevisionTarget(messageID: String) {

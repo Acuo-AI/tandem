@@ -93,6 +93,12 @@ enum ArtifactShotFixture {
             originTitle: conversation.title, messageID: nil, sourceKey: "shot:doc:2", data: Data(reportRevised.utf8),
             mime: "text/markdown", fileExtension: "md", details: ArtifactDetails(sources: sources)),
             revising: first?.artifactID)
+        if variant == "artifacts-edited", let document {
+            _ = try? repository.saveDocumentEdit(
+                artifactID: document.artifactID, text: reportRevised.replacingOccurrences(of: "four dark water barrels", with: "six dark water barrels"),
+                from: document.id, force: false)
+            Thread.sleep(forTimeInterval: 0.01)
+        }
         let citedCode = record(ArtifactDraft(
             kind: .document, title: "Heater controller notes", conversationID: conversation.id,
             originTitle: conversation.title, messageID: nil, sourceKey: "shot:doc:code", data: Data(citedCodeText.utf8),

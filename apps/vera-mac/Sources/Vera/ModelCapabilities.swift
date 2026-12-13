@@ -109,14 +109,15 @@ struct VisionBridgeConfig: Equatable, Sendable {
     static func resolve(
         settings: VisionBridgeSettings?, apiKey: String?, environment: [String: String]
     ) -> VisionBridgeConfig? {
-        let base = environment["VERA_VISION_BRIDGE_BASE"]?.nonblankValue
+        let env = SettingsEnvironment(environment)
+        let base = env["TANDEM_VISION_BRIDGE_BASE"]?.value.nonblankValue
             ?? settings?.baseURL.nonblankValue
-        let model = environment["VERA_VISION_BRIDGE_MODEL"]?.nonblankValue
+        let model = env["TANDEM_VISION_BRIDGE_MODEL"]?.value.nonblankValue
             ?? settings?.model.nonblankValue
         guard let base, let model, let url = URL(string: base),
               ["http", "https"].contains(url.scheme?.lowercased() ?? ""),
               url.lastPathComponent == "v1" else { return nil }
-        let key = environment["VERA_VISION_BRIDGE_API_KEY"]?.nonblankValue ?? apiKey?.nonblankValue
+        let key = env["TANDEM_VISION_BRIDGE_API_KEY"]?.value.nonblankValue ?? apiKey?.nonblankValue
         return VisionBridgeConfig(baseURL: url, apiKey: key, model: model)
     }
 }

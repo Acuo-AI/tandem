@@ -27,7 +27,7 @@ struct ConversationFigureView: View {
     var body: some View {
         switch figure {
         case .companion: CompanionAvatar(size: size)
-        case .mark: TandemLogoMark(size: size)
+        case .mark: GreetingLogo(size: size)
         case .none: EmptyView()
         }
     }

@@ -25,6 +25,10 @@ enum Shot {
             SpokenAskShot.render(view: view, to: path, appearance: appearance)
             return
         }
+        if TasksShot.views.contains(view) {
+            TasksShot.render(view: view, to: path, appearance: appearance)
+            return
+        }
         if DocumentAskShot.views.contains(view) {
             DocumentAskShot.render(view: view, to: path, appearance: appearance)
             return
@@ -140,10 +144,11 @@ enum Shot {
         let artifactSeed = view.hasPrefix("artifacts") ? ArtifactShotFixture.store(variant: view) : nil
         let projectSeed = view.hasPrefix("projects") ? ProjectShotFixture.store(variant: view) : nil
         let integrationsSeed = view.hasPrefix("integrations") ? IntegrationsShotFixture.store(variant: view.replacingOccurrences(of: "integrations-detail", with: "integrations")) : nil
-        let workSeed = view == "conversation-work" || view == "conversation-narrow" ? OngoingWorkFixture.store()
+        let documentEdit = WorkDocumentShot.editViews.contains(view) ? WorkDocumentShot.editStore(view: view) : nil
+        let workSeed = documentEdit?.store ?? (view == "conversation-work" || view == "conversation-narrow" ? OngoingWorkFixture.store()
             : WorkDocumentShot.views.contains(view) ? WorkDocumentShot.store(finished: view == "document-beside-chat-finished", companion: view == "document-beside-companion",
                                                                                stopped: view == "document-beside-chat-stopped",
-                                                                               failed: view == "document-beside-chat-failed") : nil
+                                                                               failed: view == "document-beside-chat-failed") : nil)
         unsetenv("VERA_ASSISTANT_NAME")
         if CompanionNameShot.views.contains(view) {
             CompanionNameShot.render(to: path, appearance: appearance)
@@ -170,8 +175,12 @@ enum Shot {
             size = CGSize(width: 1180, height: 1500)
         } else if view == "image-placeholder" {
             size = CGSize(width: 1800, height: 640)
+        } else if view.hasPrefix("greeting-hello-") {
+            size = CGSize(width: 640, height: 200)
         } else if view.hasPrefix("image-reveal") {
             size = CGSize(width: 560, height: 420)
+        } else if view.hasPrefix("send-arrival-") {
+            size = CGSize(width: 760, height: 300)
         } else if view == "brand-gallery" || view.hasPrefix("chats-image-save") {
             size = CGSize(width: 900, height: 640)
         } else if view == "scheduled-editor" {
@@ -204,7 +213,7 @@ enum Shot {
             size = CGSize(width: 900, height: 760)
         } else if view == "conversation-narrow" {
             size = CGSize(width: 1000, height: 760)
-        } else if view == "document-beside-chat-narrow" {
+        } else if WorkDocumentShot.narrowViews.contains(view) {
             size = CGSize(width: 920, height: 760)
         } else if WorkDocumentShot.views.contains(view) {
             size = CGSize(width: 1400, height: 860)
@@ -271,9 +280,30 @@ enum Shot {
             content = AnyView(ArtifactShotFixture.chatImage(variant: view)
                 .frame(width: size.width, height: size.height).background(Theme.conversationBackground)
                 .environment(\.renderSafe, true).environmentObject(store))
+        } else if view.hasPrefix("send-arrival-") {
+            let amount = Double(view.dropFirst("send-arrival-".count)).map { $0 / 100 } ?? 0
+            let sent = Message(role: .user, text: "Which of these would do best on a north-facing windowsill?")
+            content = AnyView(
+                VStack(alignment: .leading, spacing: 22) {
+                    MessageRow(message: Message(role: .assistant, text: "Basil, mint and chives all start well from seed indoors in March."))
+                    MessageRow(message: sent).modifier(SendArrivalModifier(sent.id, send: ComposerSend(), frozen: amount))
+                }
+                .padding(28).frame(width: size.width, height: size.height, alignment: .top)
+                .background(Theme.conversationBackground).environment(\.renderSafe, true).environmentObject(store))
         } else if view.hasPrefix("image-reveal-") {
             let amount = Double(view.dropFirst("image-reveal-".count)).map { $0 / 100 } ?? 0
             content = AnyView(ArtifactShotFixture.imageReveal(frames: [amount])
+                .frame(width: size.width, height: size.height).background(Theme.conversationBackground)
+                .environment(\.renderSafe, true).environmentObject(store))
+        } else if view.hasPrefix("greeting-hello-") {
+            let amount = Double(view.dropFirst("greeting-hello-".count)).map { $0 / 100 } ?? 0
+            let pose = TandemMotionLibrary.sequence(named: GreetingHello.sequence)
+                .map { TandemMotionLibrary.pose(in: $0, at: min(max(amount, 0), 1)) } ?? .rest
+            content = AnyView(
+                HStack(spacing: 14) {
+                    TandemLogoStage(pose: pose).frame(width: 56 * TandemLogoGeometry.aspectRatio, height: 56)
+                    Text("Good afternoon, Jordan").font(.system(size: 28, weight: .semibold)).foregroundStyle(Theme.warmTextPrimary)
+                }
                 .frame(width: size.width, height: size.height).background(Theme.conversationBackground)
                 .environment(\.renderSafe, true).environmentObject(store))
         } else if view == "image-placeholder" {
@@ -682,7 +712,8 @@ enum Shot {
                  "artifacts-filter-images", "artifacts-no-results", "artifacts-saved", "artifacts-save-failed",
                  "artifacts-save-missing", "artifacts-cited-code", "artifacts-recovered", "artifacts-sources-open",
                  "artifacts-ambiguous", "artifacts-cited-code-narrow", "artifacts-recovered-narrow", "artifacts-collapsed",
-                 "artifacts-grid", "artifacts-list", "artifacts-grid-narrow", "artifacts-list-narrow", "artifacts-sort-name": section = .artifacts
+                 "artifacts-grid", "artifacts-list", "artifacts-grid-narrow", "artifacts-list-narrow", "artifacts-sort-name",
+                 "artifacts-edited": section = .artifacts
             case "scheduled", "scheduled-paused", "scheduled-caught-up", "scheduled-anything": section = .scheduled
             case "integrations", "integrations-public", "integrations-empty", "integrations-changes", "integrations-reports", "integrations-reconnecting", "integrations-failed", "integrations-signed-in", "integrations-locked",
                  "integrations-public-installed", "integrations-no-match", "integrations-states", "integrations-listed", "integrations-wide", "integrations-long", "integrations-long-narrow", "integrations-narrow", "integrations-menu": section = .integrations
@@ -728,7 +759,8 @@ enum Shot {
                          workCollapsed: view == "conversation-narrow",
                          voiceAvailability: ComposerVoiceAvailability(dictation: view == "chats-dictating", voiceChat: view == "chats-dictating"),
                          dictating: view == "chats-dictating",
-                         width: size.width)
+                         width: size.width,
+                         documentEdits: documentEdit?.edits)
                     .environment(\.renderSafe, true)
                     .environment(\.sourcesListExpanded, view == "artifacts-sources-open")
                     .environmentObject(store)

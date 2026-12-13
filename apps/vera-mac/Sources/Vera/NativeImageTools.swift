@@ -102,12 +102,12 @@ enum NativeImageTools {
     static let title = "Generate an image"
     static let timeout = Duration.seconds(280)
     static let configKey = "comfyui_base"
-    static let envName = "VERA_COMFYUI_BASE"
+    static let envName = "TANDEM_COMFYUI_BASE"
     static let maximumSeed: UInt64 = 1 << 53
     static let unavailableNote = "Image generation is not set up. If asked to make, draw or generate an image, say that plainly and point to the Image tab in Settings. Do not describe an image as if it had been made."
 
     static func resolvedBase() -> URL? {
-        let env = ProcessInfo.processInfo.environment[envName]
+        let env = SettingsEnvironment()[envName]?.value
         let raw = (env?.isEmpty == false ? env : nil) ?? ConfigFile.read()[configKey] as? String
         return base(from: raw)
     }

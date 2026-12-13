@@ -328,6 +328,11 @@ enum SelfTest {
             catch { print("COPY FEEDBACK SELFTEST FAILED: \(error)"); exit(1) }
             exit(0)
         }
+        if ProcessInfo.processInfo.environment["TANDEM_SETTINGS_ENVIRONMENT_SELFTEST"] == "1" {
+            do { try runSettingsEnvironment(); print("SETTINGS ENVIRONMENT SELFTEST OK") }
+            catch { print("SETTINGS ENVIRONMENT SELFTEST FAILED: \(error)"); exit(1) }
+            exit(0)
+        }
         if ProcessInfo.processInfo.environment["TANDEM_DOCUMENT_TIGHTEN_SELFTEST"] == "1" {
             do { try await runDocumentTighten(); print("DOCUMENT TIGHTEN SELFTEST OK") }
             catch { print("DOCUMENT TIGHTEN SELFTEST FAILED: \(error)"); exit(1) }
@@ -507,6 +512,7 @@ enum SelfTest {
         do { try runLoadingMotion() } catch { print("SELFTEST ERROR: loading motion \(error)"); exit(1) }
         do { try runTableEdgeFade() } catch { print("SELFTEST ERROR: table edge fade \(error)"); exit(1) }
         do { try runCopyFeedback() } catch { print("SELFTEST ERROR: copy feedback \(error)"); exit(1) }
+        do { try runSettingsEnvironment() } catch { print("SELFTEST ERROR: settings environment \(error)"); exit(1) }
         do { try await runTandemMotion() } catch { print("SELFTEST ERROR: tandem motion \(error)"); exit(1) }
         do { try runCompanionAttention() } catch { print("SELFTEST ERROR: companion attention \(error)"); exit(1) }
         do { try await runCompanionPresence() } catch { print("SELFTEST ERROR: companion presence \(error)"); exit(1) }
@@ -525,6 +531,7 @@ enum SelfTest {
         do { try await runCompanionWorkAside() } catch { print("SELFTEST ERROR: companion work aside \(error)"); exit(1) }
         do { try runCompanionShortcut() } catch { print("SELFTEST ERROR: companion shortcut \(error)"); exit(1) }
         do { try runOngoingWork() } catch { print("SELFTEST ERROR: ongoing work \(error)"); exit(1) }
+        do { try TasksSelftest.run() } catch { print("SELFTEST ERROR: work list \(error)"); exit(1) }
         do { try runMarkdownRepair() } catch { print("SELFTEST ERROR: markdown repair \(error)"); exit(1) }
         do { try runPlainWords() } catch { print("SELFTEST ERROR: plain words \(error)"); exit(1) }
         do { try await runTransientRetry() } catch { print("SELFTEST ERROR: transient retry \(error)"); exit(1) }
@@ -615,6 +622,8 @@ enum SelfTest {
         do { try SettingsIconsSelftest.run() } catch { print("SELFTEST ERROR: settings icons \(error)"); exit(1) }
         do { try CompanionUnreadCopySelftest.run() } catch { print("SELFTEST ERROR: quick ask new replies \(error)"); exit(1) }
         do { try ImageRevealSelftest.run() } catch { print("SELFTEST ERROR: image reveal \(error)"); exit(1) }
+        do { try await SendArrivalSelftest.run() } catch { print("SELFTEST ERROR: send arrival \(error)"); exit(1) }
+        do { try GreetingLogoSelftest.run() } catch { print("SELFTEST ERROR: greeting logo \(error)"); exit(1) }
         do { try SourcesShownOnceSelftest.run() } catch { print("SELFTEST ERROR: sources shown once \(error)"); exit(1) }
         do { try ReplyWorkSelftest.run() } catch { print("SELFTEST ERROR: reply work line \(error)"); exit(1) }
         do { try await NativeMemoryRelevanceSelftest.run() } catch { print("SELFTEST ERROR: memory relevance \(error)"); exit(1) }
@@ -663,6 +672,7 @@ enum SelfTest {
         await runNativeMemory()
         await runNativeMemoryEndpoint()
         do { try await runMemoryStates() } catch { print("SELFTEST ERROR: memory states \(error)"); exit(1) }
+        do { try await MemoryChangeAnswerSelftest.run() } catch { print("SELFTEST ERROR: memory change answer \(error)"); exit(1) }
         await runNativeMemoryGroom()
         await runShell()
         await runPromptLibrary()
@@ -692,6 +702,7 @@ enum SelfTest {
         do { try await SharedFolderNameSelftest.run() } catch { print("SELFTEST ERROR: same-named folders \(error)"); exit(1) }
         do { try await MenuAccessSelftest.run() } catch { print("SELFTEST ERROR: menu access \(error)"); exit(1) }
         do { try await WorkDocumentSelftest.run() } catch { print("SELFTEST ERROR: document pane \(error)"); exit(1) }
+        do { try await DocumentEditSelftest.run() } catch { print("SELFTEST ERROR: document editing \(error)"); exit(1) }
         do { try await SavedRunShotSelftest.run() } catch { print("SELFTEST ERROR: saved run pictures \(error)"); exit(1) }
         do { try NativeMCPStarterCatalogSelftest.run() }
         catch { print("SELFTEST ERROR: mcp starter catalog \(error)"); exit(1) }
@@ -730,8 +741,10 @@ enum SelfTest {
         runNativeMedia()
         do { try AppLocationsSelftest.run() } catch { print("SELFTEST ERROR: data locations \(error)"); exit(1) }
         do { try await OwnSettingsSelftest.run() } catch { print("SELFTEST ERROR: own settings \(error)"); exit(1) }
+        do { try DataFolderMoveSelftest.run() } catch { print("SELFTEST ERROR: data folder move \(error)"); exit(1) }
         do { try MemorySettingsCopySelftest.run() } catch { print("SELFTEST ERROR: memory settings copy \(error)"); exit(1) }
         do { try await MemoryScreenCopySelftest.run() } catch { print("SELFTEST ERROR: memory screen copy \(error)"); exit(1) }
+        do { try await MemoryScreenSelftest.run() } catch { print("SELFTEST ERROR: memory screen \(error)"); exit(1) }
         do { try SettingsPlainWordsSelftest.run() } catch { print("SELFTEST ERROR: settings plain words \(error)"); exit(1) }
         do { try LegacyScreensSelftest.run() } catch { print("SELFTEST ERROR: legacy screens \(error)"); exit(1) }
         await runCapabilityRouting()
@@ -4393,7 +4406,7 @@ enum SelfTestGroup {
         "\"VERA_PROMISE_SELFTEST\"", "\"VERA_PROMISE_CARRY_ON_SELFTEST\"", "\"VERA_MEMORY_STATES_SELFTEST\"",
         "\"TANDEM_REPLY_STOP_SELFTEST\"",
         "\"TANDEM_CHAT_COMPACTION_SELFTEST\"", "\"TANDEM_SCHEDULED_RUN_SEND_SELFTEST\"",
-        "\"TANDEM_LOADING_MOTION_SELFTEST\"", "\"TANDEM_TABLE_EDGE_FADE_SELFTEST\"", "\"TANDEM_COPY_FEEDBACK_SELFTEST\"",
+        "\"TANDEM_LOADING_MOTION_SELFTEST\"", "\"TANDEM_TABLE_EDGE_FADE_SELFTEST\"", "\"TANDEM_COPY_FEEDBACK_SELFTEST\"", "\"TANDEM_SETTINGS_ENVIRONMENT_SELFTEST\"",
     ]
 
     static var dispatchSettings: [String] {

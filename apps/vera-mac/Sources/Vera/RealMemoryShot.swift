@@ -53,9 +53,9 @@ enum RealMemoryShot {
 
     private static func record(_ id: String, _ title: String, _ summary: String, _ details: [String], _ group: NativeMemoryGroup,
                                _ category: NativeMemoryCategory, _ bank: String, _ updated: String, expiry: Date? = nil,
-                               conversation: String? = nil, message: UUID? = nil) -> NativeMemoryRecord {
+                               conversation: String? = nil, message: UUID? = nil, status: NativeMemoryStatus = .approved) -> NativeMemoryRecord {
         NativeMemoryRecord(id: id, title: title, summary: summary, details: details, group: group, category: category, bank: bank,
-                           durability: expiry == nil ? .durable : .episodic, expiry: expiry, status: .approved, embedding: nil,
+                           durability: expiry == nil ? .durable : .episodic, expiry: expiry, status: status, embedding: nil,
                            sourceConversationID: conversation, sourceMessageID: message?.uuidString,
                            createdAt: day(updated), updatedAt: day(updated))
     }
@@ -87,6 +87,11 @@ enum RealMemoryShot {
 
     static var detailRecord: NativeMemoryRecord { library.first { $0.title == "Kitchen renovation" }! }
 
+    static var stoppedRecord: NativeMemoryRecord {
+        record("6d4a1f8e-3b27-4c90-a5e1-8f2c7b0d9e46", "Weekday gym", "Lifts at 6 am on weekdays",
+               ["Lifts at 6 am on weekdays"], .areas, .goal, "health", "2026-10-11 06:45", status: .suppressed)
+    }
+
     static var suggestions: [NativeMemoryProposal] {
         let priya = library.first { $0.title == "Priya Raman" }!
         let lisbon = library.first { $0.title == "Lisbon trip" }!
@@ -111,8 +116,8 @@ enum RealMemoryShot {
 
     static func render(view: String, to path: String, appearance: String) {
         let name = String(view.dropFirst(prefix.count))
-        let known = ["approved", "suggestions", "detail", "review", "off", "unreachable", "empty", "no-match", "working", "secret", "setup", "scan-off",
-                     "server-error", "suggestions-unset"]
+        let known = ["approved", "narrow", "suggestions", "detail", "detail-edit", "review", "off", "unreachable", "empty", "no-match", "working",
+                     "secret", "setup", "scan-off", "server-error", "suggestions-unset", "load-failed", "stopped"]
         guard known.contains(name) else { exit(1) }
         let scheme: ColorScheme = appearance == "light" ? .light : .dark
         NSApplication.shared.appearance = NSAppearance(named: scheme == .light ? .aqua : .darkAqua)
@@ -134,6 +139,9 @@ enum RealMemoryShot {
         if name != "empty" {
             for memory in library { try? repository.saveMemory(memory, decision: .accepted, note: "Approved memory proposal") }
         }
+        if name == "stopped" {
+            try? repository.saveMemory(stoppedRecord, decision: .suppressed, note: "Approved suppression")
+        }
         if ["suggestions", "review"].contains(name) {
             for proposal in suggestions { try? repository.saveProposal(proposal) }
         }
@@ -145,18 +153,20 @@ enum RealMemoryShot {
         let config = ConfigStore(credentialStore: NativeCredentialFixtureStore(), readConfiguration: { [:] }, writeConfiguration: { _ in })
         config.updateMemory { $0 = settings }
         store.updateNativeMemory(settings: settings, service: service)
-        let width: CGFloat = 1000
-        let heights: [String: CGFloat] = ["approved": 1560, "suggestions": 1900, "detail": 900, "review": 900, "empty": 1060,
-                                          "off": 1560, "unreachable": 1560, "no-match": 1060, "working": 1560, "secret": 1560,
-                                          "setup": 1560, "scan-off": 1560, "server-error": 1560, "suggestions-unset": 1560]
-        let size = NSSize(width: width, height: heights[name] ?? 1560)
+        let width: CGFloat = name == "narrow" ? 640 : 1000
+        let heights: [String: CGFloat] = ["approved": 1300, "narrow": 1500, "suggestions": 1300, "detail": 900, "detail-edit": 900, "review": 900,
+                                          "empty": 760, "no-match": 760, "stopped": 1400]
+        let size = NSSize(width: width, height: heights[name] ?? 1300)
+        let detailMemory = store.memoryRecords.first { $0.id == detailRecord.id } ?? detailRecord
         let sheet: AnyView? = switch name {
-        case "detail": AnyView(MemoryDetailView(memory: store.memoryRecords.first { $0.id == detailRecord.id } ?? detailRecord))
+        case "detail": AnyView(MemoryDetailView(memory: detailMemory))
+        case "detail-edit": AnyView(MemoryDetailView(memory: detailMemory, startEditing: true))
         case "review": store.memoryProposals.first { $0.kind == .update }.map { AnyView(MemoryProposalReviewView(proposal: $0)) }
         default: nil
         }
         let root = ZStack(alignment: .top) {
-            MemoryView()
+            MemoryView(initialSearch: name == "no-match" ? "piano lessons" : "",
+                       toggledSections: name == "stopped" ? [MemoryListSectionKind.notInUse.id] : [])
             if let sheet {
                 Color.black.opacity(0.28)
                 sheet
@@ -187,8 +197,8 @@ enum RealMemoryShot {
             store.scanPastChatsIfAllowed()
         case "server-error":
             Task { _ = await store.selectApprovedMemory("When are my dentist cleanings?", settings: settings, service: service) }
-        case "no-match":
-            type("piano lessons", into: "Search memory", in: hosting, window: host)
+        case "load-failed":
+            store.memoryServiceState = .failed(MemoryScreenCopy.libraryCouldntOpen)
         default: break
         }
         RunLoop.main.run(until: Date().addingTimeInterval(0.8))
@@ -222,19 +232,5 @@ enum RealMemoryShot {
             }
         }
         return [flight, kitchen]
-    }
-
-    private static func type(_ text: String, into placeholder: String, in root: NSView, window: NSWindow) {
-        func fields(_ view: NSView) -> [NSTextField] {
-            ((view as? NSTextField).map { [$0] } ?? []) + view.subviews.flatMap(fields)
-        }
-        guard let field = fields(root).first(where: { $0.placeholderString == placeholder }) else { return }
-        window.makeFirstResponder(field)
-        if let editor = field.currentEditor() as? NSTextView {
-            editor.insertText(text, replacementRange: NSRange(location: 0, length: 0))
-        } else {
-            field.stringValue = text
-            NotificationCenter.default.post(name: NSControl.textDidChangeNotification, object: field)
-        }
     }
 }

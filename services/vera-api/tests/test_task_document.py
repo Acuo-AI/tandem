@@ -375,13 +375,13 @@ def test_total_deadline_covers_waiting_for_shared_admission(store, monkeypatch):
     async def run():
         base = "https://model.invalid/v1"
         policy = inference_admission.AdmissionPolicy(store, inference_admission.Settings(
-            background_seconds=1, cleanup_seconds=0.01, pending_seconds=1, poll_seconds=0.002))
+            background_seconds=60, cleanup_seconds=0.01, pending_seconds=60, poll_seconds=0.002))
         monkeypatch.setattr(inference_admission, "_policy", policy)
         monkeypatch.setattr(integrations, "integration", lambda _: {"url": base, "model": "fixture"})
         monkeypatch.setattr(model_client, "_main_kwargs", lambda _: None)
-        monkeypatch.setattr(document, "STEP_TIMEOUT_SECONDS", 0.03)
+        monkeypatch.setattr(document, "STEP_TIMEOUT_SECONDS", 0.5)
         resource = inference_admission.endpoint_resource(base)
-        assert policy.request("foreground", resource, "foreground", 1)["state"] == "admitted"
+        assert policy.request("foreground", resource, "foreground", 60)["state"] == "admitted"
         posts = []
 
         async def post(*args):

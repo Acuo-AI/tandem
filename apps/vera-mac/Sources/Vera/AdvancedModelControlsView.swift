@@ -96,7 +96,7 @@ struct NativeAdvancedControlsEditor: View {
                 .font(.system(size: 12)).foregroundStyle(Theme.textSecondary)
             if let override = config.envOverride("chat_template_kwargs") {
                 Label {
-                    Text("\(override) is set and replaces these entries for every request.")
+                    Text(SettingsEnvironmentCopy.replacesTemplateEntries(override))
                 } icon: {
                     InterfaceIconView(icon: .warning, size: InterfaceIconSize.mark)
                 }

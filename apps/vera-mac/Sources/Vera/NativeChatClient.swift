@@ -24,10 +24,10 @@ struct NativeChatConfig: Sendable, Equatable {
     var modelsURL: URL { baseURL.appendingPathComponent("models") }
 
     static func load() -> NativeChatConfig? {
-        let env = ProcessInfo.processInfo.environment
+        let env = SettingsEnvironment()
         let file = ConfigFile.read()
         func value(_ envKey: String, _ fileKey: String) -> String? {
-            if let raw = env[envKey]?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty {
+            if let raw = env[envKey]?.value.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty {
                 return raw
             }
             if let raw = (file[fileKey] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty {
@@ -35,16 +35,16 @@ struct NativeChatConfig: Sendable, Equatable {
             }
             return nil
         }
-        guard let rawBase = value("VERA_MODEL_BASE", "model_base"),
+        guard let rawBase = value("TANDEM_MODEL_BASE", "model_base"),
               let base = URL(string: rawBase),
               base.scheme == "http" || base.scheme == "https",
               base.lastPathComponent == "v1",
-              let model = value("VERA_MODEL", "model") else { return nil }
+              let model = value("TANDEM_MODEL", "model") else { return nil }
         return NativeChatConfig(
             baseURL: base,
-            apiKey: value("VERA_MODEL_API_KEY", "model_api_key"),
+            apiKey: value("TANDEM_MODEL_API_KEY", "model_api_key"),
             model: model,
-            chatTemplateKwargs: value("VERA_CHAT_TEMPLATE_KWARGS", "chat_template_kwargs"))
+            chatTemplateKwargs: value("TANDEM_CHAT_TEMPLATE_KWARGS", "chat_template_kwargs"))
     }
 
     func chatTemplateKwargsObject() -> [String: Any]? {

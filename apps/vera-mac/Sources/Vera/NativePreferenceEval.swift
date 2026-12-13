@@ -104,9 +104,9 @@ enum NativePreferenceEval {
     }
 
     static func run(arguments: [String]) async -> Int32 {
-        guard let override = ProcessInfo.processInfo.environment["VERA_CONFIG_DIR"], !override.isEmpty,
+        guard let override = AppLocations.settingValue(ProcessInfo.processInfo.environment),
               !AppLocations.holdsRealFiles(URL(fileURLWithPath: override).standardizedFileURL) else {
-            print("preferences-live: set VERA_CONFIG_DIR to a separate folder holding a copy of config.json. It never runs against your own data.")
+            print("preferences-live: set \(AppLocations.settingName) to a separate folder holding a copy of config.json. It never runs against your own data.")
             return 2
         }
         let config = ConfigStore(writeConfiguration: { _ in })

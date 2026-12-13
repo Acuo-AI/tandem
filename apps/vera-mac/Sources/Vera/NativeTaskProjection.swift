@@ -3,6 +3,7 @@ import Foundation
 enum NativeTaskProjection {
     static let carryOnChoices: Set<String> = ["continue", "finish"]
     static let workingLine = "Working on it."
+    static let stoppedLine = "Stopped."
     static let couldNotFinish = "The work couldn't finish."
 
     static func carriesOn(_ snapshot: NativeTaskSnapshot) -> Bool {
@@ -175,7 +176,7 @@ enum NativeTaskProjection {
             card.status = .stopped
             if dot {
                 let unsure = snapshot.checkpoint.unconfirmedEffects
-                card.milestone = unsure.isEmpty ? "Stopped." : "Stopped. Check whether this finished: " + unsure.joined(separator: "; ") + "."
+                card.milestone = unsure.isEmpty ? stoppedLine : stoppedLine + " Check whether this finished: " + unsure.joined(separator: "; ") + "."
             } else if document {
                 card.milestone = saved.map { "Stopped. \($0)" } ?? (scheduled ? "Stopped before anything was saved." : "Stopped before any sections were written.")
             } else {

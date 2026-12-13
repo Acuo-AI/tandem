@@ -27,8 +27,11 @@ final class ChatStore: ObservableObject {
         didSet {
             if oldValue == .vera, section != .vera { markCompanionSeen() }
             if section != .scheduled { suggestionChatID = nil }
+            if section != .tasks { selectedTaskID = nil }
         }
     }
+    @Published var selectedTaskID: UUID?
+    var taskRowsCache = TasksRowsCache()
     @Published var settingsTab: SettingsTab = .connection  // selected Settings tab; deep links set it before opening Settings
     @Published var memoryRecords: [NativeMemoryRecord] = []
     @Published var projectError: String?
@@ -157,7 +160,6 @@ final class ChatStore: ObservableObject {
     @Published var pendingToolConfirmation: NativeToolConfirmationRequest?
     @Published var artifactRecords: [ArtifactRecord] = []
     @Published var pendingConversationDeletion: PendingConversationDeletion?
-    var recordedArtifactSourceKeys: Set<String> = []
     var taskPieceIDs: [String: String] = [:]
     @Published var projects: [ProjectRecord] = [] {
         didSet { nativeGrantSource.setProjectFolders(allProjectFolders) }
@@ -271,6 +273,7 @@ final class ChatStore: ObservableObject {
     @Published var nativeTaskReferences: [NativeTaskReference] = []
     nonisolated static let researchReplyRule = "Start longer research when the current request calls for it, and answer a quick question directly. When you start it, reply with one short first-person sentence that says what you'll do in the person's terms, without identifiers, implementation details, or saying where or how the result will arrive; it arrives in this conversation by itself. Report real blockers when relevant. Never wait for its report or claim it is complete."
     var nativeTaskResultDeliveries: [UUID: UUID?] = [:]
+    var nativeTaskLibrarySaves: Set<UUID> = []
     @Published var highlightedTaskID: String?
     @Published var pendingTaskReveal: String? {
         didSet { revealPane = nil }
@@ -457,7 +460,7 @@ final class ChatStore: ObservableObject {
         self.repository = repository
         self.repositoryInitializationError = repositoryError
         self.attachmentStore = attachmentStore
-        chatConfigurationError = repositoryError
+        chatConfigurationError = repositoryError ?? DataFolderMove.notice
         selectedID = conversations.first?.id
         prepareRuleRecords()
         loadChatCheckpoints()
@@ -477,9 +480,6 @@ final class ChatStore: ObservableObject {
         reloadProjects()
         sweepRuleRecords()
         followServiceRuleTags()
-        for conversation in conversations where !conversation.messages.isEmpty {
-            reconcileTaskArtifacts(conversationID: conversation.id)
-        }
 
         if let startupCleanup, let local = repository as? LocalChatRepository,
            startupCleanup.allows(database: URL(fileURLWithPath: local.database.path)),
@@ -639,7 +639,7 @@ final class ChatStore: ObservableObject {
         if let repository {
             do {
                 conversations = try repository.listConversations()
-                chatConfigurationError = nil
+                chatConfigurationError = DataFolderMove.notice
                 loadChatCheckpoints()
             } catch {
                 conversations = []
@@ -663,9 +663,6 @@ final class ChatStore: ObservableObject {
             newConversation()
         }
         resumeConversationTurns()
-        for conversation in conversations where !conversation.messages.isEmpty {
-            reconcileTaskArtifacts(conversationID: conversation.id)
-        }
         startNativeTaskRecovery()
         startNativeScheduler()
         reloadNativeMemory()
@@ -774,7 +771,6 @@ final class ChatStore: ObservableObject {
         if !isVeraThread(id) { lastFocusedConversationID = id }
         draft = drafts[id] ?? ""
         loadMessagesIfNeeded(id)
-        reconcileTaskArtifacts(conversationID: id)
         if isVeraThread(id) { revealWaitingCompanionWorkOnce() }
     }
 
@@ -796,7 +792,6 @@ final class ChatStore: ObservableObject {
         selectedID = conversationID
         draft = drafts[conversationID] ?? ""
         loadMessagesIfNeeded(conversationID)
-        reconcileTaskArtifacts(conversationID: conversationID)
     }
 
     func startSuggestion(_ prompt: String) {
@@ -1057,6 +1052,13 @@ final class ChatStore: ObservableObject {
         return !conversation.memoryExcluded
     }
 
+    nonisolated static func settledQuietly(_ state: NativeMemoryServiceState) -> Bool {
+        switch state {
+        case .ready, .pendingReview, .notice: return true
+        case .off, .setupRequired, .indexing, .maintenanceNeeded, .unreachable, .retrievalUnavailable, .failed: return false
+        }
+    }
+
     func requestMemoryChange(_ request: String) {
         let trimmed = request.trimmingCharacters(in: .whitespacesAndNewlines)
         let sensitiveHandling = nativeMemorySettings.sensitiveHandling
@@ -1076,12 +1078,15 @@ final class ChatStore: ObservableObject {
                 let proposals = try await service.proposal(
                     request: trimmed, sensitiveHandling: sensitiveHandling,
                     existing: { try memoryRepository.extractionMemories() }, now: Date())
-                try await saveMemoryProposals(
+                let saved = try await saveMemoryProposals(
                     proposals, service: service, repository: memoryRepository,
                     flagged: NativeMemorySensitiveHandling.needsReview(trimmed),
                     allowed: { self.nativeMemorySettings.enabled })
                 memoryAnswered(.suggest)
                 reloadNativeMemory()
+                if saved == 0, nativeMemorySettings.enabled, Self.settledQuietly(memoryServiceState) {
+                    memoryServiceState = .notice(MemoryScreenCopy.noChangeSuggested)
+                }
             } catch {
                 memoryServiceState = memoryFailureState(error, .suggest)
             }
@@ -1612,16 +1617,18 @@ final class ChatStore: ObservableObject {
         }
     }
 
+    @discardableResult
     private func saveMemoryProposals(
         _ proposals: [NativeMemoryProposal], service: any NativeMemoryServing,
         repository: any NativeMemoryRepository, flagged: Bool = false, sourceText: String? = nil,
         allowed: () -> Bool
-    ) async throws {
-        guard nativeMemorySettings.enabled, allowed() else { return }
+    ) async throws -> Int {
+        var saved = 0
+        guard nativeMemorySettings.enabled, allowed() else { return saved }
         let existing = try repository.approvedMemories()
         let pending = try repository.pendingProposals().filter { $0.domain == nil && $0.sourceMessageID != nil }
         for proposal in proposals where NativeMemorySafety.proposalIsSafe(proposal) {
-            guard nativeMemorySettings.enabled, allowed() else { return }
+            guard nativeMemorySettings.enabled, allowed() else { return saved }
             var reconciled = proposal
             if proposal.kind == .create, existing.contains(where: { $0.embedding != nil }) {
                 var embedding: [Double]?
@@ -1632,7 +1639,7 @@ final class ChatStore: ObservableObject {
                     memoryAddressFailed(error as? NativeMemoryServiceError, .embed)
                 }
                 if let embedding {
-                    guard nativeMemorySettings.enabled, allowed() else { return }
+                    guard nativeMemorySettings.enabled, allowed() else { return saved }
                     reconciled = NativeMemoryReconciliation.reconcile(
                         proposal, candidateEmbedding: embedding, existing: existing)
                 }
@@ -1641,7 +1648,7 @@ final class ChatStore: ObservableObject {
             if reconciled.sourceMessageID != nil, let sourceText {
                 reconciled.sourceVersion = LocalChatRepository.memorySourceVersion(sourceText)
             }
-            guard nativeMemorySettings.enabled, allowed() else { return }
+            guard nativeMemorySettings.enabled, allowed() else { return saved }
             if reconciled.sourceMessageID != nil, let match = pending.first(where: {
                 $0.kind == reconciled.kind && $0.title == reconciled.title && $0.summary == reconciled.summary
                     && $0.details == reconciled.details && $0.group == reconciled.group && $0.category == reconciled.category
@@ -1650,6 +1657,7 @@ final class ChatStore: ObservableObject {
                     && $0.sourceConversationID == reconciled.sourceConversationID && $0.sourceMessageID == reconciled.sourceMessageID
                     && $0.projectID == reconciled.projectID
             }) {
+                saved += 1
                 if match.sourceVersion == reconciled.sourceVersion { continue }
                 reconciled.id = match.id
                 reconciled.createdAt = match.createdAt
@@ -1658,7 +1666,9 @@ final class ChatStore: ObservableObject {
                 continue
             }
             try repository.saveProposal(reconciled)
+            saved += 1
         }
+        return saved
     }
 
     func newConversation() {
@@ -2260,7 +2270,7 @@ final class ChatStore: ObservableObject {
                 conversationTurns.append(turn)
                 conversationTurns.sort { $0.createdAt < $1.createdAt }
             }
-            if fromComposer { composerSend = ComposerSend(conversationID: id, count: composerSend.count + 1) }
+            if fromComposer { composerSend = ComposerSend(conversationID: id, count: composerSend.count + 1, messageID: user.id, at: Date()) }
             generating = true
             chatConfigurationError = nil
         } catch {
@@ -2462,6 +2472,7 @@ final class ChatStore: ObservableObject {
                             let outcome = resolver.decideUnderSpokenAsk(query, honoringLimitedUse: false)
                             return (outcome, resolver.why(query, decision: outcome.decision, resolution: outcome.resolution, honoringLimitedUse: false))
                         },
+                        said: typed.current,
                         didSave: { [weak self] reference in
                             await self?.reloadNativeTaskReferences()
                             await self?.linkDocumentHold(reference)
@@ -2695,8 +2706,8 @@ final class ChatStore: ObservableObject {
         turnExecutions[turn.id]?.task = Task {
             let revisionKey = turn.userMessageID.uuidString
             let revisionTarget = artifactRevisionTarget(messageID: revisionKey)
-            if let revisionTarget {
-                setArtifactRevisionTarget(messageID: turn.assistantMessageID.uuidString, artifactID: revisionTarget)
+            if revisionTarget != nil {
+                carryArtifactRevisionTarget(from: revisionKey, to: turn.assistantMessageID.uuidString)
             }
             let revisionNote = revisionTarget.flatMap { artifactRevisionNote(target: $0) }
             defer {

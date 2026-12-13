@@ -45,7 +45,9 @@ final class PiCheckpointCredentials: NativeCredentialStore {
             return status
         }
         do {
-            let result = try KeychainNativeCredentialStore(allowsInteraction: false, operations: operations).read(for: profile)
+            let stores = KeychainNativeCredentialStore.currentServices.map { KeychainNativeCredentialStore(allowsInteraction: false, operations: operations, service: $0) }
+            let store: any NativeCredentialStore = stores.count > 1 ? FallbackCredentialStore(primary: stores[0], fallbacks: Array(stores.dropFirst())) : stores[0]
+            let result = try store.read(for: profile)
             if let readStatus { try recordStatus(readStatus) }
             return result
         } catch {

@@ -6,7 +6,7 @@ extension SelfTest {
         let require = NativeTaskFixture.require
         let primary = SidebarDestination.primary
         let secondary = SidebarDestination.secondary
-        try require(primary == [.chats, .library, .scheduled, .integrations], "The global rail lists Home, Library, Scheduled and Plugins")
+        try require(primary == [.chats, .tasks, .library, .scheduled, .integrations], "The global rail lists Home, the work list, Library, Scheduled and Plugins")
         try require(secondary == [.projects, .memory], "The More menu lists Projects and Memory")
         try require(!SidebarDestination.allCases.map(\.title).contains { ["Pulse", "Workflows", "Activity"].contains($0) },
                     "Pulse, Workflows and Activity are no longer destinations")
