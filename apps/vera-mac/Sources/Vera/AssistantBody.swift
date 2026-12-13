@@ -66,7 +66,10 @@ struct AssistantBody: View {
 
     static func copiedText(_ message: Message) -> String {
         let clean = ToolCallParser.parse(writtenText(message)).clean
-        return CitationResolver.exportText(clean, sources: replyCitations(clean, of: message)?.sources ?? [])
+        guard let cited = replyCitations(clean, of: message), !cited.listed.isEmpty else { return clean }
+        let linked = cited.listed.allSatisfy { NativeResearchReportSafety.destination($0.url) != nil }
+        if !linked, cited.body != clean { return clean }
+        return CitationResolver.exportText(cited.body, sources: cited.listed)
     }
 
     static func listedSources(_ message: Message) -> [PulseSource] {

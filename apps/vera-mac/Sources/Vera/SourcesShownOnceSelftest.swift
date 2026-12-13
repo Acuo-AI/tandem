@@ -84,10 +84,14 @@ enum SourcesShownOnceSelftest {
             let message = reply(text)
             try require(AssistantBody.shownText(message) == body && AssistantBody.listedSources(message).map(\.n) == [1, 3],
                         "with the row shown, a sources list the model wrote is not shown: \(text.suffix(60))")
-            try require(AssistantBody.copiedText(message) == CitationResolver.exportText(text, sources: message.sources)
-                        && AssistantBody.copiedText(message).contains("library.example.org/page1"),
-                        "copying gives what it gave before, with the sources in it")
+            try require(AssistantBody.copiedText(message) == CitationResolver.exportText(body, sources: message.sources.filter { [1, 3].contains($0.n) }),
+                        "copying carries the row's sources, written the way copy writes them, in place of the model's list: \(text.suffix(60))")
         }
+        let cites = reply(body)
+        let copied = AssistantBody.copiedText(cites)
+        let carried = cites.sources.filter { copied.contains($0.url) }.map(\.n)
+        try require(carried == [1, 3] && copied.hasPrefix(body) && copied.contains("## Sources"),
+                    "copying a reply that cites two of the sources found carries only those two: \(copied)")
         let uncited = "Cards are free for residents."
         for tail in ["\n\n## Sources\n1. [Page 1](https://library.example.org/page1)", "\n\nSources: [Page 1](https://library.example.org/page1)"] {
             let message = reply(uncited + tail)
