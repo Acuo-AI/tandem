@@ -15,8 +15,6 @@ src/components/Icon/svg/FolderOpen.tsx as interface-project-open.svg
 src/components/Icon/svg/Book.tsx as interface-library.svg
 src/components/Icon/svg/Clock.tsx as interface-scheduled.svg
 src/components/Icon/svg/ConnectorsConnectedApps.tsx as interface-plugins.svg
-src/components/Icon/svg/NewsPaper.tsx as interface-pulse.svg
-src/components/Icon/svg/Nodes.tsx as interface-workflows.svg
 src/components/Icon/svg/Bolt.tsx as interface-activity.svg
 src/components/Icon/svg/MemoryOnRemember.tsx as interface-memory.svg
 src/components/Icon/svg/Sparkle.tsx as interface-companion.svg
@@ -96,10 +94,7 @@ src/components/Icon/svg/Key.tsx as interface-key.svg
 src/components/Icon/svg/PlayCircle.tsx as interface-resume.svg
 src/components/Icon/svg/Sleep.tsx as interface-missed.svg
 src/components/Icon/svg/Skip.tsx as interface-skipped.svg
-src/components/Icon/svg/Tag.tsx as interface-tag.svg
 src/components/Icon/svg/File.tsx as interface-file.svg
-src/components/Icon/svg/Music.tsx as interface-music.svg
-src/components/Icon/svg/Confetti.tsx as interface-celebrate.svg
 src/components/Icon/svg/ComposeCanvasEditStar.tsx as interface-canvas.svg
 src/components/Icon/svg/Filter.tsx as interface-filter.svg
 src/components/Icon/svg/VideoGrid.tsx as interface-grid.svg

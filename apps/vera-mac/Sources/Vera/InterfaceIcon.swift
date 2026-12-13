@@ -15,8 +15,6 @@ enum InterfaceIcon: String, CaseIterable, Sendable {
     case library
     case scheduled
     case plugins
-    case pulse
-    case workflows
     case activity
     case memory
     case companion
@@ -96,10 +94,7 @@ enum InterfaceIcon: String, CaseIterable, Sendable {
     case resume
     case missed
     case skipped
-    case tag
     case file
-    case music
-    case celebrate
     case canvas
     case filter
     case grid
@@ -120,8 +115,6 @@ enum InterfaceIcon: String, CaseIterable, Sendable {
         case .library: "interface-library"
         case .scheduled: "interface-scheduled"
         case .plugins: "interface-plugins"
-        case .pulse: "interface-pulse"
-        case .workflows: "interface-workflows"
         case .activity: "interface-activity"
         case .memory: "interface-memory"
         case .companion: "interface-companion"
@@ -201,10 +194,7 @@ enum InterfaceIcon: String, CaseIterable, Sendable {
         case .resume: "interface-resume"
         case .missed: "interface-missed"
         case .skipped: "interface-skipped"
-        case .tag: "interface-tag"
         case .file: "interface-file"
-        case .music: "interface-music"
-        case .celebrate: "interface-celebrate"
         case .canvas: "interface-canvas"
         case .filter: "interface-filter"
         case .grid: "interface-grid"
