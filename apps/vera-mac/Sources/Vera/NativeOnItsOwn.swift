@@ -2,7 +2,7 @@ import Foundation
 
 enum NativeOnItsOwn {
     static let argument = "on_its_own"
-    static let description = "true only if the person asked for this to carry on by itself while they keep talking or do something else. Otherwise false, or leave it out."
+    static let description = "Optional, and the app doesn't rely on it: whether the work runs on its own is decided from the person's own message."
     static let prompt = "You decide one thing for an app. You get a message a person typed to an assistant. Answer yes only if, in this message, the person asks for the work to run on its own, by itself, behind the conversation, or to carry on while they keep talking or do something else. Asking for a document, research or anything else without saying that is no. Reply with JSON only: {\"on_its_own\": true} or {\"on_its_own\": false}."
     static let messageLabel = "Message:"
     static let seconds = 4.0
@@ -21,6 +21,12 @@ enum NativeOnItsOwn {
         return object[argument] as? Bool == true
     }
 
+    static func once(_ check: (@Sendable () async -> Bool)?) -> (@Sendable () async -> Bool)? {
+        guard let check else { return nil }
+        let decision = NativeOnItsOwnDecision(check)
+        return { await decision.value() }
+    }
+
     static func check(said typed: String, ask: NativeRequestAuthorizer.Transport?) -> (@Sendable () async -> Bool)? {
         let said = typed.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !said.isEmpty, let ask else { return nil }
@@ -32,5 +38,19 @@ enum NativeOnItsOwn {
                 return false
             }
         }
+    }
+}
+
+actor NativeOnItsOwnDecision {
+    private let check: @Sendable () async -> Bool
+    private var decided: Task<Bool, Never>?
+
+    init(_ check: @escaping @Sendable () async -> Bool) { self.check = check }
+
+    func value() async -> Bool {
+        if let decided { return await decided.value }
+        let task = Task { await check() }
+        decided = task
+        return await task.value
     }
 }

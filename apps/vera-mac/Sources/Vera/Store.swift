@@ -194,6 +194,7 @@ final class ChatStore: ObservableObject {
     var preferenceClassifierTimeout: Duration = .seconds(30)
     var instructionCheckTimeout: Duration = NativeRequestAuthorizer.standardDeadline
     var requestAuthorization: NativeRequestAuthorizer.Transport?
+    var onItsOwnDecisions: [UUID: @Sendable () async -> Bool] = [:]
     var companionChangeSettled: (@MainActor (NativeConversationTurn, String?) -> Void)?
     let requestRestrictionCache = NativeRequestRestrictionCache()
     @Published var permissionCheckFailures = 0
@@ -2444,6 +2445,18 @@ final class ChatStore: ObservableObject {
         return memorySelectionIsCurrent(selected)
     }
 
+    func onItsOwnDecision(_ turn: NativeConversationTurn, said: String) -> (@Sendable () async -> Bool)? {
+        if let decided = onItsOwnDecisions[turn.id] { return decided }
+        let ask = requestAuthorization ?? nativeTransport.flatMap { transport in
+            nativeConfig.map { NativeRequestAuthorizer.chat(transport: transport, model: $0.model) }
+        } ?? compactionModel().map { model in NativeRequestAuthorizer.chat(transport: model.transport, model: model.name) }
+        guard let decision = NativeOnItsOwn.once(NativeOnItsOwn.check(said: said, ask: ask)) else { return nil }
+        let live = Set(conversationTurns.filter { $0.state == .pending || $0.state == .running }.map(\.id))
+        onItsOwnDecisions = onItsOwnDecisions.filter { live.contains($0.key) }
+        onItsOwnDecisions[turn.id] = decision
+        return decision
+    }
+
     func turnToolRegistry(for turn: NativeConversationTurn, typed: NativeTypedWords, grantsAvailable: Bool,
                           includeTasks: Bool, prepareTasks: Bool, restrictions: NativeRestrictionCheck? = nil,
                           profileGate: NativeCompanionProfileGate? = nil) -> (registry: NativeToolRegistry, profileTool: NativeToolDefinition?) {
@@ -2465,9 +2478,7 @@ final class ChatStore: ObservableObject {
                         searchAvailable: nativeSearchAvailable, allowedWorkerTypes: { workerTypes },
                         general: isVeraThread(id) ? companionHandOff(said: typed.said, restrictions: restrictions, profile: profile) : nil,
                         refusals: handOffRefusals(said: typed.said, restrictions: restrictions),
-                        onItsOwn: NativeOnItsOwn.check(said: typed.said, ask: requestAuthorization ?? nativeTransport.flatMap { transport in
-                            nativeConfig.map { NativeRequestAuthorizer.chat(transport: transport, model: $0.model) }
-                        }),
+                        onItsOwn: onItsOwnDecision(turn, said: typed.said),
                         documents: {
                             let resolver = documentRules.resolver(for: id, requestText: documentSaid, typed: typed)
                             let query = NativeRuleQuery(action: .documents, toolID: NativeTaskTools.toolID)
