@@ -52,17 +52,17 @@ enum NativeTaskTurnKeepSelftest {
         let before = try await observe(presenceWaitSeconds: 0)
         print("  started work turn, claim without waiting for the broker: \(before)")
         try require(before.totalLost > 0 && before.totalResumed > 0,
-                    "Without the wait, work claimed right after another task's model call loses its turn and is resumed at the back: \(before)")
+                    "Without the wait, work claimed right after another piece of work's model call loses its turn and is resumed at the back: \(before)")
         let after = try await observe(presenceWaitSeconds: NativeTaskGenerationExchange.presenceSeconds)
         print("  started work turn, claim waits for the broker: \(after)")
         try require(after.totalLost == 0 && after.totalResumed == 0,
-                    "Work claimed right after another task's model call keeps its turn: \(after)")
+                    "Work claimed right after another piece of work's model call keeps its turn: \(after)")
         try require(after.turns.count == 2 && after.turns.values.allSatisfy { $0 >= 2 },
                     "Both pieces of work were given turns while they overlapped: \(after)")
         try require(after.states == [.completed, .completed], "Both pieces of work finish: \(after)")
-        try require(after.most == 1 && before.most == 1, "Only one background model call ever runs at a time: \(before.most), \(after.most)")
+        try require(after.most == 1 && before.most == 1, "Only one model call for started work runs at a time: \(before.most), \(after.most)")
         try require(after.calls == [2, 2, 2], "No step ran twice: \(after.calls)")
-        print("  started work turn OK (a claim right after another task's model call waits for the broker instead of losing its turn)")
+        print("  started work turn OK (a claim right after another piece of work's model call waits for the broker instead of losing its turn)")
     }
 
     static func observe(presenceWaitSeconds: Double) async throws -> Observed {
@@ -102,7 +102,7 @@ enum NativeTaskTurnKeepSelftest {
             cursor = last.id
         }
         let ids = [first, second].compactMap(\.remoteTaskID)
-        try require(ids.count == 2, "Both pieces of work were handed to the engine")
+        try require(ids.count == 2, "Both pieces of work were handed over")
         var turns: [String: Int] = [:]
         var lost: [String: Int] = [:]
         var resumed: [String: Int] = [:]
