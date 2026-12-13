@@ -223,10 +223,10 @@ extension SelfTest {
             NativeToolActivity(id: "opened-\(title)", toolID: toolID, name: "opened", title: title, round: 0, request: request, result: result,
                                state: .succeeded, confirmationRequired: false)
         }
-        let request = NativeToolActivityChip.shownRequest
-        let result = { (text: String) in NativeToolActivityChip.shownResult(text) }
+        let request = NativeToolActivityText.shownRequest
+        let result = { (text: String) in NativeToolActivityText.shownResult(text) }
         func printed(_ run: NativeCommandRun) throws -> String {
-            NativeToolActivityChip.shownResult(try NativeToolResultBudget.serialized(NativeCommandTools.result(run), maximumBytes: NativeCommandTools.resultBudget),
+            NativeToolActivityText.shownResult(try NativeToolResultBudget.serialized(NativeCommandTools.result(run), maximumBytes: NativeCommandTools.resultBudget),
                                                toolID: NativeCommandTools.toolID)
         }
         let folder = "/Volumes/Notes/Greenhouse"
@@ -241,7 +241,7 @@ extension SelfTest {
         try require(failed == "The command failed with exit status 2.", "A command that failed without printing anything still says it failed: \(failed)")
         let killed = try printed(NativeCommandRun(id: "o6", command: "make pdf", directory: folder, outcome: .ran, signal: 9, stdout: "Building notes.pdf\n"))
         try require(killed == "The command was ended by signal 9.\n\nBuilding notes.pdf", "A command ended from outside says so before its output: \(killed)")
-        let command = { (text: String) in NativeToolActivityChip.shownResult(text, toolID: NativeCommandTools.toolID) }
+        let command = { (text: String) in NativeToolActivityText.shownResult(text, toolID: NativeCommandTools.toolID) }
         let empty = command(try NativeToolResultBudget.serializedError(NativeToolError.invalidArguments("Provide a command.").localizedDescription, maximumBytes: 20000))
         try require(empty == "The request was incomplete, so nothing ran.", "An incomplete command request says nothing ran: \(empty)")
         let gone = command(try NativeToolResultBudget.serializedError(NativeToolError.unavailable.localizedDescription, maximumBytes: 20000))
@@ -297,7 +297,7 @@ extension SelfTest {
         let before = stored
         _ = request(stored)
         _ = result(stored.result ?? "")
-        _ = NativeToolActivityChip.shownResult(stored.result ?? "", toolID: NativeCommandTools.toolID)
+        _ = NativeToolActivityText.shownResult(stored.result ?? "", toolID: NativeCommandTools.toolID)
         try require(stored == before && stored.request == "{\"worker_type\":\"research\",\"deliverables\":[\"A short summary\"]}"
                         && stored.result == "{\"error\":\"The tool arguments are invalid: Provide the kind of work, an objective and deliverables.\"}",
                     "Showing a step leaves its stored request and result unchanged")
