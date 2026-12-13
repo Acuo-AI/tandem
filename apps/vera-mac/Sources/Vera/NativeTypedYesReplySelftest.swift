@@ -19,6 +19,7 @@ enum NativeTypedYesReplySelftest {
         try await liveDecline(require)
         try await retriedYes(require)
         try await stoppedWhileStarting(require)
+        try await stoppedWhileStarting(require, fast: true)
         try claimCheck(require)
         print("NATIVE TYPED YES REPLY SELFTEST OK (\(counter.value) checks)")
     }
@@ -118,7 +119,7 @@ enum NativeTypedYesReplySelftest {
                     "Retrying checks nothing again and starts nothing more")
     }
 
-    static func stoppedWhileStarting(_ require: Require) async throws {
+    static func stoppedWhileStarting(_ require: Require, fast: Bool = false) async throws {
         let gate = NativeDocumentQuestionsBox(false)
         let harness = try Questions.harness(client: Questions.client(gate: gate))
         defer { harness.store.conversationTurnLoop?.cancel() }
@@ -133,13 +134,24 @@ enum NativeTypedYesReplySelftest {
         }
         guard let yesReply = harness.store.stoppableAnswer(in: harness.threadID) else { throw Questions.fail("The reply to the yes is running") }
         harness.store.stopAnswer(yesReply)
-        gate.value = false
-        try await CompanionTalkControlFixture.eventually("The start finishes after the stop") { ((try? Rule.references(harness)) ?? []).count == 1 }
-        try await CompanionTalkControlFixture.eventually("The answer is kept on the stopped reply") {
-            ((try? harness.repository.conversationTurns()) ?? []).first { $0.assistantMessageID == yesReply }?.documentAnswer != nil
+        if fast {
+            try await CompanionTalkControlFixture.eventually("The stopped reply lets go") {
+                harness.store.conversationTurns.first { $0.assistantMessageID == yesReply }?.state == .stopped
+            }
+            harness.store.retryAnswer(yesReply)
+            try require(harness.store.pendingDocumentAnswers.count == 1 && (try harness.repository.documentAnswer(
+                harness.store.conversationTurns.first { $0.assistantMessageID == yesReply }?.id ?? UUID())) == nil,
+                        "Retried while the start is still waiting, before the answer is saved")
+            gate.value = false
+        } else {
+            gate.value = false
+            try await CompanionTalkControlFixture.eventually("The start finishes after the stop") { ((try? Rule.references(harness)) ?? []).count == 1 }
+            try await CompanionTalkControlFixture.eventually("The answer is kept on the stopped reply") {
+                ((try? harness.repository.conversationTurns()) ?? []).first { $0.assistantMessageID == yesReply }?.documentAnswer != nil
+            }
+            try await Rule.settled(harness)
+            harness.store.retryAnswer(yesReply)
         }
-        try await Rule.settled(harness)
-        harness.store.retryAnswer(yesReply)
         try await CompanionTalkControlFixture.eventually("The retried reply finishes") {
             harness.store.conversationTurns.first { $0.assistantMessageID == yesReply }?.state == .complete
         }

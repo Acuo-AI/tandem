@@ -427,6 +427,10 @@ extension LocalChatRepository: NativeConversationTurnRepository {
         }
     }
 
+    func documentAnswer(_ id: UUID) throws -> NativeDocumentQuestionAnswer? {
+        try database.read { db in try Self.readTurn(id, db: db)?.documentAnswer }
+    }
+
     func noteDocumentAnswer(_ id: UUID, answer: NativeDocumentQuestionAnswer) throws {
         try database.write { db in
             guard var turn = try Self.readTurn(id, db: db), turn.documentAnswer == nil else { return }
