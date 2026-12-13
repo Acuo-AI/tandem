@@ -18,7 +18,7 @@ struct TasksStepsView: View {
             }
             .padding(.top, steps.folded > 0 ? Look.stepGap : 0)
         }
-        .font(.system(size: Look.size))
+        .font(.system(size: Mark.titleSize))
     }
 
     private var foldButton: some View {
@@ -45,7 +45,7 @@ struct TasksStepsView: View {
                 TasksStepMarker(state: step.state)
                     .padding(.top, Mark.top)
                 if !last {
-                    Rectangle().fill(Look.rule).frame(width: Mark.line)
+                    Rectangle().fill(Look.muted.opacity(Mark.lineOpacity)).frame(width: Mark.line)
                         .frame(maxHeight: .infinity)
                         .padding(.vertical, Mark.gap)
                 }
@@ -55,7 +55,8 @@ struct TasksStepsView: View {
             .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 3) {
                 Text(step.title)
-                    .foregroundStyle(step.state == .upcoming || step.state == .done ? Look.muted : Theme.textPrimary)
+                    .font(.system(size: Mark.titleSize))
+                    .foregroundStyle(step.state == .upcoming || step.state == .done ? Theme.textSecondary : Theme.textPrimary)
                     .fixedSize(horizontal: false, vertical: true)
                 if let detail = step.detail {
                     CompanionLineText(line: detail)
@@ -73,9 +74,11 @@ struct TasksStepsView: View {
 
     fileprivate enum Mark {
         static let size: CGFloat = 14
-        static let top: CGFloat = 2
-        static let gap: CGFloat = 4
+        static let top: CGFloat = 1
+        static let gap: CGFloat = 3
         static let line: CGFloat = 1
+        static let lineOpacity: Double = 0.55
+        static let titleSize: CGFloat = 13
     }
 }
 
@@ -98,10 +101,10 @@ struct TasksStepMarker: View {
                 Circle().fill(Look.muted)
                 TasksStepGlyph.tick.stroke(Theme.conversationBackground, style: StrokeStyle(lineWidth: 1.6, lineCap: .round, lineJoin: .round))
             case .waiting:
-                Circle().fill(Theme.textPrimary)
+                Circle().fill(Look.muted)
                 TasksStepGlyph.pause.fill(Theme.conversationBackground)
             case .stopped:
-                Circle().fill(Theme.textPrimary)
+                Circle().fill(Look.muted)
                 TasksStepGlyph.square.fill(Theme.conversationBackground)
             case .failed:
                 Circle().fill(Theme.attention)
