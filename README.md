@@ -2,7 +2,7 @@
 
 # Tandem
 
-**A self-hosted AI assistant for your home.**
+**A Mac app for chatting with your own model and letting it work on your computer.**
 
 [![CI](https://github.com/DisplacedForest/tandem/actions/workflows/ci.yml/badge.svg)](https://github.com/DisplacedForest/tandem/actions/workflows/ci.yml)
 [![Latest release](https://img.shields.io/github/v/release/DisplacedForest/tandem)](https://github.com/DisplacedForest/tandem/releases/latest)
@@ -18,39 +18,35 @@
 
 ---
 
-Tandem is a self-hosted personal AI assistant app: scheduled research briefings, opt-in ambient monitoring, persistent memory, and Home Assistant integration, running entirely on your own hardware with no cloud dependency. Tandem is the application; the assistant inside it is yours to name during setup. There is no built-in name: until you choose one, the app calls it "your companion", and so do these docs.
+Tandem is a native Mac app. Point it at any OpenAI-compatible model endpoint, on your own hardware or hosted, and you get streaming chat with local history, a companion that remembers you across conversations, work in folders you allow, Library, Scheduled, Plugins and Apple Reminders. None of that needs a Tandem server. Tandem is the application; the assistant inside it is yours to name during setup. There is no built-in name: until you choose one, the app calls it "your companion", and so do these docs.
 
 All endpoints, model servers, thresholds, and behavioral defaults are configuration: nothing is hardcoded: and every capability degrades gracefully when its dependencies are unconfigured.
 
 ## Architecture
 
-Three components, connected by URLs:
+Two pieces are required, and everything else is optional and connected by a URL:
 
-- **An OpenAI-compatible model endpoint**: native text chat connects directly to its `/v1` API and keeps conversation history on the Mac.
-- **vera-api** (optional): a single FastAPI service that serves the ambient and experimental capabilities over an HTTP API; each capability is one router: research briefings, ambient watch veins, home intelligence, document knowledge collections with retrieval, memory grooming, a scheduler, durable task storage with replayable events, and a typed confirm-before-acting actuation layer. The app is complete without it.
-- **Tandem.app**: a native SwiftUI macOS client: chat, the companion, Library, scheduled work, memory, projects, and connected services.
+- **Tandem.app**: the native SwiftUI macOS client. Chat, the companion, Library, Scheduled, Plugins, memory, projects and work in your folders all run here, and history stays on the Mac.
+- **An OpenAI-compatible model endpoint**: the app talks directly to its `/v1` API.
+- **Optional services**: a SearXNG instance for web search and research, a ComfyUI server for images, remote tool servers added in Plugins, and **vera-api**, an older FastAPI service with research briefings, ambient watch veins, document collections, a scheduler for its own jobs and confirm-before-acting home actions over an HTTP API. The app doesn't need vera-api for any of its own features.
 
 ```mermaid
 flowchart LR
     APP["Tandem.app<br/>native macOS client"]
-    LLM["any OpenAI-compatible<br/>LLM server"]
-    API["vera-api<br/>one container, every capability"]
-    SEARX["SearXNG"]
-    HA["Home Assistant"]
-    INT["Overseerr · Unraid"]
-    SAT["satellite contracts<br/>image · vision · coder"]
+    LLM["any OpenAI-compatible<br/>model endpoint"]
+    SEARX["SearXNG<br/>(optional)"]
+    COMFY["ComfyUI<br/>(optional)"]
+    MCP["remote tool servers<br/>(optional)"]
+    API["vera-api<br/>(optional)"]
 
     APP --> LLM
-    APP --> API
-    API --> LLM
-    API --> SEARX
-    API --> HA
-    API --> INT
-    API --> SAT
-    APP --> SAT
+    APP -.-> SEARX
+    APP -.-> COMFY
+    APP -.-> MCP
+    APP -.-> API
 ```
 
-Run everything on one machine or spread it across several: topology is configuration. There are no hardcoded hosts in the tree, and the startup config report shows exactly what is wired.
+Run everything on one machine or spread it across several: topology is configuration. There are no hardcoded hosts in the tree.
 
 ## Features
 
@@ -79,6 +75,8 @@ Long chats are compacted automatically: old tool results are cleared from what i
 Native personal memory is an optional Mac feature. Approved memory is stored only on this Mac. Generating proposals and embeddings sends the current turn and your existing memories to the configured model endpoint, and Settings shows whether that endpoint is on this Mac or remote. Memory starts off, stores approved readable facts beside local chat history, retrieves only relevant approved and unexpired facts within fixed budgets, and places every generated create, update, merge, suppression, expiry, or deletion in a review queue. Approved episodic facts are removed automatically once their expiry date has passed, each removal recorded in the audit trail. The Memory Library organizes items as **You**, **Topics**, **Areas**, and **People**. Approved-memory storage and lexical recall have no server dependencies. With embeddings unset, recall uses local FTS5 search. Memory citations open the existing detail view with saved source evidence and corrections; optional extraction and semantic recall use configured model endpoints. Search past chats, Generate proposals, and Sensitive information are separate settings. Turning one off stops work already in progress, and sensitive text is never remembered unless you choose to have it suggested for review. The persistent-workspace runtime adapter consumes the same approved-memory authority as focused chats. Use **Record from evidence** in Memory to review typed facts, stock changes, and care records from saved messages; counts are calculated from approved evidence. Tandem also suggests these stock and care records from your conversations, quoting your exact words, and you review them like any other memory change. See [Native memory](docs/NATIVE_MEMORY.md).
 
 General delegated companion work runs through a bundled DeepSeek Harness (DSH) runtime. Tandem supplies the selected model and available tools, applies its permissions, records action receipts, and delivers the result. DSH owns the reasoning and tool loop with automatic context compaction. Specialized research and document pipelines and work already started with the previous executor retain their existing execution paths. See the [runtime integration](services/dsh-runtime/README.md) for supported extension points and current limits.
+
+Built-in Apple Weather checks current conditions and forecasts when the app is signed for WeatherKit. Source builds need an Apple Developer account and matching profile. See [Apple Weather signing](docs/SETUP.md#apple-weather-signing).
 
 ### Document collections (vera-api)
 
@@ -120,11 +118,15 @@ Memory can be scoped too. Facts suggested from a conversation inside a project a
 
 ### Connected services
 
-**Plugins** in the rail is one page with search and **Add** at the top and two views, Public and Personal. **Personal** lists every remote MCP server you have set up, with its state in plain words. The three dots on a row offer Manage, the action that fits (Connect, Sign in or Disconnect) and Remove. Click a row to open its details, where you see the tools it offers and can turn each one on or off, run **Try** to test a read tool without a model, and see where the server applies: focused chats, your companion or the work your companion does on its own. A service you install starts with all three on.
+**Plugins** in the rail is one page with search and **Add** at the top, and two tabs, All and Connectors. What you have installed comes first: one row for each remote MCP server you set up, with its icon, name and state in plain words. A connection that failed says so and offers **Reconnect** on its row. The three dots on a row offer Open, Manage, the action that fits (Turn on, Sign in or Turn off) and Remove. Search narrows the installed list and the list below it. Click a row to open its details: its description, a switch that turns the service on or off, the tools it offers with a switch for each, **Try** to test a read tool without a model, and where the server applies: focused chats, your companion or the work your companion does on its own. A service you install starts with all three on.
 
-**Public** is a short list that ships with the app, grouped by category: Home Assistant and GitHub. Nothing on it is installed until you choose the plus on its row and finish the steps, and you can connect anything else with **Add**. Installing Home Assistant asks for the full address of its tool server, and a token if that server needs one. GitHub asks for a token. Tandem checks what you entered, asks the server what it offers and shows every tool with the server's own name and description, grouped as Write and Read the way the server reports them. Choose which tools to enable before installing. You can allow selected changes without another approval, or trust the whole service, including tools it adds later. Manage lets you change these choices. Saved Ask and Never rules still apply. An entry you already installed shows three dots instead of the plus, and what you install is your own copy, so a later version of the list doesn't change it.
+Below what you have installed is a short list that ships with the app, grouped under headings, in two columns: Home Assistant and GitHub. A long group shows a few and folds the rest behind **See all**. Nothing on it is installed until you choose the plus on its row and finish the steps, and you can connect anything else with **Add**. Installing Home Assistant asks for the full address of its tool server, and a token if that server needs one. GitHub asks for a token. Tandem checks what you entered, asks the server what it offers and shows every tool with the server's own name and description, grouped as Write and Read the way the server reports them. Choose which tools to enable before installing. You can allow selected changes without another approval, or trust the whole service, including tools it adds later. Manage lets you change these choices. Saved Ask and Never rules still apply. An entry you already installed shows a check instead of the plus, and what you install is your own copy, so a later version of the list doesn't change it.
 
-**Manage** opens a sheet with the entry's name, the scheme and host of its address, scopes and authentication, the timeout under Advanced, and the approved reads and writes when the service has a stored list of them, plus **Remove**. Removing a server disconnects it, and its tools stop being available everywhere at once. A token you enter is kept in your Mac's keychain until you disconnect, remove the service or change its address, and the service reconnects by itself after a restart. So does a service with no sign-in, until you disconnect it. Plain http addresses work only on your own network. Local stdio servers are not supported. See [Connected service tools](docs/MCP.md) for authentication, limits and the configuration file.
+**Manage** opens a sheet with the entry's name, the scheme and host of its address, scopes and authentication, the timeout under Advanced, and the approved reads and writes when the service has a stored list of them, plus **Remove**. Removing a server disconnects it, and its tools stop being available everywhere at once. A token you enter is kept in your Mac's keychain until you turn the service off, remove it or change its address, and the service reconnects by itself after a restart. So does a service with no sign-in, until you turn it off. A service you turn off stays off until you turn it on. Plain http addresses work only on your own network. Local stdio servers are not supported. See [Connected service tools](docs/MCP.md) for authentication, limits and the configuration file.
+
+Remote read-only tool connections use the shared native MCP catalog. See [connected service tools](docs/MCP.md) for explicit setup and current boundaries.
+
+Connecting a service never sets up a schedule or a watch by itself. For a recurring check, such as whether your devices are online, make a schedule in Scheduled that asks for it, and the run uses the services you've allowed.
 
 ### The dot
 
@@ -156,7 +158,7 @@ Scheduled runs only read, so a step that would send or change something is left 
 
 You can also make a schedule from any chat. Ask in plain words, like "every weekday at 7, check my calendar and the weather and tell me what's on today", and a confirmation card shows the cadence, the work and where results go. Nothing is saved until you approve it. Approving creates the schedule and it shows up in Scheduled. This needs Research and documents turned on in Settings, Tools.
 
-Each run's result arrives in the owning chat as one plain message, and a card appears there only when the run needs your answer. In a schedule's own chat, each run starts with the day and time, then the schedule's instruction as your message, marked "Sent by scheduled task" and folded with Show more when it's long, then how long the run worked, with an arrow that opens what it used and each step it took, then the reply. A run that couldn't finish shows what was written before it stopped. Choosing Scheduled puts the list in the sidebar, under New task: Active, Paused (folded until you open it) and Completed, which holds one-time schedules that have run. Each row shows the schedule's name, then its next run and how it repeats, like "Today 11:30 PM · Daily at 11:30 PM". Clicking a row opens that schedule's chat beside the list, where a run that's working shows in progress and the stop button stops it. A message you send there during a run is answered on its own and the run carries on. A schedule whose results go to your companion opens your companion's thread at the newest message it produced. Hovering a row shows a menu with Pause or Resume, Run now, Edit and Delete. A run can also be waiting for you, when it stopped to ask a question, or blocked, when it can't continue until Tandem is open with the saved model profile. Neither counts as finished, and neither stops the next scheduled run from going ahead. Deleting a schedule removes its history but keeps the chats.
+Each run's result arrives in the owning chat as one plain message, and a card appears there only when the run needs your answer. In a schedule's own chat, each run starts with the day and time, then the schedule's instruction as your message, marked "Sent by scheduled task" and folded with Show more when it's long, then how long the run worked, with an arrow that opens what it used and each step it took, then the reply. A run that couldn't finish shows what was written before it stopped. Choosing Scheduled opens a page with filter, search and Add at the top and a table of schedules: the name, when it runs next (like "Tomorrow at 2:00 AM", "Paused", or "Done" for a one-time schedule that has run) and how it repeats (like "Daily at 2:00 AM" or "Once"). The filter shows All, Active or Paused. Clicking a row opens that schedule's chat, and Back returns to the table, where a run that's working shows in progress, with any notes it sends along the way, and the stop button stops it. Those notes fold under the run's "Worked for" once its result arrives. A Run now result has no "Worked for", so its notes go. A message you send there during a run is answered on its own and the run carries on. A schedule whose results go to your companion opens your companion's thread at the newest message it produced. Hovering or focusing a row shows a menu with Pause or Resume, Run now, Edit and Delete. If Run now can't start a run, one line under the table says why. A run can also be waiting for you, when it stopped to ask a question, or blocked, when it can't continue until Tandem is open with the saved model profile. Neither counts as finished, and neither stops the next scheduled run from going ahead. Deleting a schedule removes its history but keeps the chats.
 
 A waiting run shows its question and the choices, such as Retry, as a card in the schedule's chat. Picking one answers it and the run carries on. The menu bar item says how many runs are waiting for you. The first time a run waits, one message quoting the question with the same card is posted in your companion's conversation, even when the results go to a chat of its own, so you can answer there too. A schedule made with an earlier version posts it in the chat holding the run. It isn't repeated after a relaunch. Before asking anything, a failed model request (a timeout, a usage limit or an incomplete reply) is retried once automatically in the same step, and the run notes "The model request did not complete. Trying once more." A second failure in that step asks you.
 
@@ -183,7 +185,7 @@ While a chat has a folder and the model supports tool calling, Tandem can list f
 
 Settings, Rules decides what your companion may do on its own. Each kind of action (editing files in your folders, running commands there, moving files to the Trash, sending on your behalf, running risky commands, changing your reminders, making changes through connected services, making other changes) has one of three settings: allowed, ask first, or not allowed. Risky commands are privileged commands and commands Tandem can't read with confidence. Commands that send data elsewhere follow the sending rule. The defaults are edits allowed, risky commands not allowed, and commands, Trash, sending and other changes ask first. Three things aren't allowed unless you turn them on under Advanced at the bottom of that tab, one at a time: entering credentials, paying or transferring money, and permanently deleting outside your folders. When a setting asks first and the message you typed asks for one specific change to a file in your folders, a command you typed, or a send to an address you typed, Tandem asks the configured model whether your message asks for that exact action and target, and if it does, does that one thing once without asking. Tandem enforces your saved rules and the exact action itself, and it never overrides a setting of not allowed, anything under Advanced that isn't turned on, or a rule you saved to never do something. When the model says no, isn't sure, or the check can't run, you get the usual card. Nothing said in a conversation can loosen your rules without your click. A chat can tighten these from its Rules button, never loosen them. When a rule asks, a card on the turn shows exactly what would run, with Decline and Allow. Allow lets it happen once, and the arrows beside the two buttons hold the choices that stick: always allow in this chat, always allow everywhere, or never. Allowing a command covers later commands that start with the same two words, and Never on a command card stops commands in that chat. Choices you save are rules you can take back from the chat's Rules button. Declining tells the model it was declined and nothing runs again without a new request. See [Rules and commands in the setup guide](docs/SETUP.md#rules-and-commands).
 
-### Pulse, veins and scheduled flows (vera-api)
+### Optional server: Pulse, veins and scheduled flows (vera-api)
 
 vera-api researches overnight: topics drawn from its own accumulating interests and what the household actually asks about, producing briefing cards with cited sources, inline statistics, and charts. They are served at `GET /pulse/cards`, and a run can be started with `POST /pulse/run`. The Mac app has no Pulse screen. Pulse cards that were continued into a chat earlier stay in that chat.
 
@@ -191,11 +193,13 @@ A vein is an independently configured monitor that stays quiet until a configure
 
 Everything the server does on its own rides its built-in scheduler (`GET /scheduler/jobs`). A job tied to a vein or integration does not fire until that vein or integration is enabled, and gated jobs report why they are not running. The `/agentic` endpoints serve each flow as a workflow definition and graph (`GET /agentic/graph`, `GET /agentic/workflows/{id}`), and `GET /agentic/activity` merges scheduled job runs and autonomous actions into one newest-first audit feed. See [the setup guide](docs/SETUP.md#6-the-scheduler) for details.
 
-### Integrations: configured on the server
+### Optional server: integrations
 
 Each optional server-side integration is a URL and key. Set it in `.env`, or use vera-api's integrations API: `GET /integrations` lists them, `PUT /integrations/{id}` saves one, and `POST /integrations/{id}/test` checks it. Enabling an integration activates the capability on the server. Experimental features (whole-house behavior modeling, media curation) require explicit consent and state exactly what they do before they can be enabled. The Plugins page in the rail is separate: it holds the tool servers you connect (see [Connected services](#connected-services)).
 
-### Memory and home control
+The optional [household assistant messaging gateway](docs/HOUSEHOLD.md) reuses API modules in a dedicated loopback runtime, with separate inboxes and explicit sharing consent. It defaults to disabled and requires endpoint keys before household use. An optional HTTPS connection lets household members add one MCP address to ChatGPT and connect their own inbox with a one-time code, without a household account signup.
+
+### Optional server: memory grooming and home control
 
 Tandem maintains an inspectable, editable memory store and grooms it nightly: every change reversible and surfaced as an audit card. With Home Assistant connected, Tandem answers from live home state and acts through a typed, confirmation-gated action system; nothing in the home actuates without an explicit confirmation. Trust is graduated per verb: an action explicitly enrolled as autonomous: which the registry permits only for low-risk, trivially reversible verbs: executes without a confirmation and surfaces afterward as a System card. No built-in verb is enrolled.
 
@@ -230,31 +234,33 @@ One Linux server runs vera-api, SearXNG, and an RTX 3090 serving the main model 
 
 ## Quick start
 
-**Backend** (any Docker host: pulls the released image from GHCR):
+You need a Mac on macOS 26 or later and an OpenAI-compatible model endpoint: a local server such as llama.cpp, llama-swap, vLLM or Ollama, or a hosted API. No Docker and no Tandem server.
+
+1. Download `Tandem.app.zip` from the [latest release](https://github.com/DisplacedForest/tandem/releases/latest), unzip it and drag `Tandem.app` to Applications. The app is ad-hoc signed, so the first launch needs right-click, Open. Earlier macOS can run releases up to 0.2.x.
+2. Onboarding has three steps: Endpoint (a friendly name, a URL ending in `/v1`, and an optional key saved in the Mac keychain), Model (discover and pick one) and Memory (optional local memory, which you can skip). You can skip the guide and pick it up again from Settings, Endpoints.
+3. Send a message. The reply streams from your endpoint and the conversation is saved on the Mac.
+4. To have it work on your files, choose **Add folder…** from the composer's plus menu and ask about that folder. Tandem can only reach folders you add, and Settings, Rules decides what it may change without asking.
+
+To build the app from source instead:
 
 ```sh
-git clone https://github.com/DisplacedForest/tandem.git && cd tandem
-cp .env.example .env     # fill in the backend services you use; everything is optional
-docker compose up -d
-docker compose logs vera-api | head -60    # the config report: what's wired, what's not
+cd apps/vera-mac && scripts/deploy.sh   # packages Tandem.app and installs it to /Applications
 ```
 
 Local source builds can reuse a Keychain-owned signing certificate; see [local signing setup](docs/SETUP.md#stable-signing-for-local-builds).
 
-**App** (macOS 26+; earlier macOS can run releases up to 0.2.x): download `Tandem.app.zip` from the [latest release](https://github.com/DisplacedForest/tandem/releases/latest), unzip, drag to Applications. The app is ad-hoc signed, so the first launch needs right-click → Open.
-
-**Backend without Docker** (macOS arm64): each release also ships `vera-api-macos-arm64.zip`, a self-contained engine binary: verify the checksum, unzip, run; data lands in `~/.vera/data` (see `docs/SETUP.md`).
-
-Building either from source instead:
+**Optional: vera-api.** Only needed for its own server features (Pulse briefings over its API, watch veins, document collections, home actions). It runs on any Docker host:
 
 ```sh
-docker compose up -d --build        # backend (uncomment `build:` in docker-compose.yml)
-cd apps/vera-mac && scripts/deploy.sh   # app: packages Tandem.app and installs it to /Applications
+git clone https://github.com/DisplacedForest/tandem.git && cd tandem
+cp .env.example .env     # fill in the services you use; everything is optional
+docker compose up -d
+docker compose logs vera-api | head -60    # the config report: what's wired, what's not
 ```
 
-Onboarding has three steps: Endpoint (a friendly name, an OpenAI-compatible URL ending in `/v1`, and an optional key saved in the Mac keychain), Model (explicit discovery and selection) and Memory (optional local memory, can be skipped). Persona and tools live in Settings. The guide is skippable and can be resumed from Settings, Endpoints without touching chat history. vera-api remains optional and runs the ambient capabilities on its own.
+Each release also ships `vera-api-macos-arm64.zip`, a self-contained binary for running it on an Apple silicon Mac without Docker (see `docs/SETUP.md`).
 
-The full walkthrough, including native chat and every integration: **[docs/SETUP.md](docs/SETUP.md)**.
+The full walkthrough: **[docs/SETUP.md](docs/SETUP.md)**.
 
 ## Constraints
 
@@ -269,9 +275,3 @@ Issues and PRs are welcome; merged work is credited in the next release's notes.
 ## License
 
 [MIT](LICENSE). The interface icons come from another MIT licensed project, credited in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
-
-The optional [household assistant messaging gateway](docs/HOUSEHOLD.md) reuses API modules in a dedicated loopback runtime, with separate inboxes and explicit sharing consent. It defaults to disabled and requires endpoint keys before household use. An optional HTTPS connection lets household members add one MCP address to ChatGPT and connect their own inbox with a one-time code, without a household account signup.
-
-Remote read-only tool connections use the shared native MCP catalog. See [connected service tools](docs/MCP.md) for explicit setup and current boundaries.
-
-Built-in Apple Weather checks current conditions and forecasts when the app is signed for WeatherKit. Source builds need an Apple Developer account and matching profile. See [Apple Weather signing](docs/SETUP.md#apple-weather-signing).
