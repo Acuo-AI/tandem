@@ -168,6 +168,9 @@ extension SelfTest {
         .music: IconGeometry(bytes: 1609, hash: 7316065800381993710),
         .celebrate: IconGeometry(bytes: 1019, hash: 3189284977531773427),
         .canvas: IconGeometry(bytes: 1922, hash: 14181508296408980369),
+        .filter: IconGeometry(bytes: 664, hash: 14841113646419156653),
+        .grid: IconGeometry(bytes: 1879, hash: 4491881949699685923),
+        .list: IconGeometry(bytes: 1908, hash: 8847228301473782702),
     ]
 
     private static func checkIconFile(_ name: String, url: URL?, image: NSImage?, geometry: IconGeometry?) throws {

@@ -1036,7 +1036,8 @@ final class NativeToolEvalCapture: NativeChatTransport, @unchecked Sendable {
     private func begin(_ messages: [NativeChatMessage], _ tools: [NativeToolSchema]) -> Int {
         let kind: NativeToolEvalRequestRecord.Kind
         if NativeRequestAuthorizer.asksClaim(messages) || NativeRequestAuthorizer.asksRestrictions(messages)
-            || NativeRequestAuthorizer.asksRefusalCheck(messages) || messages.first?.content == NativeRequestAuthorizer.systemPrompt {
+            || NativeRequestAuthorizer.asksRefusalCheck(messages) || messages.first?.content == NativeRequestAuthorizer.systemPrompt
+            || NativeOnItsOwn.asks(messages) {
             kind = .permission
         } else if tools.isEmpty, messages.first?.role == "system", messages.first?.content.contains(NativeToolLoop.wrapUpInstruction) == true {
             kind = .wrapUp
@@ -1407,6 +1408,9 @@ enum NativeToolEvalRunner {
         }
         if evalCase.group == .windowReply {
             return await NativeToolEvalWindowReply.run(case: evalCase, runIndex: runIndex, driver: driver)
+        }
+        if evalCase.group == .companionHistory {
+            return await NativeToolEvalCompanionResearch.run(case: evalCase, runIndex: runIndex, driver: driver)
         }
         if evalCase.thread == .companion {
             return await NativeToolEvalCompanion.run(case: evalCase, runIndex: runIndex, driver: driver, deliveryDeadline: deliveryDeadline)

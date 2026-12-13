@@ -1,6 +1,6 @@
 # Setting up Tandem
 
-This is the end-to-end path from nothing to a working installation: backend, chat, native app, then the optional layers (integrations and satellite services). Each stage works without the stages after it, and the system reports what is and isn't configured.
+This guide starts with the shortest route, the Mac app and a model endpoint, then covers the optional layers: search, images, remote tools, and the vera-api server with its integrations and satellite services. Each stage works without the stages after it, and the app reports what is and isn't configured.
 
 **The stack** (each component is a URL in config; topology is up to you):
 
@@ -12,16 +12,37 @@ This is the end-to-end path from nothing to a working installation: backend, cha
 | Integrations (Home Assistant, Overseerr, Unraid, SearXNG, Reddit, Embeddings) | Each unlocks a capability | No |
 | Satellite services (image, vision, coder) | Reference implementations of documented HTTP contracts | No |
 
-> **Fastest path on a Mac.** Install the Mac app and point onboarding at an OpenAI-compatible endpoint ending in `/v1`. Text chat needs nothing else.
+## Quick start: the Mac app on its own
+
+This needs a Mac on macOS 26 or later and an OpenAI-compatible endpoint ending in `/v1`. It doesn't need Docker, vera-api or any other service.
+
+1. Install `Tandem.app` from the [latest release](https://github.com/DisplacedForest/tandem/releases/latest) or build it from source, as described in [The Mac app](#3-the-mac-app).
+2. Onboarding asks for three things. Endpoint: a friendly name, the URL and an optional key, which is kept in your Mac's keychain. Model: discover what the endpoint serves and pick one. Memory: optional local memory, which you can skip.
+3. Send a message. You get a streamed reply, and the conversation is saved on the Mac.
+4. Choose **Add folder…** from the composer's plus menu, pick a folder and ask what's in it. The answer comes from that folder. File tools appear only in chats with a folder added, and Settings, Rules decides what Tandem may change there without asking. Running commands also needs Commands in your folders turned on in Settings, Tools.
+
+What the optional pieces add:
+
+| You want | It needs |
+|---|---|
+| Web search and research in chat | A SearXNG URL in Settings, Search |
+| Reading a page you link in chat | Nothing extra. Turn on Read web pages in Settings, Tools |
+| Image generation | A ComfyUI URL in Settings, Image |
+| Apple Reminders in chat | Nothing extra. Turn on Apple Reminders in Settings, Tools and allow access when macOS asks |
+| Tools from other services, such as Home Assistant or GitHub | That service's tool server, added in Plugins |
+| A recurring check, such as whether your devices are online | A schedule you make in Scheduled. It uses the services you've allowed. Connecting a service never creates one |
+| Pulse briefings, watch veins, document collections and home actions over an HTTP API | vera-api, below |
 
 For optional cloud model evaluation, see the [OpenRouter setup and synthetic smoke test](OPENROUTER.md).
 
 ## 1. Prerequisites
 
 - **An LLM endpoint**: any standard OpenAI-compatible `/v1` server with a capable instruct model.
-- **Docker** (optional) on any Linux/macOS host for vera-api.
+- **Docker** (optional) on any Linux/macOS host, only if you run vera-api.
 
 ## 2. vera-api
+
+vera-api is optional. Skip to [The Mac app](#3-the-mac-app) unless you want its server features: Pulse briefings over its API, watch veins, document collections, its own scheduled jobs and confirmed home actions.
 
 ```sh
 git clone https://github.com/DisplacedForest/tandem.git && cd tandem
@@ -30,8 +51,6 @@ docker compose up -d     # pulls the released ghcr.io/displacedforest/vera-api i
 ```
 
 Compose pulls the released image by default. To run from source instead, uncomment `build: services/vera-api` in `docker-compose.yml` and use `docker compose up -d --build`.
-
-By default the app keeps `config.json`, its database and `tools.d` in `~/.tandem`, and attachments, project files, the assistant's files and memory check reports in `~/Library/Application Support/Tandem`. Earlier versions used `~/.vera` and `~/Library/Application Support/Vera`. The first time the installed app opens after the update, it moves its own files from those folders (from `~/.vera` only `config.json` and its backups, the database and its backups, `backups` and `tools.d`; anything else there stays put) and copies its saved keys to new Keychain entries. It removes the old copies only once the new ones are checked. If the move can't finish, the app keeps using the old folders, says so, and tries again the next time it opens. With `TANDEM_CONFIG_DIR` set (the older `VERA_CONFIG_DIR` still works, and the new name wins when both are set), nothing is moved and the app keeps what it stores inside that folder: its database and `config.json`, and a `data` folder that holds attachments, project files, the assistant's files and memory check reports. Nothing in the default locations is read, written or removed. The setting doesn't separate Keychain entries or app preferences, so a normal start with it still uses the same saved credentials and preferences. Selftests and screenshots never use them: they keep their own settings file, saved keys and preferences, and they can't reach anything off this Mac.
 
 ### Run the engine without Docker (macOS arm64)
 
@@ -43,16 +62,6 @@ Then read the **config report**: vera-api prints exactly what is wired at startu
 curl localhost:8089/health
 docker compose logs vera-api | head -60
 ```
-
-### Companion work
-
-Companion assignments run in the app's own task engine as the `companion` worker. Each run gets four model rounds and eight tool calls before it asks to continue, and a task stops at 32 rounds or 64 calls in total. The working transcript is capped at 32 messages and 128 KiB, and large tool results are shortened to fit. A run you start by asking in the companion conversation is offered the tools turned on in Settings and Plugins. A scheduled run, or one Tandem starts on its own, is offered read tools only, and a call that would change something is refused in code whatever the rules say. It keeps going with what it can read, and its report ends with what it left undone.
-
-Companion work that left something undone, handed a step back to you or was cut short says Partly done, Needs you or Work stopped on its card and in the work lists, never with a checkmark. Ask the companion about it and it knows the work is only partly finished. Work you hand to your companion is listed under a short title, or under its document's first heading or your own message if it has none. A step that failed and then worked when it was tried again counts as done. Work you handed off from a conversation that only answered, without looking anything up or changing anything, says Replied. Whether every part you asked for was really done isn't checked yet.
-
-Short answers are delivered in the conversation. Work becomes a document when you ask for something to keep, like a document, plan, list or letter, or when the result is long or laid out like a document.
-
-Every tool declares whether it reads or writes. Reads that fail with a network timeout retry twice. Writes are never retried. Before a write runs, the app records the exact action, its arguments, the rules and folder access in effect and a ten-minute expiry, then admits it in one database transaction that also checks the task is still running and not canceled. A tool that can accept an idempotency key receives one, and a tool that can look up its own result is asked after a timeout or relaunch whether the action happened. Built-in tools can't look up their own results yet, so an interrupted write from them is reported as uncertain and the person is asked. A local record of an action can't prove a remote service applied it exactly once.
 
 ### Durable task API
 
@@ -93,87 +102,9 @@ Research uses the existing configured model and web search integrations. `use_ra
 
 Read the saved report and source list from `result` on `GET /tasks/{task_id}`. Progress events include numbered source titles without full source text. Report checks require numeric citations to refer to gathered sources; they do not verify every claim. If there are no usable sources or the model returns an unusable report, the task waits for a decision and preserves its evidence. After resolving the cause, submit `POST /tasks/{task_id}/decision` with the current `decision_id`, a new `idempotency_key`, and `"reply": {"action": "retry"}`. Cancel remains available through the normal task endpoint. A restart can repeat an interrupted read-only search or model call, but committed steps and their source events are not repeated. `POST /research` retains its existing blocking response contract for existing API callers. Native foreground chat no longer advertises it.
 
-### Saved API keys
+### Server document tasks
 
-Opening Tandem and saving unrelated settings leave existing Keychain items unchanged. Explicit key edits update the existing item in place; clearing an edited field removes only that credential. A denied read does not mean a key is missing and never authorizes deletion. Failed edits remain available to retry, with a visible error in endpoint and vision-bridge settings. Legacy configuration keys migrate only on Save after a confirmed missing Keychain item; migration conflicts preserve the original configuration.
-
-This preserves Keychain item continuity. Ad-hoc app builds still have changing code identities, so this change alone does not remove prompts caused by replacing the signed app.
-
-### Native session recovery
-
-The narrow global rail stays visible when you collapse the chat sidebar. A strip across the top of the window holds back and forward, which step through the chats and screens you've had open, and the button that shows and hides the sidebar. They sit just right of the close, minimise and zoom buttons on every screen. Each conversation has a small bar floating at its top that messages scroll under: an ordinary chat shows its title in the middle once it has one, and its more button at the top right offers the same actions as the chat's row in the sidebar (Rename, Pin or Unpin, Instructions, Move to project, Remove from project, the memory suggestions setting and Delete). Home returns to conversations; Library, Scheduled and Plugins open their own destinations. More contains Projects management, Pulse, Workflows, Activity and Memory. Expand a named project in the adjacent sidebar to open its chats. Hover a project row to preview its chat count and source folders without leaving the current chat. Project options also opens the preview from the keyboard. Edit project opens a focused editor: name, instructions and source folders change only on Save, and Cancel discards those edits. Manage project files opens a separate file manager where adding or removing files saves immediately. The plus beside Projects creates a project.
-
-Project chats keep the project name beneath the composer, with Files and Plugins beside it. The project name opens its editor. Files offers Add files to this chat, Add folder… and Manage project files. A new project chat starts with a focused prompt; switching chats keeps each draft separate. Ordinary New chat starts outside the project.
-
-Choose your companion's tile at the top of the sidebar (its figure, large, with its name under it) to return to the ongoing assistant thread, which keeps its own history and draft. The badge on the figure is green when nothing is waiting and changes when there is something new for you or a question to answer. Choose the round plus button above the tile for a separate ordinary conversation, and the search button beside it to search your chats. Drafts are kept per conversation, and there is no per-chat mode switch. Ordinary answers run in order within their conversation; a queued follow-up captures completed predecessor context when it starts. Reopened conversations saved by earlier versions use the same ordered behavior for new messages. Previously accepted work and explicit retries retain their saved execution state.
-
-The app persists the user message, reply placeholder, and pending turn in one local SQLite transaction. Two foreground turns may run across app instances, with at most eight pending messages. A running turn has a five-minute outer deadline in addition to individual tool limits. Claims are atomic and bind the original endpoint, model, saved profile, options, tool selection, and attachment route. Changed or unavailable settings pause the saved message instead of sending it elsewhere. Text turns do not depend on an unused vision bridge. A keyed bridge without a stable saved binding requires a new message after restart when an image actually uses it.
-
-Recovery distinguishes never-sent messages from requests that might already have reached a provider or tool. It detects a dead owning process and interrupts that answer, including when another app instance remains open. Tool dispatch writes its uncertainty marker before execution. Retry refuses to replay uncertain actions, even when the tool did not require a confirmation dialog. Explicit retries of older interrupted history keep their original message IDs and use only replay-safe research tools. If the final state cannot save, the app retains that answer's local ownership and retries only the state write. It does not repeat provider or tool work, and the queue continues once storage recovers. Provider credentials are not stored in turn records.
-
-### Long chats
-
-An ordinary chat that gets long is compacted instead of losing its oldest messages. The saved conversation never changes and every message stays on screen. Only what is sent to the model changes.
-
-Before each model request the app compares the request with a compaction point. The point is the part of the request that is the same every time (the instructions and the tool list) plus room for the conversation. That room is half of what the model's context leaves for input after the fixed part, capped at 24,000 tokens. So a chat with many connected tools still gets the same room for conversation as one with none. It is worked out from the context size and the request alone, the same way for every model. Past the point, two things happen in order:
-
-1. Old tool results are cleared from what is sent. The three most recent stay word for word and each older one becomes one line naming the tool. If that brings the request under the point, nothing else happens.
-2. Otherwise the model writes one summary of the earlier part of the conversation, and the request becomes the summary plus the recent messages. A line in the conversation, "Earlier messages were summarized.", marks where, and opens to show the summary.
-
-A chat that has sat idle and is over half its point is compacted the same way, so the next message starts from a shorter request. Sending `/compact` in a chat summarizes it right away, and words after it say what to keep, for example `/compact keep the budget numbers`. Whatever the point, a request is compacted before it passes 85% of the input room. When the context size isn't known, nothing is compacted automatically and `/compact` still works. The companion conversation is not compacted.
-
-| Variable | Default | Meaning |
-|---|---|---|
-| `TANDEM_COMPACT_ROOM_DIVISOR` | `2` | The conversation's room is what the fixed part leaves, divided by this. |
-| `TANDEM_COMPACT_MOST_TOKENS` | `24000` | The conversation's room is capped at this many tokens. |
-| `TANDEM_COMPACT_IDLE_SECONDS` | `600` | How long a chat sits idle before it is compacted ahead of time. |
-| `TANDEM_COMPACT_KEPT_TOOL_RESULTS` | `3` | How many of the most recent tool results stay word for word. |
-
-Values must be positive whole numbers; anything else uses the default.
-
-### Native background research
-
-The Research and documents switch in Settings, Tools (previously called Background work, and before that Deep research) turns on both research and documents. It exposes `create_background_task` during typed chat. Required fields are `worker_type` (`research` or `document`), `objective` and `asked_for_in` (`reply` when the person asked for the result in the reply, `document` when they asked for a document or did not say; a document asked for in the reply is not started). `deliverables` is optional: any number of items of any length, or none. The objective and all deliverables together can be as long as one saved request holds, about 245,000 characters of plain text (less for text with many accented or non-Latin characters, since its size as stored also counts). Anything longer is refused with both numbers and nothing is started. Long material is not refused below that: it is condensed in steps, as described in [Resource policy](#resource-policy). An optional `title` (one line, up to 200 characters) names the result. With none, research is titled from the first line of the objective and a document is named by the writer when it plans the sections; a document title that only repeats the start of the brief counts as none. For a document, an optional `length` carries how long the person asked for it to be, in their own words, and the plan and each section are sized to it. When a length was given, the finished document is measured as it will print (its pages as a PDF and its words) and the writer tightens it to that length before it's delivered, keeping every section. If the length is in pages or words and the tightened version is still over it, it's measured and tightened again, up to three tries in all, and the shortest usable version is delivered. A length that isn't in pages or words gets one try. If no reply can be used, the document is delivered as written; stopping it during this step delivers the shortest version so far. If the start of a document leaves the length out but the person's own message names one in pages or words, that length is used, in their words. The app itself never cuts any of the text. Research needs a SearXNG URL from Settings, Search. With none set, the handoff is refused with a plain explanation. Documents do not search the web. Foreground chat uses this durable handoff for explicitly requested research and documents. Ordinary chat retains short web lookups through the search tool. Background handoff needs durable local chat storage. The original chat shows a persistent card with progress, Stop, and an explicit Retry when it applies. Completion adds one read-only artifact: a cited report for research, a markdown document for a document task. Either one also appears in [Library](#library). The app restores cards after restart and refreshes saved task state before saving progress. Known task IDs are never recreated after a missing-task response. Saved reports stay readable if search is later unset.
-
-The app saves a unique creation key, exact request, original conversation/message references, and model profile binding in its existing SQLite database before sending the request. Repeated handoff calls within the same user turn reuse that exact record, including when the model paraphrases the objective. Only a direct research or document request in the current message enables this handoff; quoted requests and earlier turns do not. Explicit “Do not use any tools” instructions remove every tool for that turn, and the same restriction is checked before dispatch. Direct English phrases such as “Please research lunar ice” or “Start background research about lunar ice” are supported. Send a new message for a separate research task. Restart and lost-response recovery replay the original body and key. Deleting a conversation marks unfinished handoffs for cancellation, including requests whose creation acknowledgment was lost. Once the orphaned request resolves to a terminal outcome, its content is removed; only a minimal reservation tombstone remains.
-
-Research uses web sources only. The app's engine runs in process: it plans sub-questions, searches the configured SearXNG, reads pages with the same fetching as the `fetch_page` tool, and synthesizes a report with numbered citations. The document worker outlines, drafts and revises each section with one bounded model call per step, and honours briefs that ask for exactly N bullets. How much each step sends comes from one [resource policy](#resource-policy). No section and no plan has a set length or count: a document is as long as it needs to be. A section is asked for as plain Markdown and the reply is the section as written, apart from blank lines and trailing spaces at its edges, line endings, a code fence around the whole reply that has no language or is marked Markdown, and a repeated copy of the section's own heading. A code block in another language, or an object shown as an example, is content. A reply that opens with the earlier object form is still read for its text. The plan and a split are asked for as a structured reply. A reply that comes back empty, can't be read, or has stray control characters, or a plan that isn't the object asked for, is asked for again with the reason, up to twice for that step. A request that times out or can't reach the model gets one automatic retry of its own. If a split would make the plan too long to send with each section, the split is asked for again with a character budget for the new sections. A reply cut short is never kept. A cut-off section is split into two or more narrower sections that take its place, a cut-off plan is asked for again with fewer, broader sections, and a cut-off revision is asked for again no longer than the draft. After two tries at the same step a draft or a plan pauses with a plain reason and Retry, and Retry gets its own two tries. A revision that still fails keeps the draft as written, and the card says it wasn't revised.
-
-#### Resource policy
-
-Documents, research and companion work size every step from one policy instead of fixed numbers of their own. Its inputs are the model's context size, your Max output tokens if you set one, and whether reasoning is on. The context size comes from the endpoint's model list when it reports one (the list is read once per launch, when the first piece of work starts), then from your Context length ceiling setting, then from one documented default of 32,000 tokens. Background work sets no output limit of its own. A quarter of the context is left for the reply when you haven't set one, and half of the reply room goes to reasoning when it's on.
-
-In an ordinary chat, a small ring appears in the message box once the conversation is halfway to the point where older messages get summarized. Click it to see about how much of the model's context is used, what is using it (messages, tool results, tools, instructions, your rules, the room kept for the reply) and the Compact at setting. Compact at is one setting for every chat and every model. Automatic is what the instructions and tools already take, plus room for the conversation: half of what's left of the model's input room, capped at 24,000 tokens. You can pick a lower or higher step, never past what the model can hold. The amounts are estimates. If the model's server doesn't report a context size, the panel says so and shows what's used without a percentage. The ring shows a chat's most recent request, so a chat you haven't sent to since opening the app shows none until you do.
-
-Long companion work can have its earlier steps summarized to make room. What the work was asked to do, and anything it was told not to do, is kept by the app and put into every request word for word, so a summary can't soften or drop it. In an ordinary chat that has been summarized, the app also sends the list of changes it has on record from the summarized part (files written, things sent or removed), so the model doesn't depend on the summary to know what was already done. A change whose outcome isn't known is listed as unknown.
-
-When a document's brief and inputs are longer than half of the prompt room, the worker condenses them first, in parts that fit, keeping every requirement, name and number, and saves each condensed part as it goes, so a relaunch carries on where it stopped. Each pass must make the material smaller or the work pauses with Retry. The plan then has as many sections as the document needs. Every later request carries the whole plan, so if it can't fit next to the brief and inputs, the plan is asked for again with a character budget worked out from the prompt room that's left, up to twice. If a section's revision can't fit, the draft is kept and the card says it wasn't revised. Research that gathers more than one prompt holds reads its sources in batches, keeping each source's number, then writes the report from those notes, so every source can be cited.
-
-Past the model's context, what bounds a document is how much the app's own local store holds. Work in progress is saved after every step, and that saved progress has a fixed size of about 700,000 bytes, so a very long document stops partway and says to ask for it as two documents. One finished result can be up to 6,000,000 bytes, a research report up to 262,144. A finished document or report too large to save fails with both numbers. Work saved before this policy keeps the prompt size it started with. Every number the policy uses is defined in one place with its reason. The cause of a failed model reply (cut short, empty, unusable, unreadable, too large, a provider error) is saved with the step, the HTTP status and the finish reason, without the prompt or the reply, for troubleshooting. Every worker prompt carries the assistant name set in Settings, Identity. The app chooses the execution endpoint and model from its saved binding, refuses redirects, and supplies no tools or images to background generation. Provider credentials are never part of a prompt.
-
-When a document starts in the chat you're looking at, the companion's conversation included, it opens in a pane beside the chat. **Open document** on its card opens it again. The pane shows the sections written so far and fills in as each one is saved. The finished document opens in the same pane, from its result or from its finished entry in the work list. Closing the pane doesn't stop the writing. Stop stays on the card. In a narrow window the document takes the chat's place, with **Back to chat** to return. If a document is stopped, or can't be finished after some of it was written, what was written stays. The pane says so above the text, and its card offers **Open document** when there's something to open. A document that couldn't finish after some of it was written arrives as that card at the bottom of the chat.
-
-A document open beside the chat can be downloaded as Markdown, PDF or Word from the **Download** button at the top of the document. Pick a format, choose where to save it, and the file is written there. The PDF and Word files keep the document's headings, lists, tables, links and code, in black on white.
-
-A finished document that's in the Library can be changed right there with **Edit** at the top of the pane. You edit it as plain text with Markdown, then **Save** or **Cancel**. Each save is a new version in the Library, marked as edited by you, and the earlier versions stay. Edit isn't available while a document is still being written, while a revision you asked for is being written, or after a document stopped before it finished. What you've typed is kept if you close the pane or switch chats, until you quit the app. If the document changed while you were editing, you can save yours as the newest version or discard it. If a revision you asked for before your edit arrives after it, your version stays the current one.
-
-Native generation separates a 10-second connect-and-send deadline from a 45-second read-inactivity deadline and the admitted overall cutoff. Connect-and-send covers DNS, connection, TLS and sending the nonempty request body; it ends on the body-upload callback or an earlier response, not on delayed response headers. A silent provider can therefore reach the read-inactivity limit before the overall deadline. Up to two seconds (10% for short test budgets) is reserved before the admission cutoff for completion delivery; this is best effort, not guaranteed receipt. Cancellation and all deadline failures keep their original reservation spent, and late output cannot replace the saved outcome.
-
-Typed `native_generation_timing` records in the macOS unified log contain only the phase (plan, synthesize, outline, draft or revise), fixed outcome, HTTP status when available, and monotonic setup, headers, completion and optional DNS, connection and TLS durations. Missing transport metrics are omitted. These records contain no endpoint URLs, prompts, response bodies, headers, credentials or remote error text. A generic transport timeout stays unclassified when its phase cannot be established.
-
-The original saved profile must still exist with the same endpoint and model. Active-profile changes do not retarget existing work. Credential lookup is noninteractive; a locked or missing required credential leaves work waiting. Each saved profile binding still carries a request allowance, a 64 KiB text-input limit and a 1,024-token output limit, but the app's own research and document work doesn't enforce the allowance or the output limit, and the 64 KiB limit applies only to work saved before context sizes were recorded. Completed generation responses are cached locally. An uncertain request after a crash is never resent automatically under the same generation identity. A user retry stages a new attempt. Provider account limits remain authoritative.
-
-Cards and report blocks are saved separately from foreground reply text, so a later stream update cannot erase a completed report. The report view accepts only web link actions without embedded credentials and does not fetch embedded Markdown images.
-
-Your companion's persistent conversation subscribes to the same TaskStore event API through its app-owned runtime connection. The app keeps the private session capability inside the connection owner. Event IDs trigger scoped task and transcript refreshes; they do not grant approval or declare completion. A cursor is saved only after the authoritative refresh succeeds, and reconnects replay from that cursor. Restart rehydrates tasks and transcript before resubscribing. Cards attach to the original handoff reply, or to the originating request if its reply was interrupted. Completed file outputs are revalidated against the configured workspace when opened. Closing the connection cancels the subscription. This is task progress, not an external MCP event subscription.
-
-Background research runs in the app's own task engine. Tasks, their append-only event log and decision replies live in the app's local database next to the conversations. One background step runs at a time, a relaunch resumes queued and interrupted tasks from their last saved step without repeating a finished one, and Stop on the card ends the task at its next step. Model calls for a task use the saved profile that started it and wait while you are chatting. Search and page reads for research go straight to the SearXNG URL from Settings, Search. Offline tests use temporary databases and scripted model responses; the default `--selftest` covers the engine, and `mise run native-task-test` covers the session fixtures without reading live credentials or calling a paid provider.
-
-### Document tasks
-
-A simple explicit count such as “with three bullet points” or “exactly 3 bullets” creates one list body with one document title. Counts from one through twenty are supported. The worker validates the count after drafting, revision and before publication. A list with the wrong count is asked for again, up to twice. After that a draft waits for an explicit retry, and a revision keeps the draft. Quoted, ambiguous, ranged or per-section counts retain the general section workflow. Existing saved section plans are not rewritten.
-
-The existing task engine registers a `document` worker. Submit work through `POST /tasks` with a fresh idempotency key:
+vera-api's task engine registers its own `document` worker. Submit work through `POST /tasks` with a fresh idempotency key:
 
 ```json
 {
@@ -201,51 +132,9 @@ Invalid or nonpositive values use the default. `STRUCTURED_REPAIR_ATTEMPTS` appl
 
 A completed task's `result` contains `kind: "document_report"`, `title`, `markdown`, a short `spoken_text`, and `display_blocks` using Tandem's existing nested artifact envelope. Artifact identity is the task ID, content is in `artifact.report`, and `sources` is empty. The complete document remains in the task database; no filesystem path or remote image is opened automatically. Source-free Markdown preserves literal reference markers and Sources headings in the native artifact renderer. Native typed decoding and rendering are covered by an engine-result consumer test. The Mac app's own document worker is separate and runs in its in-app task engine.
 
-## Inference admission
+### Server inference admission
 
-The app arbitrates model admission in process. A foreground chat turn is admitted immediately. Background calls (research steps, automatic memory extraction) wait while a foreground turn is active on the same endpoint and for a short cooldown after it, two seconds by default, set with `TANDEM_FOREGROUND_COOLDOWN_SECONDS`. One background call runs at a time per endpoint, and each waits at most its requested window before giving up. The model request itself still goes directly from the Mac to its configured endpoint with its Keychain-owned credential. The engine's own `POST /inference/admission` routes remain for its workers; the app no longer calls them.
-
-Native chat constructors used by the app, including settings reloads and vision bridging, join foreground admission. Automatic native memory extraction joins the background class; explicit memory-change requests join foreground. Embeddings and reranking bypass this policy.
-
-Research, document and companion work in the app asks the model for a streamed reply and sends the profile's saved chat template options. A server that ignores the streaming flag and answers with one JSON body still works. Each request has four limits. Time spent waiting in line behind foreground work doesn't count against them; a request waits in line at most one request ceiling, and each research, document or companion step allows for that wait, one full request and two more minutes of other work.
-
-| Variable | Default | Meaning |
-| --- | --- | --- |
-| `TANDEM_BACKGROUND_CONNECT_SECONDS` | `10` | Connecting and sending the request. Reading the endpoint's key from the Keychain gets the same limit. If the read hangs, the request waits for the next check instead of holding the app, and only one read per endpoint is ever outstanding. |
-| `TANDEM_BACKGROUND_FIRST_REPLY_SECONDS` | `180` | From the request being sent to the first reply text, reasoning, tool call or finish. Response headers and empty opening events don't count, so a long prompt can be read in this window. |
-| `TANDEM_BACKGROUND_REPLY_IDLE_SECONDS` | `45` | Longest silence between response bytes once the reply has started. |
-| `TANDEM_BACKGROUND_REQUEST_SECONDS` | `600` | Ceiling for one whole request, and the longest it waits in line. |
-
-Values must be positive numbers of seconds; anything else uses the default. A request that runs past any of these fails as a request that took too long. Each request logs one `native_generation_timing` line with the time to response headers, the first body byte, the first reply and the finish.
-
-A chat reply's model requests have no total time limit. Each request, including each tool round and the closing answer after tools, waits for a sign of life instead.
-
-| Variable | Default | Meaning |
-| --- | --- | --- |
-| `TANDEM_CHAT_CONNECT_SECONDS` | `10` | Connecting and sending the request. |
-| `TANDEM_CHAT_FIRST_LINE_SECONDS` | `120` | From the request being sent to the first line back of any kind. A reply that isn't streamed must start arriving in this window. |
-| `TANDEM_CHAT_QUIET_SECONDS` | `120` | Longest time with no line at all after the first one. Any line counts: reply text, thinking, part of a tool call, an empty event or a keep-alive. |
-
-Values must be positive numbers of seconds; anything else uses the default. A reply otherwise ends when the model finishes, when you press Stop, at the provider's own output limit, or once its reply text, thinking and tool call text together pass 4 MiB. A reply that ends early keeps the text so far and can be retried.
-
-Some servers end a reply that fills the model's context with an ordinary finish, so it looks complete when it was cut off. Chat replies ask the server to report how many tokens the request and reply used. When it does, and the two add up to the context size the server itself reports, the reply is treated as one that didn't finish. A server that refuses the usage request is asked again without it, and isn't asked for the rest of the session. Without reported usage, or when the context size only comes from your Context length ceiling, a reply is judged by how the server says it finished, so a cut can be missed but a finished reply is never marked.
-
-| Variable | Default | Meaning |
-| --- | --- | --- |
-| `TANDEM_CHAT_WINDOW_MARGIN_TOKENS` | `0` | Tokens short of the reported context size that still count as filling it. Raise it by one or two for a server whose reported usage counts a few special tokens differently. |
-
-Values must be positive whole numbers; anything else uses the default. While a chat reply is running, background calls on the same endpoint wait for it.
-
-When a reply with no tool call says something was done, a quick check reads it alongside a short history of the chat. These settings bound that history.
-
-| Variable | Default | Meaning |
-| --- | --- | --- |
-| `TANDEM_CLAIM_EARLIER_ACTIONS` | `20` | Most recent actions that really ran earlier in the chat. |
-| `TANDEM_CLAIM_ACTION_CHARACTERS` | `200` | Longest line for one earlier action. |
-| `TANDEM_CLAIM_EARLIER_MESSAGES` | `8` | Most recent earlier messages of yours. |
-| `TANDEM_CLAIM_MESSAGE_CHARACTERS` | `400` | Longest line for one earlier message. |
-
-Counts must be whole numbers from 1 to 200 and lengths from 20 to 4000; anything else uses the default.
+vera-api runs its own admission for the model calls it makes, set with these variables in `.env`:
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
@@ -291,11 +180,11 @@ Two conventions:
 - **Endpoints are `*_BASE`, credentials are `*_KEY`.** Older names still work; the config report flags them with their replacement.
 - **Unset means off, visibly.** A capability without its endpoint reports itself as not configured. It never fakes output and never affects other capabilities.
 
-Integrations (Home Assistant and the rest) can be set in `.env` for headless installs; the Plugins store in Settings in step 3 is the recommended path.
+Integrations (Home Assistant and the rest) are set in `.env`, or through the integrations API: `GET /integrations` lists them, `PUT /integrations/{id}` saves one and `POST /integrations/{id}/test` checks it.
 
 ### The household roster
 
-Tandem serves the people on a roster, and each person gets their own Pulse feed, read state, interests, and persona. What Tandem knows about the house stays shared: one set of house facts, one world model, one of everything that is about the home rather than about a person.
+vera-api serves the people on a roster, and each person gets their own Pulse cards over the API, read state, interests, and persona. What Tandem knows about the house stays shared: one set of house facts, one world model, one of everything that is about the home rather than about a person.
 
 You do not have to configure any of this. On first start the roster seeds itself with one member from `VERA_OWNER_ID` and `VERA_OWNER_NAME`, so a single-person install behaves exactly as it always has, and an existing deployment keeps the id its cards and profiles are already written under. Nothing is re-keyed and no people ship with the repo.
 
@@ -324,6 +213,8 @@ scripts/deploy.sh    # packages Tandem.app and installs it to /Applications
 ```
 
 Where this guide names a `TANDEM_` environment variable for the app, the older `VERA_` name still works, and the `TANDEM_` name wins if both are set.
+
+By default the app keeps `config.json`, its database and `tools.d` in `~/.tandem`, and attachments, project files, the assistant's files and memory check reports in `~/Library/Application Support/Tandem`. Earlier versions used `~/.vera` and `~/Library/Application Support/Vera`. The first time the installed app opens after the update, it moves its own files from those folders (from `~/.vera` only `config.json` and its backups, the database and its backups, `backups` and `tools.d`; anything else there stays put) and copies its saved keys to new Keychain entries. It removes the old copies only once the new ones are checked. If the move can't finish, the app keeps using the old folders, says so, and tries again the next time it opens. With `TANDEM_CONFIG_DIR` set (the older `VERA_CONFIG_DIR` still works, and the new name wins when both are set), nothing is moved and the app keeps what it stores inside that folder: its database and `config.json`, and a `data` folder that holds attachments, project files, the assistant's files and memory check reports. Nothing in the default locations is read, written or removed. The setting doesn't separate Keychain entries or app preferences, so a normal start with it still uses the same saved credentials and preferences. Selftests and screenshots never use them: they keep their own settings file, saved keys and preferences, and they can't reach anything off this Mac.
 
 ### Stable signing for local builds
 
@@ -378,7 +269,7 @@ Scheduled runs only read. A run started by a schedule can look things up and wri
 
 Schedules can also be proposed from a chat through the `schedule_task` tool. It's offered during typed chat when Research and documents is on in Settings, Tools. If your message says not to do something that covers it, such as not to schedule anything, or not to research something the schedule would research, a proposed schedule isn't saved and the model is told why. The check judges the schedule by what it would do each time, so a schedule for something unrelated still goes to its confirmation card. It always asks for confirmation in the app, and no rule can turn that off. Scheduling counts as **Make other changes**: setting that to **Not allowed**, or choosing Never on its card, stops it from scheduling in chat at all. Its fields are `title`, `instruction`, `results_to` (`assistant` or `own_chat`), `repeat` (`daily`, `weekdays`, `weekly`, `every_hours` or `once`), `time` as HH:MM local time, `weekday`, `hours` (1 to 168), and `at` as YYYY-MM-DDTHH:MM local time. The confirmation card shows the cadence in plain words along with the work and where results go. Declining saves nothing. A request the app can't read, like a weekly repeat with no day, is refused without a card, and the model is told why. Approving saves the schedule and it appears in Scheduled. When `results_to` is left out, a schedule asked for in the companion's conversation sends results to the companion, and one asked for in any other chat gets a chat of its own.
 
-Each run's result arrives in the owning chat as one plain message, with no card unless the run needs your answer. In a schedule's own chat a run reads like a chat turn: a centered day and time, the schedule's instruction as it was when the run started, shown on your side under "Sent by scheduled task" with its time and a copy button (folded to two lines with Show more when it's longer), then "Worked for" with how long the run took, then the reply with the usual reply buttons. When the run recorded what it did, "Worked for" has an arrow. It opens one line that sums it up, like "Used Google Drive and Shopify integrations" or "Used web search and the Google Drive integration", and that line's own arrow opens the steps, one per line with the service's icon and a short description. The same step several times in a row shows once with "· 2 calls". A step that ran a command shows the command itself. Runs from before this version, and research or document runs, show "Worked for" without the arrow. Runs made before this version show their instruction the same way. When a run couldn't finish, the reply is what the model wrote before it stopped, with nothing added in front. A run that ended before anything was written still says it couldn't finish. Results that go to your companion's thread keep the time they ran above them. A document is made when you ask for a document. Scheduled shows its list in the sidebar: a search button, New task, then Active, Paused (folded) and Completed (one-time schedules that have run). Each row has the name and then the next run and repeat, like "Today 11:04 AM · Hourly" or "Dec 11 · Fridays at 9:00 AM". Clicking a row opens the schedule's chat in the main area. A schedule that hasn't run yet opens an empty chat with its name at the top. While a run is working, its chat shows it in progress and the message box's stop button stops it. You can still send a message there while it works. It's answered on its own, like any chat message, and the run carries on. A schedule whose results go to your companion opens your companion's thread, at the newest message that schedule produced if it has run. Hovering a row shows a menu with Pause or Resume, Run now, Edit and Delete. If schedules can't be loaded or saved, one line under the list says so. A one-time schedule turns itself off after its time. Deleting a schedule removes its history but keeps the chats. Schedules and history live in the app's local history database next to tasks, and nothing exists after an upgrade until you create a schedule.
+Each run's result arrives in the owning chat as one plain message, with no card unless the run needs your answer. In a schedule's own chat a run reads like a chat turn: a centered day and time, the schedule's instruction as it was when the run started, shown on your side under "Sent by scheduled task" with its time and a copy button (folded to two lines with Show more when it's longer), then "Worked for" with how long the run took, then the reply with the usual reply buttons. When the run recorded what it did, "Worked for" has an arrow. It opens one line that sums it up, like "Used Google Drive and Shopify integrations" or "Used web search and the Google Drive integration", and that line's own arrow opens the steps, one per line with the service's icon and a short description. The same step several times in a row shows once with "· 2 calls". A step that ran a command shows the command itself. Runs from before this version, and research or document runs, show "Worked for" without the arrow. Runs made before this version show their instruction the same way. When a run couldn't finish, the reply is what the model wrote before it stopped, with nothing added in front. A run that ended before anything was written still says it couldn't finish. Results that go to your companion's thread keep the time they ran above them. A document is made when you ask for a document. Scheduled is a page in the main area, with the ordinary chat sidebar beside it. At the top are a filter button, a search field and Add. Under them is a table with three columns: the name, when it runs next (like "Today at 11:30 PM", "Dec 16, 8:00 AM", "Paused", or "Done" for a one-time schedule that has run) and the repeat (like "Daily at 2:00 AM", "Weekdays at 8:30 AM" or "Once"). In a narrow window the next run and repeat move under the name. Search matches the name or the instructions. The filter shows All, Active or Paused (Paused includes finished one-time schedules) and also sorts by Default, Next run, Recently updated or Name. With no schedules the page says so in one line. Clicking a row opens the schedule's chat, and Back returns to the table. In the form, where results go is under Advanced, folded until you open it. A schedule that hasn't run yet opens an empty chat with its name at the top. While a run is working, its chat shows it in progress and the message box's stop button stops it. You can still send a message there while it works. It's answered on its own, like any chat message, and the run carries on. A schedule whose results go to your companion opens your companion's thread, at the newest message that schedule produced if it has run. Hovering or focusing a row shows its menu with Pause or Resume, Run now, Edit and Delete, and right-clicking the row opens the same menu. If Run now can't start a run, because one is already going or the start was refused, one line under the table says so. If schedules can't be loaded or saved, one line under the table says so. A one-time schedule turns itself off after its time. Deleting a schedule removes its history but keeps the chats. Schedules and history live in the app's local history database next to tasks, and nothing exists after an upgrade until you create a schedule.
 
 Waiting for you means the run stopped to ask a question, usually whether to retry a step after a model request failed twice. Blocked means the run can't continue until Tandem is open with the saved model profile. Neither is finished, and the run takes its final outcome and time when the work completes, fails or is stopped. Neither stops the next occurrence from running. The question shows with its choices as a card in the schedule's chat, and choosing one lets the run carry on. The menu bar item counts the runs waiting for you. The first time a run waits, one message quoting the question and carrying the same card is added to the companion's conversation, even when results go to a chat of its own, once per question and not again after a relaunch. For a schedule made with an earlier version, the question's card already shows on the run's reply in the chat that holds the run, so nothing more is added there. For research and document work, scheduled or started from a chat, a failed model request (a timeout, a usage limit or an incomplete reply) is retried once automatically in the same step, and the card reads "The model request did not complete. Trying once more." A second failure in that step asks the question. A rejected credential, an unavailable credential, or a request whose outcome after a relaunch is unknown asks immediately, because retrying blindly isn't safe.
 
@@ -415,7 +306,7 @@ Actions that need your permission appear inline as a card with two buttons, **De
 
 The **Ongoing work** panel on the right lists the work running on its own in the current chat, each with a title and its state. Selecting one scrolls to it in the conversation, and selecting a finished one goes to the message that holds its result. Once everything in it has finished or stopped, its title reads **Finished work**. **View all work** lists the work from every chat. Each row for work that can still be stopped has Stop. While work is queued or running, a card in the chat it started from says what it is doing and also has Stop. A finished result arrives in the conversation as a message and the card goes; a card stays when work needs your answer or was stopped. The canvas and the panel share the right column, so an open canvas piece takes precedence over the panel.
 
-A reply that used sources shows them once. Under a paragraph, each site it cites appears as one chip, however many pages from that site the paragraph cites. Under the reply, a **Sources** row counts and lists only the sources the reply actually cites, so a reply that cites nothing has no row. If the model also wrote its own sources list at the end of the reply, that list is hidden while the row is there, as long as at least half of its entries name the reply's own sources by address or title. A list about something else stays, for example sources you asked it to recommend. Copying a reply gives the text as the model wrote it. `TANDEM_SOURCES_OWN_SHARE_DIVISOR` (default `2`) sets that share: a written list is hidden when its matching entries times this number is at least its length.
+A reply that used sources shows them once. Under a paragraph, each site it cites appears as one chip, however many pages from that site the paragraph cites. Under the reply, a **Sources** row counts and lists only the sources the reply actually cites, so a reply that cites nothing has no row. If the model also wrote its own sources list at the end of the reply, that list is hidden while the row is there, as long as at least half of its entries name the reply's own sources by address or title. A list about something else stays, for example sources you asked it to recommend. Copying a reply with a row gives the text as shown, followed by a Sources list of only the sources the row shows: a page by its title and address, a saved note by its title. A reply with no row is copied as the model wrote it. `TANDEM_SOURCES_OWN_SHARE_DIVISOR` (default `2`) sets that share: a written list is hidden when its matching entries times this number is at least its length.
 
 ### Companion appearance
 
@@ -470,7 +361,7 @@ Not included: indexing file contents and App Sandbox entitlements.
 
 The **Library** destination in the rail lists everything the app produces: documents, research reports, generated images, file changes made in your folders (created, edited, moved and trashed files, but not folder creation) and canvas pieces. Opening one shows it natively, and Revise sends your change request back into the conversation it came from. A reply that produces the same kind of artifact becomes the next version, and every version stays viewable and savable. If you change a document yourself while a revision you asked for is still being written, your version stays the current one and the revision is kept one version back. A background document that's stopped, or can't be finished, after some of it was written is kept there too, with the text written so far.
 
-All artifacts live in one store in the app's local database next to the conversations. File bytes, such as images and document files, are kept in the app's attachments directory under Application Support, so artifacts survive a relaunch. The app does not remove files from the attachments directory when it starts.
+All artifacts live in one store in the app's local database next to the conversations. The store also remembers when you last opened each one, which the Last opened sort uses; an item you've never opened sorts by when it last changed. File bytes, such as images and document files, are kept in the app's attachments directory under Application Support, so artifacts survive a relaunch. The app does not remove files from the attachments directory when it starts.
 
 The first launch after the upgrade imports the earlier canvas library, `artifacts.json` in the app's Application Support folder, as canvas artifacts and renames the original to `artifacts-migrated.json`, which stays as a backup. If that backup already exists, the original gets the next free numbered name, such as `artifacts-migrated-2.json`, and the older backup is kept. The import never runs for a database created in that launch. The import runs once. Editing a canvas piece's source in the side panel is no longer saved, so revise it from chat.
 
@@ -582,7 +473,7 @@ otherwise. Re-running is safe: files already present with identical content are 
 and the report lists everything created, uploaded, skipped, or failed. Chat history is not
 migrated; the native store starts fresh by design.
 
-Apple Reminders is the first native tool surface. A standard tool-calling endpoint can list reminders, create reminders, and complete a reminder by the identifier returned from a list call. These operations run through EventKit inside the Mac app and do not need vera-api or the standalone bridge service. They are available only during an explicit chat turn. macOS has to give Tandem access to Reminders first. Tandem asks when you switch the tool on, at launch, and otherwise the first time a reply is about to use Reminders and macOS hasn't been asked. Sending a message never asks by itself, and a call your message ruled out never asks. If access is off, Settings, Tools says so under the switch with a button that opens the right pane in System Settings, and a request in chat gets a plain answer saying access is missing and how to turn it on. Pulse, scheduled work, and other autonomous paths cannot invoke them. Adding or completing a reminder follows the **Change your reminders** rule, so it runs without asking unless you change that rule.
+Apple Reminders is the first native tool surface. A standard tool-calling endpoint can list reminders, create reminders, and complete a reminder by the identifier returned from a list call. These operations run through EventKit inside the Mac app and don't need vera-api or any other service. They are available only during an explicit chat turn. macOS has to give Tandem access to Reminders first. Tandem asks when you switch the tool on, at launch, and otherwise the first time a reply is about to use Reminders and macOS hasn't been asked. Sending a message never asks by itself, and a call your message ruled out never asks. If access is off, Settings, Tools says so under the switch with a button that opens the right pane in System Settings, and a request in chat gets a plain answer saying access is missing and how to turn it on. Pulse, scheduled work, and other autonomous paths cannot invoke them. Adding or completing a reminder follows the **Change your reminders** rule, so it runs without asking unless you change that rule.
 
 Each call renders as a pending, succeeded, or failed activity chip. Expand it to inspect the JSON request and result. Activity is stored with local conversation history without endpoint credentials or authorization headers. Unknown tools, disabled or unavailable tools, invalid JSON arguments, and calls past the loop limits do not execute. Their bounded error result is returned to the model. Tool execution is bounded to four rounds, eight total calls, and two actual web searches. A reached limit triggers one bounded synthesis without tools. If synthesis cannot answer, the transcript retains useful evidence as an unfinished answer with follow-up or retry controls. A tool failure, malformed stream, or endpoint outage also preserves received text and activity.
 
@@ -708,9 +599,145 @@ When vera-api is configured, Pulse and the other ambient capabilities run on the
 
 Both are UI over vera-api's API; headless deployments can do everything with `curl`.
 
+### Companion work
+
+Companion assignments run in the app's own task engine as the `companion` worker. Each run gets four model rounds and eight tool calls before it asks to continue, and a task stops at 32 rounds or 64 calls in total. The working transcript is capped at 32 messages and 128 KiB, and large tool results are shortened to fit. A run you start by asking in the companion conversation is offered the tools turned on in Settings and Plugins. A scheduled run, or one Tandem starts on its own, is offered read tools only, and a call that would change something is refused in code whatever the rules say. It keeps going with what it can read, and its report ends with what it left undone.
+
+Companion work that left something undone, handed a step back to you or was cut short says Partly done, Needs you or Work stopped on its card and in the work lists, never with a checkmark. Ask the companion about it and it knows the work is only partly finished. Work you hand to your companion is listed under a short title, or under its document's first heading or your own message if it has none. A step that failed and then worked when it was tried again counts as done. Work you handed off from a conversation that only answered, without looking anything up or changing anything, says Replied. Whether every part you asked for was really done isn't checked yet.
+
+Short answers are delivered in the conversation. Work becomes a document when you ask for something to keep, like a document, plan, list or letter, or when the result is long or laid out like a document.
+
+Every tool declares whether it reads or writes. Reads that fail with a network timeout retry twice. Writes are never retried. Before a write runs, the app records the exact action, its arguments, the rules and folder access in effect and a ten-minute expiry, then admits it in one database transaction that also checks the task is still running and not canceled. A tool that can accept an idempotency key receives one, and a tool that can look up its own result is asked after a timeout or relaunch whether the action happened. Built-in tools can't look up their own results yet, so an interrupted write from them is reported as uncertain and the person is asked. A local record of an action can't prove a remote service applied it exactly once.
+
+### Saved API keys
+
+Opening Tandem and saving unrelated settings leave existing Keychain items unchanged. Explicit key edits update the existing item in place; clearing an edited field removes only that credential. A denied read does not mean a key is missing and never authorizes deletion. Failed edits remain available to retry, with a visible error in endpoint and vision-bridge settings. Legacy configuration keys migrate only on Save after a confirmed missing Keychain item; migration conflicts preserve the original configuration.
+
+This preserves Keychain item continuity. Ad-hoc app builds still have changing code identities, so this change alone does not remove prompts caused by replacing the signed app.
+
+### Native session recovery
+
+The narrow global rail stays visible when you collapse the chat sidebar. A strip across the top of the window holds back and forward, which step through the chats and screens you've had open, and the button that shows and hides the sidebar. They sit just right of the close, minimise and zoom buttons on every screen. Each conversation has a small bar floating at its top that messages scroll under: an ordinary chat shows its title in the middle once it has one, and its more button at the top right offers the same actions as the chat's row in the sidebar (Rename, Pin or Unpin, Instructions, Move to project, Remove from project, the memory suggestions setting and Delete). Home returns to conversations; Library, Scheduled and Plugins open their own destinations. More contains Projects management, Pulse, Workflows, Activity and Memory. Expand a named project in the adjacent sidebar to open its chats. Hover a project row to preview its chat count and source folders without leaving the current chat. Project options also opens the preview from the keyboard. Edit project opens a focused editor: name, instructions and source folders change only on Save, and Cancel discards those edits. Manage project files opens a separate file manager where adding or removing files saves immediately. The plus beside Projects creates a project.
+
+Project chats keep the project name beneath the composer, with Files and Plugins beside it. The project name opens its editor. Files offers Add files to this chat, Add folder… and Manage project files. A new project chat starts with a focused prompt; switching chats keeps each draft separate. Ordinary New chat starts outside the project.
+
+Choose your companion's tile at the top of the sidebar (its figure, large, with its name under it) to return to the ongoing assistant thread, which keeps its own history and draft. The badge on the figure is green when nothing is waiting and changes when there is something new for you or a question to answer. Choose the round plus button above the tile for a separate ordinary conversation, and the search button beside it to search your chats. Drafts are kept per conversation, and there is no per-chat mode switch. Ordinary answers run in order within their conversation; a queued follow-up captures completed predecessor context when it starts. Reopened conversations saved by earlier versions use the same ordered behavior for new messages. Previously accepted work and explicit retries retain their saved execution state.
+
+The app persists the user message, reply placeholder, and pending turn in one local SQLite transaction. Two foreground turns may run across app instances, with at most eight pending messages. A running turn has a five-minute outer deadline in addition to individual tool limits. Claims are atomic and bind the original endpoint, model, saved profile, options, tool selection, and attachment route. Changed or unavailable settings pause the saved message instead of sending it elsewhere. Text turns do not depend on an unused vision bridge. A keyed bridge without a stable saved binding requires a new message after restart when an image actually uses it.
+
+Recovery distinguishes never-sent messages from requests that might already have reached a provider or tool. It detects a dead owning process and interrupts that answer, including when another app instance remains open. Tool dispatch writes its uncertainty marker before execution. Retry refuses to replay uncertain actions, even when the tool did not require a confirmation dialog. Explicit retries of older interrupted history keep their original message IDs and use only replay-safe research tools. If the final state cannot save, the app retains that answer's local ownership and retries only the state write. It does not repeat provider or tool work, and the queue continues once storage recovers. Provider credentials are not stored in turn records.
+
+### Long chats
+
+An ordinary chat that gets long is compacted instead of losing its oldest messages. The saved conversation never changes and every message stays on screen. Only what is sent to the model changes.
+
+Before each model request the app compares the request with a compaction point. The point is the part of the request that is the same every time (the instructions and the tool list) plus room for the conversation. That room is half of what the model's context leaves for input after the fixed part, capped at 24,000 tokens. So a chat with many connected tools still gets the same room for conversation as one with none. It is worked out from the context size and the request alone, the same way for every model. Past the point, two things happen in order:
+
+1. Old tool results are cleared from what is sent. The three most recent stay word for word and each older one becomes one line naming the tool. If that brings the request under the point, nothing else happens.
+2. Otherwise the model writes one summary of the earlier part of the conversation, and the request becomes the summary plus the recent messages. A line in the conversation, "Earlier messages were summarized.", marks where, and opens to show the summary.
+
+A chat that has sat idle and is over half its point is compacted the same way, so the next message starts from a shorter request. Sending `/compact` in a chat summarizes it right away, and words after it say what to keep, for example `/compact keep the budget numbers`. Whatever the point, a request is compacted before it passes 85% of the input room. When the context size isn't known, nothing is compacted automatically and `/compact` still works. The companion conversation is not compacted.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `TANDEM_COMPACT_ROOM_DIVISOR` | `2` | The conversation's room is what the fixed part leaves, divided by this. |
+| `TANDEM_COMPACT_MOST_TOKENS` | `24000` | The conversation's room is capped at this many tokens. |
+| `TANDEM_COMPACT_IDLE_SECONDS` | `600` | How long a chat sits idle before it is compacted ahead of time. |
+| `TANDEM_COMPACT_KEPT_TOOL_RESULTS` | `3` | How many of the most recent tool results stay word for word. |
+
+Values must be positive whole numbers; anything else uses the default.
+
+### Native background research
+
+The Research and documents switch in Settings, Tools (previously called Background work, and before that Deep research) turns on both research and documents. It exposes `create_background_task` during typed chat. Required fields are `worker_type` (`research` or `document`), `objective` and `asked_for_in` (`reply` when the person asked for the result in the reply, `document` when they asked for a document or did not say; a document asked for in the reply is not started). `deliverables` is optional: any number of items of any length, or none. The objective and all deliverables together can be as long as one saved request holds, about 245,000 characters of plain text (less for text with many accented or non-Latin characters, since its size as stored also counts). Anything longer is refused with both numbers and nothing is started. Long material is not refused below that: it is condensed in steps, as described in [Resource policy](#resource-policy). An optional `title` (one line, up to 200 characters) names the result. With none, research is titled from the first line of the objective and a document is named by the writer when it plans the sections; a document title that only repeats the start of the brief counts as none. For a document, an optional `length` carries how long the person asked for it to be, in their own words, and the plan and each section are sized to it. When a length was given, the finished document is measured as it will print (its pages as a PDF and its words) and the writer tightens it to that length before it's delivered, keeping every section. If the length is in pages or words and the tightened version is still over it, it's measured and tightened again, up to three tries in all, and the shortest usable version is delivered. A length that isn't in pages or words gets one try. If no reply can be used, the document is delivered as written; stopping it during this step delivers the shortest version so far. If the start of a document leaves the length out but the person's own message names one in pages or words, that length is used, in their words. The app itself never cuts any of the text. Research needs a SearXNG URL from Settings, Search. With none set, the handoff is refused with a plain explanation. Documents do not search the web. Foreground chat uses this durable handoff for explicitly requested research and documents. Ordinary chat retains short web lookups through the search tool. Background handoff needs durable local chat storage. The original chat shows a persistent card with progress, Stop, and an explicit Retry when it applies. Completion adds one read-only artifact: a cited report for research, a markdown document for a document task. Either one also appears in [Library](#library). The app restores cards after restart and refreshes saved task state before saving progress. Known task IDs are never recreated after a missing-task response. Saved reports stay readable if search is later unset.
+
+The app saves a unique creation key, exact request, original conversation/message references, and model profile binding in its existing SQLite database before sending the request. Repeated handoff calls within the same user turn reuse that exact record, including when the model paraphrases the objective. Only a direct research or document request in the current message enables this handoff; quoted requests and earlier turns do not. Explicit “Do not use any tools” instructions remove every tool for that turn, and the same restriction is checked before dispatch. Direct English phrases such as “Please research lunar ice” or “Start background research about lunar ice” are supported. Send a new message for a separate research task. Restart and lost-response recovery replay the original body and key. Deleting a conversation marks unfinished handoffs for cancellation, including requests whose creation acknowledgment was lost. Once the orphaned request resolves to a terminal outcome, its content is removed; only a minimal reservation tombstone remains.
+
+Research uses web sources only. The app's engine runs in process: it plans sub-questions, searches the configured SearXNG, reads pages with the same fetching as the `fetch_page` tool, and synthesizes a report with numbered citations. The document worker outlines, drafts and revises each section with one bounded model call per step, and honours briefs that ask for exactly N bullets. How much each step sends comes from one [resource policy](#resource-policy). No section and no plan has a set length or count: a document is as long as it needs to be. A section is asked for as plain Markdown and the reply is the section as written, apart from blank lines and trailing spaces at its edges, line endings, a code fence around the whole reply that has no language or is marked Markdown, and a repeated copy of the section's own heading. A code block in another language, or an object shown as an example, is content. A reply that opens with the earlier object form is still read for its text. The plan and a split are asked for as a structured reply. A reply that comes back empty, can't be read, or has stray control characters, or a plan that isn't the object asked for, is asked for again with the reason, up to twice for that step. A request that times out or can't reach the model gets one automatic retry of its own. If a split would make the plan too long to send with each section, the split is asked for again with a character budget for the new sections. A reply cut short is never kept. A cut-off section is split into two or more narrower sections that take its place, a cut-off plan is asked for again with fewer, broader sections, and a cut-off revision is asked for again no longer than the draft. After two tries at the same step a draft or a plan pauses with a plain reason and Retry, and Retry gets its own two tries. A revision that still fails keeps the draft as written, and the card says it wasn't revised.
+
+#### Resource policy
+
+Documents, research and companion work size every step from one policy instead of fixed numbers of their own. Its inputs are the model's context size, your Max output tokens if you set one, and whether reasoning is on. The context size comes from the endpoint's model list when it reports one (the list is read once per launch, when the first piece of work starts), then from your Context length ceiling setting, then from one documented default of 32,000 tokens. Background work sets no output limit of its own. A quarter of the context is left for the reply when you haven't set one, and half of the reply room goes to reasoning when it's on.
+
+In an ordinary chat, a small ring appears in the message box once the conversation is halfway to the point where older messages get summarized. Click it to see about how much of the model's context is used, what is using it (messages, tool results, tools, instructions, your rules, the room kept for the reply) and the Compact at setting. Compact at is one setting for every chat and every model. Automatic is what the instructions and tools already take, plus room for the conversation: half of what's left of the model's input room, capped at 24,000 tokens. You can pick a lower or higher step, never past what the model can hold. The amounts are estimates. If the model's server doesn't report a context size, the panel says so and shows what's used without a percentage. The ring shows a chat's most recent request, so a chat you haven't sent to since opening the app shows none until you do.
+
+Long companion work can have its earlier steps summarized to make room. What the work was asked to do, and anything it was told not to do, is kept by the app and put into every request word for word, so a summary can't soften or drop it. In an ordinary chat that has been summarized, the app also sends the list of changes it has on record from the summarized part (files written, things sent or removed), so the model doesn't depend on the summary to know what was already done. A change whose outcome isn't known is listed as unknown.
+
+When a document's brief and inputs are longer than half of the prompt room, the worker condenses them first, in parts that fit, keeping every requirement, name and number, and saves each condensed part as it goes, so a relaunch carries on where it stopped. Each pass must make the material smaller or the work pauses with Retry. The plan then has as many sections as the document needs. Every later request carries the whole plan, so if it can't fit next to the brief and inputs, the plan is asked for again with a character budget worked out from the prompt room that's left, up to twice. If a section's revision can't fit, the draft is kept and the card says it wasn't revised. Research that gathers more than one prompt holds reads its sources in batches, keeping each source's number, then writes the report from those notes, so every source can be cited.
+
+Past the model's context, what bounds a document is how much the app's own local store holds. Work in progress is saved after every step, and that saved progress has a fixed size of about 700,000 bytes, so a very long document stops partway and says to ask for it as two documents. One finished result can be up to 6,000,000 bytes, a research report up to 262,144. A finished document or report too large to save fails with both numbers. Work saved before this policy keeps the prompt size it started with. Every number the policy uses is defined in one place with its reason. The cause of a failed model reply (cut short, empty, unusable, unreadable, too large, a provider error) is saved with the step, the HTTP status and the finish reason, without the prompt or the reply, for troubleshooting. Every worker prompt carries the assistant name set in Settings, Identity. The app chooses the execution endpoint and model from its saved binding, refuses redirects, and supplies no tools or images to background generation. Provider credentials are never part of a prompt.
+
+When a document starts in the chat you're looking at, the companion's conversation included, it opens in a pane beside the chat. **Open document** on its card opens it again. The pane shows the sections written so far and fills in as each one is saved. The finished document opens in the same pane, from its result or from its finished entry in the work list. Closing the pane doesn't stop the writing. Stop stays on the card. In a narrow window the document takes the chat's place, with **Back to chat** to return. If a document is stopped, or can't be finished after some of it was written, what was written stays. The pane says so above the text, and its card offers **Open document** when there's something to open. A document that couldn't finish after some of it was written arrives as that card at the bottom of the chat.
+
+A document open beside the chat can be downloaded as Markdown, PDF or Word from the **Download** button at the top of the document. Pick a format, choose where to save it, and the file is written there. The PDF and Word files keep the document's headings, lists, tables, links and code, in black on white.
+
+A finished document that's in the Library can be changed right there with **Edit** at the top of the pane. You edit it as plain text with Markdown, then **Save** or **Cancel**. Each save is a new version in the Library, marked as edited by you, and the earlier versions stay. Edit isn't available while a document is still being written, while a revision you asked for is being written, or after a document stopped before it finished. What you've typed is kept if you close the pane or switch chats, until you quit the app. If the document changed while you were editing, you can save yours as the newest version or discard it. If a revision you asked for before your edit arrives after it, your version stays the current one.
+
+Native generation separates a 10-second connect-and-send deadline from a 45-second read-inactivity deadline and the admitted overall cutoff. Connect-and-send covers DNS, connection, TLS and sending the nonempty request body; it ends on the body-upload callback or an earlier response, not on delayed response headers. A silent provider can therefore reach the read-inactivity limit before the overall deadline. Up to two seconds (10% for short test budgets) is reserved before the admission cutoff for completion delivery; this is best effort, not guaranteed receipt. Cancellation and all deadline failures keep their original reservation spent, and late output cannot replace the saved outcome.
+
+Typed `native_generation_timing` records in the macOS unified log contain only the phase (plan, synthesize, outline, draft or revise), fixed outcome, HTTP status when available, and monotonic setup, headers, completion and optional DNS, connection and TLS durations. Missing transport metrics are omitted. These records contain no endpoint URLs, prompts, response bodies, headers, credentials or remote error text. A generic transport timeout stays unclassified when its phase cannot be established.
+
+The original saved profile must still exist with the same endpoint and model. Active-profile changes do not retarget existing work. Credential lookup is noninteractive; a locked or missing required credential leaves work waiting. Each saved profile binding still carries a request allowance, a 64 KiB text-input limit and a 1,024-token output limit, but the app's own research and document work doesn't enforce the allowance or the output limit, and the 64 KiB limit applies only to work saved before context sizes were recorded. Completed generation responses are cached locally. An uncertain request after a crash is never resent automatically under the same generation identity. A user retry stages a new attempt. Provider account limits remain authoritative.
+
+Cards and report blocks are saved separately from foreground reply text, so a later stream update cannot erase a completed report. The report view accepts only web link actions without embedded credentials and does not fetch embedded Markdown images.
+
+Your companion's persistent conversation subscribes to the same TaskStore event API through its app-owned runtime connection. The app keeps the private session capability inside the connection owner. Event IDs trigger scoped task and transcript refreshes; they do not grant approval or declare completion. A cursor is saved only after the authoritative refresh succeeds, and reconnects replay from that cursor. Restart rehydrates tasks and transcript before resubscribing. Cards attach to the original handoff reply, or to the originating request if its reply was interrupted. Completed file outputs are revalidated against the configured workspace when opened. Closing the connection cancels the subscription. This is task progress, not an external MCP event subscription.
+
+Background research runs in the app's own task engine. Tasks, their append-only event log and decision replies live in the app's local database next to the conversations. One background step runs at a time, a relaunch resumes queued and interrupted tasks from their last saved step without repeating a finished one, and Stop on the card ends the task at its next step. Model calls for a task use the saved profile that started it and wait while you are chatting. Search and page reads for research go straight to the SearXNG URL from Settings, Search. Offline tests use temporary databases and scripted model responses; the default `--selftest` covers the engine, and `mise run native-task-test` covers the session fixtures without reading live credentials or calling a paid provider.
+
+### Document tasks
+
+A simple explicit count such as “with three bullet points” or “exactly 3 bullets” creates one list body with one document title. Counts from one through twenty are supported. The worker validates the count after drafting, revision and before publication. A list with the wrong count is asked for again, up to twice. After that a draft waits for an explicit retry, and a revision keeps the draft. Quoted, ambiguous, ranged or per-section counts retain the general section workflow. Existing saved section plans are not rewritten.
+
+### Inference admission
+
+The app arbitrates model admission in process. A foreground chat turn is admitted immediately. Background calls (research steps, automatic memory extraction) wait while a foreground turn is active on the same endpoint and for a short cooldown after it, two seconds by default, set with `TANDEM_FOREGROUND_COOLDOWN_SECONDS`. One background call runs at a time per endpoint, and each waits at most its requested window before giving up. The model request itself still goes directly from the Mac to its configured endpoint with its Keychain-owned credential. The engine's own `POST /inference/admission` routes remain for its workers; the app no longer calls them.
+
+Native chat constructors used by the app, including settings reloads and vision bridging, join foreground admission. Automatic native memory extraction joins the background class; explicit memory-change requests join foreground. Embeddings and reranking bypass this policy.
+
+Research, document and companion work in the app asks the model for a streamed reply and sends the profile's saved chat template options. A server that ignores the streaming flag and answers with one JSON body still works. Each request has four limits. Time spent waiting in line behind foreground work doesn't count against them; a request waits in line at most one request ceiling, and each research, document or companion step allows for that wait, one full request and two more minutes of other work.
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `TANDEM_BACKGROUND_CONNECT_SECONDS` | `10` | Connecting and sending the request. Reading the endpoint's key from the Keychain gets the same limit. If the read hangs, the request waits for the next check instead of holding the app, and only one read per endpoint is ever outstanding. |
+| `TANDEM_BACKGROUND_FIRST_REPLY_SECONDS` | `180` | From the request being sent to the first reply text, reasoning, tool call or finish. Response headers and empty opening events don't count, so a long prompt can be read in this window. |
+| `TANDEM_BACKGROUND_REPLY_IDLE_SECONDS` | `45` | Longest silence between response bytes once the reply has started. |
+| `TANDEM_BACKGROUND_REQUEST_SECONDS` | `600` | Ceiling for one whole request, and the longest it waits in line. |
+
+Values must be positive numbers of seconds; anything else uses the default. A request that runs past any of these fails as a request that took too long. Each request logs one `native_generation_timing` line with the time to response headers, the first body byte, the first reply and the finish.
+
+A chat reply's model requests have no total time limit. Each request, including each tool round and the closing answer after tools, waits for a sign of life instead.
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `TANDEM_CHAT_CONNECT_SECONDS` | `10` | Connecting and sending the request. |
+| `TANDEM_CHAT_FIRST_LINE_SECONDS` | `120` | From the request being sent to the first line back of any kind. A reply that isn't streamed must start arriving in this window. |
+| `TANDEM_CHAT_QUIET_SECONDS` | `120` | Longest time with no line at all after the first one. Any line counts: reply text, thinking, part of a tool call, an empty event or a keep-alive. |
+
+Values must be positive numbers of seconds; anything else uses the default. A reply otherwise ends when the model finishes, when you press Stop, at the provider's own output limit, or once its reply text, thinking and tool call text together pass 4 MiB. A reply that ends early keeps the text so far and can be retried.
+
+Some servers end a reply that fills the model's context with an ordinary finish, so it looks complete when it was cut off. Chat replies ask the server to report how many tokens the request and reply used. When it does, and the two add up to the context size the server itself reports, the reply is treated as one that didn't finish. A server that refuses the usage request is asked again without it, and isn't asked for the rest of the session. Without reported usage, or when the context size only comes from your Context length ceiling, a reply is judged by how the server says it finished, so a cut can be missed but a finished reply is never marked.
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `TANDEM_CHAT_WINDOW_MARGIN_TOKENS` | `0` | Tokens short of the reported context size that still count as filling it. Raise it by one or two for a server whose reported usage counts a few special tokens differently. |
+
+Values must be positive whole numbers; anything else uses the default. While a chat reply is running, background calls on the same endpoint wait for it.
+
+When a reply with no tool call says something was done, a quick check reads it alongside a short history of the chat. These settings bound that history.
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `TANDEM_CLAIM_EARLIER_ACTIONS` | `20` | Most recent actions that really ran earlier in the chat. |
+| `TANDEM_CLAIM_ACTION_CHARACTERS` | `200` | Longest line for one earlier action. |
+| `TANDEM_CLAIM_EARLIER_MESSAGES` | `8` | Most recent earlier messages of yours. |
+| `TANDEM_CLAIM_MESSAGE_CHARACTERS` | `400` | Longest line for one earlier message. |
+
+Counts must be whole numbers from 1 to 200 and lengths from 20 to 4000; anything else uses the default.
+
 ## 4. Integrations, one by one
 
-Each integration unlocks its capability when its test passes; each degrades to "off" when absent. All are configurable from the Plugins store in Settings or `.env`:
+These are vera-api integrations. Each unlocks its capability when its test passes and degrades to "off" when absent. Set them in `.env` or through vera-api's integrations API. Tool servers for the Mac app, Home Assistant's included, are added in Plugins in the rail instead:
 
 | Integration | Unlocks | Notes |
 |---|---|---|
@@ -720,7 +747,6 @@ Each integration unlocks its capability when its test passes; each degrades to "
 | SearXNG | Web search for the Mac app (set in Settings, Search), plus vera-api research, Pulse, watcher veins | Strongly recommended; run it next to vera-api |
 | Embeddings | Pulse novelty ranking and the duplicate-finding floor, profile-graph node embeddings for dedup-merge | Any OpenAI-compatible `POST {base}/v1/embeddings` endpoint; the model id is only needed for multi-model servers (llama-swap, hosted APIs). The LLM server can serve this too |
 | Vision review | Reviews generated Pulse cover art and permits one retry | Any OpenAI-compatible vision-capable endpoint, including the primary-model endpoint when that model accepts images. Configure its base URL and model, then promote Pulse's visual-review workflow draft through the `/agentic` endpoints. |
-| Apple Reminders | Reminders lists read/write from chat, shared lists included | URL of the `vera-reminders` bridge (see satellite services below) |
 
 ## 5. Satellite services (all optional)
 
@@ -728,26 +754,9 @@ These are **documented HTTP contracts** with reference implementations in this r
 
 | Slot | Contract | Reference |
 |---|---|---|
-| Image gen | The Mac app talks to ComfyUI directly (see [Image generation](#image-generation)); the server stack uses the OpenAI Images API `POST {base}/v1/images/generations` | ComfyUI with the Qwen Image 2.1 weights for the app; `services/vera-image` serves the OpenAI contract for vera-api, `IMAGE_PROTOCOL=vera` adds deterministic seeds + the vision pause/resume extension |
+| Image gen | The Mac app talks to ComfyUI directly (set its URL in Settings, Image); the server stack uses the OpenAI Images API `POST {base}/v1/images/generations` | ComfyUI with the Qwen Image 2.1 weights for the app; `services/vera-image` serves the OpenAI contract for vera-api, `IMAGE_PROTOCOL=vera` adds deterministic seeds + the vision pause/resume extension |
 | Vision | OpenAI chat completions with `image_url` content parts | Any MLX/vLLM-served VLM; see `services/vera-vision` for the launchd template |
 | Coder | OpenAI `/v1` with tool calling (`DREAM_TOOL_PROTOCOL=hermes` for servers that pass model text through untouched) | `services/vera-coder` |
-| Reminders | Small HTTP API over EventKit: `/health`, `/lists`, `/reminders` | `services/vera-reminders`; install with `scripts/deploy-vera-reminders.sh` |
-
-Reminders reaches EventKit, Apple's only supported door into Reminders, which must run
-on a **Mac signed into the iCloud account whose lists Tandem should see**. It sees shared
-lists, so items added by Siri on any household device appear and Tandem's writes sync back
-to everyone.
-
-**If you run the Tandem Mac app, native chat does not need this service.** Open Settings,
-Tools and enable **Apple Reminders**. The native permission prompt appears, and standard
-OpenAI tool calls then reach EventKit directly inside the app. The separate Apple
-Reminders integration in vera-api points vera-api at the standalone bridge below and
-takes its URL. It does not expose the native chat schema. This path does not need vera-api
-and runs only for an explicit chat ask.
-
-`services/vera-reminders` remains the headless reference for deployments with no Mac
-app. Run `scripts/deploy-vera-reminders.sh` on a signed-in Mac, approve the one-time
-prompt, then enable the Apple Reminders integration with the bridge URL.
 
 Every satellite env var (models, ports, paths) is documented in `.env.example`'s
 companion-services section. The image and vision services ship launchd templates installed
@@ -782,13 +791,17 @@ Everything autonomous is auditable in one place: `GET /agentic/activity?hours=24
 
 ## 7. Verifying the install
 
-1. `curl localhost:8089/health` confirms vera-api is up.
-2. The startup config report lists every endpoint you configured (and flags anything deprecated or missing).
-3. Chat in the app and ask something that needs a tool (e.g. a web search, once a search URL is saved in Settings, Search) and confirm the tool fires.
-4. Trigger a Pulse run with `POST /pulse/run` and watch `GET /pulse/cards` fill with cards.
-5. Create a vein with `POST /pulse/veins`, enable it, and confirm `GET /pulse/veins/catalog` lists it. Its `vein_<kind>` job in `GET /scheduler/jobs` shows the next run time.
+1. In the app, send a message. A reply streams back and the chat is still there after you quit and reopen Tandem.
+2. Add a folder from the composer's plus menu and ask what's in it. The answer matches the folder.
+3. Ask something that needs a tool, such as a web search once a search URL is saved in Settings, Search, and check that the tool runs.
 
-When something doesn't work, check the config report and `docker compose logs vera-api` first.
+If you run vera-api:
+
+4. `curl localhost:8089/health` confirms it's up, and the startup config report lists every endpoint you configured, flagging anything deprecated or missing.
+5. Trigger a Pulse run with `POST /pulse/run` and watch `GET /pulse/cards` fill with cards.
+6. Create a vein with `POST /pulse/veins`, enable it, and confirm `GET /pulse/veins/catalog` lists it. Its `vein_<kind>` job in `GET /scheduler/jobs` shows the next run time.
+
+When something on the server doesn't work, check the config report and `docker compose logs vera-api` first.
 
 ## Household assistant gateway
 

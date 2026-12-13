@@ -29,6 +29,8 @@ struct ShotView: View {
     var artifactFilter: ArtifactKindFilter = .all
     var artifactSearch = ""
     var artifactNotice: ArtifactExportNotice? = nil
+    var artifactSort: LibrarySort = .lastOpened
+    var artifactLayout: LibraryLayout? = nil
     var projectSelection: String? = nil
     var integrationsSeed: IntegrationsShotFixture.Seeded? = nil
     var workColumn = false
@@ -79,7 +81,8 @@ struct ShotView: View {
                 case .tasks: TasksMain(now: shotNow)
                 case .artifacts:
                     ArtifactsView(initialSelection: artifactSelection, initialFilter: artifactFilter,
-                                  initialSearch: artifactSearch, initialExportNotice: artifactNotice)
+                                  initialSearch: artifactSearch, initialExportNotice: artifactNotice,
+                                  initialSort: artifactSort, initialLayout: artifactLayout ?? .grid)
                 case .projects: ProjectsView(initialSelection: projectSelection)
                 case .integrations:
                     IntegrationsView(initialTab: integrationsSeed?.tab ?? .personal,

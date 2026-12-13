@@ -11,7 +11,6 @@ final class ChatStore: ObservableObject {
             if pendingSourceNotice?.conversationID != selectedID { pendingSourceNotice = nil }
             if selectedID != oldValue, let id = selectedScheduleID,
                schedules.first(where: { $0.id == id })?.conversationID != selectedID { selectedScheduleID = nil }
-            if selectedID != oldValue, suggestionChatID != nil, suggestionChatID != selectedID { suggestionChatID = nil }
         }
     }
     @Published var pendingSourceNotice: NativeMemorySourceNotice?
@@ -26,7 +25,6 @@ final class ChatStore: ObservableObject {
     @Published var section: AppSection = .chat {
         didSet {
             if oldValue == .vera, section != .vera { markCompanionSeen() }
-            if section != .scheduled { suggestionChatID = nil }
             if section != .tasks { selectedTaskID = nil }
         }
     }
@@ -194,6 +192,7 @@ final class ChatStore: ObservableObject {
     var preferenceClassifierTimeout: Duration = .seconds(30)
     var instructionCheckTimeout: Duration = NativeRequestAuthorizer.standardDeadline
     var requestAuthorization: NativeRequestAuthorizer.Transport?
+    var onItsOwnDecisions: [UUID: @Sendable () async -> Bool] = [:]
     var companionChangeSettled: (@MainActor (NativeConversationTurn, String?) -> Void)?
     let requestRestrictionCache = NativeRequestRestrictionCache()
     @Published var permissionCheckFailures = 0
@@ -299,7 +298,6 @@ final class ChatStore: ObservableObject {
     @Published var selectedScheduleID: String?
     @Published var pendingScrollMessageID: UUID?
     @Published var scheduleNotice: String?
-    @Published var suggestionChatID: String?
     @Published var scheduleRuns: [String: [NativeScheduleRun]] = [:] {
         didSet { refreshRunningScheduleRuns() }
     }
@@ -307,6 +305,9 @@ final class ChatStore: ObservableObject {
     @Published var scheduleRunStarts: [String: Date] = [:]
     @Published var scheduleRunEnds: [String: Date] = [:]
     @Published var scheduleError: String?
+    @Published var schedulesMadeHere: [String] = []
+    @Published var scheduledTableChoices = ScheduledTableChoices()
+    var scheduleNoticeGeneration = 0
     @Published var menuBarPreference: Bool?
     var nativeScheduleStore: NativeScheduleStore?
     @Published var dotProfile = NativeDotProfile()
@@ -387,6 +388,7 @@ final class ChatStore: ObservableObject {
          nativeResearchOptions: NativeTaskResearchOptions = .standard,
          nativeTaskEnrollment: NativeTaskProfileBinding? = nil,
          nativeSearchAvailable: @escaping @Sendable () -> Bool = { NativeWebSearch.resolvedBase() != nil },
+         nativeResearchSearch: NativeResearchSearch? = nil,
          artifactPersistenceEnabled: Bool = true) {
         self.nativeSearchAvailable = nativeSearchAvailable
         self.artifactPersistenceEnabled = artifactPersistenceEnabled
@@ -398,7 +400,7 @@ final class ChatStore: ObservableObject {
         nativeWorkerIdentity = identity
         if nativeTaskClient == nil, let local = repository as? LocalChatRepository {
             localEngine = NativeTaskLocalEngine.workers(database: local.database,
-                search: .live(base: { NativeWebSearch.resolvedBase() }),
+                search: nativeResearchSearch ?? .live(base: { NativeWebSearch.resolvedBase() }),
                 identity: NativeWorkerOrigin.resolver(identity, database: local.database),
                 companion: companionRelay)
         } else {
@@ -775,8 +777,7 @@ final class ChatStore: ObservableObject {
     }
 
     func openSchedule(_ id: String) {
-        scheduleNotice = nil
-        suggestionChatID = nil
+        clearScheduleNotice()
         selectedScheduleID = id
         guard let schedule = schedules.first(where: { $0.id == id }), schedule.owner != .dot, let conversationID = schedule.conversationID else { return }
         if !conversations.contains(where: { $0.id == conversationID }), let repository,
@@ -794,23 +795,8 @@ final class ChatStore: ObservableObject {
         loadMessagesIfNeeded(conversationID)
     }
 
-    func startSuggestion(_ prompt: String) {
-        stashDraft()
-        let convo = Conversation(id: UUID().uuidString, title: "New chat", messages: [], updatedAt: Date())
-        conversations.insert(convo, at: 0)
-        section = .scheduled
-        selectedID = convo.id
-        suggestionChatID = convo.id
-        draft = ""
-        lastFocusedConversationID = convo.id
-        if !sendText(prompt, conversationID: convo.id) {
-            draft = prompt
-            focusTick &+= 1
-        }
-    }
-
     func openCompanionSchedule(_ id: String) {
-        scheduleNotice = nil
+        clearScheduleNotice()
         ensureVeraThread()
         guard let thread = veraThreadID else { return }
         select(thread)
@@ -2442,6 +2428,18 @@ final class ChatStore: ObservableObject {
         return memorySelectionIsCurrent(selected)
     }
 
+    func onItsOwnDecision(_ turn: NativeConversationTurn, said: String) -> (@Sendable () async -> Bool)? {
+        if let decided = onItsOwnDecisions[turn.id] { return decided }
+        let ask = requestAuthorization ?? nativeTransport.flatMap { transport in
+            nativeConfig.map { NativeRequestAuthorizer.chat(transport: transport, model: $0.model) }
+        } ?? compactionModel().map { model in NativeRequestAuthorizer.chat(transport: model.transport, model: model.name) }
+        guard let decision = NativeOnItsOwn.once(NativeOnItsOwn.check(said: said, ask: ask)) else { return nil }
+        let live = Set(conversationTurns.filter { $0.state == .pending || $0.state == .running }.map(\.id))
+        onItsOwnDecisions = onItsOwnDecisions.filter { live.contains($0.key) }
+        onItsOwnDecisions[turn.id] = decision
+        return decision
+    }
+
     func turnToolRegistry(for turn: NativeConversationTurn, typed: NativeTypedWords, grantsAvailable: Bool,
                           includeTasks: Bool, prepareTasks: Bool, restrictions: NativeRestrictionCheck? = nil,
                           profileGate: NativeCompanionProfileGate? = nil) -> (registry: NativeToolRegistry, profileTool: NativeToolDefinition?) {
@@ -2463,9 +2461,7 @@ final class ChatStore: ObservableObject {
                         searchAvailable: nativeSearchAvailable, allowedWorkerTypes: { workerTypes },
                         general: isVeraThread(id) ? companionHandOff(said: typed.said, restrictions: restrictions, profile: profile) : nil,
                         refusals: handOffRefusals(said: typed.said, restrictions: restrictions),
-                        onItsOwn: NativeOnItsOwn.check(said: typed.said, ask: requestAuthorization ?? nativeTransport.flatMap { transport in
-                            nativeConfig.map { NativeRequestAuthorizer.chat(transport: transport, model: $0.model) }
-                        }),
+                        onItsOwn: onItsOwnDecision(turn, said: typed.said),
                         documents: {
                             let resolver = documentRules.resolver(for: id, requestText: documentSaid, typed: typed)
                             let query = NativeRuleQuery(action: .documents, toolID: NativeTaskTools.toolID)

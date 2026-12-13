@@ -36,15 +36,19 @@ actor NativeTaskGenerationExchange {
     let store: NativeTaskStore
     let admission: @Sendable () -> NativeInferenceAdmission?
     let queueSeconds: Double
+    let presenceWaitSeconds: Double
     private var presence: [String: Presence] = [:]
+    private var checkedIn: ContinuousClock.Instant?
     private var pending: [String: Pending] = [:]
     private var issued: [String: Pending] = [:]
 
     init(store: NativeTaskStore, admission: @escaping @Sendable () -> NativeInferenceAdmission?,
-         queueSeconds: Double = NativeTaskTransportLimits.configured.request) {
+         queueSeconds: Double = NativeTaskTransportLimits.configured.request,
+         presenceWaitSeconds: Double = NativeTaskGenerationExchange.presenceSeconds) {
         self.store = store
         self.admission = admission
         self.queueSeconds = queueSeconds
+        self.presenceWaitSeconds = presenceWaitSeconds
     }
 
     static func binding(of task: NativeTaskRecord) -> NativeTaskAdmissionBinding? {
@@ -70,6 +74,7 @@ actor NativeTaskGenerationExchange {
             throw NativeTaskLocalStatus(code: 503, detail: "Native generation capacity is full")
         }
         presence[taskID] = Presence(binding: binding, expiry: now.advanced(by: .seconds(Self.presenceSeconds)))
+        checkedIn = now
         if task.state == .blocked {
             let checkpoint = (try? NativeTaskStore.object(task.checkpoint)) ?? [:]
             guard (checkpoint["native_unavailable"] as? String) == binding.id else {
@@ -121,6 +126,7 @@ actor NativeTaskGenerationExchange {
             return
         }
         job.outcome = body
+        checkedIn = .now
         if let served = presence[taskID], served.binding.id == body.bindingID {
             presence[taskID] = Presence(binding: served.binding, expiry: ContinuousClock.now.advanced(by: .seconds(Self.presenceSeconds)))
         }
@@ -129,6 +135,22 @@ actor NativeTaskGenerationExchange {
     func hasPresence(_ taskID: String, binding: NativeTaskAdmissionBinding) -> Bool {
         guard let entry = presence[taskID] else { return false }
         return entry.binding == binding && entry.expiry > .now
+    }
+
+    private func awaitPresence(_ task: NativeTaskRecord, binding: NativeTaskAdmissionBinding) async throws {
+        guard !hasPresence(task.id, binding: binding) else { return }
+        guard task.state == .running, let checkedIn, checkedIn.advanced(by: .seconds(Self.presenceSeconds)) > .now else {
+            throw NativeTaskExecutorUnavailable()
+        }
+        let deadline = ContinuousClock.now.advanced(by: .seconds(presenceWaitSeconds))
+        while !hasPresence(task.id, binding: binding) {
+            guard ContinuousClock.now < deadline else { throw NativeTaskExecutorUnavailable() }
+            try await Task.sleep(for: .milliseconds(50))
+            let current = try store.get(task.id)
+            guard !current.cancelRequested, !current.pauseRequested, current.state == .running, current.generation == task.generation else {
+                throw CancellationError()
+            }
+        }
     }
 
     func complete(task: NativeTaskRecord, binding: NativeTaskAdmissionBinding, phase: String, attempt: String,
@@ -149,7 +171,7 @@ actor NativeTaskGenerationExchange {
         guard try NativeTaskGenerationJob.wireBytes(messages, tools: tools) <= budget.maximumBytes else {
             throw NativeTaskGenerationFailure(code: "input_limit")
         }
-        guard hasPresence(task.id, binding: binding) else { throw NativeTaskExecutorUnavailable() }
+        try await awaitPresence(task, binding: binding)
         let admission = admission() ?? .local()
         let prepare = NativeTaskRequestPreparation.prepare
         let limits = budget

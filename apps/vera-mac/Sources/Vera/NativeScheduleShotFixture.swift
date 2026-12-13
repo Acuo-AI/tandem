@@ -3,7 +3,7 @@ import Foundation
 @MainActor
 enum NativeScheduleShotFixture {
     static func populate(_ store: ChatStore, assistantPaused: Bool = false, waiting: (referenceID: String, prompt: String)? = nil,
-                         caughtUp: Bool = false, anythingElse: Bool = false) {
+                         caughtUp: Bool = false, anythingElse: Bool = false, table: Bool = false) {
         if assistantPaused {
             store.adoptAssistantName(NativeDotShotFixture.name)
             store.dotProfile = NativeDotProfile(state: .paused, setupCompleted: true)
@@ -54,6 +54,16 @@ enum NativeScheduleShotFixture {
                                   outcome: .completed, conversationID: "shot"),
             ]
         }
+        if table {
+            store.schedules += tableExtras(zone: zone, calendar: calendar, now: now)
+            store.conversations += [("Plan the spring garden beds", "Help me plan the spring garden beds."),
+                                    ("Compare two standing desks", "Which of these two desks is sturdier?"),
+                                    ("Trip packing list", "Make me a packing list for four days in Chicago.")]
+                .enumerated().map { index, chat in
+                    Conversation(id: "shot-chat-\(index)", title: chat.0, messages: [Message(role: .user, text: chat.1)],
+                                 updatedAt: now.addingTimeInterval(Double(-index) * 3600), isPersisted: true)
+                }
+        }
         guard caughtUp else { return }
         store.schedules = [briefing, prices, digest]
         let caughtUpStart = today7.addingTimeInterval(2 * 3600)
@@ -64,6 +74,28 @@ enum NativeScheduleShotFixture {
                               finishedAt: calendar.date(byAdding: .day, value: -1, to: caughtUpStart)!, outcome: .missed,
                               detail: NativeScheduler.missedNote),
         ]
+    }
+
+    static func tableExtras(zone: TimeZone, calendar: Calendar, now: Date) -> [NativeSchedule] {
+        let today7 = calendar.date(bySettingHour: 7, minute: 0, second: 0, of: now)!
+        let weekAgo = calendar.date(byAdding: .day, value: -7, to: today7)!
+        let later = calendar.date(byAdding: .day, value: 5, to: calendar.date(bySettingHour: 15, minute: 0, second: 0, of: now)!)!
+        let schedules: [NativeSchedule?] = [
+            try? NativeSchedule(id: "shot-garden", owner: .conversation, workerType: "research", title: "Garden frost watch",
+                                instruction: "Check the overnight low and tell me if it drops below freezing.",
+                                cadence: .weekdays(minuteOfDay: 17 * 60 + 30), timeZone: zone,
+                                nextRunAt: calendar.date(bySettingHour: 17, minute: 30, second: 0, of: now)),
+            try? NativeSchedule(id: "shot-renewal", owner: .conversation, workerType: "research", title: "Check the insurance renewal quote",
+                                instruction: "Compare the renewal quote with last year's.", cadence: .once(later), timeZone: zone,
+                                nextRunAt: later),
+            try? NativeSchedule(id: "shot-podcasts", owner: .conversation, workerType: "research", title: "New episodes from saved podcasts",
+                                instruction: "List new episodes from the podcasts I follow.", cadence: .weekly(weekday: 6, minuteOfDay: 8 * 60),
+                                timeZone: zone, enabled: false, nextRunAt: nil),
+            try? NativeSchedule(id: "shot-passport", owner: .conversation, workerType: "research", title: "Passport photo requirements",
+                                instruction: "Look up the current passport photo rules.", cadence: .once(weekAgo), timeZone: zone,
+                                enabled: false, nextRunAt: nil, lastRunAt: weekAgo, lastOutcome: .completed),
+        ]
+        return schedules.compactMap { $0 }
     }
 
     static let anythingElseTitle = "Morning summary"

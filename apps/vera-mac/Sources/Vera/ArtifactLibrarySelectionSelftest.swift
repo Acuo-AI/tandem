@@ -200,6 +200,115 @@ enum ArtifactLibrarySelectionSelftest {
                   && CompanionSubject("Ada").menuBarLabel(unread: 0) == "Ada" && CompanionSubject("Ada").menuBarLabel(unread: 1) == "Ada •",
                   "With no name saved the menu bar shows the icon only, plus the dot when something's new")
 
+        try runBrowse()
         print("  artifact library selection OK")
+    }
+
+    static func dated(_ id: String, _ kind: ArtifactKind, _ title: String, made: Double, changed: Double, opened: Double? = nil,
+                      versions: Int = 1, conversation: String? = nil) -> ArtifactRecord {
+        let base = 1_700_000_000.0
+        return ArtifactRecord(id: id, kind: kind, title: title, conversationID: conversation, originTitle: nil,
+                              createdAt: Date(timeIntervalSince1970: base + made), updatedAt: Date(timeIntervalSince1970: base + changed),
+                              versionCount: versions, openedAt: opened.map { Date(timeIntervalSince1970: base + $0) })
+    }
+
+    @MainActor
+    static func runBrowse() throws {
+        let heating = dated("heating", .document, "Heating options", made: 100, changed: 900, opened: 950, versions: 2, conversation: "garden")
+        let calendar = dated("calendar", .canvas, "planting calendar", made: 300, changed: 300, opened: 400)
+        let dusk = dated("dusk", .image, "Greenhouse at dusk", made: 500, changed: 500, conversation: "garden")
+        let beds = dated("beds", .fileChange, "beds.md", made: 200, changed: 700, versions: 2, conversation: "garden")
+        let seeds = dated("seeds", .document, "Seed order", made: 600, changed: 600)
+        let records = [calendar, dusk, beds, seeds, heating]
+
+        try check(LibrarySort.lastOpened.sorted(records).map(\.id) == ["heating", "beds", "seeds", "dusk", "calendar"],
+                  "Last opened puts the most recently opened first, and an item never opened falls back to when it last changed")
+        try check(LibrarySort.name.sorted(records).map(\.id) == ["beds", "dusk", "heating", "calendar", "seeds"],
+                  "Name sorts alphabetically without regard to case")
+        try check(LibrarySort.made.sorted(records).map(\.id) == ["seeds", "dusk", "calendar", "beds", "heating"],
+                  "Date made puts the newest first")
+        let twins = [dated("b", .document, "Same", made: 1, changed: 1), dated("a", .document, "Same", made: 1, changed: 1)]
+        try check(LibrarySort.allCases.allSatisfy { $0.sorted(twins).map(\.id) == ["a", "b"] }, "Ties keep a stable order")
+
+        var state = ArtifactLibrarySelection()
+        try check(state.sort == .lastOpened, "Library sorts by last opened unless asked otherwise")
+        state.search = "greenhouse"
+        state.filter = .image
+        state.sort = .name
+        try check(state.browsed(records).map(\.id) == ["dusk"], "Search and filter narrow the items together")
+        state.filter = .all
+        state.search = ""
+        state.conversationFilter = "garden"
+        state.sort = .made
+        try check(state.browsed(records).map(\.id) == ["dusk", "beds", "heating"], "The conversation filter and sort work together")
+        state.search = "zucchini"
+        try check(state.browsed(records).isEmpty, "A search with no match leaves nothing to show")
+        try check(ArtifactLibrarySelection.emptyLine == "Nothing in your Library yet."
+                  && ArtifactLibrarySelection.noMatchLine == "Nothing matches your search or filters.",
+                  "An empty Library and a search with no match each say so in one line")
+
+        state = ArtifactLibrarySelection(search: "seed", filter: .document)
+        try check(state.openItem("seeds", in: records), "Clicking an item opens it")
+        try check(state.opened(in: records)?.id == "seeds" && state.search == "seed" && state.filter == .document,
+                  "Opening an item keeps the search and filter for when you come back")
+        try check(!state.openItem("seeds", in: records), "An item already open is not opened again")
+        state.reconcile(records)
+        state.reconcile(records.reversed())
+        try check(state.openedID == "seeds" && !state.openItem("seeds", in: records),
+                  "Refreshing the items never counts as opening one")
+        try check(!state.openItem("gone", in: records) && state.openedID == "seeds", "A missing item never opens")
+        try check(state.openItem("dusk", in: records) && state.openedID == "dusk", "Opening another item counts as a new open")
+        state.closeItem()
+        try check(state.opened(in: records) == nil, "Going back shows the Library again")
+        try check(state.openItem("dusk", in: records), "Opening the same item after going back counts again")
+        try check(ArtifactLibrarySelection(selectedID: "beds", openedID: "beds").opened(in: records)?.id == "beds",
+                  "An item asked for from a chat starts open")
+
+        let now = Date(timeIntervalSince1970: 1_700_000_000 + 1_000_000)
+        let ago = { (seconds: Double) in LibraryTime.ago(now.addingTimeInterval(-seconds), now: now) }
+        try check(ago(20) == "Just now" && ago(5 * 60) == "5m ago" && ago(23 * 3600) == "23h ago" && ago(2 * 86_400) == "2d ago",
+                  "Recent times read as minutes, hours or days ago")
+        let older = now.addingTimeInterval(-30 * 86_400)
+        try check(LibraryTime.ago(older, now: now) == older.formatted(Date.FormatStyle(date: .omitted, time: .omitted).month(.abbreviated).day()),
+                  "Older times read as a date")
+        let opened = dated("o", .document, "O", made: 0, changed: 10, opened: 1_000_000 - 2 * 86_400)
+        let changed = dated("c", .document, "C", made: 0, changed: 1_000_000 - 3600, opened: 5, versions: 2)
+        let made = dated("m", .image, "M", made: 1_000_000 - 120, changed: 1_000_000 - 120)
+        try check(LibraryTime.activity(opened, now: now) == "Opened 2d ago" && LibraryTime.activity(changed, now: now) == "Changed 1h ago"
+                  && LibraryTime.activity(made, now: now) == "Made 2m ago",
+                  "A row says when it was last opened, or when it last changed if that came later")
+        try check(LibraryTime.card(changed, now: now) == "1h ago", "A card's date is the same moment without the verb")
+
+        try check(LibraryExcerpt.plain("# Heating options\n\n## Summary\n- **Wood** stove [1]\n[Guide](https://example.org) here\nKeeps warm [2, 3].",
+                                       title: "Heating options") == "Summary\n• Wood stove\nGuide here\nKeeps warm.",
+                  "A preview shows the writing without its title or Markdown marks")
+        try check(LibraryExcerpt.plain("| Crop | Start indoors |\n| :--- | ---: |\n| **Tomatoes** | March |\n\n---\n- [x] ~~Order seeds~~",
+                                       title: "Planting calendar") == "Crop · Start indoors\nTomatoes · March\n\n• Order seeds",
+                  "A preview reads a table as its cells and drops rules and checkboxes")
+
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("tandem-library-opened-\(UUID().uuidString.lowercased())", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let repository = try LocalChatRepository(inMemory: true, artifactDirectory: directory)
+        let store = ChatStore(
+            nativeConfig: nil, nativeTransport: nil, repository: repository,
+            attachmentStore: NativeAttachmentStore(directory: directory), artifactPersistenceEnabled: false)
+        func draft(_ key: String, _ text: String) -> ArtifactDraft {
+            ArtifactDraft(kind: .document, title: "Notes", conversationID: nil, originTitle: nil, messageID: nil, sourceKey: key,
+                          data: Data(text.utf8), mime: "text/markdown", fileExtension: "md")
+        }
+        guard let first = store.recordArtifact(draft("open:1", "first")) else { throw Failure(description: "An item is saved") }
+        try check(store.artifactRecords.first?.openedAt == nil, "A new item has never been opened")
+        let when = Date(timeIntervalSince1970: 1_800_000_000)
+        store.markArtifactOpened(first.artifactID, at: when)
+        try check(store.artifactRecords.first?.openedAt == when, "Opening an item records when")
+        store.reloadArtifacts()
+        store.reloadArtifacts()
+        try check(try repository.artifact(first.artifactID)?.openedAt == when && store.artifactRecords.first?.openedAt == when,
+                  "The opened time is kept, and reloading the Library never changes it")
+        _ = store.recordArtifact(draft("open:2", "second"), revising: first.artifactID)
+        try check(store.artifactRecords.first?.openedAt == when && store.artifactRecords.first?.versionCount == 2,
+                  "A new version leaves the opened time alone")
     }
 }

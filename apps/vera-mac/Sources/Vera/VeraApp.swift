@@ -215,7 +215,7 @@ struct MenuBarStatusMenu: View {
         Button("Scheduled work") {
             openWindow(id: "main")
             NSApp.activate(ignoringOtherApps: true)
-            store.section = .scheduled
+            store.openScheduledTable()
         }
         Divider()
         Button("Quit Tandem") { NSApp.terminate(nil) }
