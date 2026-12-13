@@ -8,8 +8,6 @@ enum NativeToolActivityText {
         return declineMarkers.contains { result.contains($0) }
     }
 
-    private var declined: Bool { Self.isDeclined(activity) }
-
     static let shownKeys = ["worker_type": "kind"]
     static let incomplete = "The request was incomplete, so nothing ran."
     static let unavailable = "This isn't available in this chat."
@@ -104,39 +102,6 @@ enum NativeToolActivityText {
         case .failed: return .failed
         case .canceled: return .stopped
         }
-    }
-
-    private var icon: InterfaceIcon { Self.icon(for: activity, awaitingDecision: awaitingDecision) }
-
-    private var status: String {
-        if let why = activity.why { return RefusalCopy.label(why) }
-        if activity.unconfirmed == true { return Self.unconfirmedStatus }
-        if declined { return "Declined" }
-        switch activity.state {
-        case .pending: return awaitingDecision ? "Waiting for you" : (activity.progress?.label ?? "Working")
-        case .succeeded: return "Done"
-        case .failed: return "Failed"
-        case .canceled: return "Canceled"
-        }
-    }
-
-    private var iconColor: Color {
-        if declined || activity.why != nil { return Theme.warmTextSecondary }
-        switch activity.state {
-        case .failed: return Color.orange
-        case .pending: return Theme.sage
-        default: return Theme.warmTextSecondary
-        }
-    }
-
-    private var ranBecause: NativeRuleReason? {
-        guard activity.ranBecause == .instruction, activity.state == .succeeded, activity.why == nil,
-              activity.toolID != NativeCommandTools.toolID else { return nil }
-        return .instruction
-    }
-
-    private var showsConfirmationTag: Bool {
-        activity.confirmationRequired && activity.state == .pending && awaitingDecision
     }
 
     static func failureSummary(_ activity: NativeToolActivity) -> String? {
