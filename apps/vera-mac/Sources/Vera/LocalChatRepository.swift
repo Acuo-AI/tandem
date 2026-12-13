@@ -1094,6 +1094,9 @@ final class LocalChatRepository: ChatRepository, NativeMemoryRepository, NativeP
                let raw: String = row["metadata_json"] {
                 message.delivery = try? JSONDecoder().decode(NativeDeliveredMessage.self, from: Data(raw.utf8))
             }
+            if contentType == .checkIn, let raw: String = row["metadata_json"] {
+                message.checkIn = try? JSONDecoder().decode(NativeCheckInRecord.self, from: Data(raw.utf8))
+            }
             if role == .assistant, contentType == .text,
                let raw: String = row["metadata_json"],
                let saved = try? JSONDecoder().decode(SavedAsk.self, from: Data(raw.utf8)) {
@@ -1106,6 +1109,9 @@ final class LocalChatRepository: ChatRepository, NativeMemoryRepository, NativeP
     private static func metadataJSON(for message: Message) -> String? {
         if let delivery = message.delivery, message.contentType == .deliveredResult || message.contentType == .deliveredLine {
             return (try? nativeTaskEncoded(delivery)).map { String(decoding: $0, as: UTF8.self) }
+        }
+        if message.contentType == .checkIn, let checkIn = message.checkIn {
+            return (try? JSONEncoder().encode(checkIn)).map { String(decoding: $0, as: UTF8.self) }
         }
         if message.contentType == .pulseCard {
             guard let card = message.pulse else { return nil }

@@ -103,11 +103,6 @@ enum SavedWording {
         return scheduled ? Self.scheduled(shown) : shown
     }
 
-    static func spoken(_ shown: String) -> String {
-        guard shown.hasPrefix(NativeTaskWorkerFailures.noAnswerLead) else { return shown }
-        return NativeTaskWorkerFailures.companionNoAnswerLead + shown.dropFirst(NativeTaskWorkerFailures.noAnswerLead.count)
-    }
-
     static let memoryLines: [(String, String)] = [
         ("These memories appear to describe the same durable context.", MemoryScreenCopy.relatedSummary),
         ("Review memory capacity", MemoryScreenCopy.fullTitle),

@@ -35,6 +35,12 @@ FILES = (
     "SavedWording.swift",
     "CompanionTalkHold.swift",
     "NativeRequestAuthorization.swift",
+    "StoppedStepCard.swift",
+    "NativeResearchWorker.swift",
+    "NativeDocumentWorker.swift",
+    "NativeScheduleModels.swift",
+    "NativeCardChoices.swift",
+    "NativeTaskCards.swift",
 )
 EDGE = r"A-Za-z0-9_'\u2019"
 FIRST_PERSON = re.compile(

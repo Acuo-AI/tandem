@@ -7,6 +7,7 @@ enum MessageContentType: String {
     case deliveredResult = "delivered_result"
     case deliveredLine = "delivered_line"
     case runOrigin = "run_origin"
+    case checkIn = "check_in"
 }
 
 /// A chat message in the UI.
@@ -32,6 +33,7 @@ struct Message: Identifiable, Hashable {
     var spokenText: String? = nil
     var displayBlocks: [NativeDisplayBlock] = []
     var delivery: NativeDeliveredMessage? = nil
+    var checkIn: NativeCheckInRecord? = nil
 
     var nativeEnvelope: NativeMessageEnvelope {
         NativeMessageEnvelope(spokenText: spokenText ?? text, displayBlocks: displayBlocks)
