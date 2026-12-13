@@ -1,0 +1,89 @@
+import AppKit
+import SwiftUI
+
+@MainActor
+enum TasksShot {
+    static let views: Set<String> = ["work-list", "work-empty", "work-detail-stopped"]
+    static let chat = "work-list-shot"
+    static let recorded = ["Searched for nurseries near you", "Read the Fernhollow Nursery page", "Compared bare root prices"]
+
+    static func render(view: String, to path: String, appearance: String) {
+        let scheme: ColorScheme = appearance == "light" ? .light : .dark
+        NSApplication.shared.appearance = NSAppearance(named: scheme == .light ? .aqua : .darkAqua)
+        let store = ChatStore()
+        store.adoptAssistantName("")
+        store.conversations.insert(Conversation(id: chat, title: "Garden plans", messages: [], updatedAt: Date()), at: 0)
+        store.section = .tasks
+        switch view {
+        case "work-list":
+            let references = listReferences()
+            store.nativeTaskReferences = references.all
+            store.selectedTaskID = references.working
+        case "work-empty":
+            store.nativeTaskReferences = []
+        case "work-detail-stopped":
+            let references = listReferences()
+            store.nativeTaskReferences = references.all
+            store.selectedTaskID = references.stopped
+        default:
+            FileHandle.standardError.write(Data("Unknown work list view\n".utf8))
+            exit(1)
+        }
+        let config = ConfigStore(credentialStore: NativeCredentialFixtureStore(), readConfiguration: { [:] }, writeConfiguration: { _ in })
+        let size = CGSize(width: 1180, height: 760)
+        let hosting = NSHostingView(rootView: ShotView(store: store, section: .tasks, width: size.width)
+            .environment(\.renderSafe, true)
+            .environment(\.companionName, nil)
+            .environmentObject(store)
+            .environmentObject(config)
+            .frame(width: size.width, height: size.height)
+            .background(Theme.bg)
+            .environment(\.colorScheme, scheme))
+        hosting.frame = NSRect(origin: .zero, size: size)
+        let window = NSWindow(contentRect: hosting.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        window.appearance = NSApplication.shared.appearance
+        window.contentView = hosting
+        hosting.layoutSubtreeIfNeeded()
+        window.displayIfNeeded()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.4))
+        hosting.layoutSubtreeIfNeeded()
+        guard let bitmap = hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds) else {
+            FileHandle.standardError.write(Data("Work list render failed\n".utf8))
+            exit(1)
+        }
+        hosting.cacheDisplay(in: hosting.bounds, to: bitmap)
+        guard let png = bitmap.representation(using: .png, properties: [:]) else {
+            FileHandle.standardError.write(Data("Work list render failed\n".utf8))
+            exit(1)
+        }
+        do {
+            try png.write(to: AppLocations.checkedOutput(path))
+            print("wrote \(path)")
+            exit(0)
+        } catch {
+            FileHandle.standardError.write(Data("Work list image couldn't be saved\n".utf8))
+            exit(1)
+        }
+    }
+
+    static func listReferences() -> (all: [NativeTaskReference], working: UUID?, stopped: UUID?) {
+        let fixture = OngoingWorkFixture.self
+        let now = Date()
+        func at(_ hoursAgo: Double) -> Double { now.addingTimeInterval(-hoursAgo * 3600).timeIntervalSince1970 }
+        let steps: [[String: Any]] = recorded.map { ["tool": "web_search", "line": $0] }
+        let soilSteps: [[String: Any]] = ["Searched for soil testing labs near you", "Read the county extension lab's page",
+                                          "Compared test prices and turnaround"].map { ["tool": "web_search", "line": $0] }
+        let waiting = try? fixture.reference(conversationID: chat, title: "Compare raised bed kits", state: "needs_decision",
+                                             decision: TasksSelftest.choice, updatedAt: at(2), checkpoint: ["phase": "synthesize"])
+        let working = try? fixture.reference(conversationID: chat, title: "Find a nursery with bare root plums", workerType: "companion",
+                                             state: "running", updatedAt: at(0.2), checkpoint: ["steps": steps])
+        let stopped = try? fixture.reference(conversationID: chat, title: "Book a soil test", workerType: "companion",
+                                             state: "canceled", updatedAt: at(5), checkpoint: ["steps": soilSteps])
+        let ready = try? fixture.reference(conversationID: chat, title: "Spring planting plan", workerType: "document", state: "completed",
+                                           result: fixture.documentResult("Spring planting plan"), updatedAt: at(26))
+        let done = try? fixture.reference(conversationID: chat, title: "When to prune apple trees", workerType: "companion", state: "completed",
+                                          result: TasksSelftest.answer("When to prune apple trees"), updatedAt: at(50))
+        let all = [done, ready, stopped, waiting, working].compactMap { $0 }
+        return (all, working?.id, stopped?.id)
+    }
+}

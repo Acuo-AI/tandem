@@ -29,6 +29,8 @@ struct ShotView: View {
     var artifactFilter: ArtifactKindFilter = .all
     var artifactSearch = ""
     var artifactNotice: ArtifactExportNotice? = nil
+    var artifactSort: LibrarySort = .lastOpened
+    var artifactLayout: LibraryLayout? = nil
     var projectSelection: String? = nil
     var integrationsSeed: IntegrationsShotFixture.Seeded? = nil
     var workColumn = false
@@ -38,6 +40,8 @@ struct ShotView: View {
     var cardChat: CardShotChat? = nil
     var transcript: [Message]? = nil
     var width: CGFloat = 1180
+    var documentEdits: DocumentEdits? = nil
+    var shotNow = Date()
 
     enum ShotChrome: Equatable { case window }
 
@@ -49,6 +53,10 @@ struct ShotView: View {
         }
         .frame(width: width, height: height)
         .foregroundStyle(Theme.textPrimary)
+    }
+
+    private func documentEditing(_ document: WorkDocument) -> DocumentEditing? {
+        documentEdits == nil ? nil : store.documentEditing(document)
     }
 
     private var documentWidth: CGFloat? {
@@ -70,16 +78,19 @@ struct ShotView: View {
                     } else {
                         ScheduledMain()
                     }
+                case .tasks: TasksMain(now: shotNow)
                 case .artifacts:
                     ArtifactsView(initialSelection: artifactSelection, initialFilter: artifactFilter,
-                                  initialSearch: artifactSearch, initialExportNotice: artifactNotice)
+                                  initialSearch: artifactSearch, initialExportNotice: artifactNotice,
+                                  initialSort: artifactSort, initialLayout: artifactLayout ?? .grid)
                 case .projects: ProjectsView(initialSelection: projectSelection)
                 case .integrations:
                     IntegrationsView(initialTab: integrationsSeed?.tab ?? .all,
                                      initialSearch: integrationsSeed?.search ?? "")
                 case .vera, .chat:
                     if let document = store.shownWorkDocument, documentWidth == nil {
-                        WorkDocumentPane(document: document, fills: true, onClose: {})
+                        WorkDocumentPane(document: document, fills: true, onClose: {}, editing: documentEditing(document),
+                                         edits: documentEdits ?? .shared)
                     } else if emptyChat, companionPanel == nil, section != .vera {
                         VStack(spacing: 0) { ConversationTopBar(); emptyChatShot }
                     } else {
@@ -103,14 +114,15 @@ struct ShotView: View {
                             }
                             if let document = store.shownWorkDocument, let paneWidth = documentWidth {
                                 Divider()
-                                WorkDocumentPane(document: document, onClose: {}).frame(width: paneWidth)
+                                WorkDocumentPane(document: document, onClose: {}, editing: documentEditing(document),
+                                                 edits: documentEdits ?? .shared).frame(width: paneWidth)
                             }
                         }
                     }
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity).background(Theme.bg)
-            .modifier(WindowStripPane(conversation: section == .vera || section == .chat || section == .scheduled))
+            .modifier(WindowStripPane(conversation: section == .vera || section == .chat || section == .scheduled || section == .tasks))
             .environment(\.conversationSidebar, ConversationSidebarControl(collapsed: collapsedSidebar, fullScreen: fullScreenShot) {})
         }
         .modifier(WindowStripChrome(sidebarWide: !collapsedSidebar, collapsed: collapsedSidebar, fullScreen: fullScreenShot, standIns: true,
@@ -410,45 +422,29 @@ struct ShotView: View {
 
     private var memory: some View {
         let rows = store.memoryRecords.isEmpty ? NativeMemoryRecord.shotLibrary : store.memoryRecords
+        let now = rows.map(\.updatedAt).max() ?? Date()
         return VStack(alignment: .leading, spacing: 16) {
-            HStack {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Memory").font(.system(size: 24, weight: .bold))
-                    Text("A local, reviewable library of what Tandem may remember about you.")
-                        .font(.system(size: 12)).foregroundStyle(Theme.textSecondary)
-                }
-                Spacer()
-                Text("\(rows.count) approved").font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(Theme.textSecondary)
-            }
-            HStack(spacing: 10) {
-                Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Ready").font(.system(size: 12, weight: .semibold))
-                    Text("Tandem only uses memories you approved.")
-                        .font(.system(size: 10)).foregroundStyle(Theme.textSecondary)
-                }
-                Spacer()
-                SettingsSectionLink("Memory settings", tab: .memory)
-            }
-            .padding(12).frame(maxWidth: .infinity, alignment: .leading)
-            .background(Theme.surface, in: RoundedRectangle(cornerRadius: 10))
+            Text(MemoryScreenCopy.title).font(.system(size: 24, weight: .bold))
             ForEach(NativeMemoryGroup.allCases) { group in
-                let items = rows.filter { $0.group == group }
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(group.rawValue).font(.system(size: 13, weight: .semibold))
-                    ForEach(items) { item in
-                        HStack {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(item.title).font(.system(size: 12, weight: .semibold))
+                let items = rows.filter { $0.libraryGroup == group }
+                if !items.isEmpty {
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(MemoryScreenCopy.groupName(group)).font(.system(size: 13, weight: .semibold))
+                            .padding(.bottom, 6)
+                        Divider().overlay(Theme.hairline)
+                        ForEach(items) { item in
+                            HStack(spacing: 12) {
+                                Text(item.title).font(.system(size: 12)).lineLimit(1)
+                                    .frame(width: 160, alignment: .leading)
                                 Text(item.summary).font(.system(size: 11)).foregroundStyle(Theme.textSecondary)
+                                    .lineLimit(1).truncationMode(.tail)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                Text(MemoryListModel.changed(item.updatedAt, now: now))
+                                    .font(.system(size: 10)).foregroundStyle(Theme.textSecondary)
                             }
-                            Spacer()
-                            Text(item.updatedAt.formatted(date: .abbreviated, time: .omitted))
-                                .font(.system(size: 10)).foregroundStyle(Theme.textSecondary)
-                            Image(systemName: "ellipsis")
+                            .padding(.vertical, 8)
+                            Divider().overlay(Theme.hairline)
                         }
-                        .padding(10).background(Theme.surface, in: RoundedRectangle(cornerRadius: 8))
                     }
                 }
             }

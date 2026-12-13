@@ -1,7 +1,7 @@
 # Vera (macOS app)
 
 Native SwiftUI client for Vera. Text chat streams directly from a configured OpenAI-compatible
-`/v1` endpoint and stores conversations in `~/.vera/vera.sqlite`. Pulse, Memory,
+`/v1` endpoint and stores conversations in `~/.tandem/vera.sqlite`. Pulse, Memory,
 and the Agentic canvas remain optional surfaces backed by vera-api. Veins are managed from
 the Pulse header; the Plugins manager lives in Settings.
 
@@ -13,9 +13,9 @@ swift build                     # compile check
 .build/debug/Tandem --shot out.png --view chat|pulse|memory|agentic|veins|settings-plugins|settings|settings-advanced|onboarding   # render a screenshot
 .build/debug/Tandem --dump-context   # print the assembled per-request system context, section by section
 ```
-Config lives in `~/.vera/config.json`, editable in-app via Settings (⌘,): `model_base`,
+Config lives in `~/.tandem/config.json`, editable in-app via Settings (⌘,): `model_base`,
 `model_api_key`, `model`, `vera_api_base`, and `owner_name`. The model base must
-end in `/v1`; its key is optional. `VERA_MODEL_BASE`, `VERA_MODEL_API_KEY`, and `VERA_MODEL`
+end in `/v1`; its key is optional. `TANDEM_MODEL_BASE`, `TANDEM_MODEL_API_KEY`, and `TANDEM_MODEL`
 override file values. First launch with no native model config opens onboarding. The app is
 standalone: chat, history, memory, and tools need only the model endpoint, and every other
 surface degrades cleanly when its optional service is unset.
@@ -39,11 +39,11 @@ sampling, tokens and stops, reasoning, streaming, a context-length ceiling, and 
 chat-template-kwargs entries. Overrides are stored per endpoint profile and model in
 `native_chat.parameterOverrides`; unset controls are omitted from the payload, capability
 gating follows the model's profile (including the reasoning flag), and
-`VERA_CHAT_TEMPLATE_KWARGS` still replaces the kwargs object wholesale when set. The
+`TANDEM_CHAT_TEMPLATE_KWARGS` still replaces the kwargs object wholesale when set. The
 section's Last request panel shows the resolved parameter set for the most recent send.
 
 Config-driven tools extend the same registry. A JSON declaration dropped in
-`~/.vera/tools.d/` loads at startup and again on every Settings save, and a valid one joins
+`~/.tandem/tools.d/` loads at startup and again on every Settings save, and a valid one joins
 the built-ins in Settings, Tools, the tool-calling loop, and the confirmation path exactly
 like a native tool defined in code.
 
@@ -110,6 +110,6 @@ Normal launch preserves the existing configuration and shows the assistant as di
 
 `--pi-native-contract` exercises the native presentation adapter headlessly with the app-owned mock provider. Supply the same explicit `--root`, `--repo`, `--python`, `--node` and `--port` arguments as the Pi candidate contract. `--pi-native-reopen-contract` verifies the saved session after that process exits. These contracts make no real credential or model calls.
 
-The explicitly requested `--pi-candidate-mock` visual fixture now enters through `VeraApp` and `ContentView`. It requires `CFFIXED_USER_HOME` to point to a separate disposable home, and both `--root` and any `VERA_CONFIG_DIR` override must stay inside that home. Its focused chats have separate local history and no model connection. Native assistant attachments and ratings remain unavailable; classic chat retains its existing controls. Output buttons reveal validated workspace files in Finder.
+The explicitly requested `--pi-candidate-mock` visual fixture now enters through `VeraApp` and `ContentView`. It requires `CFFIXED_USER_HOME` to point to a separate disposable home, and both `--root` and any `TANDEM_CONFIG_DIR` or `VERA_CONFIG_DIR` override must stay inside that home. Its focused chats have separate local history and no model connection. Native assistant attachments and ratings remain unavailable; classic chat retains its existing controls. Output buttons reveal validated workspace files in Finder.
 
 Task approval uses the exact decision displayed. Recovery first refreshes the original reply and tasks; Continue without reply archives that request without resending or stopping its work. A changed draft is preserved. No visual acceptance or live cloud-model result is implied by the headless contracts.

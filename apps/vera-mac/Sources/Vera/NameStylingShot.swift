@@ -34,11 +34,11 @@ enum NameStylingShot {
             if view == "name-not-connected-chat" { store.newConversation() }
             root = AnyView(EmptyChatView().padding(20))
         case "name-scheduled-paused":
-            size = NSSize(width: VeraSidebar.contextWidth, height: 520)
+            size = NSSize(width: 900, height: 420)
             NativeScheduleShotFixture.populate(store, assistantPaused: true)
             CompanionNameShot.apply(to: store)
             store.schedules = store.schedules.filter { $0.owner == .dot } + store.schedules.filter { $0.owner != .dot }
-            root = AnyView(ScheduledSidebar().background(Theme.sidebar))
+            root = AnyView(ScheduledPage())
         case "name-saved-report", "name-saved-approval":
             size = NSSize(width: 560, height: view == "name-saved-report" ? 420 : 300)
             CompanionNameShot.apply(to: store)
@@ -53,12 +53,12 @@ enum NameStylingShot {
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             )
         case "name-saved-scheduled":
-            size = NSSize(width: VeraSidebar.contextWidth, height: 560)
+            size = NSSize(width: 900, height: 420)
             NativeScheduleShotFixture.populate(store)
             CompanionNameShot.apply(to: store)
             CompanionSavedTextFixture.scheduleRuns(store)
             store.schedules = store.schedules.filter { $0.owner == .dot } + store.schedules.filter { $0.owner != .dot }
-            root = AnyView(ScheduledSidebar().background(Theme.sidebar))
+            root = AnyView(ScheduledPage())
         case "name-saved-library":
             size = NSSize(width: 1000, height: 600)
             CompanionNameShot.apply(to: store)

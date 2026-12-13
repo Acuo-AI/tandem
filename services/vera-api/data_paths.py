@@ -4,7 +4,6 @@ STORE_PATHS = {
     "FEEDBACK_PATH": "feedback.jsonl",
     "HOME_EVENTS_DB_PATH": "home_events.db",
     "HOME_MODEL_DB_PATH": "home_model.db",
-    "HOME_RECONCILE_DB_PATH": "home_reconcile.db",
     "GROOM_DB_PATH": "groom.db",
     "HOUSEHOLD_DB_PATH": "household.db",
     "DOCUMENTS_DB_PATH": "documents.db",

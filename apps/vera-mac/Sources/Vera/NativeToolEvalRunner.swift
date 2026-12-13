@@ -485,7 +485,7 @@ enum NativeToolEvalSavedProfile {
         return hosts.contains(host.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "[]")))
     }
 
-    static var file: URL? { AppLocations.realSettingsFile }
+    static var file: URL? { AppLocations.currentSettingsFile }
 
     static func read(_ file: URL, model: String) -> NativeToolEvalSent? {
         guard let data = try? Data(contentsOf: file),
@@ -556,12 +556,12 @@ enum NativeToolEvalSavedProfile {
     }
 
     @MainActor
-    static func setup(arguments: [String], host: String?, model: String, file: URL?) -> Result<NativeToolEvalSent, Refusal> {
+    static func setup(arguments: [String], host: String?, model: String, file: @autoclosure () -> URL?) -> Result<NativeToolEvalSent, Refusal> {
         let raw = NativeToolEval.value(templateFlag, in: arguments)
         if arguments.contains(flag) {
             guard local(host) else { return .failure(.notLocal) }
             guard raw == nil else { return .failure(.both) }
-            guard let file, let read = read(file, model: model) else { return .failure(.unreadable) }
+            guard let file = file(), let read = read(file, model: model) else { return .failure(.unreadable) }
             return .success(read)
         }
         guard let raw else { return .success(.plain) }
@@ -1036,7 +1036,8 @@ final class NativeToolEvalCapture: NativeChatTransport, @unchecked Sendable {
     private func begin(_ messages: [NativeChatMessage], _ tools: [NativeToolSchema]) -> Int {
         let kind: NativeToolEvalRequestRecord.Kind
         if NativeRequestAuthorizer.asksClaim(messages) || NativeRequestAuthorizer.asksRestrictions(messages)
-            || NativeRequestAuthorizer.asksRefusalCheck(messages) || messages.first?.content == NativeRequestAuthorizer.systemPrompt {
+            || NativeRequestAuthorizer.asksRefusalCheck(messages) || messages.first?.content == NativeRequestAuthorizer.systemPrompt
+            || NativeOnItsOwn.asks(messages) {
             kind = .permission
         } else if tools.isEmpty, messages.first?.role == "system", messages.first?.content.contains(NativeToolLoop.wrapUpInstruction) == true {
             kind = .wrapUp
@@ -1184,13 +1185,13 @@ struct NativeToolEvalCaptureUsage: NativeChatTransport {
 }
 
 enum NativeToolEvalIsolation {
-    static let redirecting: [String] = [
-        AppLocations.settingName, "VERA_DATA_DIR", "VERA_MODEL_BASE", "VERA_COMPLETIONS_URL", "VERA_API_BASE",
-        NativeWebSearch.envName, NativeImageTools.envName, "VERA_MEMORY_BASE", "VERA_VISION_BRIDGE_BASE",
-    ]
+    static let redirecting: [String] = [AppLocations.settingName, AppLocations.previousSettingName, "VERA_DATA_DIR"] + [
+        "TANDEM_MODEL_BASE", "VERA_COMPLETIONS_URL", "TANDEM_API_BASE",
+        NativeWebSearch.envName, NativeImageTools.envName, "TANDEM_MEMORY_BASE", "TANDEM_VISION_BRIDGE_BASE",
+    ].flatMap(SettingsEnvironment.bothNames)
 
     static func liveRefusal(_ environment: [String: String]) -> String? {
-        if environment[AppLocations.settingName] != nil { return AppLocations.settingName }
+        if let named = AppLocations.settingNames.first(where: { environment[$0] != nil }) { return named }
         return redirecting.first { environment[$0]?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false }
     }
 
@@ -1304,7 +1305,8 @@ enum NativeToolEvalRunner {
 
     static func makeStore(_ driver: any NativeToolEvalDriver, evalCase: NativeToolEvalCase, repository: LocalChatRepository,
                           capture: NativeToolEvalCapture, sandbox: NativeToolEvalSandbox, services: NativeMCPManager? = nil,
-                          serviceTools: Set<String>? = nil, extraTools: [NativeToolDefinition] = [], search: Bool = false) -> ChatStore {
+                          serviceTools: Set<String>? = nil, extraTools: [NativeToolDefinition] = [], search: Bool = false,
+                          research: Bool = false) -> ChatStore {
         let config = driver.config(for: evalCase)
         let searched: Set<String> = search ? [NativeWebTools.searchToolID, NativeWebTools.fetchToolID] : []
         let base = search ? searchRegistry() : registry()
@@ -1324,7 +1326,7 @@ enum NativeToolEvalRunner {
                               attachmentStore: NativeAttachmentStore(directory: sandbox.attachments),
                               nativeTaskConfiguration: driver.live ? workConfiguration(config, key: driver.key, options: driver.workOptions, setup: driver.setup) : nil,
                               nativeTaskClient: driver.live ? nil : fixtureWorkClient(),
-                              nativeSearchAvailable: { search },
+                              nativeSearchAvailable: { search || research },
                               artifactPersistenceEnabled: false)
         driver.setup.saveRules(store)
         if !evalCase.evaluator {
@@ -1406,6 +1408,9 @@ enum NativeToolEvalRunner {
         }
         if evalCase.group == .windowReply {
             return await NativeToolEvalWindowReply.run(case: evalCase, runIndex: runIndex, driver: driver)
+        }
+        if evalCase.group == .companionHistory {
+            return await NativeToolEvalCompanionResearch.run(case: evalCase, runIndex: runIndex, driver: driver)
         }
         if evalCase.thread == .companion {
             return await NativeToolEvalCompanion.run(case: evalCase, runIndex: runIndex, driver: driver, deliveryDeadline: deliveryDeadline)
@@ -1718,7 +1723,7 @@ enum NativeToolEvalRunner {
             let references = (try? repository.taskReferences(conversationID: conversationID)) ?? []
             let terminal = !references.isEmpty && references.allSatisfy { state($0, repository)?.isTerminal == true }
             if terminal {
-                store.reconcileTaskArtifacts(conversationID: conversationID)
+                store.deliverNativeTasks(conversationID: conversationID)
                 let landed = references.allSatisfy { delivered($0, repository, conversationID: conversationID) >= 1 }
                 if landed { return true }
                 let since = settledAt ?? ContinuousClock.now
@@ -1880,7 +1885,7 @@ enum NativeToolEval {
     static func live(arguments: [String]) async -> Int32 {
         let environment = ProcessInfo.processInfo.environment
         if let refused = NativeToolEvalIsolation.liveRefusal(environment) {
-            if refused == AppLocations.settingName {
+            if AppLocations.settingNames.contains(refused) {
                 print("tool-eval: unset \(refused) and run again. The evaluation keeps its own settings and data.")
             } else {
                 print("tool-eval: unset \(refused) and run again. It would point this run at another address or folder.")
@@ -2016,6 +2021,9 @@ enum NativeToolEval {
                 return 2
             }
             return await NativeToolEvalCompaction.live(driver: driver, arguments: arguments, out: out)
+        }
+        if arguments.contains(NativeToolEvalMemoryAsk.flag) {
+            return await NativeToolEvalMemoryAsk.live(driver: driver, arguments: arguments, out: out)
         }
         if arguments.contains(NativeToolEvalMemoryWalk.flag) {
             return await NativeToolEvalMemoryWalk.live(driver: driver, arguments: arguments, out: out)

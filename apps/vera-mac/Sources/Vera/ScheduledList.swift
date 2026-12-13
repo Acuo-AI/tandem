@@ -12,12 +12,10 @@ enum ScheduledSection: String, CaseIterable, Identifiable, Sendable {
         case .completed: return "Completed"
         }
     }
-
-    var startsFolded: Bool { self == .paused }
 }
 
 enum ScheduledStatus: String, CaseIterable, Identifiable, Sendable {
-    case all, active, paused, completed
+    case all, active, paused
 
     var id: String { rawValue }
 
@@ -26,30 +24,14 @@ enum ScheduledStatus: String, CaseIterable, Identifiable, Sendable {
         case .all: return "All"
         case .active: return "Active"
         case .paused: return "Paused"
-        case .completed: return "Completed"
         }
-    }
-
-    var section: ScheduledSection? {
-        switch self {
-        case .all: return nil
-        case .active: return .active
-        case .paused: return .paused
-        case .completed: return .completed
-        }
-    }
-
-    func unfolding(_ folded: Set<ScheduledSection>) -> Set<ScheduledSection> {
-        guard let section else { return folded }
-        return folded.subtracting([section])
     }
 
     func shows(_ section: ScheduledSection) -> Bool {
         switch self {
         case .all: return true
         case .active: return section == .active
-        case .paused: return section == .paused
-        case .completed: return section == .completed
+        case .paused: return section != .active
         }
     }
 }
@@ -78,13 +60,18 @@ enum ScheduledList {
     }
 
     static func rows(_ schedules: [NativeSchedule], in section: ScheduledSection, search: String = "", now: Date = Date(),
-                     sort: ScheduledSort = .standard) -> [NativeSchedule] {
+                     sort: ScheduledSort = .standard, madeHere: [String] = []) -> [NativeSchedule] {
         let needle = search.trimmingCharacters(in: .whitespacesAndNewlines)
         let matching = schedules
             .filter { self.section($0, now: now) == section }
-            .filter { needle.isEmpty || $0.title.range(of: needle, options: [.caseInsensitive, .diacriticInsensitive]) != nil }
+            .filter { matches($0, needle) }
+        return ordered(matching, sort: sort, madeHere: madeHere)
+    }
+
+    static func ordered(_ matching: [NativeSchedule], sort: ScheduledSort, madeHere: [String]) -> [NativeSchedule] {
         switch sort {
-        case .standard, .nextRun: return byNextRun(matching)
+        case .standard: return madeHereFirst(matching, madeHere: madeHere)
+        case .nextRun: return byNextRun(matching)
         case .recentlyUpdated:
             return matching.sorted { $0.updatedAt != $1.updatedAt ? $0.updatedAt > $1.updatedAt : $0.createdAt > $1.createdAt }
         case .name:
@@ -92,6 +79,61 @@ enum ScheduledList {
                 let order = $0.title.localizedStandardCompare($1.title)
                 return order == .orderedSame ? $0.createdAt < $1.createdAt : order == .orderedAscending
             }
+        }
+    }
+
+    static func madeHereFirst(_ schedules: [NativeSchedule], madeHere: [String]) -> [NativeSchedule] {
+        let order = Dictionary(madeHere.enumerated().map { ($1, $0) }, uniquingKeysWith: { _, last in last })
+        let fresh = schedules.filter { order[$0.id] != nil }.sorted { (order[$0.id] ?? 0) > (order[$1.id] ?? 0) }
+        return fresh + byNextRun(schedules.filter { order[$0.id] == nil })
+    }
+
+    static func matches(_ schedule: NativeSchedule, _ search: String) -> Bool {
+        let needle = search.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !needle.isEmpty else { return true }
+        let options: String.CompareOptions = [.caseInsensitive, .diacriticInsensitive]
+        return schedule.title.range(of: needle, options: options) != nil || schedule.instruction.range(of: needle, options: options) != nil
+    }
+
+    static func table(_ schedules: [NativeSchedule], status: ScheduledStatus, search: String = "", now: Date = Date(),
+                      sort: ScheduledSort = .standard, madeHere: [String] = []) -> [NativeSchedule] {
+        switch sort {
+        case .standard, .nextRun:
+            return ScheduledSection.allCases.filter(status.shows).flatMap { rows(schedules, in: $0, search: search, now: now, sort: sort, madeHere: madeHere) }
+        case .recentlyUpdated, .name:
+            let shown = Set(ScheduledSection.allCases.filter(status.shows))
+            let matching = schedules.filter { shown.contains(section($0, now: now)) && matches($0, search) }
+            return ordered(matching, sort: sort, madeHere: madeHere)
+        }
+    }
+
+    static let pausedWords = "Paused"
+    static let doneWords = "Done"
+    static let onceWords = "Once"
+
+    static func scheduledWords(_ cadence: NativeScheduleCadence) -> String {
+        repeats(cadence) ?? onceWords
+    }
+
+    static func nextRunWords(_ schedule: NativeSchedule, now: Date, locale: Locale = .autoupdatingCurrent,
+                             base: Calendar = .autoupdatingCurrent, held: String? = nil) -> String {
+        if let held { return held }
+        switch section(schedule, now: now) {
+        case .completed: return doneWords
+        case .paused: return pausedWords
+        case .active:
+            guard let next = schedule.nextRunAt else { return "" }
+            var calendar = base
+            calendar.timeZone = schedule.timeZone
+            let clock = NativeScheduleClock.formatter("jmm", calendar: calendar, locale: locale)
+            let time = NativeScheduleClock.guarded { clock.string(from: next) }
+            if calendar.isDate(next, inSameDayAs: now) { return "Today at \(time)" }
+            if let tomorrow = calendar.date(byAdding: .day, value: 1, to: now), calendar.isDate(next, inSameDayAs: tomorrow) {
+                return "Tomorrow at \(time)"
+            }
+            let sameYear = calendar.component(.year, from: next) == calendar.component(.year, from: now)
+            let day = NativeScheduleClock.formatter(sameYear ? "MMMd" : "yMMMd", calendar: calendar, locale: locale)
+            return "\(NativeScheduleClock.guarded { day.string(from: next) }), \(time)"
         }
     }
 
@@ -115,38 +157,5 @@ enum ScheduledList {
         case .everyHours(let hours): return hours == 1 ? "Hourly" : "Every \(hours) hours"
         case .once: return nil
         }
-    }
-
-    static func when(_ date: Date, once: Bool, now: Date, calendar: Calendar, locale: Locale) -> String {
-        let minute = calendar.component(.minute, from: date)
-        let hour = NativeScheduleClock.formatter(minute == 0 ? "j" : "jmm", calendar: calendar, locale: locale)
-        let time = NativeScheduleClock.guarded { hour.string(from: date) }
-        if calendar.isDate(date, inSameDayAs: now) { return "Today \(time)" }
-        if let tomorrow = calendar.date(byAdding: .day, value: 1, to: now), calendar.isDate(date, inSameDayAs: tomorrow) {
-            return "Tomorrow \(time)"
-        }
-        let sameYear = calendar.component(.year, from: date) == calendar.component(.year, from: now)
-        let day = NativeScheduleClock.formatter(sameYear ? "MMMd" : "yMMMd", calendar: calendar, locale: locale)
-        let dated = NativeScheduleClock.guarded { day.string(from: date) }
-        guard once else { return dated }
-        let full = NativeScheduleClock.formatter("jmm", calendar: calendar, locale: locale)
-        return "\(dated), \(NativeScheduleClock.guarded { full.string(from: date) })"
-    }
-
-    static func line(_ schedule: NativeSchedule, now: Date, locale: Locale = .autoupdatingCurrent, base: Calendar = .autoupdatingCurrent,
-                     held: String? = nil) -> String {
-        var calendar = base
-        calendar.timeZone = schedule.timeZone
-        let once: Date? = { if case .once(let at) = schedule.cadence { return at } else { return nil } }()
-        var parts: [String] = []
-        if let held {
-            parts.append(held)
-        } else if schedule.enabled, let next = schedule.nextRunAt {
-            parts.append(when(next, once: once != nil, now: now, calendar: calendar, locale: locale))
-        } else if let once {
-            parts.append(when(once, once: true, now: now, calendar: calendar, locale: locale))
-        }
-        if let repeats = repeats(schedule.cadence) { parts.append(repeats) }
-        return parts.joined(separator: " \u{00B7} ")
     }
 }

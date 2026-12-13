@@ -19,7 +19,8 @@ struct ContentView: View {
         case .vera: store.openVeraThread()
         case .chat: store.openChats()
         case .memory: store.section = .memory
-        case .projects, .artifacts, .scheduled, .integrations: store.section = item
+        case .scheduled: store.openScheduledTable()
+        case .projects, .artifacts, .tasks, .integrations: store.section = item
         }
     }
 
@@ -37,11 +38,8 @@ struct ContentView: View {
         if stop.section == .chat, let id = stop.conversationID {
             store.select(id)
         } else if stop.section == .scheduled {
-            select(.scheduled)
-            if let id = stop.scheduleID { store.openSchedule(id) } else {
-                store.selectedScheduleID = nil
-                store.suggestionChatID = nil
-            }
+            store.section = .scheduled
+            if let id = stop.scheduleID { store.openSchedule(id) } else { store.selectedScheduleID = nil }
         } else {
             select(stop.section)
         }
@@ -66,26 +64,27 @@ struct ContentView: View {
                         }
                     case .memory: MemoryView()
                     case .scheduled: ScheduledMain()
+                    case .tasks: TasksMain()
                     case .artifacts: ArtifactsView()
                     case .projects: ProjectsView()
                     case .integrations: IntegrationsView()
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .modifier(WindowStripPane(conversation: chatSection || store.section == .scheduled))
+                .modifier(WindowStripPane(conversation: chatSection || store.section == .scheduled || store.section == .tasks))
                 .environment(\.conversationSidebar, ConversationSidebarControl(collapsed: !sidebarWide, fullScreen: fullScreen) { sidebarCollapsed.toggle() })
                 .disabled(documentFills)
                 .accessibilityHidden(documentFills)
                 .overlay {
                     if documentFills, let document {
                         WorkDocumentPane(document: document, fills: true, opened: store.openWorkDocument, onClose: store.closeWorkDocument,
-                                         notices: downloadNotices)
+                                         notices: downloadNotices, editing: store.documentEditing(document))
                     }
                 }
                 if let document, let width = paneWidth {
                     Divider()
                     WorkDocumentPane(document: document, opened: store.openWorkDocument, onClose: store.closeWorkDocument,
-                                     notices: downloadNotices).frame(width: width)
+                                     notices: downloadNotices, editing: store.documentEditing(document)).frame(width: width)
                 } else if document != nil {
                     EmptyView()
                 } else if store.showCanvas, chatSection {
@@ -483,6 +482,7 @@ struct ChatPane: View {
                                    store.answerRuleOffer(answer, messageID: msg.id, blockID: blockID, config: config, confirmed: confirmed)
                                },
                                companionThread: store.isVeraThread(convo.id))
+                        .sendArrival(msg.id, send: store.composerSend)
                         .modifier(TranscriptHighlight(active: highlightedMessageID == msg.id && highlightVisible))
                         .id(msg.id)
                     if msg.role == .user, let marker = store.preferenceMarker(for: msg, in: convo.id) {
@@ -1951,6 +1951,7 @@ struct ComposerField: View {
         .background(RoundedRectangle(cornerRadius: ConversationMetrics.composerRadius, style: .continuous).fill(Theme.cardFill))
         .overlay(RoundedRectangle(cornerRadius: ConversationMetrics.composerRadius, style: .continuous)
             .stroke(dropTargeted ? Theme.accent : Theme.cardStroke, lineWidth: dropTargeted ? 2 : 1))
+        .composerSettle(store.composerSend)
         .onAppear {
             focused = true
             installPasteMonitor()

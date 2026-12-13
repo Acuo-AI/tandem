@@ -60,15 +60,6 @@ async def probe(iid: str, v: dict) -> dict:
                     vec = (((body or {}).get("data") or [{}])[0] or {}).get("embedding")
                     ok = r.status == 200 and isinstance(vec, list) and len(vec) > 0
                     return {"ok": ok, "detail": f"embedding dim {len(vec)}" if ok else f"HTTP {r.status}"}
-            if iid == "apple_reminders":
-                async with s.get(f"{url}/health") as r:
-                    body = await r.json(content_type=None)
-                    granted = bool((body or {}).get("reminders_access"))
-                    ok = r.status == 200 and granted
-                    detail = ("bridge up, Reminders access granted" if ok else
-                              "bridge up, Reminders access NOT granted" if r.status == 200
-                              else f"HTTP {r.status}")
-                    return {"ok": ok, "detail": detail}
             if iid == "reddit":
                 async with s.post("https://www.reddit.com/api/v1/access_token",
                                   auth=aiohttp.BasicAuth(v.get("client_id", ""), v.get("client_secret", "")),

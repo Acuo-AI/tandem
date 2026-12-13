@@ -50,7 +50,7 @@ final class NativeAttachmentStore: Sendable {
     private let loadability = LoadabilityCache()
     let directory: URL
 
-    static let supportFolderName = "Vera"
+    static let supportFolderName = "Tandem"
 
     static var standardDirectory: URL { AppLocations.current.attachments }
 

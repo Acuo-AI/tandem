@@ -658,7 +658,7 @@ enum CitationResolver {
         return trimmed.hasSuffix("/") ? String(trimmed.dropLast()) : trimmed
     }
 
-    private static func trailingTrimmed(_ text: String) -> String {
+    static func trailingTrimmed(_ text: String) -> String {
         var end = text.endIndex
         while end > text.startIndex {
             let previous = text.index(before: end)
@@ -684,7 +684,7 @@ extension CitationResolver {
     }
 
     static let defaultOwnShareDivisor = 2
-    static let ownShareDivisorSetting = "VERA_SOURCES_OWN_SHARE_DIVISOR"
+    static let ownShareDivisorSetting = "TANDEM_SOURCES_OWN_SHARE_DIVISOR"
     static let ownShareDivisor = NativeChatBudget.configured(ownShareDivisorSetting, defaultOwnShareDivisor, ProcessInfo.processInfo.environment)
 
     static func mentions(_ url: String, in text: String) -> Bool {

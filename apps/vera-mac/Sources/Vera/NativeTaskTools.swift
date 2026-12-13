@@ -71,6 +71,7 @@ enum NativeTaskTools {
                            refusals: (@Sendable () async throws -> NativeCarriedRefusals)? = nil,
                            onItsOwn: (@Sendable () async -> Bool)? = nil,
                            documents: (@Sendable () -> (outcome: NativeSpokenAskOutcome, why: NativeRuleWhy?))? = nil,
+                           said: String? = nil,
                            didSave: @escaping @Sendable (NativeTaskReference) async -> Void) -> NativeToolDefinition {
         let ledger = NativeTaskCallLedger()
         let budget = Duration.seconds(10)
@@ -197,6 +198,10 @@ enum NativeTaskTools {
                         guard case .string(let text) = raw else { throw NativeToolError.invalidArguments("The length must be text.") }
                         length = text
                     }
+                    if workerType == "document", length?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true,
+                       let stated = said.flatMap(NativeDocumentLength.stated(in:)) {
+                        length = stated
+                    }
                     let deliverables = try values.map { value -> String in
                         guard case .string(let text) = value else {
                             throw NativeToolError.invalidArguments("Each deliverable must be text.")
@@ -219,7 +224,7 @@ enum NativeTaskTools {
                 try Task.checkCancellation()
                 let sized = await NativeModelContext.reported(profile)
                 var from = placed(position)
-                if arguments[NativeOnItsOwn.argument] == .bool(true), let onItsOwn, await onItsOwn() { from.onItsOwn = true }
+                if let onItsOwn, await onItsOwn() { from.onItsOwn = true }
                 try Task.checkCancellation()
                 let reference = try await service.submit(origin: from, request: request, profile: sized)
                 ledger.recordIfAbsent(arguments, position: position, activity: NativeToolCallContext.activityID)

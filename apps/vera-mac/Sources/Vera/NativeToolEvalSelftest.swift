@@ -25,6 +25,7 @@ extension NativeToolEval {
             try await scheduledChecks()
             try await replyStateChecks()
             try stoppedDocumentChecks()
+            try stoppedResearchChecks()
             try await replyTimingChecks()
             try await failedWorkChecks()
             try await serviceQuestionChecks()
@@ -32,6 +33,7 @@ extension NativeToolEval {
             try await savedPreferenceChecks()
             try askFirstChecks()
             try await windowReplyChecks()
+            try await companionResearchChecks()
             try caseChecks()
             try await preferenceChecks(groups)
             try await negativeClaimChecks()
@@ -1031,7 +1033,7 @@ extension NativeToolEval {
                     "report: a model name or revision equal to the key is replaced in both files and the console line")
 
         let home = try NativeToolEvalSandbox.scratch("home-")
-        let config = home.appendingPathComponent(".vera", isDirectory: true)
+        let config = home.appendingPathComponent(".tandem", isDirectory: true)
         try FileManager.default.createDirectory(at: config, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: home) }
         for refused in [home, config.appendingPathComponent("reports", isDirectory: true), AppLocations.dataFolder(home: home)] {

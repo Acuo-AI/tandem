@@ -20,7 +20,7 @@ final class NativeWeatherService {
         } else {
             coordinate = try await location.current()
             let match = try? await NativeWeatherGeocoding.nearby(latitude: coordinate.coordinate.latitude, longitude: coordinate.coordinate.longitude)
-            place = match?.name ?? "Current location"
+            place = match?.area ?? NativeWeatherPlace.currentLocation
             timeZone = match?.timeZone ?? .current
         }
         try Task.checkCancellation()
@@ -55,10 +55,20 @@ final class NativeWeatherService {
 }
 
 struct NativeWeatherPlace: Sendable {
+    static let currentLocation = "Current location"
     let latitude: Double
     let longitude: Double
     let name: String?
+    var area: String? = nil
     let timeZone: TimeZone?
+
+    static func area(city: String?, region: String?) -> String? {
+        let parts = [city, region].compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+        guard !parts.isEmpty else { return nil }
+        var seen: [String] = []
+        for part in parts where !seen.contains(part) { seen.append(part) }
+        return seen.joined(separator: ", ")
+    }
 }
 
 enum NativeWeatherGeocoding {
@@ -76,7 +86,9 @@ enum NativeWeatherGeocoding {
 
     nonisolated private static func value(_ item: MKMapItem) -> NativeWeatherPlace {
         NativeWeatherPlace(latitude: item.location.coordinate.latitude, longitude: item.location.coordinate.longitude,
-            name: item.name, timeZone: item.timeZone)
+            name: item.name, area: NativeWeatherPlace.area(city: item.addressRepresentations?.cityWithContext ?? item.addressRepresentations?.cityName,
+                                                          region: nil),
+            timeZone: item.timeZone)
     }
 }
 

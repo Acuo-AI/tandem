@@ -2,7 +2,7 @@ import Foundation
 import SwiftUI
 
 enum SidebarDestination: String, CaseIterable, Identifiable {
-    case chats, projects, library, scheduled, integrations, memory
+    case chats, projects, library, scheduled, tasks, integrations, memory
 
     var id: String { rawValue }
 
@@ -12,6 +12,7 @@ enum SidebarDestination: String, CaseIterable, Identifiable {
         case .projects: "Projects"
         case .library: "Library"
         case .scheduled: "Scheduled"
+        case .tasks: AppSection.tasks.title
         case .integrations: "Plugins"
         case .memory: "Memory"
         }
@@ -23,12 +24,13 @@ enum SidebarDestination: String, CaseIterable, Identifiable {
         case .projects: AppSection.projects.glyph
         case .library: AppSection.artifacts.glyph
         case .scheduled: AppSection.scheduled.glyph
+        case .tasks: AppSection.tasks.glyph
         case .integrations: AppSection.integrations.glyph
         case .memory: AppSection.memory.glyph
         }
     }
 
-    static let primary: [SidebarDestination] = [.chats, .library, .scheduled, .integrations]
+    static let primary: [SidebarDestination] = [.chats, .tasks, .library, .scheduled, .integrations]
     static let secondary: [SidebarDestination] = [.projects, .memory]
 
     func isRailSelected(section: AppSection) -> Bool {
@@ -42,6 +44,7 @@ enum SidebarDestination: String, CaseIterable, Identifiable {
         case .projects: section == .projects
         case .library: section == .artifacts
         case .scheduled: section == .scheduled
+        case .tasks: section == .tasks
         case .integrations: section == .integrations
         case .memory: section == .memory
         }
