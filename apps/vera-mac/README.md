@@ -10,7 +10,7 @@ in the app with no other service. vera-api is optional and only adds its own ser
 swift run                       # dev build + launch
 swift build                     # compile check
 .build/debug/Tandem --selftest    # headless: native transport, persistence, importers, stores
-.build/debug/Tandem --shot out.png --view chats|scheduled|artifacts|integrations|memory|settings|onboarding   # render a screenshot
+.build/debug/Tandem --shot out.png --view chats   # render a screenshot; other views include scheduled, artifacts, integrations, memory, settings and onboarding
 .build/debug/Tandem --dump-context   # print the assembled per-request system context, section by section
 ```
 Config lives in `~/.tandem/config.json`, editable in-app via Settings (⌘,): `model_base`,
@@ -27,8 +27,9 @@ cards that were continued into a chat earlier stay in that chat as native conver
 their text, citations and provenance saved locally.
 
 Native tools live in Settings, Tools and are disabled by default. Apple Reminders runs
-locally after macOS permission. Web search, reading pages and research use the SearXNG URL
-saved in Settings, Search; with no search URL they are unavailable and their rows say so.
+locally after macOS permission. Web search and research use the SearXNG URL saved in Settings,
+Search; with no search URL they are unavailable and their rows say so. Reading a page you link
+needs no search URL.
 Research reports render with citation chips and a numbered sources row that persist with the
 conversation.
 

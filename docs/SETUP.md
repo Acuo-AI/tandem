@@ -25,7 +25,8 @@ What the optional pieces add:
 
 | You want | It needs |
 |---|---|
-| Web search, reading pages and research in chat | A SearXNG URL in Settings, Search |
+| Web search and research in chat | A SearXNG URL in Settings, Search |
+| Reading a page you link in chat | Nothing extra. Turn on Read web pages in Settings, Tools |
 | Image generation | A ComfyUI URL in Settings, Image |
 | Apple Reminders in chat | Nothing extra. Turn on Apple Reminders in Settings, Tools and allow access when macOS asks |
 | Tools from other services, such as Home Assistant or GitHub | That service's tool server, added in Plugins |
@@ -101,6 +102,63 @@ Research uses the existing configured model and web search integrations. `use_ra
 
 Read the saved report and source list from `result` on `GET /tasks/{task_id}`. Progress events include numbered source titles without full source text. Report checks require numeric citations to refer to gathered sources; they do not verify every claim. If there are no usable sources or the model returns an unusable report, the task waits for a decision and preserves its evidence. After resolving the cause, submit `POST /tasks/{task_id}/decision` with the current `decision_id`, a new `idempotency_key`, and `"reply": {"action": "retry"}`. Cancel remains available through the normal task endpoint. A restart can repeat an interrupted read-only search or model call, but committed steps and their source events are not repeated. `POST /research` retains its existing blocking response contract for existing API callers. Native foreground chat no longer advertises it.
 
+### Server document tasks
+
+vera-api's task engine registers its own `document` worker. Submit work through `POST /tasks` with a fresh idempotency key:
+
+```json
+{
+  "worker_type": "document",
+  "idempotency_key": "draft-project-plan-1",
+  "payload": {
+    "title": "Project plan",
+    "brief": "Write a practical plan from the supplied notes.",
+    "inputs": ["The first milestone is a working prototype."],
+    "max_sections": 4
+  }
+}
+```
+
+The title is limited to 200 characters, the brief to 5,000, and inputs to eight texts of up to 4,000 characters each. `max_sections` ranges from one to six and defaults to four. No tools, browsing, native model binding, or provider credentials are accepted in this payload. The existing shared model integration must be enabled and configured. Missing configuration pauses work for an explicit retry instead of reading a native app credential or silently choosing another provider. The enabled integration, endpoint, and model are checked again after admission immediately before sending. A queued request whose configuration changed pauses without sending its inputs to the previous endpoint.
+
+The worker saves an outline, condenses long material first when it has to, drafts each section, revises each section, and assembles Markdown without a final model call. Section sizes follow the [resource policy](#resource-policy). Progress uses the existing task event stream with phase and section counts; it contains no draft text. Cancel preserves the last committed checkpoint. The runtime and task database remain the same as research.
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `DOCUMENT_STEP_TIMEOUT_SECONDS` | `30` | Total model-step deadline, including admission and structured-output repairs; capped at 90 seconds. |
+| `DOCUMENT_MAX_TOKENS` | `2000` | Maximum tokens per model call, capped at 4,000. |
+
+Invalid or nonpositive values use the default. `STRUCTURED_REPAIR_ATTEMPTS` applies with at most two repairs within that same step deadline. Each generation also follows the existing background admission limit. A persisted intent distinguishes a fresh step from an interrupted request. After an uncertain model request, the task waits in `needs_decision`; reply with the current decision ID, a fresh idempotency key and `{"action":"retry"}`. A retry may repeat provider usage. Finished sections are retained and not regenerated automatically.
+
+A completed task's `result` contains `kind: "document_report"`, `title`, `markdown`, a short `spoken_text`, and `display_blocks` using Tandem's existing nested artifact envelope. Artifact identity is the task ID, content is in `artifact.report`, and `sources` is empty. The complete document remains in the task database; no filesystem path or remote image is opened automatically. Source-free Markdown preserves literal reference markers and Sources headings in the native artifact renderer. Native typed decoding and rendering are covered by an engine-result consumer test. The Mac app's own document worker is separate and runs in its in-app task engine.
+
+### Server inference admission
+
+vera-api runs its own admission for the model calls it makes, set with these variables in `.env`:
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `INFERENCE_BACKGROUND_SLOTS` | `1` | Maximum admitted background generations per resource, from 1 to 32. |
+| `INFERENCE_BACKGROUND_SECONDS` | `20` | Total deadline for a generic background generation. |
+| `INFERENCE_RESEARCH_PLAN_SECONDS` | `30` | Internal native research planning deadline, positive and at most 90 seconds. |
+| `INFERENCE_RESEARCH_SYNTHESIS_SECONDS` | `60` | Internal native research synthesis deadline, positive and at most 90 seconds. |
+| `INFERENCE_FOREGROUND_SECONDS` | `600` | Upper bound for foreground generation. Existing API calls retain their shorter declared limits. |
+| `INFERENCE_CLEANUP_SECONDS` | `2` | Additional logical lease lifetime for transport cancellation cleanup. |
+| `INFERENCE_PENDING_SECONDS` | `10` | Pending request lifetime, refreshed only while it is still waiting. |
+| `INFERENCE_RESOURCE_GROUPS` | `{}` | Optional JSON mapping of endpoint fingerprints to a shared group name. |
+
+Explicit research phase variables take precedence. If a phase variable is absent but `INFERENCE_BACKGROUND_SECONDS` is explicitly set, that legacy limit also caps the phase (up to 90 seconds). With neither setting present, planning defaults to 30 seconds and synthesis to 60 seconds.
+
+Endpoint identity lowercases scheme and host, removes default ports and trailing slashes, and hashes the origin plus base path. User information, query strings, and fragments are excluded. Models served by the same base URL share capacity. Distinct URLs sharing a generation resource need an explicit common group; the engine cannot infer hardware placement. Use the same canonical base endpoint in the native app and backend, or map both fingerprints to one group.
+
+A foreground intent is persisted before the native provider request begins. Queued background work cannot pass a pending or active foreground reservation. An already admitted background request is not preempted. Native research has separate internal planning and synthesis budgets; public admission calls and other background generation retain the generic limit. At the default research settings a foreground request can wait up to 60 seconds plus cleanup for admitted research, so this does not promise constant foreground latency. The queue allowance includes the longest configured background budget. With multiple background slots, foreground waits for the current admitted wave, bounded by the largest remaining generation window plus cleanup allowance, not by the depth of the background queue. `model_client.complete` routes through admission automatically; durable worker context selects background, and interactive API call sites can explicitly pass `priority="foreground"`. Untagged legacy API generation retains foreground treatment and its declared duration; preexisting scheduler, Pulse and authoring surfaces outside the durable worker runtime are not automatically reclassified as background. Individual generation timeouts apply inside the worker's separate step deadline, including repair calls.
+
+Successful idle foreground admission has no scheduler sleep or queue delay. Native coordination adds a control round trip before generation and a release round trip afterward; it does not promise unchanged total network latency. The native integration tests report measured elapsed and admission-handler time against a local synthetic endpoint.
+
+Repeated acquisition uses the same UUID and cannot renew an admitted generation. Lost responses can be retried safely; cancellation before acquisition creates a tombstone that rejects a delayed grant. Pending intents and unexpired admitted windows survive an API restart before new background work can proceed. Clients measure elapsed time with a monotonic clock and conservatively subtract the whole admission round trip from the server's remaining budget, so Mac and engine clocks need not be synchronized. Within one engine process, expiry is monotonic. After a restart, persisted wall-clock remaining time is clamped to the original configured duration plus cleanup allowance; a host clock correction across a restart can shorten or extend that recovery window within this bound.
+
+Clients stop accepting output at the generation cutoff and request local cancellation. A late response or frame is discarded. A lease expires at its fixed deadline plus cleanup allowance even if release is lost or the client exits. Expiry releases scheduling capacity only: it does not claim the remote provider has stopped computing. The policy makes no GPU-preemption or remote-termination guarantee. A worker that refuses cancellation can still make its task dispatcher unavailable, while the independent foreground admission route remains usable after the bounded lease expires.
+
 ### The `.env` walkthrough
 
 `.env.example` is fully commented and is the authoritative reference; every variable the stack reads is in it (a test enforces this). The variables that matter first:
@@ -122,7 +180,7 @@ Two conventions:
 - **Endpoints are `*_BASE`, credentials are `*_KEY`.** Older names still work; the config report flags them with their replacement.
 - **Unset means off, visibly.** A capability without its endpoint reports itself as not configured. It never fakes output and never affects other capabilities.
 
-Integrations (Home Assistant and the rest) can be set in `.env` for headless installs; the Plugins store in Settings in step 3 is the recommended path.
+Integrations (Home Assistant and the rest) are set in `.env`, or through the integrations API: `GET /integrations` lists them, `PUT /integrations/{id}` saves one and `POST /integrations/{id}/test` checks it.
 
 ### The household roster
 
@@ -631,34 +689,6 @@ Background research runs in the app's own task engine. Tasks, their append-only 
 
 A simple explicit count such as “with three bullet points” or “exactly 3 bullets” creates one list body with one document title. Counts from one through twenty are supported. The worker validates the count after drafting, revision and before publication. A list with the wrong count is asked for again, up to twice. After that a draft waits for an explicit retry, and a revision keeps the draft. Quoted, ambiguous, ranged or per-section counts retain the general section workflow. Existing saved section plans are not rewritten.
 
-The existing task engine registers a `document` worker. Submit work through `POST /tasks` with a fresh idempotency key:
-
-```json
-{
-  "worker_type": "document",
-  "idempotency_key": "draft-project-plan-1",
-  "payload": {
-    "title": "Project plan",
-    "brief": "Write a practical plan from the supplied notes.",
-    "inputs": ["The first milestone is a working prototype."],
-    "max_sections": 4
-  }
-}
-```
-
-The title is limited to 200 characters, the brief to 5,000, and inputs to eight texts of up to 4,000 characters each. `max_sections` ranges from one to six and defaults to four. No tools, browsing, native model binding, or provider credentials are accepted in this payload. The existing shared model integration must be enabled and configured. Missing configuration pauses work for an explicit retry instead of reading a native app credential or silently choosing another provider. The enabled integration, endpoint, and model are checked again after admission immediately before sending. A queued request whose configuration changed pauses without sending its inputs to the previous endpoint.
-
-The worker saves an outline, condenses long material first when it has to, drafts each section, revises each section, and assembles Markdown without a final model call. Section sizes follow the [resource policy](#resource-policy). Progress uses the existing task event stream with phase and section counts; it contains no draft text. Cancel preserves the last committed checkpoint. The runtime and task database remain the same as research.
-
-| Variable | Default | Meaning |
-| --- | --- | --- |
-| `DOCUMENT_STEP_TIMEOUT_SECONDS` | `30` | Total model-step deadline, including admission and structured-output repairs; capped at 90 seconds. |
-| `DOCUMENT_MAX_TOKENS` | `2000` | Maximum tokens per model call, capped at 4,000. |
-
-Invalid or nonpositive values use the default. `STRUCTURED_REPAIR_ATTEMPTS` applies with at most two repairs within that same step deadline. Each generation also follows the existing background admission limit. A persisted intent distinguishes a fresh step from an interrupted request. After an uncertain model request, the task waits in `needs_decision`; reply with the current decision ID, a fresh idempotency key and `{"action":"retry"}`. A retry may repeat provider usage. Finished sections are retained and not regenerated automatically.
-
-A completed task's `result` contains `kind: "document_report"`, `title`, `markdown`, a short `spoken_text`, and `display_blocks` using Tandem's existing nested artifact envelope. Artifact identity is the task ID, content is in `artifact.report`, and `sources` is empty. The complete document remains in the task database; no filesystem path or remote image is opened automatically. Source-free Markdown preserves literal reference markers and Sources headings in the native artifact renderer. Native typed decoding and rendering are covered by an engine-result consumer test. The Mac app's own document worker is separate and runs in its in-app task engine.
-
 ### Inference admission
 
 The app arbitrates model admission in process. A foreground chat turn is admitted immediately. Background calls (research steps, automatic memory extraction) wait while a foreground turn is active on the same endpoint and for a short cooldown after it, two seconds by default, set with `TANDEM_FOREGROUND_COOLDOWN_SECONDS`. One background call runs at a time per endpoint, and each waits at most its requested window before giving up. The model request itself still goes directly from the Mac to its configured endpoint with its Keychain-owned credential. The engine's own `POST /inference/admission` routes remain for its workers; the app no longer calls them.
@@ -705,32 +735,9 @@ When a reply with no tool call says something was done, a quick check reads it a
 
 Counts must be whole numbers from 1 to 200 and lengths from 20 to 4000; anything else uses the default.
 
-| Variable | Default | Meaning |
-| --- | --- | --- |
-| `INFERENCE_BACKGROUND_SLOTS` | `1` | Maximum admitted background generations per resource, from 1 to 32. |
-| `INFERENCE_BACKGROUND_SECONDS` | `20` | Total deadline for a generic background generation. |
-| `INFERENCE_RESEARCH_PLAN_SECONDS` | `30` | Internal native research planning deadline, positive and at most 90 seconds. |
-| `INFERENCE_RESEARCH_SYNTHESIS_SECONDS` | `60` | Internal native research synthesis deadline, positive and at most 90 seconds. |
-| `INFERENCE_FOREGROUND_SECONDS` | `600` | Upper bound for foreground generation. Existing API calls retain their shorter declared limits. |
-| `INFERENCE_CLEANUP_SECONDS` | `2` | Additional logical lease lifetime for transport cancellation cleanup. |
-| `INFERENCE_PENDING_SECONDS` | `10` | Pending request lifetime, refreshed only while it is still waiting. |
-| `INFERENCE_RESOURCE_GROUPS` | `{}` | Optional JSON mapping of endpoint fingerprints to a shared group name. |
-
-Explicit research phase variables take precedence. If a phase variable is absent but `INFERENCE_BACKGROUND_SECONDS` is explicitly set, that legacy limit also caps the phase (up to 90 seconds). With neither setting present, planning defaults to 30 seconds and synthesis to 60 seconds.
-
-Endpoint identity lowercases scheme and host, removes default ports and trailing slashes, and hashes the origin plus base path. User information, query strings, and fragments are excluded. Models served by the same base URL share capacity. Distinct URLs sharing a generation resource need an explicit common group; the engine cannot infer hardware placement. Use the same canonical base endpoint in the native app and backend, or map both fingerprints to one group.
-
-A foreground intent is persisted before the native provider request begins. Queued background work cannot pass a pending or active foreground reservation. An already admitted background request is not preempted. Native research has separate internal planning and synthesis budgets; public admission calls and other background generation retain the generic limit. At the default research settings a foreground request can wait up to 60 seconds plus cleanup for admitted research, so this does not promise constant foreground latency. The queue allowance includes the longest configured background budget. With multiple background slots, foreground waits for the current admitted wave, bounded by the largest remaining generation window plus cleanup allowance, not by the depth of the background queue. `model_client.complete` routes through admission automatically; durable worker context selects background, and interactive API call sites can explicitly pass `priority="foreground"`. Untagged legacy API generation retains foreground treatment and its declared duration; preexisting scheduler, Pulse and authoring surfaces outside the durable worker runtime are not automatically reclassified as background. Individual generation timeouts apply inside the worker's separate step deadline, including repair calls.
-
-Successful idle foreground admission has no scheduler sleep or queue delay. Native coordination adds a control round trip before generation and a release round trip afterward; it does not promise unchanged total network latency. The native integration tests report measured elapsed and admission-handler time against a local synthetic endpoint.
-
-Repeated acquisition uses the same UUID and cannot renew an admitted generation. Lost responses can be retried safely; cancellation before acquisition creates a tombstone that rejects a delayed grant. Pending intents and unexpired admitted windows survive an API restart before new background work can proceed. Clients measure elapsed time with a monotonic clock and conservatively subtract the whole admission round trip from the server's remaining budget, so Mac and engine clocks need not be synchronized. Within one engine process, expiry is monotonic. After a restart, persisted wall-clock remaining time is clamped to the original configured duration plus cleanup allowance; a host clock correction across a restart can shorten or extend that recovery window within this bound.
-
-Clients stop accepting output at the generation cutoff and request local cancellation. A late response or frame is discarded. A lease expires at its fixed deadline plus cleanup allowance even if release is lost or the client exits. Expiry releases scheduling capacity only: it does not claim the remote provider has stopped computing. The policy makes no GPU-preemption or remote-termination guarantee. A worker that refuses cancellation can still make its task dispatcher unavailable, while the independent foreground admission route remains usable after the bounded lease expires.
-
 ## 4. Integrations, one by one
 
-Each integration unlocks its capability when its test passes; each degrades to "off" when absent. All are configurable from the Plugins store in Settings or `.env`:
+These are vera-api integrations. Each unlocks its capability when its test passes and degrades to "off" when absent. Set them in `.env` or through vera-api's integrations API. Tool servers for the Mac app, Home Assistant's included, are added in Plugins in the rail instead:
 
 | Integration | Unlocks | Notes |
 |---|---|---|
@@ -747,7 +754,7 @@ These are **documented HTTP contracts** with reference implementations in this r
 
 | Slot | Contract | Reference |
 |---|---|---|
-| Image gen | The Mac app talks to ComfyUI directly (see [Image generation](#image-generation)); the server stack uses the OpenAI Images API `POST {base}/v1/images/generations` | ComfyUI with the Qwen Image 2.1 weights for the app; `services/vera-image` serves the OpenAI contract for vera-api, `IMAGE_PROTOCOL=vera` adds deterministic seeds + the vision pause/resume extension |
+| Image gen | The Mac app talks to ComfyUI directly (set its URL in Settings, Image); the server stack uses the OpenAI Images API `POST {base}/v1/images/generations` | ComfyUI with the Qwen Image 2.1 weights for the app; `services/vera-image` serves the OpenAI contract for vera-api, `IMAGE_PROTOCOL=vera` adds deterministic seeds + the vision pause/resume extension |
 | Vision | OpenAI chat completions with `image_url` content parts | Any MLX/vLLM-served VLM; see `services/vera-vision` for the launchd template |
 | Coder | OpenAI `/v1` with tool calling (`DREAM_TOOL_PROTOCOL=hermes` for servers that pass model text through untouched) | `services/vera-coder` |
 
