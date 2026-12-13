@@ -76,6 +76,8 @@ Native personal memory is an optional Mac feature. Approved memory is stored onl
 
 General delegated companion work runs through a bundled DeepSeek Harness (DSH) runtime. Tandem supplies the selected model and available tools, applies its permissions, records action receipts, and delivers the result. DSH owns the reasoning and tool loop with automatic context compaction. Specialized research and document pipelines and work already started with the previous executor retain their existing execution paths. See the [runtime integration](services/dsh-runtime/README.md) for supported extension points and current limits.
 
+Built-in Apple Weather checks current conditions and forecasts when the app is signed for WeatherKit. Source builds need an Apple Developer account and matching profile. See [Apple Weather signing](docs/SETUP.md#apple-weather-signing).
+
 ### Document collections (vera-api)
 
 vera-api stores document collections in its document engine, managed through its HTTP API: create and describe collections, add txt, md, pdf, docx, or html files, watch each file's index state (pending, indexing, ready, failed with the reason, stale), and reindex or remove files. Retrieval returns the most relevant passages with the collection and file behind each one. Nothing retrieved ever writes into personal memory automatically. The Mac app has no screens for collections and does not ground chat on them.
@@ -121,6 +123,8 @@ Memory can be scoped too. Facts suggested from a conversation inside a project a
 **Public** is a short list that ships with the app, grouped by category: Home Assistant and GitHub. Nothing on it is installed until you choose the plus on its row and finish the steps, and you can connect anything else with **Add**. Installing Home Assistant asks for the full address of its tool server, and a token if that server needs one. GitHub asks for a token. Tandem checks what you entered, asks the server what it offers and shows every tool with the server's own name and description, grouped as Write and Read the way the server reports them. Choose which tools to enable before installing. You can allow selected changes without another approval, or trust the whole service, including tools it adds later. Manage lets you change these choices. Saved Ask and Never rules still apply. An entry you already installed shows three dots instead of the plus, and what you install is your own copy, so a later version of the list doesn't change it.
 
 **Manage** opens a sheet with the entry's name, the scheme and host of its address, scopes and authentication, the timeout under Advanced, and the approved reads and writes when the service has a stored list of them, plus **Remove**. Removing a server disconnects it, and its tools stop being available everywhere at once. A token you enter is kept in your Mac's keychain until you disconnect, remove the service or change its address, and the service reconnects by itself after a restart. So does a service with no sign-in, until you disconnect it. Plain http addresses work only on your own network. Local stdio servers are not supported. See [Connected service tools](docs/MCP.md) for authentication, limits and the configuration file.
+
+Remote read-only tool connections use the shared native MCP catalog. See [connected service tools](docs/MCP.md) for explicit setup and current boundaries.
 
 Connecting a service never sets up a schedule or a watch by itself. For a recurring check, such as whether your devices are online, make a schedule in Scheduled that asks for it, and the run uses the services you've allowed.
 
@@ -192,6 +196,8 @@ Everything the server does on its own rides its built-in scheduler (`GET /schedu
 ### Optional server: integrations
 
 Each optional server-side integration is a URL and key. Set it in `.env`, or use vera-api's integrations API: `GET /integrations` lists them, `PUT /integrations/{id}` saves one, and `POST /integrations/{id}/test` checks it. Enabling an integration activates the capability on the server. Experimental features (whole-house behavior modeling, media curation) require explicit consent and state exactly what they do before they can be enabled. The Plugins page in the rail is separate: it holds the tool servers you connect (see [Connected services](#connected-services)).
+
+The optional [household assistant messaging gateway](docs/HOUSEHOLD.md) reuses API modules in a dedicated loopback runtime, with separate inboxes and explicit sharing consent. It defaults to disabled and requires endpoint keys before household use. An optional HTTPS connection lets household members add one MCP address to ChatGPT and connect their own inbox with a one-time code, without a household account signup.
 
 ### Optional server: memory grooming and home control
 
@@ -269,9 +275,3 @@ Issues and PRs are welcome; merged work is credited in the next release's notes.
 ## License
 
 [MIT](LICENSE). The interface icons come from another MIT licensed project, credited in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
-
-The optional [household assistant messaging gateway](docs/HOUSEHOLD.md) reuses API modules in a dedicated loopback runtime, with separate inboxes and explicit sharing consent. It defaults to disabled and requires endpoint keys before household use. An optional HTTPS connection lets household members add one MCP address to ChatGPT and connect their own inbox with a one-time code, without a household account signup.
-
-Remote read-only tool connections use the shared native MCP catalog. See [connected service tools](docs/MCP.md) for explicit setup and current boundaries.
-
-Built-in Apple Weather checks current conditions and forecasts when the app is signed for WeatherKit. Source builds need an Apple Developer account and matching profile. See [Apple Weather signing](docs/SETUP.md#apple-weather-signing).
