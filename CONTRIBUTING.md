@@ -36,6 +36,7 @@ services/dsh-runtime/   bundled execution loop with host-owned model and tool ac
 services/vera-image/    image-gen reference service (MLX; OpenAI Images API + native)
 services/vera-vision/   vision serving notes + launchd template
 services/vera-coder/    coding-agent harness for the coder endpoint
+prototypes/             earlier experiments the test suite still runs: assistant UI, native transport, Pi assistant
 scripts/                ops scripts; each documents its own env in its header
 docs/                   SETUP.md, TOOLS.md (adding a tool) + screenshots
 ```

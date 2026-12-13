@@ -85,14 +85,14 @@ python3 scripts/tests/packaged_runtime_contract.py --app /tmp/vera-portable/Tand
 These are offline fixture checks. Clean-user onboarding, real provider access, signing distribution policy and target-device validation remain separate requirements. User settings, conversations and credentials are never package inputs.
 
 ```bash
-scripts/package.sh              # -> build/Tandem.app (ad-hoc signed)
+scripts/package.sh              # -> build/Tandem.app
 scripts/deploy.sh               # package + install to /Applications (+ a second Mac if configured)
 VERA_STUDIO_HOST=user@my-other-mac scripts/deploy.sh    # also push to a second Mac
 ```
-Bump `VERSION` for a new release version (the build number is the git short sha).
+The version comes from the root `VERSION` file, and the build number is the git short sha. Packaging signs ad-hoc unless a local signing identity is configured, see [stable signing for local builds](../../docs/SETUP.md#stable-signing-for-local-builds). Weather needs a Developer ID build with its WeatherKit profile, see [Apple Weather signing](../../docs/SETUP.md#apple-weather-signing).
 
-### First launch (ad-hoc signed)
-The app is **ad-hoc signed** (no Developer ID), so Gatekeeper will block a double-click
+### First launch of an ad-hoc build
+An ad-hoc signed build isn't notarized, so Gatekeeper will block a double-click
 on a fresh copy. `deploy.sh` clears the quarantine attribute on install. If you ever
 copy it manually, either right-click → **Open** once, or:
 ```bash
@@ -103,7 +103,7 @@ xattr -dr com.apple.quarantine /Applications/Tandem.app
 
 ## Persistent assistant experiment
 
-The Pi experiment uses the existing native window, sidebar, transcript, composer and task cards. The Vera destination is separate from focused chats created with New chat. Assistant messages and pending requests stay in the isolated Pi session journal; they are not inserted into focused-chat history or submitted to its turn scheduler. Leaving Vera keeps its background tasks running.
+The Pi experiment uses the existing native window, sidebar, transcript, composer and task cards. The companion conversation is separate from focused chats created with New chat. Assistant messages and pending requests stay in the isolated Pi session journal; they are not inserted into focused-chat history or submitted to its turn scheduler. Leaving the companion conversation keeps its background tasks running.
 
 Normal launch preserves the existing configuration and shows the assistant as disconnected until an app-owned session is supplied. There is no automatic test runtime or cloud connection. The old standalone prototype shell is not the native app frontend.
 
