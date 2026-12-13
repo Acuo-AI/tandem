@@ -45,7 +45,7 @@ struct TasksStepsView: View {
                 TasksStepMarker(state: step.state)
                     .padding(.top, Mark.top)
                 if !last {
-                    Rectangle().fill(Look.muted.opacity(Mark.lineOpacity)).frame(width: Mark.line)
+                    Rectangle().fill(Theme.stepMarker.opacity(Mark.lineOpacity)).frame(width: Mark.line)
                         .frame(maxHeight: .infinity)
                         .padding(.vertical, Mark.gap)
                 }
@@ -96,15 +96,15 @@ struct TasksStepMarker: View {
                 Circle().trim(from: 0, to: 0.3).stroke(Theme.sage, style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
                     .rotationEffect(.degrees(-90))
             case .upcoming:
-                Circle().strokeBorder(Look.muted, style: StrokeStyle(lineWidth: 1, dash: [2, 2]))
+                Circle().strokeBorder(Theme.stepMarker, style: StrokeStyle(lineWidth: 1, dash: [2, 2]))
             case .done:
-                Circle().fill(Look.muted)
+                Circle().fill(Theme.stepMarker)
                 TasksStepGlyph.tick.stroke(Theme.conversationBackground, style: StrokeStyle(lineWidth: 1.6, lineCap: .round, lineJoin: .round))
             case .waiting:
-                Circle().fill(Look.muted)
+                Circle().fill(Theme.stepMarker)
                 TasksStepGlyph.pause.fill(Theme.conversationBackground)
             case .stopped:
-                Circle().fill(Look.muted)
+                Circle().fill(Theme.stepMarker)
                 TasksStepGlyph.square.fill(Theme.conversationBackground)
             case .failed:
                 Circle().fill(Theme.attention)
