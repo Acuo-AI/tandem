@@ -19,8 +19,8 @@ enum NativeInterruptedHistory {
     static let workNote = " It had started work, and that work was stopped before it produced anything. That work is not running and nothing will arrive from it."
     static let askedNote = " It had started work, and that work was told to stop with it. It has not confirmed that it stopped."
     static let noteTail = " Bring this up only if the person asks about that reply or its work."
-    static let stoppedAfterNote = noteLead + "started work that was stopped after the reply ended, before the work finished. That work is not running and nothing more will arrive from it."
-    static let askedAfterNote = noteLead + "started work that was told to stop after the reply ended. It has not confirmed that it stopped."
+    static let stoppedAfterNote = noteLead + "started work that the person stopped after the reply ended, before the work finished. That work is not running and nothing more will arrive from it. Do not start it again unless the person asks."
+    static let askedAfterNote = noteLead + "started work that the person told to stop after the reply ended. It has not confirmed that it stopped. Do not start it again unless the person asks."
 
     static func end(_ message: Message) -> NativeInterruptedEnd {
         ReplyStatus.chosenStop(message.failure) ? .stopped : .failed
@@ -94,9 +94,9 @@ enum NativeInterruptedHistory {
 
     static let askedWork = "{\"detail\":\"This work was started and then told to stop when the reply was stopped. It has not confirmed that it stopped.\",\"status\":\"stop requested\"}"
 
-    static let stoppedLater = "{\"detail\":\"This work was started, then stopped later before it finished. It is not running and nothing more will arrive from it.\",\"status\":\"stopped\"}"
+    static let stoppedLater = "{\"detail\":\"This work was started, then the person stopped it before it finished. It is not running and nothing more will arrive from it. Do not start it again unless the person asks.\",\"status\":\"stopped\"}"
 
-    static let askedLater = "{\"detail\":\"This work was started, then told to stop later. It has not confirmed that it stopped.\",\"status\":\"stop requested\"}"
+    static let askedLater = "{\"detail\":\"This work was started, then the person told it to stop. It has not confirmed that it stopped. Do not start it again unless the person asks.\",\"status\":\"stop requested\"}"
 
     static func stopped(_ work: NativeTaskReference, interrupted: Bool) -> String? {
         guard interrupted else { return later(work) }
