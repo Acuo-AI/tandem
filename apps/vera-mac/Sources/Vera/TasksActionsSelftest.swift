@@ -226,15 +226,14 @@ enum TasksActionsSelftest {
         let row = store.taskRows().first { $0.id == id }
         try require(row?.title == "Reading list for January", "The new name is the row's title")
         let detail = row.map(TasksStepsModel.detail)
-        try require(detail?.title == "Reading list for January" && detail?.original == "Winter reading plan",
-                    "The detail shows the new name with the original as a quiet line")
+        try require(detail?.title == "Reading list for January", "The detail shows the new name")
         try require(TasksList.visible(store.taskRows(), filter: .all, search: "january", name: nil).map(\.id) == [id], "Search finds the new name")
         try require(shownCards(store, id: id).map(\.title) == ["Reading list for January"], "The card in the chat shows the new name")
         try require(try savedCards(repository, id: id).map(\.title) == ["Reading list for January"], "The saved card has the new name")
 
         try require(store.renameTask(id, to: "   "), "Saving an empty name succeeds")
         let cleared = store.taskRows().first { $0.id == id }
-        try require(cleared?.title == "Winter reading plan" && cleared.map(TasksStepsModel.detail)?.original == nil,
+        try require(cleared?.title == "Winter reading plan" && cleared.map(TasksStepsModel.detail)?.title == "Winter reading plan",
                     "Clearing the name brings back the original in the list and the detail")
         try require(shownCards(store, id: id).map(\.title) == ["Winter reading plan"]
                     && (try savedCards(repository, id: id).map(\.title)) == ["Winter reading plan"],

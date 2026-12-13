@@ -313,7 +313,6 @@ struct TasksResult: Equatable {
 
 struct TasksDetail: Equatable {
     let title: String
-    var original: String? = nil
     let summary: CompanionLine?
     let state: String
     let icon: InterfaceIcon
@@ -491,7 +490,7 @@ enum TasksStepsModel {
         let summary: CompanionLine? = summaryText(row).map { CompanionLine.literal($0) } ?? (addsToStatus(card) ? card.milestoneLine : nil)
         let shownSummary = summary == waits ? nil : summary
         let plainSummary: String? = shownSummary.map { $0.plain(name: nil) }
-        return TasksDetail(title: row.title, original: row.marks.name == nil ? nil : card.title, summary: shownSummary, state: card.statusTitle, icon: card.statusIcon,
+        return TasksDetail(title: row.title, summary: shownSummary, state: card.statusTitle, icon: card.statusIcon,
                            waitsOn: waits, changed: row.changed, steps: steps(row), result: result(row, summary: plainSummary))
     }
 }

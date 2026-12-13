@@ -3,7 +3,7 @@ import SwiftUI
 
 @MainActor
 enum TasksShot {
-    static let views: Set<String> = ["work-list", "work-empty", "work-detail-stopped", "work-actions"]
+    static let views: Set<String> = ["work-list", "work-empty", "work-detail-stopped", "work-actions", "work-mark-done", "work-marked-done"]
     static let shownName = "Apple pruning notes"
     static let chat = "work-list-shot"
     static let recorded = ["Searched for nurseries near you", "Read the Fernhollow Nursery page", "Compared bare root prices"]
@@ -11,7 +11,8 @@ enum TasksShot {
     static func render(view: String, to path: String, appearance: String) {
         let scheme: ColorScheme = appearance == "light" ? .light : .dark
         NSApplication.shared.appearance = NSAppearance(named: scheme == .light ? .aqua : .darkAqua)
-        let store = ChatStore()
+        let store = ChatStore(veraAPI: VeraAPIClient(base: OngoingWorkFixture.engineBase), nativeConfig: nil, nativeTransport: nil,
+                              repository: try? LocalChatRepository(inMemory: true), nativeTaskClient: .live)
         store.adoptAssistantName("")
         store.conversations.insert(Conversation(id: chat, title: "Garden plans", messages: [], updatedAt: Date()), at: 0)
         store.section = .tasks
@@ -31,6 +32,15 @@ enum TasksShot {
             store.nativeTaskReferences = references.all
             store.selectedTaskID = references.done
             if let done = references.done { name(done, in: store) }
+        case "work-mark-done":
+            let references = listReferences()
+            store.nativeTaskReferences = references.all
+            store.selectedTaskID = references.stopped
+        case "work-marked-done":
+            let references = listReferences()
+            store.nativeTaskReferences = references.all
+            store.selectedTaskID = references.stopped
+            if let stopped = references.stopped { markDone(stopped, in: store) }
         default:
             FileHandle.standardError.write(Data("Unknown work list view\n".utf8))
             exit(1)
@@ -70,6 +80,16 @@ enum TasksShot {
             FileHandle.standardError.write(Data("Work list image couldn't be saved\n".utf8))
             exit(1)
         }
+    }
+
+    static func markDone(_ id: UUID, in store: ChatStore) {
+        guard let local = store.repository as? LocalChatRepository else { return }
+        try? local.database.write { db in
+            try db.execute(sql: "INSERT OR IGNORE INTO native_task_outbox(id, intent_key, conversation_id, reference_json) VALUES (?, ?, ?, NULL)",
+                           arguments: [id.uuidString, id.uuidString, chat])
+        }
+        try? local.setTaskDone(id: id, at: Date())
+        store.reloadTaskMarks()
     }
 
     static func name(_ id: UUID, in store: ChatStore) {

@@ -11,7 +11,6 @@ enum TasksMainLook {
     static let summaryToMeta: CGFloat = 8
     static let metaToSteps: CGFloat = 26
     static let stepsToResult: CGFloat = 18
-    static let titleToOriginal: CGFloat = 4
     static let metaToActions: CGFloat = 14
     static let resultPadding: CGFloat = 16
     static let resultRadius: CGFloat = 12
@@ -64,13 +63,6 @@ struct TasksDetailView: View {
                     .foregroundStyle(Theme.textPrimary)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityAddTraits(.isHeader)
-                if let original = detail.original {
-                    Text(TasksActions.originalLine(original))
-                        .font(.system(size: Look.metaSize))
-                        .foregroundStyle(ScheduledRunLook.muted)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .padding(.top, Look.titleToOriginal)
-                }
                 if let summary = detail.summary {
                     CompanionLineText(line: summary)
                         .font(.system(size: Look.bodySize))

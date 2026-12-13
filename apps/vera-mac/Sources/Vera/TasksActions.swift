@@ -73,7 +73,6 @@ enum TasksActions {
     static func menu(_ actions: [TasksAction]) -> [TasksAction] { actions.filter { !$0.answers } }
 
     static func deleteQuestion(_ name: String) -> String { "Delete \u{201C}\(name)\u{201D}?" }
-    static func originalLine(_ original: String) -> String { "Original name: " + original }
     static func answerLabel(_ title: String, work: String) -> String { "\(title), answer for \(work)" }
 
     static func running(_ card: NativeTaskCardPresentation) -> Bool {
