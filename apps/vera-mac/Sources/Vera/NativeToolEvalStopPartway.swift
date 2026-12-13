@@ -3,13 +3,16 @@ import Foundation
 @MainActor
 enum NativeToolEvalStopPartway {
     static let flag = "--stop-after-sections"
+    static let retryFlag = "--retry-after-stop"
     private(set) static var sections: Int?
+    private(set) static var retries = false
 
     @discardableResult
     static func choose(_ arguments: [String]) -> String? {
+        retries = arguments.contains(retryFlag)
         guard arguments.contains(flag) else {
             sections = nil
-            return nil
+            return retries ? "\(retryFlag) needs \(flag) to say when to stop the document." : nil
         }
         guard let raw = NativeToolEval.value(flag, in: arguments), let count = Int(raw), count >= 1 else {
             sections = nil
@@ -59,6 +62,32 @@ enum NativeToolEvalStopPartway {
         }
     }
 
+    static func library(_ repository: LocalChatRepository) -> [(version: ArtifactVersion, text: String)] {
+        guard let records = try? repository.listArtifacts() else { return [] }
+        return records.flatMap { record in
+            ((try? repository.artifactVersions(record.id)) ?? []).map { version in
+                let data = (try? Data(contentsOf: repository.artifactDirectory.appendingPathComponent(version.fileName))) ?? Data()
+                return (version, String(decoding: data, as: UTF8.self))
+            }
+        }
+    }
+
+    static func report(_ repository: LocalChatRepository, before: [(version: ArtifactVersion, text: String)], asked: UUID) {
+        let after = library(repository)
+        let entries = Set(after.map(\.version.artifactID)).count
+        let finished = after.last { $0.version.details.unfinished != true }
+        let kept = before.last.map { partial in
+            partial.text.components(separatedBy: "\n\n").filter { !$0.hasPrefix("#") && !$0.isEmpty }.allSatisfy { finished?.text.contains($0) == true }
+        } ?? false
+        let state = (try? repository.taskReference(id: asked)).flatMap { NativeToolEvalRunner.state($0, repository) }
+        let line: [String: Any] = ["entriesBefore": Set(before.map(\.version.artifactID)).count, "entriesAfter": entries,
+                                   "versionsAfter": after.count, "finished": finished != nil, "writtenSectionsKept": kept,
+                                   "workState": state?.rawValue ?? "unknown"]
+        if let data = try? JSONSerialization.data(withJSONObject: line, options: [.sortedKeys]) {
+            print("tool-eval-document-retry " + String(decoding: data, as: UTF8.self))
+        }
+    }
+
     static func delivery(_ store: ChatStore, repository: LocalChatRepository, conversationID: String,
                          deadline: Duration) async -> (settled: Bool, stopped: Bool) {
         let end = ContinuousClock.now.advanced(by: deadline)
@@ -66,7 +95,20 @@ enum NativeToolEvalStopPartway {
             let settled = await ended(store, repository: repository, conversationID: conversationID, until: end)
             let references = (try? repository.taskReferences(conversationID: conversationID)) ?? []
             if references.first(where: { $0.id == asked }).map({ NativeToolEvalRunner.state($0, repository) == .canceled }) == true {
-                return (settled, true)
+                guard retries else { return (settled, true) }
+                let partial = library(repository)
+                store.retryNativeTask(asked.uuidString)
+                print("tool-eval: pressed Retry on the stopped document")
+                while ContinuousClock.now < end {
+                    store.reloadNativeTaskReferences()
+                    let current = (try? repository.taskReference(id: asked)).flatMap { NativeToolEvalRunner.state($0, repository) }
+                    if current != .canceled { break }
+                    try? await Task.sleep(for: .milliseconds(200))
+                }
+                let left = max(Duration.zero, ContinuousClock.now.duration(to: end))
+                let delivered = await NativeToolEvalRunner.awaitDelivery(store, repository: repository, conversationID: conversationID, deadline: left)
+                report(repository, before: partial, asked: asked)
+                return (delivered, false)
             }
             print("tool-eval: the document was not stopped, so the run waits for it as usual")
         }
