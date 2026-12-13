@@ -71,14 +71,15 @@ enum NativeSystemPrompt {
         revisionNote: String? = nil,
         preferenceNote: String? = nil,
         otherWorkRule: String = ordinaryOtherWorkRule,
-        companionEventInstruction: String? = nil
+        companionEventInstruction: String? = nil,
+        waitingNote: String? = nil
     ) -> [NativeSystemPromptPart] {
         let preferences = assembled.sections.filter { $0.name == "preferences" }
         var parts = assembled.sections.filter { $0.name != "preferences" }.enumerated().map { index, section in
             NativeSystemPromptPart(name: section.name, lead: index == 0 ? "" : "\n\n", text: section.content)
         }
         parts.append(NativeSystemPromptPart(name: "companion", lead: "\n\n", text: companionInstruction))
-        let notes: [(String, String?)] = [("talk", talkSection), ("grant", grantNote), ("revision", revisionNote), ("preferenceNote", preferenceNote)]
+        let notes: [(String, String?)] = [("talk", talkSection), ("grant", grantNote), ("revision", revisionNote), ("preferenceNote", preferenceNote), ("waiting", waitingNote)]
         for (name, note) in notes {
             if let note { parts.append(NativeSystemPromptPart(name: name, lead: "\n\n", text: note)) }
         }
@@ -102,10 +103,11 @@ enum NativeSystemPrompt {
         revisionNote: String? = nil,
         preferenceNote: String? = nil,
         otherWorkRule: String = ordinaryOtherWorkRule,
-        companionEventInstruction: String? = nil
+        companionEventInstruction: String? = nil,
+        waitingNote: String? = nil
     ) -> String {
         joined(parts(assembled: assembled, companionInstruction: companionInstruction, talkSection: talkSection,
                      grantNote: grantNote, revisionNote: revisionNote, preferenceNote: preferenceNote,
-                     otherWorkRule: otherWorkRule, companionEventInstruction: companionEventInstruction))
+                     otherWorkRule: otherWorkRule, companionEventInstruction: companionEventInstruction, waitingNote: waitingNote))
     }
 }

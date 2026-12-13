@@ -85,7 +85,7 @@ struct ShotView: View {
                                   initialSort: artifactSort, initialLayout: artifactLayout ?? .grid)
                 case .projects: ProjectsView(initialSelection: projectSelection)
                 case .integrations:
-                    IntegrationsView(initialTab: integrationsSeed?.tab ?? .personal,
+                    IntegrationsView(initialTab: integrationsSeed?.tab ?? .all,
                                      initialSearch: integrationsSeed?.search ?? "")
                 case .vera, .chat:
                     if let document = store.shownWorkDocument, documentWidth == nil {
@@ -146,7 +146,11 @@ struct ShotView: View {
     // Demo messages for the chat screenshot — includes a Vera structured-question card.
     var shotMessages: [Message] {
         if let cardChat { return cardChat.messages }
-        if let transcript { return transcript.filter { TranscriptVisibility.shows($0, in: store.selected) } }
+        if let transcript {
+            guard var shown = store.selected else { return transcript.filter { TranscriptVisibility.shows($0, in: nil) } }
+            shown.messages = transcript
+            return store.transcriptMessages(shown)
+        }
         if dotHeader || companionPanel != nil || store.openWorkDocument != nil { return store.selected?.messages ?? [] }
         if schedule { return scheduleMessages }
         if command { return commandMessages }

@@ -273,12 +273,12 @@ extension SelfTest {
                 print("SELFTEST ERROR: image base validation"); exit(1)
             }
             let note = NativeContextAssembler.assemble(NativeContextInput(
-                persona: "You are Vera.", timestamp: Date(timeIntervalSince1970: 1_786_000_000),
+                persona: "You are Ada.", timestamp: Date(timeIntervalSince1970: 1_786_000_000),
                 timeZone: TimeZone(identifier: "America/Chicago")!, unavailableNotes: [NativeImageTools.unavailableNote]))
             guard let unavailable = note.sections.first(where: { $0.name == "unavailable" }),
                   unavailable.content.hasPrefix(NativeContextAssembler.unavailableHeading), unavailable.content.contains("Image tab"),
                   NativeContextAssembler.assemble(NativeContextInput(
-                      persona: "You are Vera.", timestamp: Date(), timeZone: .current)).sections
+                      persona: "You are Ada.", timestamp: Date(), timeZone: .current)).sections
                       .contains(where: { $0.name == "unavailable" }) == false else {
                 print("SELFTEST ERROR: image unavailable context note"); exit(1)
             }

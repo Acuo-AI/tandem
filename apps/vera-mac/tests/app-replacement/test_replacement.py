@@ -150,7 +150,7 @@ class ReplacementTests(unittest.TestCase):
                 self.assertNotEqual(result.returncode, 0)
                 self.assertEqual(self.output(), "old")
                 self.assertEqual(self.target.stat().st_ino, before)
-                self.assertEqual(list(self.root.glob(".Vera-replacement-*")), [])
+                self.assertEqual(list(self.root.glob(".Tandem-replacement-*")), [])
 
     def test_missing_executable_rejected_before_copy(self) -> None:
         (self.source / "Contents/MacOS/Tandem").unlink()
@@ -190,7 +190,7 @@ class ReplacementTests(unittest.TestCase):
         self.assertEqual(self.receipt_state(Path(result.stdout.strip())), "installed")
 
     def rollback_folders(self) -> list[Path]:
-        return sorted(self.root.glob(".Vera-replacement-*"))
+        return sorted(self.root.glob(".Tandem-replacement-*"))
 
     def test_repeat_installs_keep_only_the_latest_rollback_copy(self) -> None:
         first = self.run_fixture()
@@ -215,14 +215,18 @@ class ReplacementTests(unittest.TestCase):
         self.assertEqual(self.receipt_state(receipt), "installed")
 
     def test_interrupted_leftover_is_removed_by_next_install(self) -> None:
-        stale = self.root / ".Vera-replacement-stale"
+        stale = self.root / ".Tandem-replacement-stale"
         (stale / self.target.name).mkdir(parents=True)
         (stale / self.target.name / "partial").write_text("partial")
-        empty = self.root / ".Vera-replacement-empty"
+        empty = self.root / ".Tandem-replacement-empty"
         empty.mkdir()
+        legacy = self.root / ".Vera-replacement-legacy"
+        (legacy / self.target.name).mkdir(parents=True)
+        (legacy / self.target.name / "partial").write_text("partial")
         result = self.run_fixture()
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(set(self.rollback_folders()), {Path(result.stdout.strip()).parent, empty})
+        self.assertFalse(legacy.exists())
 
     def test_rollback_folder_with_extra_contents_is_kept(self) -> None:
         first = self.run_fixture()
@@ -242,14 +246,14 @@ class ReplacementTests(unittest.TestCase):
         receipt = Path(first.stdout.strip())
         saved = self.root / "saved-receipt.json"
         saved.write_bytes(receipt.read_bytes())
-        linked = self.root / ".Vera-replacement-linked"
+        linked = self.root / ".Tandem-replacement-linked"
         linked.mkdir()
         (linked / "receipt.json").symlink_to(saved)
         (linked / "notes.txt").write_text("keep")
-        linked_only = self.root / ".Vera-replacement-linked-only"
+        linked_only = self.root / ".Tandem-replacement-linked-only"
         linked_only.mkdir()
         (linked_only / "receipt.json").symlink_to(saved)
-        pipe = self.root / ".Vera-replacement-pipe"
+        pipe = self.root / ".Tandem-replacement-pipe"
         pipe.mkdir()
         os.mkfifo(pipe / "receipt.json")
         second = subprocess.run([str(self.runner), "mock", str(self.source), str(self.target), "2.0.0", "update"],
@@ -279,16 +283,16 @@ class ReplacementTests(unittest.TestCase):
                                  capture_output=True, text=True)
         self.assertEqual(foreign.returncode, 0, foreign.stderr)
         foreign_receipt = Path(foreign.stdout.strip())
-        unknown = self.root / ".Vera-replacement-unknown"
+        unknown = self.root / ".Tandem-replacement-unknown"
         unknown.mkdir()
         (unknown / "notes.txt").write_text("keep")
-        unreadable = self.root / ".Vera-replacement-unreadable"
+        unreadable = self.root / ".Tandem-replacement-unreadable"
         unreadable.mkdir()
         (unreadable / "receipt.json").write_text("not a receipt")
         outside = self.root / "outside"
         outside.mkdir()
         (outside / "file").write_text("untouched")
-        link = self.root / ".Vera-replacement-link"
+        link = self.root / ".Tandem-replacement-link"
         link.symlink_to(outside)
         for _ in range(2):
             result = self.run_fixture()
@@ -331,7 +335,7 @@ class ReplacementTests(unittest.TestCase):
                     process.communicate(timeout=10)
                     self.assertEqual(process.returncode, -signal.SIGKILL)
                     self.assertEqual(self.output(), "new" if phase == "installed" else "old")
-                    receipts = list(self.root.glob(".Vera-replacement-*/receipt.json"))
+                    receipts = list(self.root.glob(".Tandem-replacement-*/receipt.json"))
                     if phase in ("prepared", "installed"):
                         self.assertEqual(len(receipts), 1)
                         self.assertEqual(self.receipt_state(receipts[0]), "installed" if phase == "installed" else "prepared")
@@ -342,7 +346,7 @@ class ReplacementTests(unittest.TestCase):
                         process.kill()
                         process.communicate()
                 marker.unlink(missing_ok=True)
-                for path in self.root.glob(".Vera-replacement-*"):
+                for path in self.root.glob(".Tandem-replacement-*"):
                     shutil.rmtree(path)
                 shutil.rmtree(self.target)
                 self.bundle(self.target, "1.0.0", "old")

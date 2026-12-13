@@ -73,8 +73,10 @@ enum NativeScheduledRunShot {
         if state == "needs_decision" {
             if let snapshot = reference.snapshot, var display = try? NativeTaskProjection.display(reference: reference, snapshot: snapshot) {
                 display.card.choices = snapshot.decision?.choices.filter { NativeTaskCardPresentation.choiceTitle($0) != nil }
-                var asked = Message(role: .assistant, text: schedule.checkInSentence(CompanionSavedText.plain(
-                    ChatStore.checkInQuestion(prompt, companion: false), name: store.companionName, appWritten: true)), createdAt: landed, state: .complete)
+                var asked = Message(role: .assistant, text: "", createdAt: landed, state: .complete)
+                asked.contentType = .checkIn
+                asked.checkIn = schedule.checkInRecord(CompanionSavedText.plain(ChatStore.checkInQuestion(prompt), name: store.companionName,
+                                                                                appWritten: true))
                 asked.displayBlocks = [.taskCard(display.card)]
                 messages.append(asked)
             }
