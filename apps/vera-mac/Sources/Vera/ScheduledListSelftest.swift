@@ -103,7 +103,8 @@ enum ScheduledListSelftest {
         for (made, next, repeats) in cases {
             let shown = T.plain(ScheduledList.nextRunWords(made, now: now, locale: T.us, base: base))
             try require(shown == next, "\(made.title) runs next \(next): \(shown)")
-            try require(ScheduledList.scheduledWords(made.cadence) == repeats, "\(made.title) repeats \(repeats): \(ScheduledList.scheduledWords(made.cadence))")
+            let words = T.plain(ScheduledList.scheduledWords(made.cadence))
+            try require(words == repeats, "\(made.title) repeats \(repeats): \(words)")
         }
         let held = try schedule("k", .daily(minuteOfDay: 420), next: T.at(2026, 12, 10, 7, 0))
         try require(ScheduledList.nextRunWords(held, now: now, locale: T.us, base: base, held: "Paused with Ada") == "Paused with Ada",
