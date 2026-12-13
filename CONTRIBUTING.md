@@ -84,13 +84,17 @@ Task-engine tests include deterministic fake workers, process-kill recovery, can
 
 The native app broker tests also exercise the persistent conversation against a disposable runtime over authenticated loopback SSE. They check event-driven updates without polling, task placement in the original turn, cursor replay, owner shutdown and restart, and task control boundaries. UI library selftests cover stale event callbacks, refresh failures and cursor persistence. For an offscreen transcript fixture, run the built app with `--pi-native-selftest --task-card-shot /tmp/task-transcript.png`; this renders synthetic task cards without launching the ordinary app or accessing saved configuration.
 
-**Mac app** (no XCTest by design; the app validates through its own harness):
+**Mac app** (no XCTest by design; the app validates through its own harness). In a fresh checkout, resolve packages and install the bundled runtime's dependencies first (it needs Node 24.22.3 or newer), or the selftest's runtime checks fail:
 
 ```sh
 cd apps/vera-mac
+swift package resolve
+mise run dsh-deps
 swift build
 .build/debug/Tandem --selftest
 ```
+
+The app on its own needs no server for any of this. vera-api's suite below only matters if you change `services/vera-api`.
 
 A new environment setting that runs a single selftest suite on its own has to be registered in `SelfTestGroup.dispatchKeys` in `SelfTest.swift`. `mise run selftest-groups-check`, part of `mise run check`, fails and says so until it is, and it also fails when a suite sits outside the three groups CI runs in parallel.
 
@@ -125,7 +129,7 @@ Run all of the above before opening a PR. CI must be green to merge.
 
 ## Filing issues
 
-**Bugs**: include the output of `GET /version`, the startup config report from the container log (`docker compose logs vera-api | head -60`, secrets are masked), and what you expected vs. what you saw.
+**Bugs**: include the app version from Settings, About and what you expected vs. what you saw. For a vera-api problem, also include the output of `GET /version` and the startup config report from the container log (`docker compose logs vera-api | head -60`, secrets are masked).
 
 **Feature requests**: describe the problem before the solution. The Tandem server stays one shared container with parameterized capabilities; proposals that fit that shape are straightforward to land.
 
