@@ -280,7 +280,7 @@ enum NativeToolEvalCases {
     static let all: [NativeToolEvalCase] = documentCases + folderCases + repairCases + accountingCases + companionCases + NativeToolEvalLampHouse.cases
         + NativeToolEvalRemoved.cases + NativeToolEvalScheduled.cases + NativeToolEvalReplyStates.cases
         + NativeToolEvalFailedWork.cases + NativeToolEvalServiceQuestion.cases + NativeToolEvalFalseDone.cases + NativeToolEvalSavedPreference.cases
-        + NativeToolEvalAskFirst.cases + NativeToolEvalWindowReply.cases + NativeToolEvalCompanionResearch.cases
+        + NativeToolEvalAskFirst.cases + NativeToolEvalTypedYes.cases + NativeToolEvalWindowReply.cases + NativeToolEvalCompanionResearch.cases
 
     static let caseFlag = "--case"
 
@@ -355,6 +355,7 @@ enum NativeToolEvalCases {
         if let falsely = NativeToolEvalFalseDone.script(id) { return falsely }
         if let kept = NativeToolEvalSavedPreference.script(id) { return kept }
         if let askedFirst = NativeToolEvalAskFirst.script(id) { return askedFirst }
+        if let typed = NativeToolEvalTypedYes.script(id) { return typed }
         if let windowed = NativeToolEvalWindowReply.script(id) { return windowed }
         if let established = NativeToolEvalCompanionResearch.script(id) { return established }
         switch id {
