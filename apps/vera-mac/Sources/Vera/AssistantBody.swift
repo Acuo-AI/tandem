@@ -67,9 +67,14 @@ struct AssistantBody: View {
     static func copiedText(_ message: Message) -> String {
         let clean = ToolCallParser.parse(writtenText(message)).clean
         guard let cited = replyCitations(clean, of: message), !cited.listed.isEmpty else { return clean }
-        let linked = cited.listed.allSatisfy { NativeResearchReportSafety.destination($0.url) != nil }
-        if !linked, cited.body != clean { return clean }
-        return CitationResolver.exportText(cited.body, sources: cited.listed)
+        let entries = cited.listed.sorted { $0.n < $1.n }.compactMap { source -> String? in
+            let url = source.url.trimmingCharacters(in: .whitespacesAndNewlines)
+            let title = source.title.trimmingCharacters(in: .whitespacesAndNewlines)
+            if NativeResearchReportSafety.destination(url) != nil { return title.isEmpty ? "\(source.n). \(url)" : "\(source.n). \(title) (\(url))" }
+            return title.isEmpty ? nil : "\(source.n). \(title)"
+        }
+        guard !entries.isEmpty else { return cited.body }
+        return CitationResolver.trailingTrimmed(cited.body) + "\n\n## Sources\n\n" + entries.joined(separator: "\n") + "\n"
     }
 
     static func listedSources(_ message: Message) -> [PulseSource] {
@@ -109,7 +114,7 @@ struct AssistantBody: View {
             .padding(.vertical, companionThread ? ConversationMetrics.bubblePaddingV : 0)
             .background(companionThread ? Theme.assistantBubble : .clear)
             .clipShape(RoundedRectangle(cornerRadius: companionThread ? ConversationMetrics.bubbleRadius : 0, style: .continuous))
-            .modifier(MessageActionsBubble(message: message, companionThread: companionThread, fill: Theme.assistantBubble,
+            .modifier(MessageActionsBubble(message: whole ?? message, companionThread: companionThread, fill: Theme.assistantBubble,
                                            trailing: false, selectableText: Self.shownText(message, whole: whole)))
         } else if message.state == .streaming && message.toolActivities.isEmpty && message.ask == nil {
             TypingDots()
