@@ -48,18 +48,33 @@ enum NativeDocumentRetrySelftest {
         return reference
     }
 
-    static func finish(_ rig: Rig, _ reference: NativeTaskReference) async throws {
+    static func finish(_ rig: Rig, _ reference: NativeTaskReference, stale: NativeTaskSnapshot? = nil) async throws {
         rig.gate[NativeWorkStopSelftest.finish] = true
         rig.store.retryNativeTask(reference.id.uuidString)
         rig.store.retryNativeTask(reference.id.uuidString)
-        let done = try await rig.harness.wait(seconds: 30) {
-            try rig.engineState(reference) == "completed" && rig.card()?.status == .completed
-                && (try versions(rig)).last?.details.unfinished == false
+        let reopened = try await rig.harness.wait(seconds: 20) {
+            (try rig.repository.taskProjection(id: reference.id))?.snapshot?.state != .canceled
         }
-        try require(done, "Retry finishes the document: \(String(describing: rig.card()?.status)) \(String(describing: try rig.engineState(reference)))")
+        try require(reopened, "Retry reopens the stopped document")
+        if let stale {
+            _ = try? rig.repository.acknowledgeTaskReference(id: reference.id, snapshot: stale)
+            _ = try? rig.repository.acknowledgeTaskCancellation(id: reference.id, snapshot: stale)
+            _ = try? rig.repository.projectTask(id: reference.id, snapshot: stale, cursor: 0, connectionNote: nil, lease: nil, generation: nil)
+            try require((try rig.saved(reference))?.snapshot?.state != .canceled
+                        && (try rig.repository.taskProjection(id: reference.id))?.snapshot?.state != .canceled,
+                        "A stopped snapshot that arrives after Retry never puts the work back to stopped")
+        }
+        let done = try await rig.harness.wait(seconds: 30) {
+            try rig.engineState(reference) == "completed" && (try rig.repository.taskProjection(id: reference.id))?.snapshot?.state == .completed
+                && (try versions(rig)).contains { $0.details.unfinished == false }
+                && (try rig.repository.taskResultDeliveries())[reference.id] != nil
+        }
+        try require(done, "Retry finishes the document, posts its result and saves it: \(String(describing: try rig.engineState(reference)))")
         try require(try rig.eventKinds(reference).filter { $0 == NativeTaskStore.reopenedEvent }.count == 1,
                     "Two Retry presses reopen the work once: \(try rig.eventKinds(reference))")
-        try require(rig.card()?.canRetry == false, "A finished document offers no Retry")
+        guard let ended = try rig.saved(reference) else { throw NativeTaskFixture.Failure.assertion("Document retry: the work is still saved") }
+        try require(!NativeTaskProjection.reopens(reference: ended, snapshot: (try rig.repository.taskProjection(id: reference.id))?.snapshot)
+                    && !OngoingWork.item(ended).retries, "A finished document offers no Retry, on its card or in All work")
     }
 
     static func stoppedThenRelaunchedThenRetried() async throws {
@@ -68,6 +83,9 @@ enum NativeDocumentRetrySelftest {
         let before = try Rig(saved: url)
         let reference = try await stopPartway(before)
         try require(before.card()?.canRetry == true, "A stopped document with a written section offers Retry")
+        if let saved = try before.saved(reference) {
+            try require(OngoingWork.item(saved).retries, "All work offers Retry for the stopped document")
+        }
         let partial = try versions(before)
         try require(partial.count == 1 && partial.first?.details.unfinished == true && text(before, partial.first).contains(first),
                     "The stopped document is one unfinished Library entry with its written section")
@@ -77,7 +95,7 @@ enum NativeDocumentRetrySelftest {
         try await rig.start()
         let shown = try await rig.harness.wait(seconds: 20) { rig.card()?.status == .stopped && rig.card()?.canRetry == true }
         try require(shown, "After a relaunch the stopped card still offers Retry: \(String(describing: rig.card()))")
-        try await finish(rig, reference)
+        try await finish(rig, reference, stale: stale)
         let kept = try versions(rig)
         try require(try rig.repository.listArtifacts().count == 1 && kept.count == 2, "Retry finishes into the same Library entry: \(kept.count) versions")
         let finished = text(rig, kept.last)

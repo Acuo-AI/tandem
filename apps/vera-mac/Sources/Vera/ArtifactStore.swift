@@ -251,7 +251,8 @@ extension LocalChatRepository: ArtifactRepository {
                 db, sql: "SELECT MAX(ordinal) FROM artifact_versions WHERE artifact_id = ?",
                 arguments: [existing.artifactID]) ?? existing.ordinal
             if let order = draft.details.producerOrder {
-                guard ArtifactProducerOrder.precedes(existing.details.producerOrder, order) else { return existing }
+                guard ArtifactProducerOrder.precedes(existing.details.producerOrder, order),
+                      existing.ordinal == last || existing.details.unfinished == true else { return existing }
                 if existing.contentHash == contentHash {
                     var updated = existing
                     updated.details.producerOrder = order
@@ -272,8 +273,7 @@ extension LocalChatRepository: ArtifactRepository {
                 return try Self.fetchArtifactVersion(db, sourceKey: draft.sourceKey) ?? updated
             }
             target = existing.artifactID
-            passed = existing.ordinal == last || draft.details.producerOrder == nil
-                ? try Self.crossed(db, artifactID: existing.artifactID, last: last, draft: draft) : 1
+            passed = existing.ordinal == last ? try Self.crossed(db, artifactID: existing.artifactID, last: last, draft: draft) : 1
             ordinal = last + 1 - passed
         } else if let artifactID,
            let row = try Row.fetchOne(db, sql: "SELECT kind FROM artifacts WHERE id = ?", arguments: [artifactID]),

@@ -153,7 +153,9 @@ extension ChatStore {
 
     func answerNativeTask(_ value: String, choice: String) {
         guard let id = UUID(uuidString: value), let nativeTaskTracker else { return }
-        Task { await nativeTaskTracker.decide(id, choice: choice) }
+        Task {
+            if choice == "retry" { await nativeTaskTracker.retry(id) } else { await nativeTaskTracker.decide(id, choice: choice) }
+        }
     }
 
     func stopNativeTaskRecovery() {

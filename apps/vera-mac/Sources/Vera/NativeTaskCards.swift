@@ -174,7 +174,7 @@ struct NativeTaskCardView: View {
     private var opensAlone: Bool {
         guard !isApproval, card.status != .completed, card.status != .needsInput, !card.canCancel else { return false }
         guard let question else { return true }
-        return card.status == .stopping && question.decline == nil
+        return (card.status == .stopping || ((card.status == .stopped || card.status == .failed) && card.canRetry)) && question.decline == nil
     }
 
     private var question: CardQuestion? {
@@ -206,7 +206,7 @@ struct NativeTaskCardView: View {
     private func answer(_ id: String) {
         switch CardQuestion.route(id) {
         case .stop: onCancel?()
-        case .answer(let choice): if let onDecide { onDecide(choice) } else if choice == "retry" { onRetry?() }
+        case .answer(let choice): if choice == "retry", let onRetry { onRetry() } else { onDecide?(choice) }
         }
     }
 }
