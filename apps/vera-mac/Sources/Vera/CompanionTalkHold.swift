@@ -253,7 +253,7 @@ extension ChatStore {
         var origin = NativeTaskOrigin(conversationID: gate.turn.conversationID, userMessageID: gate.turn.userMessageID,
                                       assistantMessageID: gate.turn.assistantMessageID, index: CompanionHoldTools.changeIndex)
         if old.origin.onItsOwn == true { origin.onItsOwn = true }
-        else if let decided = onItsOwnDecision(gate.turn, said: gate.said), await decided() { origin.onItsOwn = true }
+        else if await decideOnItsOwn(gate.turn, said: gate.said, work: work) { origin.onItsOwn = true }
         let refusals = await carriedRefusals(messageID: gate.turn.userMessageID, said: gate.said, authorizer: gate.authorizer)
         let (profile, usable) = askedWorkProfile()
         let engine = nativeTaskEngine.base.flatMap { try? NativeTaskEngineIdentity($0) } ?? NativeTaskLocalEngine.identity
