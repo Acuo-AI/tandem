@@ -875,6 +875,11 @@ final class ConfigStore: ObservableObject {
         nativeSettings = updated
     }
 
+    func chooseNativeModel(_ model: String) throws {
+        selectNativeModel(model)
+        try save()
+    }
+
     func apiKeyBinding() -> Binding<String> {
         Binding(
             get: {
