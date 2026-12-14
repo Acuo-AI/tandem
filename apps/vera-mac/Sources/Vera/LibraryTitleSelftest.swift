@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import SwiftUI
 
 @MainActor
 enum LibraryTitleSelftest {
@@ -18,27 +19,28 @@ enum LibraryTitleSelftest {
     }
 
     static func titles(_ require: (Bool, String) throws -> Void) throws {
-        let cases: [(String, ArtifactKind, String)] = [
-            ("a-tiny-moss-green-reading-nook-1024x1024", .image, "A tiny moss green reading nook"),
-            ("image-1024x1024", .image, "Image"),
-            ("3-red-doors-1536x1024", .image, "3 red doors"),
-            ("jardín-de-menta-1024x1024", .image, "Jardín de menta"),
-            ("庭-1024x1024", .image, "庭"),
-            ("a-tiny-moss-green-reading-nook-1024x1024", .document, "a-tiny-moss-green-reading-nook-1024x1024"),
-            ("Moss-Green-1024x1024", .image, "Moss-Green-1024x1024"),
-            ("one-two-three-four-five-six-seven-1024x1024", .image, "one-two-three-four-five-six-seven-1024x1024"),
-            ("mint-tea-recipe", .image, "mint-tea-recipe"),
-            ("Q3-plan", .image, "Q3-plan"),
-            ("Spring garden plan", .image, "Spring garden plan"),
-            ("Pasted image", .image, "Pasted image"),
-            ("", .image, ""),
+        let nook = "A tiny, moss-green reading nook at dusk with lamps"
+        let cases: [(String, ArtifactKind, String?, String)] = [
+            ("a-tiny-moss-green-reading-nook-1024x1024", .image, nook, "A tiny moss green reading nook"),
+            ("a-tiny-moss-green-reading-nook-1536x1024", .image, nook, "A tiny moss green reading nook"),
+            ("image-1024x1024", .image, "!!!", "Image"),
+            ("3-red-doors-1536x1024", .image, "3 red doors", "3 red doors"),
+            ("jardín-de-menta-1024x1024", .image, "Jardín de menta", "Jardín de menta"),
+            ("庭-1024x1024", .image, "庭", "庭"),
+            ("a-tiny-moss-green-reading-nook-1024x1024", .document, nook, "a-tiny-moss-green-reading-nook-1024x1024"),
+            ("a-tiny-moss-green-reading-nook-1024x1024", .image, nil, "a-tiny-moss-green-reading-nook-1024x1024"),
+            ("x-ray-1024x1024", .image, "a chest x-ray in soft light", "x-ray-1024x1024"),
+            ("room-12x18", .image, "a bright room", "room-12x18"),
+            ("a-tiny-moss-green-reading-nook", .image, nook, "a-tiny-moss-green-reading-nook"),
+            ("Moss-green reading nook", .image, nook, "Moss-green reading nook"),
+            ("Q3-plan", .image, "a quarterly plan", "Q3-plan"),
+            ("Pasted image", .image, nil, "Pasted image"),
+            ("", .image, nook, ""),
         ]
-        for (stored, kind, expected) in cases {
-            let shown = record(stored, kind: kind).shownTitle
+        for (stored, kind, prompt, expected) in cases {
+            let shown = LibraryTitle.shown(stored, kind: kind, prompt: prompt)
             try require(shown == expected, "\(stored) as \(kind) shows as \(expected), not \(shown)")
         }
-        let old = record("a-tiny-moss-green-reading-nook-1024x1024")
-        try require(old.title == "a-tiny-moss-green-reading-nook-1024x1024", "Showing a readable title leaves the stored title as it was")
     }
 
     static func names(_ require: (Bool, String) throws -> Void) throws {
@@ -55,11 +57,17 @@ enum LibraryTitleSelftest {
 
     static func search(_ require: (Bool, String) throws -> Void) throws {
         let old = record("a-tiny-moss-green-reading-nook-1024x1024")
-        try require(LibraryTitle.matches(old, query: "reading nook"), "The readable title finds the image")
-        try require(LibraryTitle.matches(old, query: "moss-green"), "The stored title still finds the image")
-        try require(!LibraryTitle.matches(old, query: "greenhouse"), "Other words don't")
-        let records = [old, record("Spring garden plan", kind: .document)]
-        try require(records.filter { LibraryTitle.matches($0, query: "nook") }.count == 1, "One image is found once, not twice")
+        let shown = LibraryTitle.shown(old.title, kind: .image, prompt: "A tiny, moss-green reading nook at dusk")
+        try require(old.title == "a-tiny-moss-green-reading-nook-1024x1024", "Showing a readable title leaves the stored title as it was")
+        try require(LibraryTitle.matches(old, shown: shown, query: "green reading"), "The readable title finds the image")
+        try require(LibraryTitle.matches(old, shown: shown, query: "moss-green"), "The stored title still finds the image")
+        try require(!LibraryTitle.matches(old, shown: shown, query: "greenhouse"), "Other words don't")
+        let plan = record("Spring garden plan", kind: .document)
+        let titles = [old.id: shown, plan.id: plan.title]
+        let found = ArtifactLibrarySelection(search: "green reading").visible([old, plan], title: { titles[$0.id] ?? $0.title })
+        try require(found.map(\.id) == [old.id], "Library search finds the image once by its readable title")
+        let sorted = LibrarySort.name.sorted([plan, old], title: { titles[$0.id] ?? $0.title })
+        try require(sorted.map(\.id) == [old.id, plan.id], "Sort by name uses the readable title")
     }
 
     static func png(width: Int, height: Int) -> Data? {
@@ -87,7 +95,7 @@ enum LibraryTitleSelftest {
         try require(first?.image.width == LibraryThumbnailDecoder.pixels && first?.image.height == LibraryThumbnailDecoder.pixels / 2,
                     "A large picture is scaled down off the main thread and keeps its shape")
         let second = await LibraryThumbnailDecoder.shared.image(tall)
-        try require(second?.image.width == 300 && second?.image.height == 900, "A small portrait picture keeps its size and shape")
+        try require(second?.image.width == 240 && second?.image.height == LibraryThumbnailDecoder.pixels, "A tall portrait picture is held to the limit and keeps its shape")
         try require(await LibraryThumbnailDecoder.shared.image(broken) == nil, "A file that isn't a picture gives no preview, so the card shows its mark")
         try require(LibraryPreviewCache.pictureCount > 0 && LibraryPreviewCache.pictureBytes > 0, "The preview cache has a bound")
         try require(LibraryThumbnail<EmptyView>.waiting(.waiting) && !LibraryThumbnail<EmptyView>.waiting(.unreadable),

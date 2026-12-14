@@ -128,8 +128,8 @@ struct CompanionOverviewModel: Equatable, Sendable {
         return (tasks + runItems).sorted { $0.date > $1.date }
     }
 
-    static func result(_ record: ArtifactRecord) -> CompanionOverviewResult {
-        CompanionOverviewResult(id: record.id, title: record.title, kind: record.kind, updatedAt: record.updatedAt)
+    static func result(_ record: ArtifactRecord, title: String? = nil) -> CompanionOverviewResult {
+        CompanionOverviewResult(id: record.id, title: title ?? record.title, kind: record.kind, updatedAt: record.updatedAt)
     }
 
     static func upcoming(_ schedules: [NativeSchedule], now: Date = Date(),

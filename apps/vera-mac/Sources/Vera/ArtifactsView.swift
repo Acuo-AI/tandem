@@ -117,13 +117,14 @@ struct ArtifactLibrarySelection: Equatable {
         }
     }
 
-    func visible(_ records: [ArtifactRecord], companionName: String? = nil, companionThreadID: String? = nil) -> [ArtifactRecord] {
+    func visible(_ records: [ArtifactRecord], companionName: String? = nil, companionThreadID: String? = nil,
+                 title: (ArtifactRecord) -> String = \.title) -> [ArtifactRecord] {
         let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
         return records.filter { record in
             guard filter.matches(record.kind) else { return false }
             if let conversationFilter, !Self.matches(record, conversation: conversationFilter, companionThreadID: companionID(companionThreadID)) { return false }
             guard !query.isEmpty else { return true }
-            return LibraryTitle.matches(record, query: query)
+            return LibraryTitle.matches(record, shown: title(record), query: query)
                 || (Self.searchableOrigin(record, companionName: companionName)?.localizedCaseInsensitiveContains(query) ?? false)
         }
     }
@@ -260,7 +261,7 @@ struct ArtifactsView: View {
     }
 
     private var browsed: [ArtifactRecord] {
-        state.browsed(store.artifactRecords, companionName: store.companionName, companionThreadID: store.veraThreadID)
+        state.browsed(store.artifactRecords, companionName: store.companionName, companionThreadID: store.veraThreadID, title: store.libraryTitle)
     }
 
     private var opened: ArtifactRecord? {
@@ -428,7 +429,7 @@ struct ArtifactsView: View {
     }
 
     private func beginExport(_ record: ArtifactRecord, _ version: ArtifactVersion, _ fileName: String) {
-        guard let notice = exportFlow.begin(record, version: version, fileName: fileName) else { return }
+        guard let notice = exportFlow.begin(record, version: version, fileName: fileName, title: store.libraryTitle(record)) else { return }
         show(notice)
     }
 
@@ -578,7 +579,7 @@ private struct ArtifactDetail: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .firstTextBaseline, spacing: 12) {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(record.shownTitle).font(.system(size: 17, weight: .semibold)).lineLimit(2)
+                    Text(store.libraryTitle(record)).font(.system(size: 17, weight: .semibold)).lineLimit(2)
                         .textSelection(.enabled)
                     CompanionLineText(line: store.artifactOriginLine(record, lead: "\(record.kind.label) · ",
                                                                      tail: " · \(ArtifactDateLabel.text(version?.createdAt ?? record.updatedAt))"))
@@ -762,7 +763,7 @@ private struct ArtifactContent: View {
                 .frame(maxWidth: min(picture.size.width, 640), alignment: .leading)
                 .clipShape(RoundedRectangle(cornerRadius: 12))
                 .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.hairline, lineWidth: 1))
-                .accessibilityLabel(version.details.prompt ?? record.shownTitle)
+                .accessibilityLabel(version.details.prompt ?? store.libraryTitle(record))
         } else {
             Text("This image is no longer on disk.").font(.system(size: 13)).foregroundStyle(Theme.textSecondary)
         }

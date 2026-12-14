@@ -1,17 +1,26 @@
 import Foundation
 
 enum LibraryTitle {
-    static let oldImageName = #"^[\p{Ll}\p{Lo}\p{N}]+(-[\p{Ll}\p{Lo}\p{N}]+){0,5}-[0-9]{2,5}x[0-9]{2,5}$"#
+    static let sizeSuffix = #"-[0-9]{2,5}x[0-9]{2,5}$"#
 
-    static func shown(_ title: String, kind: ArtifactKind) -> String {
-        guard kind == .image, title.range(of: oldImageName, options: .regularExpression) != nil,
-              let cut = title.range(of: #"-[0-9]{2,5}x[0-9]{2,5}$"#, options: .regularExpression) else { return title }
-        return capitalized(title[..<cut.lowerBound].replacingOccurrences(of: "-", with: " "))
+    static func words(_ prompt: String) -> [Substring] {
+        Array(prompt.split(whereSeparator: { !$0.isLetter && !$0.isNumber }).prefix(6))
+    }
+
+    static func oldSlug(_ prompt: String) -> String {
+        let slug = words(prompt).map { $0.lowercased() }.joined(separator: "-")
+        return slug.isEmpty ? "image" : slug
+    }
+
+    static func shown(_ title: String, kind: ArtifactKind, prompt: String?) -> String {
+        guard kind == .image, let prompt, let cut = title.range(of: sizeSuffix, options: .regularExpression),
+              title[..<cut.lowerBound] == oldSlug(prompt) else { return title }
+        let readable = fromPrompt(prompt)
+        return readable.isEmpty ? "Image" : readable
     }
 
     static func fromPrompt(_ prompt: String) -> String {
-        let words = prompt.split(whereSeparator: { !$0.isLetter && !$0.isNumber }).prefix(6)
-        return capitalized(words.joined(separator: " "))
+        capitalized(words(prompt).joined(separator: " "))
     }
 
     static func capitalized(_ text: String) -> String {
@@ -19,11 +28,14 @@ enum LibraryTitle {
         return first.uppercased() + text.dropFirst()
     }
 
-    static func matches(_ record: ArtifactRecord, query: String) -> Bool {
-        record.title.localizedCaseInsensitiveContains(query) || record.shownTitle.localizedCaseInsensitiveContains(query)
+    static func matches(_ record: ArtifactRecord, shown: String, query: String) -> Bool {
+        record.title.localizedCaseInsensitiveContains(query) || shown.localizedCaseInsensitiveContains(query)
     }
 }
 
-extension ArtifactRecord {
-    var shownTitle: String { LibraryTitle.shown(title, kind: kind) }
+extension ChatStore {
+    func libraryTitle(_ record: ArtifactRecord) -> String {
+        guard record.kind == .image else { return record.title }
+        return LibraryTitle.shown(record.title, kind: record.kind, prompt: LibraryPreviewCache.shared.version(record, store: self)?.details.prompt)
+    }
 }

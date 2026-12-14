@@ -28,14 +28,18 @@ final class LibraryPreviewCache {
         return found
     }
 
-    func cachedThumbnail(_ version: ArtifactVersion) -> LibraryThumbnailState? {
+    func cachedThumbnail(_ version: ArtifactVersion, store: ChatStore) -> LibraryThumbnailState? {
+        guard let url = store.artifactFileURL(version), FileManager.default.fileExists(atPath: url.path) else {
+            pictures.removeObject(forKey: version.id as NSString)
+            return .unreadable
+        }
         if let hit = pictures.object(forKey: version.id as NSString) { return .shown(hit) }
         return unreadable.contains(version.id) ? .unreadable : nil
     }
 
     func thumbnail(_ version: ArtifactVersion, store: ChatStore) async -> LibraryThumbnailState {
-        if let known = cachedThumbnail(version) { return known }
-        guard let url = store.artifactFileURL(version) else { return remember(nil, for: version) }
+        if let known = cachedThumbnail(version, store: store) { return known }
+        guard let url = store.artifactFileURL(version) else { return .unreadable }
         let decoded: LibraryDecodedPicture?
         if Self.decodesInline {
             decoded = LibraryThumbnailDecoder.decode(url)
@@ -47,7 +51,7 @@ final class LibraryPreviewCache {
     }
 
     func inlineThumbnail(_ version: ArtifactVersion, store: ChatStore) -> LibraryThumbnailState {
-        if let known = cachedThumbnail(version) { return known }
+        if let known = cachedThumbnail(version, store: store) { return known }
         return remember(store.artifactFileURL(version).flatMap(LibraryThumbnailDecoder.decode), for: version)
     }
 
@@ -145,6 +149,7 @@ actor LibraryThumbnailDecoder {
             kCGImageSourceCreateThumbnailFromImageAlways: true,
             kCGImageSourceThumbnailMaxPixelSize: pixels,
             kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceShouldCacheImmediately: true,
         ]
         return CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary).map(LibraryDecodedPicture.init)
     }
@@ -157,9 +162,10 @@ struct LibraryThumbnail<Fallback: View>: View {
     @State private var loaded: (id: String, state: LibraryThumbnailState)?
 
     private var state: LibraryThumbnailState {
-        if let loaded, loaded.id == version.id { return loaded.state }
         if LibraryPreviewCache.decodesInline { return LibraryPreviewCache.shared.inlineThumbnail(version, store: store) }
-        return LibraryPreviewCache.shared.cachedThumbnail(version) ?? .waiting
+        if let known = LibraryPreviewCache.shared.cachedThumbnail(version, store: store) { return known }
+        if let loaded, loaded.id == version.id { return loaded.state }
+        return .waiting
     }
 
     var body: some View {
@@ -240,7 +246,7 @@ struct LibraryPreview: View {
 
     private func writing(_ text: String, mono: Bool) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(record.shownTitle).font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.textPrimary)
+            Text(store.libraryTitle(record)).font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.textPrimary)
                 .lineLimit(2)
             Text(text)
                 .font(mono ? .system(size: 7.5, design: .monospaced) : .system(size: 8))
