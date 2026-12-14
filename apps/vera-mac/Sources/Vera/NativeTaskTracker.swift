@@ -334,7 +334,24 @@ actor NativeTaskTracker {
     }
 
     func retry(_ id: UUID) async {
+        if await reopen(id) { return }
         await decide(id, choice: "retry")
+    }
+
+    @discardableResult
+    func reopen(_ id: UUID) async -> Bool {
+        guard !actions.contains(id), !retryActive.contains(id), let reference = try? repository.taskReference(id: id),
+              let lease = try? actionSession(for: reference),
+              NativeTaskProjection.reopens(reference: reference, snapshot: (try? repository.taskProjection(id: id))?.snapshot) else { return false }
+        actions.insert(id)
+        defer { actions.remove(id) }
+        guard let reopened = try? repository.reopenTask(id: id), let remote = reopened.remoteTaskID else { return false }
+        states[remote] = NativeTaskReconciliation(taskID: remote, cursor: (try? repository.taskProjection(id: id))?.cursor ?? 0, terminal: false)
+        refreshAfter[remote] = nil
+        if let update = try? repository.projectTask(id: id, snapshot: nil, cursor: 0, connectionNote: nil, lease: lease, generation: nil) {
+            await onUpdate([update])
+        }
+        return true
     }
 
     enum AnswerDelivery: Equatable, Sendable {

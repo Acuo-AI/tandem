@@ -214,7 +214,7 @@ extension SelfTest {
             "messageOverheadBytes", "shortestSectionCharacters", "maximumShrinks", "headingCharacters",
             "instructionCharacters", "titleCharacters", "condenseShrinkPercent", "materialShareDivisor", "condenseInputMultiple",
             "legacyMaximumSources", "searchResultsPerQuestion", "pageCharacters", "reviewCharacters", "urlBytes",
-            "noteLineCharacters", "keptNoteLines", "progressSources", "noteQuestionCharacters",
+            "noteLineCharacters", "keptNoteLines", "progressSources", "noteQuestionCharacters", "searchQueryWords", "searchQueryCharacters",
             "maximumRequestedBullets", "wireEncodingMultiple", "jobBytes", "jobFrameBytes", "roundingStep", "batchJoinBytes", "minimumPartBytes", "contextLookupSeconds",
             "legacyPromptBytes", "legacyResearchReportCharacters", "legacySourceCharacters",
             "companionReportScalars", "companionNoteScalars", "companionStepScalars", "summaryCharacters",

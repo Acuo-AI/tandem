@@ -7,7 +7,7 @@ enum NativeToolTransport: Equatable, Sendable {
 
 enum NativeToolAdapter {
     static func schema(_ definition: NativeToolDefinition) -> NativeToolSchema {
-        NativeToolSchema(name: definition.name, description: definition.description, parameters: definition.parameters)
+        NativeToolSchema(name: definition.name, description: definition.described?() ?? definition.description, parameters: definition.parameters)
     }
 
     static func unsupported(_ definition: NativeToolDefinition, for transport: NativeToolTransport) -> NativeToolIssue.Reason? {

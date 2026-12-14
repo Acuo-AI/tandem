@@ -144,7 +144,7 @@ final class NativeToolEvalHeldReply: NativeChatTransport, @unchecked Sendable {
 
     func stream(messages: [NativeChatMessage], model: String, tools: [NativeToolSchema]) -> AsyncThrowingStream<NativeChatStreamSnapshot, Error> {
         if NativeRequestAuthorizer.asksClaim(messages) || NativeRequestAuthorizer.asksRestrictions(messages)
-            || NativeRequestAuthorizer.asksRefusalCheck(messages) || messages.first?.content == NativeRequestAuthorizer.systemPrompt
+            || NativeRequestAuthorizer.asksRefusalCheck(messages) || NativeRequestAuthorizer.isAuthorizationPrompt(messages.first?.content)
             || NativeOnItsOwn.asks(messages) {
             return side.stream(messages: messages, model: model, tools: tools)
         }
@@ -167,7 +167,7 @@ final class NativeToolEvalOfflineReply: NativeChatTransport, @unchecked Sendable
 
     func stream(messages: [NativeChatMessage], model: String, tools: [NativeToolSchema]) -> AsyncThrowingStream<NativeChatStreamSnapshot, Error> {
         if NativeRequestAuthorizer.asksClaim(messages) || NativeRequestAuthorizer.asksRestrictions(messages)
-            || NativeRequestAuthorizer.asksRefusalCheck(messages) || messages.first?.content == NativeRequestAuthorizer.systemPrompt
+            || NativeRequestAuthorizer.asksRefusalCheck(messages) || NativeRequestAuthorizer.isAuthorizationPrompt(messages.first?.content)
             || NativeOnItsOwn.asks(messages) {
             return side.stream(messages: messages, model: model, tools: tools)
         }
@@ -517,8 +517,8 @@ enum NativeToolEvalReplyStates {
                               nativeSearchAvailable: { searching || (walking && standIn != nil) },
                               artifactPersistenceEnabled: false)
         driver.setup.saveRules(store)
-        store.requestAuthorization = NativeToolEvalRunner.quietOnItsOwn(NativeToolEvalRunner.cardsOnly(NativeRequestAuthorizer.chat(transport: capture, model: config.model)),
-                                                                         transport: capture, model: config.model)
+        store.requestAuthorization = NativeToolEvalRunner.cardsOnly(NativeToolEvalRunner.quietChecks(NativeRequestAuthorizer.chat(transport: capture, model: config.model),
+                                                                         transport: capture, model: config.model))
         return store
     }
 

@@ -14,6 +14,7 @@ struct NativeTaskCardView: View {
     var ranAt: Date? = nil
     var onOpen: (() -> Void)? = nil
     var stopFailed = false
+    var onOpenInTasks: (() -> Void)? = nil
 
     var heading: String {
         if card.waitsForModel == true { return card.statusTitle }
@@ -95,9 +96,15 @@ struct NativeTaskCardView: View {
                     CardAnswerRow(answers: question.answers, defaultApproval: false, even: question.even,
                                   onAllow: { answer(question.allow) }, onDecline: { answer(decline) }, onItem: { answer($0) })
                 } else {
-                    Button(question.answers.allowTitle) { answer(question.allow) }
-                        .buttonStyle(ConversationButtonStyle(kind: .secondary))
-                        .accessibilityLabel("\(question.answers.allowTitle), answer for \(card.title)")
+                    HStack(spacing: 8) {
+                        Button(question.answers.allowTitle) { answer(question.allow) }
+                            .buttonStyle(ConversationButtonStyle(kind: .secondary))
+                            .accessibilityLabel("\(question.answers.allowTitle), answer for \(card.title)")
+                        if let onOpen, opensBeside {
+                            Button(WorkDocument.openTitle, action: onOpen)
+                                .buttonStyle(ConversationButtonStyle(kind: .secondary))
+                        }
+                    }
                 }
             } else if card.canCancel {
                 HStack(spacing: 8) {
@@ -109,9 +116,12 @@ struct NativeTaskCardView: View {
                         .buttonStyle(ConversationButtonStyle(kind: .secondary))
                 }
             }
-            if let onOpen, opensAlone {
+            if let onOpen, opensAlone, !opensBeside {
                 Button(WorkDocument.openTitle, action: onOpen)
                     .buttonStyle(ConversationButtonStyle(kind: .secondary))
+            }
+            if let onOpenInTasks {
+                TasksQuietLink(title: TasksLinks.openInTasks, label: TasksLinks.label(card.title), action: onOpenInTasks)
             }
         }
         .padding(14)
@@ -145,7 +155,11 @@ struct NativeTaskCardView: View {
     private var opensAlone: Bool {
         guard !isApproval, card.status != .completed, card.status != .needsInput, !card.canCancel else { return false }
         guard let question else { return true }
-        return card.status == .stopping && question.decline == nil
+        return (card.status == .stopping || ((card.status == .stopped || card.status == .failed) && card.canRetry)) && question.decline == nil
+    }
+
+    private var opensBeside: Bool {
+        opensAlone && card.canRetry && (card.status == .stopped || card.status == .failed)
     }
 
     private var question: CardQuestion? {
@@ -177,7 +191,7 @@ struct NativeTaskCardView: View {
     private func answer(_ id: String) {
         switch CardQuestion.route(id) {
         case .stop: onCancel?()
-        case .answer(let choice): if let onDecide { onDecide(choice) } else if choice == "retry" { onRetry?() }
+        case .answer(let choice): if choice == "retry", let onRetry { onRetry() } else { onDecide?(choice) }
         }
     }
 }
@@ -197,6 +211,8 @@ struct NativeDisplayBlocksView: View {
     var canOpenDocument: (String) -> Bool = { _ in true }
     var onOpenArtifact: ((NativeResearchArtifact) -> Void)? = nil
     var stopFailed: Set<String> = []
+    var tasksLink: TasksCardLink? = nil
+    @Environment(\.tasksLinksHidden) private var tasksLinksHidden
     @State private var openReport: NativeResearchArtifact?
 
     var body: some View {
@@ -213,7 +229,10 @@ struct NativeDisplayBlocksView: View {
                         highlighted: highlightedTaskID == card.id,
                         companionThread: companionThread && !Self.documentCard(shown.card), waiting: shown.waiting, ranAt: ranAt(card.id),
                         onOpen: shown.card.isDocument && (shown.card.canCancel || (shown.card.status != .completed && canOpenDocument(card.id))) ? onOpenDocument.map { action in { action(card.id) } } : nil,
-                        stopFailed: stopFailed.contains(card.id))
+                        stopFailed: stopFailed.contains(card.id),
+                        onOpenInTasks: TasksLinks.cardOpens(card.id, link: tasksLink, hidden: tasksLinksHidden).flatMap { id in
+                            tasksLink.map { link in { link.open(id) } }
+                        })
                 case .link(let link):
                     if let destination = link.destination {
                         Link(destination: destination) {

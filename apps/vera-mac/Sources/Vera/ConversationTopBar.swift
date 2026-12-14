@@ -122,6 +122,8 @@ enum ConversationTopBarModel {
 
     static let moreTitle = "More options"
 
+    static func showsTasks(companion: Bool) -> Bool { companion }
+
     static func pillTitle(name: String, profileOpen: Bool) -> String {
         CompanionProfileCopy.toggleTitle(name: name, open: profileOpen)
     }
@@ -192,10 +194,12 @@ struct ConversationTopBar: View {
     @State private var removal = NativeDotRemovalSummary()
     @State private var showingRules = false
     @State private var moreHovering = false
+    @State private var tasksHovering = false
 
     private var companion: Bool { profile != nil }
     private var mention: String { fixed?.mention ?? store.companion.inline }
     private var profileOpen: Bool { profile?.wrappedValue.isOpen ?? false }
+    private var tasksOpen: Bool { profile?.wrappedValue.tasksOpen ?? false }
     private var paused: Bool { fixed?.paused ?? store.isDotPaused }
     private var chatTitle: String? {
         ConversationTopBarModel.chatTitle(conversation, companionThread: store.isVeraThread(conversation?.id))
@@ -222,6 +226,7 @@ struct ConversationTopBar: View {
                               height: ConversationTopBarMetrics.height)
             pill
             Spacer(minLength: 0)
+            if ConversationTopBarModel.showsTasks(companion: companion) { slot { tasksButton } }
             slot { moreButton }
         }
         .padding(.horizontal, ConversationTopBarMetrics.edge)
@@ -312,6 +317,31 @@ struct ConversationTopBar: View {
                     }
             }
         }
+    }
+
+    @ViewBuilder private var tasksButton: some View {
+        if renderSafe {
+            tasksLabel.accessibilityLabel(AppSection.tasks.title)
+        } else {
+            Button(action: toggleTasks) { tasksLabel }
+                .buttonStyle(.plain)
+                .onHover { tasksHovering = $0 }
+                .help(AppSection.tasks.title).accessibilityLabel(AppSection.tasks.title)
+                .accessibilityAddTraits(tasksOpen ? AccessibilityTraits.isSelected : AccessibilityTraits())
+        }
+    }
+
+    private var tasksLabel: some View {
+        roundIcon(AppSection.tasks.glyph)
+            .foregroundStyle(Theme.textPrimary)
+            .frame(width: SidebarRoundButtonStyle.size, height: SidebarRoundButtonStyle.size)
+            .background(Circle().fill(CompanionTileStyle.fill(selected: tasksOpen, hovering: tasksHovering && !renderSafe, pressed: false)))
+            .contentShape(Circle())
+    }
+
+    private func toggleTasks() {
+        guard let profile else { return }
+        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.22)) { profile.wrappedValue.toggleTasks(now: Date()) }
     }
 
     private var moreLabel: some View {

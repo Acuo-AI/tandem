@@ -117,6 +117,7 @@
 1 apps/vera-mac/Sources/Vera/StoreArtifacts.swift
 2 apps/vera-mac/Sources/Vera/StoreCompanionWorker.swift
 4 apps/vera-mac/Sources/Vera/TandemMotionGalleryView.swift
+1 apps/vera-mac/Sources/Vera/TasksLinks.swift
 1 apps/vera-mac/Sources/Vera/TasksMain.swift
 1 apps/vera-mac/Sources/Vera/TranscriptFollow.swift
 3 apps/vera-mac/Sources/Vera/main.swift

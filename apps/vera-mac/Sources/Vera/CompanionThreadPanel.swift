@@ -40,14 +40,18 @@ struct CompanionProfileLayout<Conversation: View>: View {
     var shown: Bool
     var fixed: CompanionOverviewModel?
     var selectedID: String?
+    var tasksPicked: UUID?
+    var tasksNow: Date?
     let conversation: Conversation
 
     init(state: Binding<CompanionProfileState>, shown: Bool = true, fixed: CompanionOverviewModel? = nil,
-         selectedID: String? = nil, @ViewBuilder conversation: () -> Conversation) {
+         selectedID: String? = nil, tasksPicked: UUID? = nil, tasksNow: Date? = nil, @ViewBuilder conversation: () -> Conversation) {
         _state = state
         self.shown = shown
         self.fixed = fixed
         self.selectedID = selectedID
+        self.tasksPicked = tasksPicked
+        self.tasksNow = tasksNow
         self.conversation = conversation()
     }
 
@@ -59,6 +63,15 @@ struct CompanionProfileLayout<Conversation: View>: View {
         withAnimation(reduceMotion ? nil : .easeOut(duration: 0.22)) { state.open() }
     }
 
+    private func side<Pane: View>(@ViewBuilder _ pane: () -> Pane) -> some View {
+        HStack(spacing: 0) {
+            Rectangle().fill(Theme.hairline).frame(width: CompanionProfileMetrics.divider)
+            pane()
+        }
+        .frame(maxHeight: .infinity)
+        .transition(reduceMotion ? .identity : .move(edge: .trailing))
+    }
+
     var body: some View {
         GeometryReader { proxy in
             HStack(spacing: 0) {
@@ -68,15 +81,20 @@ struct CompanionProfileLayout<Conversation: View>: View {
                         .environment(\.companionProfileOpener, shown ? CompanionProfileOpener(open: open) : nil)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
-                if shown, state.isOpen {
-                    HStack(spacing: 0) {
-                        Rectangle().fill(Theme.hairline).frame(width: CompanionProfileMetrics.divider)
+                switch CompanionSidePane.shown(state, available: shown) {
+                case .profile:
+                    side {
                         CompanionThreadPanel(fixed: fixed, selectedID: selectedID, newSince: state.lastClosed,
                                              width: CompanionProfileMetrics.panelWidth(available: proxy.size.width),
                                              onClose: close)
                     }
-                    .frame(maxHeight: .infinity)
-                    .transition(reduceMotion ? .identity : .move(edge: .trailing))
+                case .tasks:
+                    side {
+                        TasksCompanionPane(width: CompanionProfileMetrics.panelWidth(available: proxy.size.width),
+                                           picked: tasksPicked, now: tasksNow ?? Date(), onClose: close)
+                    }
+                case nil:
+                    EmptyView()
                 }
             }
             .frame(width: proxy.size.width, height: proxy.size.height)

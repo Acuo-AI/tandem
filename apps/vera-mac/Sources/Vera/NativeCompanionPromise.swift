@@ -61,8 +61,11 @@ struct NativeCompanionPromiseCheck: Sendable {
     var askFirstSaved: @Sendable () async -> [NativeActionClass] = { [] }
     var earlier: [String] = []
     var saidEarlier: [String] = []
+    var approved: @Sendable () -> [String] = { [] }
 
-    var workNote: String { NativeCompanionClaim.workCarryOn(earlier) }
+    var ran: [String] { earlier + approved() }
+
+    var workNote: String { NativeCompanionClaim.workCarryOn(ran) }
 
     func unchanged(_ rule: NativeActionClass?, kept: String?, saved: [NativeActionClass] = []) -> String {
         NativeCompanionClaim.unchanged(rule, choice: rule.flatMap { choices[$0] }, kept: kept, saved: saved)
@@ -84,7 +87,7 @@ struct NativeCompanionPromiseCheck: Sendable {
             return (judged, nil)
         }
         let saved = NativeCompanionClaim.savedFromMessage(await askFirstSaved())
-        guard let claimed = try await asked(NativeCompanionClaim.messages(said: assignment, reply: reply, earlier: earlier, saidEarlier: saidEarlier,
+        guard let claimed = try await asked(NativeCompanionClaim.messages(said: assignment, reply: reply, earlier: ran, saidEarlier: saidEarlier,
                                                                           saved: saved)).flatMap(NativeCompanionClaim.parse) else { return (.unknown, nil) }
         switch claimed.kind {
         case .outcome: return (.finished, nil)

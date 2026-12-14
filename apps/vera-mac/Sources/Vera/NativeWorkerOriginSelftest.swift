@@ -118,7 +118,7 @@ extension SelfTest {
 
     nonisolated private static func originReply(_ job: NativeTaskGenerationJob) -> String {
         switch job.phase {
-        case "plan": return "{\"subquestions\": [\"What is Luma?\", \"Where is Luma?\"]}"
+        case "plan": return "{\"subquestions\": [{\"question\": \"What is Luma?\", \"query\": \"Luma moon\"}, {\"question\": \"Where is Luma?\", \"query\": \"Luma orbit\"}]}"
         case "outline": return "{\"sections\":[{\"heading\":\"Overview\",\"instructions\":\"Describe the moon\"}]}"
         case let phase where phase.hasPrefix("draft"): return "{\"text\":\"Draft of the overview.\"}"
         case let phase where phase.hasPrefix("revise"): return "{\"text\":\"Revised overview.\"}"
@@ -300,7 +300,7 @@ extension SelfTest {
         let recorder = NativeWorkerOriginRecorder()
         let gate = NativeWorkerOriginGate()
         let search = NativeResearchSearch { query, _ in
-            if query == "Where is Luma?" { try await gate.stall() }
+            if query == "Luma orbit" { try await gate.stall() }
             return [NativeResearchSource(n: 0, title: "Guide", url: "https://fictional.test/\(query.count)", content: "Luma is blue. \(query)")]
         }
         func harness() throws -> NativeTaskEngineHarness {

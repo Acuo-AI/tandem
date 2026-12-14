@@ -5,8 +5,10 @@ enum NativeTaskDeliveryShot {
     static let ranViews: Set<String> = ["result-ran-finished", "result-ran-failed", "result-ran-asked", "result-ran-promise"]
     static let cardViews: Set<String> = ["result-chat-running", "result-chat-stopped"]
     static let failedViews: Set<String> = ["result-failed", "result-failed-overview", "result-failed-detail", "result-chat-failed"]
+    static let linkViews: Set<String> = ["result-chat-card-link", "result-chat-finished-link", "result-chat-quoted-reply"]
     static let views: Set<String> = Set(["result-message", "result-lines", "result-scheduled",
                                          "result-document", "result-chat", "result-two-at-once"]).union(ranViews).union(cardViews).union(failedViews)
+        .union(linkViews)
 
     static let request = "Research how three public libraries provide quiet reading spaces. Use their official websites and produce a short comparison with source links, titled Quiet reading spaces. Do not contact anyone, create schedules, or save preferences."
     static let reply = "I'll compare quiet reading spaces at three public libraries using their official websites."
@@ -121,7 +123,36 @@ enum NativeTaskDeliveryShot {
         return store.section
     }
 
+    static func seedLinks(_ store: ChatStore, view: String) -> AppSection {
+        let id = "delivery-shot-chat"
+        var shown = Array(messages(view: "result-message", conversationID: id).prefix(2))
+        if view == "result-chat-card-link" || view == "result-chat-quoted-reply" {
+            if let reference = try? OngoingWorkFixture.reference(conversationID: id, title: "Quiet reading spaces", state: "running",
+                                                                 checkpoint: ["phase": "gather"]),
+               let display = try? NativeTaskProjection.display(reference: reference, snapshot: reference.snapshot), shown.count == 2 {
+                shown[1].displayBlocks = [.taskCard(display.card)]
+                store.nativeTaskReferences = [reference]
+            }
+            if view == "result-chat-quoted-reply", shown.count == 2 {
+                let answer = shown[1]
+                let follow = Message(role: .user, text: "Can you add their opening hours too?", createdAt: answer.createdAt.addingTimeInterval(60))
+                shown.append(follow)
+                store.companionMarks.replies[follow.id] = MessageReply(answeredID: answer.id, quote: MessageReplyQuote.source(answer))
+            }
+        } else if let research = researchReference(conversationID: id, title: "Quiet reading spaces", report: report, sources: sources),
+                  let result = delivered(research, at: Date(timeIntervalSince1970: 1_762_950_300)) {
+            shown.append(result)
+            store.nativeTaskReferences = [research]
+        }
+        store.nativeTaskEngine.set(OngoingWorkFixture.engineBase)
+        store.conversations.insert(Conversation(id: id, title: "Quiet reading spaces", messages: shown, updatedAt: Date()), at: 0)
+        store.selectedID = id
+        store.section = .chat
+        return .chat
+    }
+
     static func seed(_ store: ChatStore, view: String) -> AppSection {
+        if linkViews.contains(view) { return seedLinks(store, view: view) }
         if failedViews.contains(view) { return seedFailed(store, view: view) }
         if ranViews.contains(view) { return NativeScheduledRunShot.seed(store, view: view) }
         if view == "result-chat" || cardViews.contains(view) {

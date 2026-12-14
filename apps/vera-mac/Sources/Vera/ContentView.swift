@@ -129,7 +129,7 @@ struct ContentView: View {
         .onChange(of: store.showCanvas) { _, open in
             if open { companionProfile.close(now: Date()) }
         }
-        .onChange(of: companionProfile.isOpen) { _, open in
+        .onChange(of: companionProfile.sideOpen) { _, open in
             if open, store.showCanvas { store.closeCanvas() }
             if open, store.shownWorkDocument(in: revealPane) != nil { store.closeWorkDocument() }
         }
@@ -1146,7 +1146,7 @@ struct MessageRow: View {
                             onOpenDocument: { store.openWorkDocument(card: $0, in: revealPane) },
                             canOpenDocument: { store.hasWrittenDocument(card: $0) },
                             onOpenArtifact: { store.openWorkDocument($0, in: revealPane) },
-                            stopFailed: store.nativeTaskStopFailures)
+                            stopFailed: store.nativeTaskStopFailures, tasksLink: store.tasksCardLink(companionConversation: companionThread))
                             .modifier(DocumentMessageActions(message: message, companionThread: companionThread))
                     }
                     if nativeActions, let note = store.checkNote(message.id) {

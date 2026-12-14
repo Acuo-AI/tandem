@@ -149,7 +149,7 @@ extension LocalChatRepository: NativeTaskRepository {
         try mutateTaskReference(id) { reference in
             guard reference.remoteTaskID == nil || reference.remoteTaskID == snapshot.id,
                   reference.createRequest.payload == snapshot.payload else { throw NativeTaskError.invalidResponse }
-            if reference.snapshot?.state.isTerminal == true { return }
+            if reference.snapshot?.state.isTerminal == true || NativeTaskReference.older(snapshot, than: reference.snapshot) { return }
             reference.remoteTaskID = snapshot.id
             reference.deliveryState = .accepted
             reference.snapshot = snapshot
@@ -191,6 +191,7 @@ extension LocalChatRepository: NativeTaskRepository {
             guard reference.remoteTaskID == snapshot.id,
                   reference.createRequest.payload == snapshot.payload,
                   snapshot.cancelRequested || snapshot.state.isTerminal else { throw NativeTaskError.invalidResponse }
+            if NativeTaskReference.older(snapshot, than: reference.snapshot) { return }
             if reference.snapshot?.state.isTerminal == true {
                 reference.cancelDelivered = true
                 reference.lastDeliveryError = nil
