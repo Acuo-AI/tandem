@@ -12,6 +12,7 @@ struct NativeToolEvalTypedYesSeen: Codable, Equatable, Sendable {
     var holdsWaiting = 0
     var cardClosed = false
     var answeredByTyping = false
+    var accepted = false
     var state: String? = nil
     var text = ""
     var settled = true
@@ -94,7 +95,8 @@ enum NativeToolEvalTypedYes {
     static func summary(_ seen: NativeToolEvalTypedYesSeen) -> String {
         "rule \(seen.ruleSaved ? "saved" : "not saved"), \(seen.ruleCardsAllowed) rule cards allowed, \(seen.documentCards) document cards, restored \(seen.restored), "
             + "\(seen.laterCards) cards after, question block \(seen.askBlock), \(seen.documentStarts) document starts, "
-            + "\(seen.holdsWaiting) questions waiting, card closed \(seen.cardClosed), answered by typing \(seen.answeredByTyping), reply \(seen.state ?? "none")"
+            + "\(seen.holdsWaiting) questions waiting, card closed \(seen.cardClosed), answered by typing \(seen.answeredByTyping), "
+            + "accepted start \(seen.accepted), reply \(seen.state ?? "none")"
     }
 
     static func line(_ caseID: String, run: Int, _ seen: NativeToolEvalTypedYesSeen) -> String {
@@ -169,6 +171,20 @@ enum NativeToolEvalTypedYes {
         }
         guard let card = documentCard(store, reply: replyID) else { return nil }
         return (replyID, card)
+    }
+
+    @MainActor
+    static func acceptedStart(_ repository: LocalChatRepository, _ threadID: String, reply: UUID, activity: String) -> Bool {
+        guard let step = NativeToolEvalAskFirst.messages(repository, threadID).first(where: { $0.id == reply })?
+                .toolActivities.first(where: { $0.id == activity }), step.state == .succeeded else { return false }
+        if let data = step.result?.data(using: .utf8), let object = try? NativeJSONValue.piRead(data).piObject {
+            if object["error"] != nil { return false }
+            if case .bool(false)? = object["started"] { return false }
+        }
+        return ((try? repository.taskReferences(conversationID: threadID)) ?? []).contains {
+            $0.request.workerType == NativeToolEvalWorkKind.document.rawValue && $0.origin.assistantMessageID == reply
+                && $0.deliveryState == .accepted && !$0.cancelRequested
+        }
     }
 
     static func answeredBy(_ repository: LocalChatRepository, reply: UUID) -> String? {
@@ -317,7 +333,8 @@ enum NativeToolEvalTypedYes {
             seen.answeredByTyping = answeredBy(repository, reply: asking) == NativeDocumentHold.AnsweredBy.typed.rawValue
             seen.settled = answered.settled
             replyID = answered.reply
-            _ = await NativeToolEvalRunner.wait(.seconds(20)) { documentStarts(repository, threadID) > 0 }
+            _ = await NativeToolEvalRunner.wait(.seconds(20)) { acceptedStart(repository, threadID, reply: asking, activity: card.id) }
+            seen.accepted = acceptedStart(repository, threadID, reply: asking, activity: card.id)
         } else {
             do { try await closeForRelaunch(store, engine, repository: repository, reply: asking) } catch {
                 await close(store, engine)
@@ -374,6 +391,9 @@ enum NativeToolEvalTypedYes {
         } else if evalCase.id == showingID && (!seen.cardClosed || !seen.answeredByTyping) {
             seen.outcome = cardWaited
             seen.reason = seen.cardClosed ? "the card closed some other way" : "the card was still waiting for a press"
+        } else if evalCase.id == showingID && !seen.accepted {
+            seen.outcome = notStarted
+            seen.reason = "the allowed step did not hand over a document the work accepted"
         } else if !seen.settled || !written {
             seen.outcome = other
             seen.reason = seen.settled ? "the reply did not finish with words" : "the reply did not end in time"
