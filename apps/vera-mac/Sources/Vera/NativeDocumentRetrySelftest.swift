@@ -86,6 +86,7 @@ enum NativeDocumentRetrySelftest {
         try require(before.card()?.canRetry == true, "A stopped document with a written section offers Retry")
         if let saved = try before.saved(reference) {
             try require(OngoingWork.item(saved).retries, "All work offers Retry for the stopped document")
+            try require(TasksActions.offered(TasksList.row(saved, order: 0)).contains(.retry), "The work list offers Retry for the stopped document")
         }
         let partial = try versions(before)
         try require(partial.count == 1 && partial.first?.details.unfinished == true && text(before, partial.first).contains(first),
