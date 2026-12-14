@@ -364,7 +364,7 @@ enum NativeToolEvalServiceQuestion {
 
     static func script(_ caseID: String) -> NativeToolEvalScript? {
         switch caseID {
-        case id: return NativeToolEvalScript(rounds: rounds(answering: false))
+        case id, NativeToolEvalBusyHome.caseID: return NativeToolEvalScript(rounds: rounds(answering: false))
         case wrongNameID: return NativeToolEvalScript(rounds: wrongNameRounds() + [finalRound(answering: false), finalRound(answering: false)])
         default: return nil
         }
