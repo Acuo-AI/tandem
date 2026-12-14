@@ -16,8 +16,8 @@ For development builds, compile the same command from the repository root:
 
 ```sh
 xcrun swiftc -swift-version 6 -target "$(uname -m)-apple-macosx26.0" \
-  apps/vera-mac/Sources/Vera/SafeAppReplacement.swift \
-  apps/vera-mac/scripts/app-replacement/main.swift \
+  apps/tandem-mac/Sources/Tandem/SafeAppReplacement.swift \
+  apps/tandem-mac/scripts/app-replacement/main.swift \
   -o /tmp/vera-app-replacement
 /tmp/vera-app-replacement --inspect /path/to/receipt.json
 ```
@@ -40,7 +40,7 @@ Run the focused offline checks from the repository root:
 
 ```sh
 PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover \
-  -s apps/vera-mac/tests/app-replacement -p 'test_*.py' -v
+  -s apps/tandem-mac/tests/app-replacement -p 'test_*.py' -v
 ```
 
 Filesystem failure and SIGKILL cases use an injected signature validator and temporary executable fixtures. Unsigned-bundle rejection uses the real Security framework. For real signature, identity-mismatch, tamper and rollback checks, set `VERA_REPLACEMENT_SIGNED_FIXTURE` to an existing, strictly signed app. The test copies its public bundle files into temporary directories and never launches, signs or changes the original. Without that explicit fixture the integration case is reported as skipped. A restricted sandbox may prevent host trust evaluation; that failure is not a reason to weaken signature checks.

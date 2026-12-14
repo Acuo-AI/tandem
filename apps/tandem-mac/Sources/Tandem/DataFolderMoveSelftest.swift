@@ -353,8 +353,8 @@ enum DataFolderMoveSelftest {
         try require(!moves(.app, headless: true), "A headless run never moves anything")
         try require(moves(.app), "The installed app moves its data")
         try require(!moves(.app, packaged: false), "A build that isn't packaged never moves anything, even installed in the Applications folder")
-        try require(!moves(.app, path: "/tmp/checkout/apps/vera-mac/.build/debug", identifier: nil), "A debug build run from a worktree never moves anything")
-        for elsewhere in ["/tmp/checkout/apps/vera-mac/build/Tandem.app", "/tmp/Applications/Tandem.app", "/Applications/Tandem Copy.app"] {
+        try require(!moves(.app, path: "/tmp/checkout/apps/tandem-mac/.build/debug", identifier: nil), "A debug build run from a worktree never moves anything")
+        for elsewhere in ["/tmp/checkout/apps/tandem-mac/build/Tandem.app", "/tmp/Applications/Tandem.app", "/Applications/Tandem Copy.app"] {
             try require(!moves(.app, path: elsewhere), "A bundle outside the installed place never moves anything: \(elsewhere)")
         }
         try require(!moves(.app, identifier: DataFolderMove.previousBundle) && !moves(.app, identifier: nil), "Only the installed app moves its data")

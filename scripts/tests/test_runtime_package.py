@@ -11,7 +11,7 @@ import zipfile
 
 
 ROOT = Path(__file__).resolve().parents[2]
-SPEC = importlib.util.spec_from_file_location('runtime_package', ROOT / 'apps/vera-mac/scripts/package_runtime.py')
+SPEC = importlib.util.spec_from_file_location('runtime_package', ROOT / 'apps/tandem-mac/scripts/package_runtime.py')
 MODULE = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(MODULE)
 
@@ -77,7 +77,7 @@ class RuntimePackageTests(unittest.TestCase):
             MODULE.extract_wheel(path, self.root / 'site')
 
     def test_lock_contains_only_pinned_supported_wheels(self):
-        lock = json.loads((ROOT / 'apps/vera-mac/runtime/runtime-lock.json').read_text())
+        lock = json.loads((ROOT / 'apps/tandem-mac/runtime/runtime-lock.json').read_text())
         self.assertEqual(lock['platform'], 'macos-arm64')
         self.assertEqual(lock['python']['version'], '3.12.15')
         self.assertGreaterEqual(tuple(map(int, lock['node']['version'].split('.'))), (24, 9, 0))

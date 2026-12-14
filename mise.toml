@@ -16,7 +16,7 @@ run = '"{{config_root}}/scripts/api-python.sh" scripts/tests/task_engine_contrac
 run = '"{{config_root}}/scripts/api-python.sh" scripts/tests/task_engine_contract.py --engine services/vera-api/dist/vera-api/vera-api'
 
 [tasks.mac-build]
-dir = "apps/vera-mac"
+dir = "apps/tandem-mac"
 run = "swift build"
 
 [tasks.leak-gate]
@@ -59,7 +59,7 @@ depends = ["leak-gate", "copy-check"]
 run = "python3 -m unittest discover -s scripts/tests -p 'test_openrouter_smoke.py' -v"
 
 [tasks.native-provider-test]
-dir = "apps/vera-mac"
+dir = "apps/tandem-mac"
 depends = ["mac-build"]
 run = ".build/debug/Tandem --provider-smoke-selftest"
 
@@ -71,7 +71,7 @@ run = '"{{config_root}}/scripts/api-python.sh" -m pytest -q tests/test_native_ta
 
 [tasks.native-task-engine-test]
 depends = ["mac-build"]
-dir = "apps/vera-mac"
+dir = "apps/tandem-mac"
 env = { VERA_TASK_ENGINE_SELFTEST = "1" }
 run = ".build/debug/Tandem --selftest"
 
@@ -93,20 +93,20 @@ depends = ["native-dsh-test", "dsh-test", "lint", "name-ratchet", "name-ratchet-
 
 [tasks.selftest-groups-check]
 depends = ["mac-build"]
-dir = "apps/vera-mac"
+dir = "apps/tandem-mac"
 env = { TANDEM_SELFTEST_GROUP = "check" }
 run = ".build/debug/Tandem --selftest"
 
 [tasks.native-preferences-test]
 depends = ["mac-build"]
-run = "apps/vera-mac/.build/debug/Tandem --preferences-selftest"
+run = "apps/tandem-mac/.build/debug/Tandem --preferences-selftest"
 
 [tasks.native-rule-records-test]
 depends = ["mac-build"]
-run = "apps/vera-mac/.build/debug/Tandem --rule-records-selftest"
+run = "apps/tandem-mac/.build/debug/Tandem --rule-records-selftest"
 
 [tasks.selected-credential-authorization-test]
-run = "bash apps/vera-mac/scripts/test-selected-credential-authorization.sh"
+run = "bash apps/tandem-mac/scripts/test-selected-credential-authorization.sh"
 
 [tasks.ci]
 depends = ["check"]
@@ -140,60 +140,60 @@ run = '"{{config_root}}/scripts/api-python.sh" -m pytest -q -p no:cacheprovider 
 [tasks.pi-app-broker-test]
 depends = ["mac-build", "pi-prototype-deps"]
 env = { PYTHONDONTWRITEBYTECODE = "1" }
-run = 'apps/vera-mac/.build/debug/Tandem --pi-broker-selftest && "{{config_root}}/scripts/api-python.sh" -m pytest -q -p no:cacheprovider prototypes/pi_assistant/app_tests'
+run = 'apps/tandem-mac/.build/debug/Tandem --pi-broker-selftest && "{{config_root}}/scripts/api-python.sh" -m pytest -q -p no:cacheprovider prototypes/pi_assistant/app_tests'
 
 [tasks.app-replacement-test]
-run = "PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s apps/vera-mac/tests/app-replacement -p 'test_*.py' -v"
+run = "PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s apps/tandem-mac/tests/app-replacement -p 'test_*.py' -v"
 
 [tasks.pi-native-ui-test]
 depends = ["mac-build"]
-run = "apps/vera-mac/.build/debug/Tandem --pi-native-selftest"
+run = "apps/tandem-mac/.build/debug/Tandem --pi-native-selftest"
 
 [tasks.native-memory-evidence-test]
 depends = ["mac-build"]
-run = "apps/vera-mac/.build/debug/Tandem --memory-evidence-selftest"
+run = "apps/tandem-mac/.build/debug/Tandem --memory-evidence-selftest"
 
 [tasks.native-memory-gate-test]
 depends = ["mac-build"]
-run = "sh apps/vera-mac/scripts/test-native-memory-gate.sh"
+run = "sh apps/tandem-mac/scripts/test-native-memory-gate.sh"
 
 [tasks.memory-gate-live]
 depends = ["mac-build"]
-run = "apps/vera-mac/.build/debug/Tandem --memory-gate-live"
+run = "apps/tandem-mac/.build/debug/Tandem --memory-gate-live"
 
 [tasks.native-tool-eval-test]
 depends = ["mac-build", "dsh-deps"]
-run = "sh apps/vera-mac/scripts/test-native-tool-eval.sh"
+run = "sh apps/tandem-mac/scripts/test-native-tool-eval.sh"
 
 [tasks.tool-eval-live]
 depends = ["mac-build", "dsh-deps"]
-run = "apps/vera-mac/.build/debug/Tandem --tool-eval-live"
+run = "apps/tandem-mac/.build/debug/Tandem --tool-eval-live"
 
 [tasks.shared-runtime-memory-test]
 depends = ["mac-build"]
-run = "apps/vera-mac/.build/debug/Tandem --shared-runtime-memory-selftest"
+run = "apps/tandem-mac/.build/debug/Tandem --shared-runtime-memory-selftest"
 
 [tasks.domain-state-test]
 depends = ["mac-build"]
-run = "apps/vera-mac/.build/debug/Tandem --domain-state-selftest"
+run = "apps/tandem-mac/.build/debug/Tandem --domain-state-selftest"
 
 [tasks.domain-extraction-test]
 depends = ["mac-build"]
-run = "apps/vera-mac/.build/debug/Tandem --domain-extraction-selftest"
+run = "apps/tandem-mac/.build/debug/Tandem --domain-extraction-selftest"
 
 [tasks.native-entry-test]
-run = "sh apps/vera-mac/scripts/test-native-entry.sh"
+run = "sh apps/tandem-mac/scripts/test-native-entry.sh"
 
 [tasks.native-mcp-test]
 depends = ["mac-build", "pi-prototype-deps"]
-dir = "apps/vera-mac"
+dir = "apps/tandem-mac"
 run = "sh scripts/test-native-mcp.sh"
 
 [tasks.native-document-test]
 depends = ["mac-build"]
 dir = "services/vera-api"
 env = { VERA_NATIVE_DOCUMENT_TEST = "1", PYTHONDONTWRITEBYTECODE = "1" }
-run = "../../apps/vera-mac/.build/debug/Tandem --document-artifact-selftest && python -m pytest -q tests/test_task_document_native.py"
+run = "../../apps/tandem-mac/.build/debug/Tandem --document-artifact-selftest && python -m pytest -q tests/test_task_document_native.py"
 
 [tasks.dsh-deps]
 run = "npm ci --ignore-scripts --no-audit --no-fund --prefix services/dsh-runtime"
@@ -205,6 +205,6 @@ run = "npm test"
 
 [tasks.native-dsh-test]
 depends = ["mac-build", "dsh-deps"]
-dir = "apps/vera-mac"
+dir = "apps/tandem-mac"
 env = { TANDEM_DSH_SELFTEST = "1" }
 run = ".build/debug/Tandem --selftest"

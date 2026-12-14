@@ -9,7 +9,7 @@ The interface icons in the sidebar, the destination rail and the conversation vi
 - Project: Apps SDK UI
 - Source: https://github.com/openai/apps-sdk-ui
 
-The pinned commit and the list of source files are recorded in the notice that ships next to the icons, `interface-icons-NOTICE.txt` in `apps/vera-mac/Sources/Vera/Resources/InterfaceIcons/`. The icons live there as plain SVG files with the path data unchanged.
+The pinned commit and the list of source files are recorded in the notice that ships next to the icons, `interface-icons-NOTICE.txt` in `apps/tandem-mac/Sources/Tandem/Resources/InterfaceIcons/`. The icons live there as plain SVG files with the path data unchanged.
 
 License: MIT
 

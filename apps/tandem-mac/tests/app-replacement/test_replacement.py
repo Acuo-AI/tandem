@@ -33,8 +33,8 @@ class ReplacementTests(unittest.TestCase):
         subprocess.run([
             "xcrun", "swiftc", "-swift-version", "6", "-target", f"{platform.machine()}-apple-macosx26.0", "-module-cache-path",
             str(Path(cls.build.name) / "modules"),
-            str(ROOT / "Sources/Vera/SafeAppReplacement.swift"),
-            str(ROOT / "Sources/Vera/AppUpdateArchive.swift"),
+            str(ROOT / "Sources/Tandem/SafeAppReplacement.swift"),
+            str(ROOT / "Sources/Tandem/AppUpdateArchive.swift"),
             str(ROOT / "tests/app-replacement/main.swift"), "-o", str(cls.runner),
         ], check=True)
 

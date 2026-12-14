@@ -9,7 +9,7 @@ SCRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "voice-r
 LOADER = importlib.util.spec_from_file_location("voice_ratchet", SCRIPT)
 voice_ratchet = importlib.util.module_from_spec(LOADER)
 LOADER.loader.exec_module(voice_ratchet)
-SOURCES = os.path.join("apps", "vera-mac", "Sources", "Vera")
+SOURCES = os.path.join("apps", "tandem-mac", "Sources", "Tandem")
 
 
 class VoiceRatchetTests(unittest.TestCase):
@@ -100,7 +100,7 @@ class VoiceRatchetTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("--update", result.stdout)
         self.assertEqual(self.run_script("--update").returncode, 0)
-        self.assertIn("1 " + "/".join(["apps", "vera-mac", "Sources", "Vera", "Models.swift"]), self.baseline_text())
+        self.assertIn("1 " + "/".join(["apps", "tandem-mac", "Sources", "Tandem", "Models.swift"]), self.baseline_text())
         self.assertEqual(self.run_script().returncode, 0)
 
     def test_update_refuses_to_raise(self):

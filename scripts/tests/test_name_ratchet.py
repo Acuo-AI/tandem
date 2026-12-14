@@ -5,7 +5,7 @@ import tempfile
 import unittest
 
 SCRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "name-ratchet.py")
-SOURCES = os.path.join("apps", "vera-mac", "Sources", "Vera")
+SOURCES = os.path.join("apps", "tandem-mac", "Sources", "Tandem")
 SECOND = os.path.join("prototypes", "assistant-ui", "Sources", "VeraAssistantUI")
 
 
@@ -147,7 +147,7 @@ class NameRatchetTests(unittest.TestCase):
         self.assertIn("VeraAssistantUI/B.swift:1", result.stdout)
 
     def test_unscanned_local_package_fails(self):
-        manifest = os.path.join(self.root, "apps", "vera-mac", "Package.swift")
+        manifest = os.path.join(self.root, "apps", "tandem-mac", "Package.swift")
         with open(manifest, "w") as handle:
             handle.write('dependencies: [.package(path: "../../prototypes/assistant-ui"), .package(path: "../../prototypes/other")]\n')
         self.write("A.swift", ["let a = 1"])
@@ -156,7 +156,7 @@ class NameRatchetTests(unittest.TestCase):
         self.assertIn("prototypes/other", result.stdout)
 
     def test_covered_local_package_passes(self):
-        manifest = os.path.join(self.root, "apps", "vera-mac", "Package.swift")
+        manifest = os.path.join(self.root, "apps", "tandem-mac", "Package.swift")
         with open(manifest, "w") as handle:
             handle.write('dependencies: [.package(path: "../../prototypes/assistant-ui")]\n')
         self.write("A.swift", ["let a = 1"])
@@ -172,7 +172,7 @@ class NameRatchetTests(unittest.TestCase):
         self.assertEqual(self.counts(["let regex = ##/", '  "Vera" /# still', "/##", 'let label = "Vera"']), 1)
 
     def manifest(self, line):
-        path = os.path.join(self.root, "apps", "vera-mac", "Package.swift")
+        path = os.path.join(self.root, "apps", "tandem-mac", "Package.swift")
         with open(path, "w") as handle:
             handle.write("dependencies: [\n" + line + "\n]\n")
         self.write("A.swift", ["let a = 1"])

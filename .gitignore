@@ -37,5 +37,5 @@ venv/
 /.vscode/
 
 .worktrees/
-apps/vera-mac/Sources/Vera/VeraPackagedRuntimeSeal.swift
+apps/tandem-mac/Sources/Tandem/VeraPackagedRuntimeSeal.swift
 .serena/

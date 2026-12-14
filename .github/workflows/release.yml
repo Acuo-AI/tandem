@@ -64,18 +64,18 @@ jobs:
           sudo xcode-select -s "$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)"
           swift --version
       - name: Package
-        working-directory: apps/vera-mac
+        working-directory: apps/tandem-mac
         run: scripts/package.sh
       - name: Smoke-test the packaged binary
-        working-directory: apps/vera-mac
+        working-directory: apps/tandem-mac
         run: build/Tandem.app/Contents/MacOS/Tandem --selftest
       - name: Zip
-        working-directory: apps/vera-mac/build
+        working-directory: apps/tandem-mac/build
         run: ditto -c -k --keepParent Tandem.app Tandem.app.zip
       - uses: actions/upload-artifact@v4
         with:
           name: Tandem.app.zip
-          path: apps/vera-mac/build/Tandem.app.zip
+          path: apps/tandem-mac/build/Tandem.app.zip
           if-no-files-found: error
 
   image:

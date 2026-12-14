@@ -45,9 +45,9 @@ LITERAL_TABLES: dict[tuple[str, str], str] = {
 
 TEST_ONLY_SWIFT_NAME_PARTS: tuple[str, ...] = ("Selftest", "SelfTest", "Fixture", "Shot", "Tests")
 SWIFT_ENVIRONMENT_NAMES: tuple[str, ...] = ("env", "environment")
-OUTSIDE_PYTHON_ROOTS: tuple[str, ...] = ("scripts/", "apps/vera-mac/scripts/")
-OUTSIDE_SHELL_ROOTS: tuple[str, ...] = ("scripts/", "apps/vera-mac/scripts/")
-OUTSIDE_SWIFT_ROOTS: tuple[str, ...] = ("apps/vera-mac/Sources/", "apps/vera-mac/scripts/")
+OUTSIDE_PYTHON_ROOTS: tuple[str, ...] = ("scripts/", "apps/tandem-mac/scripts/")
+OUTSIDE_SHELL_ROOTS: tuple[str, ...] = ("scripts/", "apps/tandem-mac/scripts/")
+OUTSIDE_SWIFT_ROOTS: tuple[str, ...] = ("apps/tandem-mac/Sources/", "apps/tandem-mac/scripts/")
 COMPOSE_FILE = "docker-compose.yml"
 
 ENV_KEY = re.compile(r"^[A-Z][A-Z0-9_]+$")

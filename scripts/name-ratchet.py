@@ -5,16 +5,16 @@ import re
 import sys
 
 ROOTS = [
-    "apps/vera-mac/Sources/Vera",
+    "apps/tandem-mac/Sources/Tandem",
     "prototypes/assistant-ui/Sources/VeraAssistantUI",
 ]
-PACKAGE_MANIFEST = "apps/vera-mac/Package.swift"
+PACKAGE_MANIFEST = "apps/tandem-mac/Package.swift"
 LOCAL_PACKAGE = re.compile(r'\.package\(\s*path:\s*"([^"]+)"')
 NAME = re.compile(r"\bVera\b")
 SAVED_DATA = {
-    ("apps/vera-mac/Sources/Vera/AppLocations.swift", "Vera"): 1,
-    ("apps/vera-mac/Sources/Vera/SafeAppReplacement.swift", ".Vera-replacement-"): 1,
-    ("apps/vera-mac/Sources/Vera/ConversationPresenceSelftest.swift", "Vera"): 3,
+    ("apps/tandem-mac/Sources/Tandem/AppLocations.swift", "Vera"): 1,
+    ("apps/tandem-mac/Sources/Tandem/SafeAppReplacement.swift", ".Vera-replacement-"): 1,
+    ("apps/tandem-mac/Sources/Tandem/ConversationPresenceSelftest.swift", "Vera"): 3,
 }
 
 

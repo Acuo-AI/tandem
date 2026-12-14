@@ -4,7 +4,7 @@ import os
 import re
 import sys
 
-ROOT = "apps/vera-mac/Sources/Vera"
+ROOT = "apps/tandem-mac/Sources/Tandem"
 
 GUARDED = r"(?:UserDefaults|URLSession|KeychainNativeCredentialStore|NWConnection|WKWebView)"
 

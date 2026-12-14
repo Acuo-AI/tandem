@@ -6,7 +6,7 @@ import re
 import sys
 
 ROOTS = [
-    "apps/vera-mac/Sources/Vera",
+    "apps/tandem-mac/Sources/Tandem",
 ]
 CALL = re.compile(r"(?<![A-Za-z0-9_])system(?:Name|Image)\s*:")
 OPENING = re.compile(r"\\#*\(")

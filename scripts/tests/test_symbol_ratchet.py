@@ -5,7 +5,7 @@ import tempfile
 import unittest
 
 SCRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "symbol-ratchet.py")
-SOURCES = os.path.join("apps", "vera-mac", "Sources", "Vera")
+SOURCES = os.path.join("apps", "tandem-mac", "Sources", "Tandem")
 
 
 class SymbolRatchetTests(unittest.TestCase):
@@ -69,7 +69,7 @@ class SymbolRatchetTests(unittest.TestCase):
     def test_both_labels_are_counted(self):
         self.write("A.swift", ['Image(systemName: "a")', 'Label("x", systemImage: "b")'])
         self.assertEqual(self.run_script("--update").returncode, 0)
-        self.assertEqual(self.baseline_text(), "2 apps/vera-mac/Sources/Vera/A.swift\n")
+        self.assertEqual(self.baseline_text(), "2 apps/tandem-mac/Sources/Tandem/A.swift\n")
 
     def test_lower_count_passes(self):
         self.write("A.swift", ['Image(systemName: "a")', 'Image(systemName: "b")'])

@@ -10,7 +10,7 @@ import unittest
 from unittest.mock import patch
 
 
-SCRIPT = Path(__file__).resolve().parents[2] / "apps/vera-mac/scripts/sign.py"
+SCRIPT = Path(__file__).resolve().parents[2] / "apps/tandem-mac/scripts/sign.py"
 SPEC = importlib.util.spec_from_file_location("vera_sign", SCRIPT)
 signing = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(signing)

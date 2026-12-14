@@ -12,7 +12,7 @@ name_ratchet = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(name_ratchet)
 
 INTERPOLATION = name_ratchet.INTERPOLATION
-SOURCE = "apps/vera-mac/Sources/Vera"
+SOURCE = "apps/tandem-mac/Sources/Tandem"
 FILES = (
     "Store.swift",
     "NativeConversationTurnStore.swift",

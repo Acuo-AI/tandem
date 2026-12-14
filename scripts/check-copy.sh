@@ -2,7 +2,7 @@
 set -eu
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-SRC="$ROOT/apps/vera-mac/Sources"
+SRC="$ROOT/apps/tandem-mac/Sources"
 
 offenders=$(
     find "$SRC" -name '*.swift' -print0 | xargs -0 awk '

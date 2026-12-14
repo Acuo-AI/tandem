@@ -40,7 +40,7 @@ def main() -> None:
     assert metadata['CFBundleDisplayName'] == 'Tandem'
     assert metadata['CFBundleIdentifier'] == 'app.tandem.mac'
     assert (app / 'Contents/Resources' / (metadata['CFBundleIconFile'] + '.icns')).is_file()
-    assert (app / 'Contents/Resources/Vera_Vera.bundle').is_dir()
+    assert (app / 'Contents/Resources/Tandem_Tandem.bundle').is_dir()
     assert binary.is_file() and os.access(binary, os.X_OK)
 
     class PackagedApp(module.App):

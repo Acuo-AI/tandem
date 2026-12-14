@@ -17,20 +17,20 @@ INTERPOLATION = name_ratchet.INTERPOLATION
 WORDS = ("task", "tasks", "background", "backgrounds", "worker", "workers", "agent", "agents", "engine", "engines")
 WORD = re.compile(r"(?<![A-Za-z0-9_])(?:" + "|".join(WORDS) + r")(?![A-Za-z0-9_])", re.IGNORECASE)
 WINDOW = 160
-PHRASE_ROOT = "apps/vera-mac/Sources"
+PHRASE_ROOT = "apps/tandem-mac/Sources"
 PHRASE_DOCS = ["README.md", "docs"]
 PHRASES = ("leave it to me", "leave to you", "leave it to you", "do it without asking")
 PHRASE = re.compile(r"(?<![A-Za-z0-9_])(?:" + "|".join(re.escape(phrase) for phrase in PHRASES) + r")(?![A-Za-z0-9_])", re.IGNORECASE)
 EMPHASIS = re.compile(r"[*_`]")
 PHRASE_ALLOWED = {
-    ("apps/vera-mac/Sources/Vera/NativeCompanionRuleAskSelftest.swift", "Set file edits to leave it to me, then carry on."),
-    ("apps/vera-mac/Sources/Vera/NativeCompanionRuleAskSelftest.swift", "leave it to me, then carry on"),
-    ("apps/vera-mac/Sources/Vera/NativeCompanionProfileTools.swift", ", which means do it without asking"),
-    ("apps/vera-mac/Sources/Vera/RulesWordingSelftest.swift", "leave it to me"),
-    ("apps/vera-mac/Sources/Vera/RulesWordingSelftest.swift", "leave to you"),
-    ("apps/vera-mac/Sources/Vera/RulesWordingSelftest.swift", "leave it to you"),
-    ("apps/vera-mac/Sources/Vera/RulesWordingSelftest.swift", "do it without asking"),
-    ("apps/vera-mac/Sources/Vera/RulesWordingSelftest.swift", "\"Allowed\", which means do it without asking."),
+    ("apps/tandem-mac/Sources/Tandem/NativeCompanionRuleAskSelftest.swift", "Set file edits to leave it to me, then carry on."),
+    ("apps/tandem-mac/Sources/Tandem/NativeCompanionRuleAskSelftest.swift", "leave it to me, then carry on"),
+    ("apps/tandem-mac/Sources/Tandem/NativeCompanionProfileTools.swift", ", which means do it without asking"),
+    ("apps/tandem-mac/Sources/Tandem/RulesWordingSelftest.swift", "leave it to me"),
+    ("apps/tandem-mac/Sources/Tandem/RulesWordingSelftest.swift", "leave to you"),
+    ("apps/tandem-mac/Sources/Tandem/RulesWordingSelftest.swift", "leave it to you"),
+    ("apps/tandem-mac/Sources/Tandem/RulesWordingSelftest.swift", "do it without asking"),
+    ("apps/tandem-mac/Sources/Tandem/RulesWordingSelftest.swift", "\"Allowed\", which means do it without asking."),
 }
 
 

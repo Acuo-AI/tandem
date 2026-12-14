@@ -59,7 +59,7 @@ Reports contain the exact model, pass/fail checks, durations, and reported costs
 
 ## Test with the saved Vera credential
 
-If the OpenRouter key is already saved in Vera, use the native test entry point so the key never needs to be entered again or exported to another process. Build the app, then run from `apps/vera-mac`:
+If the OpenRouter key is already saved in Vera, use the native test entry point so the key never needs to be entered again or exported to another process. Build the app, then run from `apps/tandem-mac`:
 
 ```sh
 .build/debug/Tandem --openrouter-smoke --credential-status

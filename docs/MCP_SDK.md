@@ -1,6 +1,6 @@
 # Native MCP transport
 
-Tandem uses the [official Swift MCP SDK](https://github.com/modelcontextprotocol/swift-sdk) without a protocol fork. `apps/vera-mac/Package.swift` pins release **0.12.1** exactly. `Package.resolved` records the full revision of commit `a0ae212` and all resolved dependencies.
+Tandem uses the [official Swift MCP SDK](https://github.com/modelcontextprotocol/swift-sdk) without a protocol fork. `apps/tandem-mac/Package.swift` pins release **0.12.1** exactly. `Package.resolved` records the full revision of commit `a0ae212` and all resolved dependencies.
 
 The SDK provides initialization, tool discovery, pagination, tool calls, JSON-RPC decoding, negotiated protocol headers, and finite SSE response decoding. Its supported revisions are `2025-11-25`, `2025-06-18`, `2025-03-26`, and `2024-11-05`. The adapter rejects an unrecognized negotiated revision or a server without tool support. Discovery preserves nested input schemas through the SDK value type. Results retain `content`, `structuredContent`, and `isError`.
 
@@ -42,6 +42,6 @@ This is a deliberately restricted lifecycle, not full MCP OAuth conformance. It 
 
 ## Synthetic verification
 
-Run `python3 apps/vera-mac/Tests/MCP/run.py` from the repository. It creates an isolated Swift executable using the same transport sources and pinned SDK, then starts a disposable Python HTTP fixture on loopback. `NativeMCPTransportSelftest.run()` can also be invoked by the native selftest entry point when built from the repository.
+Run `python3 apps/tandem-mac/Tests/MCP/run.py` from the repository. It creates an isolated Swift executable using the same transport sources and pinned SDK, then starts a disposable Python HTTP fixture on loopback. `NativeMCPTransportSelftest.run()` can also be invoked by the native selftest entry point when built from the repository.
 
 Coverage includes negotiation and negotiated headers, paginated tools, nested schema structure, numeric versus Boolean values, structured results, tool error results, explicit reconnect, authentication refusal, redirect refusal with no redirected request, fixed-length and chunked size limits, malformed JSON and response shape, duplicate and canonically equal object keys in JSON or SSE, unknown protocol, remote errors, dropped connections, finite SSE, deadline and prompt cancellation. The native MCP check also exercises the isolated OAuth module with synthetic code exchange, explicit refresh, rejected bindings, callback replay, cancellation, expiry and local revocation. No private configuration, credentials, live server, model call, or native UI is used. This transport evidence does not establish installed or live MCP functionality.

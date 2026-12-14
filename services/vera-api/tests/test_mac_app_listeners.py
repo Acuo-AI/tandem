@@ -1,16 +1,16 @@
 import os
 
 REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
-MAC_APP_SOURCES = os.path.join(REPO_ROOT, "apps", "vera-mac", "Sources")
+MAC_APP_SOURCES = os.path.join(REPO_ROOT, "apps", "tandem-mac", "Sources")
 
 LISTENER_TERMS = ("NWListener", "CFSocketCreate", "GCDAsyncSocket", "HTTPServer")
 
 LISTENER_ALLOWLIST = {
-    "apps/vera-mac/Sources/Vera/ChatRequestLimitsSelftest.swift": ("NWListener",),
-    "apps/vera-mac/Sources/Vera/NativePiPresentationSelftest.swift": ("NWListener",),
-    "apps/vera-mac/Sources/Vera/NativeTaskRequestLimitsSelftest.swift": ("NWListener",),
-    "apps/vera-mac/Sources/Vera/OwnSettingsSelftest.swift": ("NWListener",),
-    "apps/vera-mac/Sources/Vera/NativeToolEvalForcedSelftest.swift": ("NWListener",),
+    "apps/tandem-mac/Sources/Tandem/ChatRequestLimitsSelftest.swift": ("NWListener",),
+    "apps/tandem-mac/Sources/Tandem/NativePiPresentationSelftest.swift": ("NWListener",),
+    "apps/tandem-mac/Sources/Tandem/NativeTaskRequestLimitsSelftest.swift": ("NWListener",),
+    "apps/tandem-mac/Sources/Tandem/OwnSettingsSelftest.swift": ("NWListener",),
+    "apps/tandem-mac/Sources/Tandem/NativeToolEvalForcedSelftest.swift": ("NWListener",),
 }
 
 
@@ -39,7 +39,7 @@ def test_mac_app_opens_no_network_listener():
 
 def test_listener_guard_covers_the_mac_app():
     covered = {_relative(p) for p in _mac_app_sources()}
-    assert "apps/vera-mac/Sources/Vera/RemindersBridge.swift" in covered
-    assert "apps/vera-mac/Sources/Vera/VeraApp.swift" in covered
+    assert "apps/tandem-mac/Sources/Tandem/RemindersBridge.swift" in covered
+    assert "apps/tandem-mac/Sources/Tandem/VeraApp.swift" in covered
     for rel in LISTENER_ALLOWLIST:
         assert rel in covered
