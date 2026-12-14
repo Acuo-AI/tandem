@@ -38,6 +38,7 @@ protocol NativeTaskProjectionRepository: NativeTaskRepository {
     func pendingTaskRetries() throws -> [NativeTaskDecisionIntent]
     func resolveTaskRetry(_ intent: NativeTaskDecisionIntent) throws
     func taskChangeToken() throws -> [Int64]?
+    func reopenTask(id: UUID) throws -> NativeTaskReference?
 }
 
 extension NativeTaskProjectionRepository {
@@ -198,6 +199,7 @@ extension LocalChatRepository: NativeTaskProjectionRepository {
                 """, arguments: [reference.origin.assistantMessageID.uuidString, reference.origin.conversationID]) else { return nil }
             let previous = try Self.readTaskProjection(db, id: id)
             var canonical = snapshot ?? previous?.snapshot
+            if let snapshot, NativeTaskReference.older(snapshot, than: previous?.snapshot) { canonical = previous?.snapshot }
             if previous?.snapshot?.state.isTerminal == true { canonical = previous?.snapshot }
             else if reference.snapshot?.state.isTerminal == true { canonical = reference.snapshot }
             if let canonical {

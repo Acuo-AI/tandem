@@ -465,3 +465,28 @@ final class NativeTaskStore: Sendable {
         }
     }
 }
+
+extension NativeTaskStore {
+    static let reopenedEvent = "reopened"
+
+    static func stored(_ db: Database, _ id: String) throws -> NativeTaskRecord { try fetch(db, id) }
+
+    static func reopen(_ db: Database, _ id: String) throws -> NativeTaskRecord {
+        let record = try fetch(db, id)
+        guard record.workerType == "document", record.state == .canceled || record.state == .failed, !record.pauseRequested else {
+            throw NativeTaskStoreError.conflict("Only stopped or failed documents can be reopened")
+        }
+        var checkpoint = try object(record.checkpoint)
+        checkpoint["failure_reason"] = nil
+        checkpoint["retry"] = false
+        checkpoint["attempt"] = UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
+        let saved = try canonical(checkpoint, limit: maximumCheckpointBytes)
+        try db.execute(sql: """
+            UPDATE native_engine_tasks SET state = 'queued', checkpoint = ?, result = NULL, decision = NULL, decision_reply = NULL,
+                cancel_requested = 0, pause_requested = 0, paused_from = NULL, generation = generation + 1, updated_at = ? WHERE id = ?
+            """, arguments: [String(decoding: saved, as: UTF8.self), now(), id])
+        let order = try event(db, id, kind: reopenedEvent, state: .queued, data: emptyObject)
+        try setQueueOrder(db, id, order)
+        return try fetch(db, id)
+    }
+}

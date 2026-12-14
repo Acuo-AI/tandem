@@ -1522,7 +1522,9 @@ struct NativeToolLoop: Sendable {
                             } catch NativeToolError.failed(Self.declinedMessage) {
                                 if let askedKey, askedPerson { declinedCalls.insert(askedKey) }
                                 refused = true
-                                result = try NativeToolResultBudget.serializedError(Self.declinedMessage, maximumBytes: resultBudget)
+                                result = try NativeToolResultBudget.serializedError(
+                                    NativeTaskTools.declined(definitions[call.name], raw: call.arguments, otherwise: Self.declinedMessage),
+                                    maximumBytes: resultBudget)
                                 state = .failed
                             } catch let problem as NativeToolCallProblem {
                                 neverRan.record(problem)

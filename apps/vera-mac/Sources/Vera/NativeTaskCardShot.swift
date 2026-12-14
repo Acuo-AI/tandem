@@ -186,6 +186,13 @@ struct NativeTaskCardShotSurface: View {
             result.status = .completed
             result.milestone = ""
             result.canCancel = false
+        case "document-card-stopped", "document-card-failed":
+            result.title = "Year-round houseplant care"
+            result.workerType = "document"
+            result.status = variant.hasSuffix("stopped") ? .stopped : .failed
+            result.milestone = (variant.hasSuffix("stopped") ? "Stopped." : NativeTaskProjection.unfinishedWriting) + " Saved 2 sections of 6."
+            result.canCancel = false
+            result.canRetry = true
         case "task-card-not-finished":
             result.workerType = "companion"
             result.status = .failed
@@ -286,7 +293,8 @@ struct NativeTaskCardShotSurface: View {
                     .font(.system(size: 14))
                 NativeDisplayBlocksView(
                     blocks: blocks, engineConfigured: variant != "task-card-offline",
-                    onCancel: { _ in }, onRetry: { _ in }, onDecide: { _, _ in })
+                    onCancel: { _ in }, onRetry: { _ in }, onDecide: { _, _ in },
+                    onOpenDocument: ["document-card-stopped", "document-card-failed"].contains(variant) ? { _ in } : nil)
             }
             if variant != "work-partly-done" {
                 HStack {

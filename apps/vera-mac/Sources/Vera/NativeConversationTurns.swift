@@ -104,6 +104,7 @@ struct NativeConversationTurn: Codable, Sendable, Identifiable {
     var stoppedByPerson: Bool?
     var claims: Int?
     var keptExchange: NativeKeptExchange? = .text
+    var documentAnswer: NativeDocumentQuestionAnswer?
 
     static func processBirth(_ pid: Int32) -> String? {
         var info = kinfo_proc()
@@ -422,6 +423,18 @@ extension LocalChatRepository: NativeConversationTurnRepository {
             else { message.toolActivities.append(activity) }
             turn.mayHaveEffect = turn.mayHaveEffect || !NativeTurnSafety.canReplay(activity)
             try Self.saveMessage(message, conversationID: turn.conversationID, ordinal: ordinal, db: db)
+            try Self.writeTurn(turn, db: db)
+        }
+    }
+
+    func documentAnswer(_ id: UUID) throws -> NativeDocumentQuestionAnswer? {
+        try database.read { db in try Self.readTurn(id, db: db)?.documentAnswer }
+    }
+
+    func noteDocumentAnswer(_ id: UUID, answer: NativeDocumentQuestionAnswer) throws {
+        try database.write { db in
+            guard var turn = try Self.readTurn(id, db: db), turn.documentAnswer == nil else { return }
+            turn.documentAnswer = answer
             try Self.writeTurn(turn, db: db)
         }
     }
