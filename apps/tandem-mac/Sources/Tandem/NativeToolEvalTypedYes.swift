@@ -171,6 +171,12 @@ enum NativeToolEvalTypedYes {
         return (replyID, card)
     }
 
+    static func answeredBy(_ repository: LocalChatRepository, reply: UUID) -> String? {
+        try? repository.database.read { db in
+            try String.fetchOne(db, sql: "SELECT answered_by FROM native_document_holds WHERE message_id = ?", arguments: [reply.uuidString])
+        }
+    }
+
     static func closeAsAfterQuit(_ repository: LocalChatRepository, reply: UUID) throws {
         try repository.database.write { db in
             guard let json = try String.fetchOne(db, sql: "SELECT record_json FROM native_conversation_turns WHERE assistant_message_id = ?",
@@ -308,9 +314,7 @@ enum NativeToolEvalTypedYes {
                 return await finish()
             }
             seen.cardClosed = store.turnConfirmations[asking]?.id != card.id
-            seen.answeredByTyping = (try? repository.database.read { db in
-                    try String.fetchOne(db, sql: "SELECT answered_by FROM native_document_holds WHERE message_id = ?", arguments: [asking.uuidString])
-                }) == NativeDocumentHold.AnsweredBy.typed.rawValue
+            seen.answeredByTyping = answeredBy(repository, reply: asking) == NativeDocumentHold.AnsweredBy.typed.rawValue
             seen.settled = answered.settled
             replyID = answered.reply
             _ = await NativeToolEvalRunner.wait(.seconds(20)) { documentStarts(repository, threadID) > 0 }
