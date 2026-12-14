@@ -1798,7 +1798,11 @@ struct NativeToolLoop: Sendable {
                   final.finishReason == "stop" else {
                 throw NativeToolError.failed(Self.incompleteAnswerMessage)
             }
-            return (Artifact.closed(final.content), false, nil)
+            let answer = Artifact.closed(final.content)
+            if let promise, !NativeCompanionPromiseCheck.holdsDocument(answer), try await promise.verdict(answer) == .promise {
+                throw NativeToolError.failed(Self.incompleteAnswerMessage)
+            }
+            return (answer, false, nil)
         } catch is NativeRulePromptChanged where refreshes < NativeRulePrompt.maximumRefreshes {
             refreshes += 1
             continue

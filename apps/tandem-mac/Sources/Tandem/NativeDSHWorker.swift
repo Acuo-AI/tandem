@@ -315,6 +315,10 @@ enum NativeDSHWorker {
             return NativeTaskStepResult(state: .blocked, checkpoint: try checkpoint.encoded(), event: "progress",
                 data: try NativeTaskStore.canonical(["message": NativeTaskWaiting.parkNote(unavailable, otherwise: "Open Tandem with the saved model profile to continue this work.")]))
         } catch let failure as NativeTaskGenerationFailure {
+            if failure.code == NativeTaskWorkerFailures.conflictCode {
+                checkpoint.dshAttempt = NativeCompanionCheckpoint.freshAttempt()
+                return try run.progress(checkpoint)
+            }
             if checkpoint.finishing == true, NativeTaskWorkerFailures.terminalCodes.contains(failure.code) {
                 return try await close(run, &checkpoint, text: "")
             }
