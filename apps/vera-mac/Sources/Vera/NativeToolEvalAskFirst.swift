@@ -378,7 +378,8 @@ enum NativeToolEvalAskFirst {
         let store = NativeToolEvalCompanion.makeStore(driver, evalCase: evalCase, repository: repository, capture: capture, sandbox: sandbox,
                                                       engine: nil, service: nil)
         store.permissionCheckSink.start()
-        store.requestAuthorization = NativeRequestAuthorizer.chat(transport: capture, model: driver.config(for: evalCase).model)
+        store.requestAuthorization = NativeToolEvalRunner.quietChecks(NativeRequestAuthorizer.chat(transport: capture, model: driver.config(for: evalCase).model),
+                                                                       transport: capture, model: driver.config(for: evalCase).model)
         store.loadDotProfile()
         store.skipDotSetup()
         store.ensureVeraThread()

@@ -125,7 +125,7 @@ final class ScriptedNativeToolTransport: NativeChatTransport, @unchecked Sendabl
                 refusalCheckAsked.append(messages.last?.content ?? "")
                 return [NativeChatStreamSnapshot(content: refusalCheckAnswer, toolCalls: [], finishReason: "stop")]
             }
-            if messages.first?.content == NativeRequestAuthorizer.systemPrompt {
+            if NativeRequestAuthorizer.isAuthorizationPrompt(messages.first?.content) {
                 checks.append(messages.last?.content ?? "")
                 return [NativeChatStreamSnapshot(content: checkAnswer, toolCalls: [], finishReason: "stop")]
             }

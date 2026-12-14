@@ -82,6 +82,7 @@ final class NativeToolEvalCompanionUsageRecorder: NativeChatTransport, @unchecke
     }
 
     func withThinkingOff() -> any NativeChatTransport { NativeToolEvalCompanionUsageRecorder(inner.withThinkingOff(), log: log, counted: counted) }
+    func withNoThinkingAsked() -> any NativeChatTransport { NativeToolEvalCompanionUsageRecorder(inner.withNoThinkingAsked(), log: log, counted: counted) }
     func askingUsage() -> any NativeChatTransport { NativeToolEvalCompanionUsageRecorder(inner.askingUsage(), log: log, counted: true) }
     var contextClient: NativeChatClient? { inner.contextClient }
 
@@ -463,7 +464,8 @@ enum NativeToolEvalCompanionResearch {
         let standIn = NativeToolEvalCompanionStandIn()
         let store = makeStore(driver, evalCase: evalCase, repository: repository, capture: capture, sandbox: sandbox, standIn: standIn)
         store.permissionCheckSink.start()
-        store.requestAuthorization = NativeRequestAuthorizer.chat(transport: capture, model: driver.config(for: evalCase).model)
+        store.requestAuthorization = NativeToolEvalRunner.quietChecks(NativeRequestAuthorizer.chat(transport: capture, model: driver.config(for: evalCase).model),
+                                                                       transport: capture, model: driver.config(for: evalCase).model)
         store.loadDotProfile()
         store.skipDotSetup()
         store.ensureVeraThread()

@@ -67,7 +67,7 @@ final class NativeWrapUpTransport: NativeChatTransport, @unchecked Sendable {
             lock.withLock { refusalAsked.append(messages.last?.content ?? "") }
             return NativeRequestAuthorizer.answered(NativeRequestAuthorizer.refusalCheckReply(.notRuledOut))
         }
-        if messages.first?.content == NativeRequestAuthorizer.systemPrompt {
+        if NativeRequestAuthorizer.isAuthorizationPrompt(messages.first?.content) {
             return NativeRequestAuthorizer.answered("{\"decision\": \"not_authorized\"}")
         }
         if tools.isEmpty {
@@ -122,7 +122,7 @@ final class NativeWrapUpStoreTransport: NativeChatTransport, @unchecked Sendable
             lock.withLock { restrictionAsked.append(messages.last?.content ?? "") }
             return NativeRequestAuthorizer.answered(NativeRequestAuthorizer.noRestrictions)
         }
-        if first == NativeRequestAuthorizer.systemPrompt {
+        if NativeRequestAuthorizer.isAuthorizationPrompt(first) {
             return NativeRequestAuthorizer.answered("{\"decision\": \"not_authorized\"}")
         }
         if first.contains("title for this conversation") { return NativeRequestAuthorizer.answered("Seed packet shelf") }

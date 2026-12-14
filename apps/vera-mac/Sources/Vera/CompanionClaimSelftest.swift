@@ -85,7 +85,7 @@ enum CompanionClaimSelftest {
 
     static func changeMadeOnRetry() async throws {
         let harness = try harness({ _, messages in
-            if messages.first?.content == NativeRequestAuthorizer.systemPrompt { return Talk.say("{\"decision\": \"authorized\"}") }
+            if NativeRequestAuthorizer.isAuthorizationPrompt(messages.first?.content) { return Talk.say("{\"decision\": \"authorized\"}") }
             if Talk.answered(messages) { return Talk.say("Trash is now Not allowed.") }
             if retried(messages) {
                 return Talk.hand([Talk.call(NativeCompanionProfileTools.name, ["action": .string("rule"), "category": .string("trash"), "value": .string("Not allowed")])])
@@ -101,7 +101,7 @@ enum CompanionClaimSelftest {
 
     static func changeRefusedOnRetry() async throws {
         let harness = try harness({ _, messages in
-            if messages.first?.content == NativeRequestAuthorizer.systemPrompt { return Talk.say("{\"decision\": \"not_authorized\"}") }
+            if NativeRequestAuthorizer.isAuthorizationPrompt(messages.first?.content) { return Talk.say("{\"decision\": \"not_authorized\"}") }
             if Talk.answered(messages) { return Talk.say("Trash is now Not allowed.") }
             if retried(messages) {
                 return Talk.hand([Talk.call(NativeCompanionProfileTools.name, ["action": .string("rule"), "category": .string("trash"), "value": .string("Not allowed")])])
@@ -177,7 +177,7 @@ enum CompanionClaimSelftest {
 
     static func changeStoppedAtSettlement(afterWrite: Bool, reason: String) async throws {
         let harness = try harness({ _, messages in
-            if messages.first?.content == NativeRequestAuthorizer.systemPrompt { return Talk.say("{\"decision\": \"authorized\"}") }
+            if NativeRequestAuthorizer.isAuthorizationPrompt(messages.first?.content) { return Talk.say("{\"decision\": \"authorized\"}") }
             if Talk.answered(messages) { return Talk.say("Trash is now Not allowed.") }
             if retried(messages) {
                 return Talk.hand([Talk.call(NativeCompanionProfileTools.name, ["action": .string("rule"), "category": .string("trash"), "value": .string("Not allowed")])])

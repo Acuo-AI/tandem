@@ -84,7 +84,7 @@ enum NativeTaskPresenceLapseSelftest {
                 let first = job.messages.first?.content ?? ""
                 if first == NativeCompanionShape.classifierPrompt { return .text("{\"keep\": false}") }
                 if first == NativeReplyMatch.claimPrompt { return .text("{\"claims\": false}") }
-                if first == NativeRequestAuthorizer.systemPrompt {
+                if NativeRequestAuthorizer.isAuthorizationPrompt(first) {
                     log.answer()
                     return .text(NativeInstructionSpentFixture.yes)
                 }

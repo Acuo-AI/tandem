@@ -76,6 +76,7 @@ final class NativeToolEvalQuestionRelay: NativeChatTransport, @unchecked Sendabl
     func discoverModels() async throws -> [String] { try await live.discoverModels() }
 
     func withThinkingOff() -> any NativeChatTransport { NativeToolEvalQuestionRelay(live.withThinkingOff(), call: call, said: said) }
+    func withNoThinkingAsked() -> any NativeChatTransport { NativeToolEvalQuestionRelay(live.withNoThinkingAsked(), call: call, said: said) }
 
     var contextClient: NativeChatClient? { live.contextClient }
 

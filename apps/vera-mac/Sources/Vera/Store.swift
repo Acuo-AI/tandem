@@ -2548,8 +2548,9 @@ final class ChatStore: ObservableObject {
                 NativeRequestAuthorizer.chatRoom(contextTokens: await NativeModelContext.room(base: base, model: model, ceiling: ceiling))
             }
         }
-        return NativeRequestAuthorizer(transport: requestAuthorization ?? NativeRequestAuthorizer.chat(transport: transport, model: model),
-                                       listTransport: requestAuthorization ?? NativeRequestAuthorizer.chat(transport: transport, model: model),
+        return NativeRequestAuthorizer(transport: requestAuthorization ?? NativeRequestAuthorizer.quiet(transport: transport, model: model),
+                                       listTransport: requestAuthorization ?? NativeRequestAuthorizer.quiet(transport: transport, model: model),
+                                       thinkingTransport: requestAuthorization ?? NativeRequestAuthorizer.chat(transport: transport, model: model),
                                        deadline: instructionCheckTimeout, observe: observe, record: record, room: room)
     }
 

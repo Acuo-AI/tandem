@@ -40,6 +40,7 @@ enum NativeReplyStopSelftest {
         try await checkedRequestKeepsGoing()
         try await otherWorkQuoteDoesNotCount()
         try await quietCheck()
+        try await permissionChecksQuiet()
         try await checkOverlapsStart()
         try await earlierWorkUntouched()
         try await lateStartRefused()
@@ -136,6 +137,26 @@ enum NativeReplyStopSelftest {
         try require(saved.count == 1 && saved[0].origin.onItsOwn == true && took < pause * 2,
                     "The check runs alongside the start's other steps, so a slow check doesn't push the start past its limit: \(took)")
         await rig.stop()
+    }
+
+    static func permissionChecksQuiet() async throws {
+        let repository = try LocalChatRepository(inMemory: true)
+        let store = ChatStore(nativeConfig: nil, nativeTransport: nil, repository: repository, nativeAssistantName: "Ada", artifactPersistenceEnabled: false)
+        let seen = CompanionTalkBox<[String: Bool]>([:])
+        let authorizer = store.turnAuthorizer(transport: NativePermissionQuietRecorder(seen: seen), model: "local-model")
+        let listed = try await authorizer.refusals("Write it up, and don't email it to anyone.")
+        let ruled = try await authorizer.rulesOut("Write it up, and don't email it to anyone.", refusals: ["email it to anyone"], action: "Send a note")
+        let confirmed = try await authorizer.confirms(said: "Stop looking into the libraries.", action: "Stop this one thing", earlier: nil)
+        let answered = try await authorizer.answersYes(said: "Yes, save it.", question: "Save the document \"Garden plan\"")
+        try require(listed.items == ["email it to anyone"] && ruled.decision == .ruledOut && confirmed && answered,
+                    "Each permission check still reads its answer")
+        let typed = try await authorizer.decide(try NativePermissionCheckRecordFixture.request(), NativePermissionCheckRecordFixture.action())
+        try require(typed.verdict == .authorized, "The typed-word check still reads its answer")
+        try require(seen.value[NativeRequestAuthorizer.restrictionPrompt] == true && seen.value[NativeRequestAuthorizer.systemPrompt] == true
+                    && seen.value[NativeRequestAuthorizer.waitingPrompt] == true,
+                    "The refusal list, the typed-word check and the waiting question ask the server to skip thinking: \(seen.value)")
+        try require(seen.value[NativeRequestAuthorizer.refusalCheckPrompt] == false && seen.value[NativeRequestAuthorizer.confirmPrompt] == false,
+                    "Whether a step is ruled out and whether a request to stop or change a rule is confirmed are still asked as before, with thinking: \(seen.value)")
     }
 
     static func quietCheck() async throws {
@@ -403,5 +424,31 @@ final class NativeOnItsOwnRejecting: NativeChatTransport, @unchecked Sendable {
                 continuation.finish()
             }
         }
+    }
+}
+
+final class NativePermissionQuietRecorder: NativeChatTransport, @unchecked Sendable {
+    let seen: CompanionTalkBox<[String: Bool]>
+    let quiet: Bool
+
+    init(seen: CompanionTalkBox<[String: Bool]>, quiet: Bool = false) {
+        self.seen = seen
+        self.quiet = quiet
+    }
+
+    func discoverModels() async throws -> [String] { ["local-model"] }
+    func withThinkingOff() -> any NativeChatTransport { self }
+    func withNoThinkingAsked() -> any NativeChatTransport { NativePermissionQuietRecorder(seen: seen, quiet: true) }
+
+    func stream(messages: [NativeChatMessage], model: String, tools: [NativeToolSchema]) -> AsyncThrowingStream<NativeChatStreamSnapshot, Error> {
+        let prompt = messages.first?.content ?? ""
+        seen.value[prompt] = quiet
+        let answer: String
+        switch prompt {
+        case NativeRequestAuthorizer.restrictionPrompt: answer = "{\"refusals\": [\"email it to anyone\"]}"
+        case NativeRequestAuthorizer.refusalCheckPrompt: answer = "{\"decision\": \"ruled_out\"}"
+        default: answer = "{\"decision\": \"authorized\"}"
+        }
+        return NativeRequestAuthorizer.answered(answer)
     }
 }
