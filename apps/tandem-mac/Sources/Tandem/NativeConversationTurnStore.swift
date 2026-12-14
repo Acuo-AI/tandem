@@ -25,6 +25,11 @@ struct NativeTurnScheduleRead: Sendable {
     let finalized: [UUID: NativeTurnFinalizationResult]
 }
 
+enum NativeDispatchDenial: Equatable {
+    case turnedOff
+    case other
+}
+
 final class NativeTurnExecution {
     let record: NativeConversationTurn
     var task: Task<Void, Never>?
@@ -40,6 +45,7 @@ final class NativeTurnExecution {
     var answers: [String: NativeCardAnswer] = [:]
     var deferredChoices: [String: (decision: NativeCardChoiceKind, request: NativeToolConfirmationRequest, free: [String]?)] = [:]
     var sentActions: Set<String> = []
+    var toolTurnedOff = false
 
     init(_ record: NativeConversationTurn) { self.record = record }
 }
@@ -71,8 +77,16 @@ extension ChatStore {
     var pendingProfileAvailable: Bool { currentNativeConfig != nil }
 
     func prepareTurnDispatch(_ activity: NativeToolActivity, turn: NativeConversationTurn, changes: Bool = false) async -> Bool {
-        guard await turnCurrency(turn) == .current, turnAllowsDispatch(turn, activity: activity) else { return false }
-        guard await markTurnDispatchOffMain(activity, turn: turn), turnAllowsDispatch(turn, activity: activity) else { return false }
+        guard await turnCurrency(turn) == .current else { return false }
+        if let denial = turnDispatchDenial(turn, activity: activity) {
+            turnExecutions[turn.id]?.toolTurnedOff = denial == .turnedOff
+            return false
+        }
+        guard await markTurnDispatchOffMain(activity, turn: turn) else { return false }
+        if let denial = turnDispatchDenial(turn, activity: activity) {
+            turnExecutions[turn.id]?.toolTurnedOff = denial == .turnedOff
+            return false
+        }
         if changes { turnExecutions[turn.id]?.sentActions.insert(activity.id) }
         return true
     }
