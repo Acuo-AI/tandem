@@ -212,7 +212,8 @@ final class NativeWorkerIdentitySource: @unchecked Sendable {
 }
 
 enum NativeTaskWorkerFailures {
-    static let terminalCodes: Set<String> = ["request_conflict", "input_limit"]
+    static let conflictCode = "request_conflict"
+    static let terminalCodes: Set<String> = [conflictCode, "input_limit"]
 
     static func terminalMessage(_ code: String, work: String) -> String {
         switch code {
