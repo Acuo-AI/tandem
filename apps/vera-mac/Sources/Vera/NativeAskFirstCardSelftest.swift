@@ -32,10 +32,11 @@ enum NativeAskFirstCardSelftest {
         let forbid = record("Never send email.", action: .networkSends, effect: .forbid, offset: 5)
 
         let lines = NativeRulePrompt.statements([documents, tool, spend, allow, forbid], context: context, now: now)
-        try require(lines == [documents.statement + NativeRulePrompt.cardMark, tool.statement + NativeRulePrompt.cardMark,
-                              freeText, allow.statement, forbid.statement],
-                    "Only an ask rule the app's card enforces is marked as asked with a card: \(lines)")
-        let shown = NativeRulePrompt.section(lines) ?? ""
+        try require(lines == [documents.statement + NativeRulePrompt.cardMark, tool.statement, freeText, allow.statement, forbid.statement],
+                    "Only an ask rule about a kind of action is marked as Tandem's to ask: \(lines)")
+        let source = NativeRuleSource()
+        source.setRecords([documents, tool, spend, allow, forbid])
+        let shown = try NativeRulePrompt.section(source, conversationID: "c1") ?? ""
         try require(shown == ([NativeRulePrompt.header] + lines.map { "- " + $0 } + [NativeRulePrompt.cardLine]).joined(separator: "\n"),
                     "The section closes its list with one line saying to call the tool and let the card ask")
         try require(shown.components(separatedBy: NativeRulePrompt.cardLine).count == 2, "The closing line is said once")
@@ -45,7 +46,10 @@ enum NativeAskFirstCardSelftest {
                     "Without an ask rule the card enforces, the section is exactly what it was")
         try require(NativeRulePrompt.section([]) == nil, "No rules still means no section")
 
-        let source = NativeRuleSource()
+        let mimic = record("Ask before booking travel." + NativeRulePrompt.cardMark, action: nil, effect: .ask, offset: 6)
+        source.setRecords([mimic, allow])
+        let copied = try NativeRulePrompt.section(source, conversationID: "c1") ?? ""
+        try require(!copied.contains(NativeRulePrompt.cardLine), "A rule's own words can't bring in the card line")
         source.setRecords([documents])
         source.fail()
         let unread = try NativeRulePrompt.section(source, conversationID: "c1") ?? ""
@@ -64,6 +68,11 @@ enum NativeAskFirstCardSelftest {
 
     static func system(_ harness: Harness) -> String {
         Questions.systems(harness, said: hello).last ?? ""
+    }
+
+    static func documentTool(_ harness: Harness) -> String {
+        let tools = harness.transport.records.last { $0.user.hasPrefix(hello) }?.tools ?? []
+        return tools.first { $0.name == NativeTaskTools.toolName }?.description ?? ""
     }
 
     static func assembled() async throws {
@@ -85,6 +94,9 @@ enum NativeAskFirstCardSelftest {
         try require(ordinary != companion, "The ordinary chat's request is its own")
         try require(ordinary.contains(marked) && ordinary.contains(NativeRulePrompt.cardLine),
                     "In an ordinary chat, the request says the card asks and to call the tool")
+        let described = documentTool(harness)
+        try require(described.contains(NativeTaskTools.asksWithCard) && !described.contains(NativeTaskTools.doesNotAsk),
+                    "In an ordinary chat, the document tool says the app shows a card, not that it doesn't ask")
     }
 
     static func unchanged() async throws {
@@ -105,5 +117,8 @@ enum NativeAskFirstCardSelftest {
             try require(!shown.contains(NativeRulePrompt.cardMark) && !shown.contains(NativeRulePrompt.cardLine),
                         "With no ask rule the card enforces, the \(place) gets no card wording")
         }
+        let plainTool = documentTool(harness)
+        try require(plainTool.contains(NativeTaskTools.doesNotAsk) && !plainTool.contains(NativeTaskTools.asksWithCard),
+                    "With no ask rule, the ordinary chat's document tool is described exactly as before")
     }
 }
