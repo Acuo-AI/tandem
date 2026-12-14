@@ -462,6 +462,7 @@ extension ChatStore {
         guard let turn = conversationTurns.first(where: { $0.assistantMessageID == messageID }),
               turn.state == .running || turn.state == .pending,
               let location = turnLocation(turn), let turnRepository else { return }
+        if turn.state == .pending { forgetShowingCardAnswer(turn.id) }
         var message = conversations[location.conversation].messages[location.reply]
         settleWritten(&message, turn: turn)
         if let settled = turnExecutions[turn.id]?.settlesTo { message.text = settled }
@@ -687,7 +688,7 @@ extension ChatStore {
     }
 
     func resolveTurnConfirmation(_ messageID: UUID, decision: NativeCardChoiceKind, requestID: String? = nil, token: UUID? = nil,
-                                 byPerson: Bool = true, confirmed: ServiceAllowConfirmed? = nil, free: [String]? = nil) {
+                                 byPerson: Bool = true, confirmed: ServiceAllowConfirmed? = nil, free: [String]? = nil, typed: Bool = false) {
         guard let turn = conversationTurns.first(where: { $0.assistantMessageID == messageID }),
               let execution = turnExecutions[turn.id],
               requestID == nil || turnConfirmations[messageID]?.id == requestID,
@@ -747,7 +748,7 @@ extension ChatStore {
         if let request {
             execution.answers[request.id] = NativeCardAnswer(kind: decision.approves && !owned ? .decline : decision, byPerson: byPerson)
         }
-        if byPerson { settleDocumentQuestion(request, messageID: messageID, decision: decision, owned: owned) }
+        if byPerson { settleDocumentQuestion(request, messageID: messageID, decision: decision, owned: owned, by: typed ? .typed : .card) }
         continuation.resume(returning: decision.approves && owned)
     }
 }
