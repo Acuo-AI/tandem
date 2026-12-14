@@ -439,11 +439,16 @@ extension ChatStore {
         }
     }
 
-    func openSuggestions() -> [TasksSuggestion] { TasksSuggestionList.open(taskRowsCache.suggestions) }
+    func shownSuggestions() -> [TasksSuggestion] {
+        let readable = Set(conversations.lazy.filter { !$0.memoryExcluded }.map(\.id))
+        return taskRowsCache.suggestions.filter { readable.contains($0.source.chatID) }
+    }
+
+    func openSuggestions() -> [TasksSuggestion] { TasksSuggestionList.open(shownSuggestions()) }
 
     func suggestion(_ id: UUID?) -> TasksSuggestion? {
         guard let id else { return nil }
-        return taskRowsCache.suggestions.first { $0.id == id && $0.isOpen }
+        return shownSuggestions().first { $0.id == id && $0.isOpen }
     }
 
     func suggestionSourceLine(_ suggestion: TasksSuggestion) -> String {

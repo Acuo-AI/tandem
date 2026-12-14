@@ -198,7 +198,7 @@ struct TasksSidebar: View {
     }
 
     @ViewBuilder private var suggested: some View {
-        let all = store.taskRowsCache.suggestions
+        let all = store.shownSuggestions()
         VStack(alignment: .leading, spacing: 0) {
             if store.suggestionsAllowed, store.taskRowsCache.proposing {
                 quietLine(TasksSuggestionList.proposingLine)
@@ -404,7 +404,7 @@ struct TasksSidebar: View {
     }
 
     private var suggestionIDs: [UUID] {
-        store.suggestionsAllowed ? TasksSuggestionList.visible(store.taskRowsCache.suggestions, search: search).map(\.id) : []
+        store.suggestionsAllowed ? TasksSuggestionList.visible(store.shownSuggestions(), search: search).map(\.id) : []
     }
 
     private func move(_ rows: [TasksRow], by offset: Int) -> KeyPress.Result {

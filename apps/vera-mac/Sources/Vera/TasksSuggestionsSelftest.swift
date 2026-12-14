@@ -40,6 +40,7 @@ enum TasksSuggestionsSelftest {
         try await proposing()
         try await interval()
         try await unreadable()
+        try sourceStaysReadable()
         try await injectedStart()
         try await realStart()
     }
@@ -226,6 +227,28 @@ enum TasksSuggestionsSelftest {
         try require(script.calls == 1 + TasksSuggestionProposer.repairAttempts, "An unreadable answer is asked again once")
         try require(store.openSuggestions().map(\.title) == ["Order mulch"] && !store.taskRowsCache.proposeFailed,
                     "An answer that still can't be read leaves Suggested as it was")
+    }
+
+    static func sourceStaysReadable() throws {
+        let store = try memoryStore(on, script: TasksSuggestionScript([]))
+        let mulch = sample("Order mulch")
+        let swap = sample("Plan around the seed swap")
+        try (store.repository as? LocalChatRepository)?.saveTaskSuggestions([mulch, swap])
+        store.reloadSuggestions()
+        let found = store.suggestion(mulch.id)
+        try require(found != nil, "A suggestion from a readable chat is shown")
+        guard let shown = found else { return }
+        let line = store.suggestionSourceLine(shown)
+        try require(line == "From Garden plans" && !line.contains(chat), "The source line names the chat, never its id")
+        store.conversations[0].title = "Spring garden"
+        try require(store.suggestionSourceLine(shown) == "From Spring garden", "The source line follows a renamed chat")
+        store.conversations[0].memoryExcluded = true
+        try require(store.openSuggestions().isEmpty && store.suggestion(mulch.id) == nil,
+                    "Excluding the chat hides what it suggested")
+        store.conversations[0].memoryExcluded = false
+        try require(store.openSuggestions().count == 2, "Including it again brings them back")
+        store.conversations.removeAll { $0.id == chat }
+        try require(store.openSuggestions().isEmpty, "Deleting the chat hides what it suggested")
     }
 
     static func injectedStart() async throws {
