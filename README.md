@@ -170,7 +170,7 @@ Tasks, in the rail, lists the research, documents and other work started from yo
 
 Open chat, next to its state, shows the conversation the work started in, at its card, and Back returns to the details. The Reply box at the bottom sends your message into that same conversation as a reply to the message that started the work, with the start of that message quoted above yours, the same way a reply looks in your companion's conversation. Then it shows the conversation so you can follow the answer. In an ordinary chat, a card for work and the message its result arrives in have Open in Tasks, which opens Tasks with that work selected.
 
-**All** and **Suggested** sit at the top of the list. Suggested holds a few things you might want done next, drawn from your recent chats when you open it, at most every few hours, with a refresh button to look again now. Each one shows why it came up, the chat it came from and the steps it would take. Start runs it in a new chat and it moves to All; Dismiss removes it for good. It needs memory and Search past chats on, and it never reads a chat you left out of memory.
+**All** and **Suggested** sit at the top of the list. Suggested holds a few things you might want done next, drawn from your recent chats when you open it, at most every few hours, with a refresh button to look again now. Each one shows why it came up, the chat it came from and the steps it would take. Start runs it as ordinary research or a document in its own new chat, carrying what the chat it came from holds, and it moves to All; Dismiss removes it for good. It needs memory and Search past chats on, and it never reads a chat you left out of memory.
 
 ### Tandem identity
 

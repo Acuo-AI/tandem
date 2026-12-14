@@ -58,6 +58,7 @@ struct TasksMain: View {
         .onAppear {
             store.reloadTaskMarks()
             store.reloadSuggestions()
+            store.settleSuggestionSelection()
         }
         .onChange(of: store.selectedTaskID) { store.closeTaskChat() }
         .modifier(TasksActionPrompts(prompt: $prompt))

@@ -96,7 +96,11 @@ struct TasksSidebar: View {
     }
 
     private var tabBinding: Binding<TasksTab> {
-        Binding(get: { tab }, set: { tab = $0 })
+        Binding(get: { tab }, set: { chosen in
+            let changed = chosen != tab
+            tab = chosen
+            if changed { opened(chosen) }
+        })
     }
 
     private typealias Look = ScheduledSidebarLook
@@ -134,12 +138,12 @@ struct TasksSidebar: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .onChange(of: filter) { _, chosen in folded = chosen.unfolding(folded) }
-        .onChange(of: tab) { _, chosen in opened(chosen) }
         .onAppear {
             store.reloadTaskMarks()
             store.reloadSuggestions()
-            if tab == .suggested && !renderSafe { propose(force: false) }
+            store.settleSuggestionSelection()
         }
+        .onChange(of: store.suggestionsAllowed) { store.settleSuggestionSelection() }
         .modifier(TasksActionPrompts(prompt: $prompt))
     }
 

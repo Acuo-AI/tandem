@@ -67,7 +67,7 @@ extension ChatStore {
                            onStarted: @escaping @MainActor (UUID) -> Void = { _ in }) -> TasksSuggestionPreview {
         TasksSuggestionPreview(suggestion: suggestion, source: suggestionSourceLine(suggestion),
                                starting: taskRowsCache.starting.contains(suggestion.id),
-                               problem: taskRowsCache.startProblem == suggestion.id ? TasksSuggestionList.startFailed : nil,
+                               problem: taskRowsCache.startProblems[suggestion.id],
                                onStart: {
                                    Task { @MainActor in
                                        if let id = await self.startSuggestion(suggestion) { onStarted(id) }

@@ -232,9 +232,9 @@ struct TasksRowsCache {
     var tab: TasksTab = .all
     var proposing = false
     var proposeFailed = false
-    var startProblem: UUID?
+    var startProblems: [UUID: String] = [:]
     var starting: Set<UUID> = []
-    var suggestionStarter: (@MainActor (TasksSuggestion) async -> UUID?)?
+    var suggestionStarter: (@MainActor (TasksSuggestion) async -> TasksSuggestionStart)?
     var suggestionModel: NativeRequestAuthorizer.Transport?
     private(set) var key: TasksRowsKey?
     private(set) var rows: [TasksRow] = []

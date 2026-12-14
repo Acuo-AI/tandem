@@ -55,6 +55,8 @@ struct TasksCardLink {
 extension ChatStore {
     func openInTasks(_ id: UUID?) {
         closeTaskChat()
+        tasksTab = .all
+        selectedSuggestionID = nil
         section = .tasks
         selectedTaskID = id
     }

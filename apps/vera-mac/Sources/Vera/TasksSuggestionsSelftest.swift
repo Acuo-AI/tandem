@@ -5,20 +5,31 @@ final class TasksSuggestionScript: @unchecked Sendable {
     private let lock = NSLock()
     private var replies: [String]
     private(set) var prompts: [[NativeChatMessage]] = []
+    private let after: (@Sendable () async -> Void)?
 
-    init(_ replies: [String]) { self.replies = replies }
+    init(_ replies: [String], after: (@Sendable () async -> Void)? = nil) {
+        self.replies = replies
+        self.after = after
+    }
 
     var calls: Int { lock.withLock { prompts.count } }
     var said: String { lock.withLock { prompts.flatMap { $0.map(\.content) }.joined(separator: "\n") } }
 
     var model: NativeRequestAuthorizer.Transport {
         { messages in
-            self.lock.withLock {
+            let reply = self.lock.withLock {
                 self.prompts.append(messages)
                 return self.replies.isEmpty ? "{\"suggestions\":[]}" : self.replies.removeFirst()
             }
+            if let after = self.after { await after() }
+            return reply
         }
     }
+}
+
+@MainActor
+final class TasksSuggestionStoreBox {
+    var store: ChatStore?
 }
 
 @MainActor
@@ -40,17 +51,23 @@ enum TasksSuggestionsSelftest {
         try await proposing()
         try await interval()
         try await unreadable()
+        try await consentWithdrawnBeforeRepair()
+        try await promptKeepsExcludedTitlesOut()
+        try await openingWorkNeverProposes()
+        try offClearsThePreview()
         try sourceStaysReadable()
         try deletedChatTakesItsSuggestions()
+        try startRequest()
+        try await researchNeedsSearch()
         try await injectedStart()
         try await realStart()
     }
 
-    static func sample(_ title: String, chatID: String = chat, service: String? = nil, state: TasksSuggestionState = .open,
-                       created: Date = Date()) -> TasksSuggestion {
+    static func sample(_ title: String, chatID: String = chat, service: String? = nil, kind: TasksSuggestionKind = .research,
+                       state: TasksSuggestionState = .open, created: Date = Date()) -> TasksSuggestion {
         TasksSuggestion(title: title, reason: "You asked about it this week.",
                         source: TasksSuggestionSource(chatID: chatID, chatTitle: "Garden plans", service: service),
-                        steps: ["Read the saved notes", "List the choices", "Draft a plan"], created: created, state: state)
+                        steps: ["Read the saved notes", "List the choices", "Draft a plan"], kind: kind, created: created, state: state)
     }
 
     static func directory() throws -> URL {
@@ -154,8 +171,8 @@ enum TasksSuggestionsSelftest {
     }
 
     static func item(_ title: String, chat: String = "c1", service: String = "", steps: [String] = ["Check the time", "Sort the seeds"],
-                     reason: String = "It's this Sunday.") -> [String: Any] {
-        ["title": title, "reason": reason, "chat": chat, "service": service, "steps": steps]
+                     reason: String = "It's this Sunday.", kind: String = "research") -> [String: Any] {
+        ["title": title, "reason": reason, "chat": chat, "service": service, "steps": steps, "kind": kind]
     }
 
     static func reply(_ items: [[String: Any]]) -> String {
@@ -179,8 +196,9 @@ enum TasksSuggestionsSelftest {
     static func proposing() async throws {
         let good = item("Plan around the seed swap", service: "calendar")
         let items = [good, item("Book the library room", service: "Mail"), item("Wrong chat", chat: "c9"),
-                     item("Too many steps", steps: (1...7).map { "Step \($0)" }), ["title": "No reason", "chat": "c1", "steps": ["One"]],
-                     item("Order mulch early")]
+                     item("Too many steps", steps: (1...7).map { "Step \($0)" }), ["title": "No reason", "chat": "c1", "steps": ["One"], "kind": "research"],
+                     item("Book a helper", kind: "companion"), item("No kind").filter { $0.key != "kind" },
+                     item("Order mulch early", kind: "document")]
         let script = TasksSuggestionScript([reply(items)])
         let store = try memoryStore(on, script: script)
         try require(store.openSuggestions().isEmpty, "Nothing is suggested before the tab is opened")
@@ -189,6 +207,9 @@ enum TasksSuggestionsSelftest {
         let shown = store.openSuggestions()
         try require(Set(shown.map(\.title)) == ["Plan around the seed swap", "Order mulch early"],
                     "Valid suggestions are kept and anything invalid is dropped, got \(shown.map(\.title))")
+        try require(shown.first { $0.title == "Order mulch early" }?.kind == .document
+                    && shown.first { $0.title == "Plan around the seed swap" }?.kind == .research,
+                    "Each suggestion keeps the kind of work it is, research or a document")
         try require(shown.first { $0.title == "Plan around the seed swap" }?.source.service == "Calendar",
                     "A service is named only as the chat's saved results name it")
         try require(shown.allSatisfy { $0.source.chatID == chat && $0.source.chatTitle == "Garden plans" }, "Each suggestion keeps the chat it came from")
@@ -264,6 +285,108 @@ enum TasksSuggestionsSelftest {
         try require(!left.contains { $0.source.chatID == chat }, "Nothing from the deleted chat is left")
     }
 
+    static func consentWithdrawnBeforeRepair() async throws {
+        let holder = TasksSuggestionStoreBox()
+        let script = TasksSuggestionScript(["Sure, here are some ideas.", reply([item("Order mulch early")])], after: {
+            await MainActor.run { holder.store?.updateNativeMemory(settings: .fresh, service: nil) }
+        })
+        let store = try memoryStore(on, script: script)
+        holder.store = store
+        await store.proposeSuggestions()
+        try require(script.calls == 1, "Turning memory off while it looks stops the repair before anything else is sent")
+        try require(store.taskRowsCache.suggestions.isEmpty, "Nothing is added once memory is off")
+    }
+
+    static func promptKeepsExcludedTitlesOut() async throws {
+        let script = TasksSuggestionScript([reply([])])
+        let store = try memoryStore(on, script: script)
+        let secret = sample("Prune \(hiddenWords)", chatID: hidden, state: .dismissed)
+        let visible = sample("Order mulch")
+        try (store.repository as? LocalChatRepository)?.saveTaskSuggestions([secret, visible])
+        store.reloadSuggestions()
+        await store.proposeSuggestions()
+        try require(script.calls == 1 && script.said.contains(visible.title), "Titles from readable chats are listed so they aren't repeated")
+        try require(!script.said.contains(hiddenWords), "A suggestion from a chat left out of memory never reaches the ask")
+    }
+
+    static func openingWorkNeverProposes() async throws {
+        let script = TasksSuggestionScript([reply([item("Order mulch early")])])
+        let store = try memoryStore(on, script: script)
+        try (store.repository as? LocalChatRepository)?.setTaskSuggestionsChecked(at: Date().addingTimeInterval(-2 * TasksSuggestionProposer.interval))
+        store.section = .tasks
+        store.tasksTab = .suggested
+        store.section = .chat
+        store.openInTasks(UUID())
+        for _ in 0..<5 { await Task.yield() }
+        try require(script.calls == 0 && store.tasksTab == .all, "Opening a piece of work goes to All and never looks for suggestions")
+        store.tasksTab = .suggested
+        store.tasksOpened()
+        for _ in 0..<200 where script.calls == 0 { try? await Task.sleep(for: .milliseconds(10)) }
+        try require(script.calls == 1, "Opening the list on Suggested looks once the interval has passed")
+    }
+
+    static func offClearsThePreview() throws {
+        let store = try memoryStore(on, script: TasksSuggestionScript([]))
+        let mulch = sample("Order mulch")
+        try (store.repository as? LocalChatRepository)?.saveTaskSuggestions([mulch])
+        store.reloadSuggestions()
+        store.selectedSuggestionID = mulch.id
+        try require(store.suggestion(mulch.id) != nil, "A selected suggestion shows while memory is on")
+        var pastOff = on
+        pastOff.searchPastChats = false
+        for settings in [NativeMemorySettings.fresh, pastOff] {
+            store.updateNativeMemory(settings: settings, service: nil)
+            try require(store.suggestion(mulch.id) == nil && store.openSuggestions().isEmpty, "With a switch off there is no preview and no Start")
+            store.settleSuggestionSelection()
+            try require(store.selectedSuggestionID == nil, "With a switch off the selected suggestion is cleared")
+            store.updateNativeMemory(settings: on, service: nil)
+            store.selectedSuggestionID = mulch.id
+        }
+    }
+
+    static func startRequest() throws {
+        let store = try memoryStore(on, script: TasksSuggestionScript([]))
+        let research = sample("Plan around the seed swap", service: "Calendar")
+        let document = sample("Write the mulch order", kind: .document)
+        for suggestion in [research, document] {
+            guard let request = try store.suggestionRequest(suggestion) else {
+                throw NativeTaskFixture.Failure.assertion("A suggestion from a readable chat can start")
+            }
+            try require(request.dot == nil && request.workerType == suggestion.kind.rawValue && request.scheduleID == nil,
+                        "Start runs as ordinary \(suggestion.kind.rawValue) work, never the companion's")
+            try require(request.objective.contains(suggestion.reason) && request.objective.contains("Read the saved notes"),
+                        "The request carries the reason and the steps")
+            try require(request.objective.contains("cheapest in late February") && request.objective.contains("Seed swap, Sunday 10:00"),
+                        "The request carries the source chat's text and its saved result")
+            try require(!request.objective.contains(hiddenWords), "Nothing from a chat left out of memory is carried")
+            try require(TasksSuggestionList.fits(request.objective, deliverables: request.deliverables), "The request fits one request's room")
+        }
+        let long = TasksSuggestionChat(key: "c1", id: chat, title: "Garden plans", services: [],
+                                       turns: (0..<400).map { "Person: \(String(repeating: "mulch ", count: 200)) \($0)" })
+        let fitted = TasksSuggestionList.objective(research, source: long)
+        try require(TasksSuggestionList.fits(fitted, deliverables: research.kind.deliverables) && fitted.contains(research.reason)
+                    && fitted == TasksSuggestionList.objective(research, source: long),
+                    "A long chat is cut to fit, the same way every time")
+        let hiddenOne = sample("Prune the orchard", chatID: hidden)
+        try require(try store.suggestionRequest(hiddenOne) == nil, "A suggestion from a chat left out of memory can't start")
+    }
+
+    static func researchNeedsSearch() async throws {
+        let store = ChatStore(nativeConfig: nil, nativeTransport: nil,
+                              repository: try LocalChatRepository(inMemory: true, artifactDirectory: scratch),
+                              nativeMemorySettings: on, nativeSearchAvailable: { false }, artifactPersistenceEnabled: false)
+        store.conversations = [seeded()]
+        let research = sample("Plan around the seed swap")
+        try (store.repository as? LocalChatRepository)?.saveTaskSuggestions([research])
+        store.reloadSuggestions()
+        let started = await store.startSuggestion(research)
+        try require(started == nil && store.taskRowsCache.startProblems[research.id] == TasksSuggestionList.searchMissing,
+                    "Research with no search set up says so where a failed start shows")
+        try require(store.conversations.count == 1 && store.nativeTaskReferences.isEmpty && store.openSuggestions().count == 1,
+                    "Research with no search starts nothing and keeps the suggestion")
+        try require(TasksSuggestionList.searchMissing == "Search isn't set up. Add a search URL in Settings.", "It's the line schedules use")
+    }
+
     static func injectedStart() async throws {
         let store = try memoryStore(on, script: TasksSuggestionScript([]))
         let mulch = sample("Order mulch")
@@ -272,21 +395,23 @@ enum TasksSuggestionsSelftest {
         var calls = 0
         store.taskRowsCache.suggestionStarter = { _ in
             calls += 1
-            return nil
+            return .failed(TasksSuggestionList.startFailed)
         }
         let failed = await store.startSuggestion(mulch)
         try require(failed == nil && calls == 1 && store.openSuggestions().count == 1
-                    && store.taskRowsCache.startProblem == mulch.id, "A start that fails keeps the suggestion and says so")
+                    && store.taskRowsCache.startProblems[mulch.id] == TasksSuggestionList.startFailed,
+                    "A start that fails keeps the suggestion and says so")
         let work = UUID()
+        var starts = 0
         store.taskRowsCache.suggestionStarter = { _ in
-            calls += 1
-            return work
+            starts += 1
+            return .started(work)
         }
         let started = await store.startSuggestion(mulch)
-        try require(started == work && calls == 2 && store.openSuggestions().isEmpty && store.taskRowsCache.startProblem == nil,
+        try require(started == work && starts == 1 && store.openSuggestions().isEmpty && store.taskRowsCache.startProblems[mulch.id] == nil,
                     "Start runs the starter once and the suggestion leaves Suggested")
         let repeated = await store.startSuggestion(mulch)
-        try require(repeated == nil && calls == 2, "A suggestion already started can't start again")
+        try require(repeated == nil && starts == 1, "Pressing Start again with the same suggestion starts nothing")
         let saved = try (store.repository as? LocalChatRepository)?.taskSuggestions().first { $0.id == mulch.id }
         try require(saved?.state == .started(work), "The suggestion keeps the work it started")
         let swap = sample("Plan around the seed swap")
@@ -306,16 +431,20 @@ enum TasksSuggestionsSelftest {
                               nativeMemorySettings: on, nativeSearchAvailable: { true }, artifactPersistenceEnabled: false)
         await store.connect()
         store.section = .tasks
+        let source = seeded()
+        try repository.saveConversation(source)
+        store.conversations.insert(source, at: 0)
         let swap = sample("Plan around the seed swap", service: "Calendar")
         try repository.saveTaskSuggestions([swap])
         store.reloadSuggestions()
         try require(store.taskRows().isEmpty && !store.conversations.contains { $0.title == swap.title },
                     "Nothing is started before Start")
         guard let started = await store.startSuggestion(swap) else {
-            throw NativeTaskFixture.Failure.assertion("Start runs the suggestion as ordinary work")
+            throw NativeTaskFixture.Failure.assertion("Start runs the suggestion as ordinary work: \(store.taskRowsCache.startProblems[swap.id] ?? "")")
         }
         let rows = store.taskRows().filter { $0.id == started }
         guard let row = rows.first, rows.count == 1 else { throw NativeTaskFixture.Failure.assertion("The work shows once in All") }
+        try require(row.reference.request.dot == nil && row.reference.request.workerType == "research", "The work is ordinary research")
         try require(row.group == .working || row.group == .needsYou || row.group == .failed, "The started work is in All")
         let conversation = store.conversations.first { $0.id == row.reference.origin.conversationID }
         try require(conversation?.title == swap.title && conversation?.id != chat, "Start runs it in its own new chat named for it")
