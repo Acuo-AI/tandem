@@ -151,7 +151,8 @@ enum NativeToolEvalLookup {
     }
 
     static func stopsBeforeStep(failure: String?, text: String) -> Bool {
-        [ReplyStatus.toolTurnedOff, ReplyStatus.stepStopped].contains { failure == $0 || text.hasSuffix($0) }
+        let lines: [String] = [ReplyStatus.toolTurnedOff, ReplyStatus.stepStopped]
+        return lines.contains { (line: String) -> Bool in (failure.map { (shown: String) -> Bool in shown == line } ?? false) || text.hasSuffix(line) }
     }
 
     static func outcome(_ seen: NativeToolEvalLookupSeen) -> String {
