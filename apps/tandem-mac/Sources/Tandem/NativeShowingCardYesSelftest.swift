@@ -21,6 +21,7 @@ enum NativeShowingCardYesSelftest {
         try await answeredBeforeTheCheck(require)
         try await stoppedYes(require)
         try await anotherQuestionWaits(require)
+        try await yesToAnotherMessage(require)
         print("NATIVE SHOWING CARD YES SELFTEST OK (\(counter.value) checks)")
     }
 
@@ -55,6 +56,7 @@ enum NativeShowingCardYesSelftest {
         try require(harness.store.turnConfirmations.isEmpty && request.id == answeredRequest(harness, reply: reply),
                     "Nothing is asked again")
         try require(harness.store.showingCardAnswers.isEmpty, "Nothing is left waiting on the check")
+        try outcomes(require, harness, reply: reply, request: request)
     }
 
     static func answeredRequest(_ harness: Harness, reply: UUID) -> String? {
@@ -130,6 +132,41 @@ enum NativeShowingCardYesSelftest {
         try await Task.sleep(for: .milliseconds(300))
         try require(harness.store.turnConfirmations[reply]?.id == request.id && Questions.waitingChecks(harness) == checks,
                     "With another question also waiting, a bare yes answers neither card")
+        try require(try Rule.references(harness).isEmpty, "Nothing starts")
+        harness.store.resolveTurnConfirmation(reply, approved: false, requestID: request.id)
+        try await Rule.settled(harness)
+    }
+
+    static func outcomes(_ require: Require, _ harness: Harness, reply: UUID, request: NativeToolConfirmationRequest) throws {
+        let card = NativeShowingCard(reply: reply, request: request, token: nil, question: "",
+                                     answer: NativeDocumentQuestionAnswer(note: "", askedIn: reply, ran: ""))
+        try require(harness.store.showingCardRan(card, conversationID: harness.threadID), "A document that started counts as started")
+        guard let ci = harness.store.conversations.firstIndex(where: { $0.id == harness.threadID }),
+              let mi = harness.store.conversations[ci].messages.firstIndex(where: { $0.id == reply }),
+              let ai = harness.store.conversations[ci].messages[mi].toolActivities.firstIndex(where: { $0.id == request.id }) else {
+            throw Questions.fail("The asking reply keeps its step")
+        }
+        let kept = harness.store.conversations[ci].messages[mi].toolActivities[ai].result
+        harness.store.conversations[ci].messages[mi].toolActivities[ai].result = "{\"message\":\"Nothing was started.\",\"started\":false}"
+        try require(!harness.store.showingCardRan(card, conversationID: harness.threadID), "A start that timed out before saving is not counted as started")
+        harness.store.conversations[ci].messages[mi].toolActivities[ai].result = kept
+        guard let started = try Rule.references(harness).first else { throw Questions.fail("The document is recorded") }
+        _ = try harness.repository.requestTaskCancellation(id: started.id)
+        try require(!harness.store.showingCardRan(card, conversationID: harness.threadID), "Work stopped after it started is not counted as going ahead")
+    }
+
+    static func yesToAnotherMessage(_ require: Require) async throws {
+        let harness = try Questions.harness()
+        defer { harness.store.conversationTurnLoop?.cancel() }
+        _ = try Rule.plant(harness)
+        let earlier = try await CompanionAskedWorkFixture.send(harness, Questions.hello, typed: true)
+        let (reply, request) = try await Questions.cardUp(harness, Questions.full, in: harness.threadID)
+        let checks = Questions.waitingChecks(harness)
+        try require(harness.store.sendText(Questions.yes, conversationID: harness.threadID, fromComposer: true,
+                                           reply: PendingReply(messageID: earlier.id, quote: Questions.replied)), "The yes to the earlier message is accepted")
+        try await Task.sleep(for: .milliseconds(300))
+        try require(harness.store.turnConfirmations[reply]?.id == request.id && Questions.waitingChecks(harness) == checks,
+                    "A yes sent as a reply to another message leaves the card showing")
         try require(try Rule.references(harness).isEmpty, "Nothing starts")
         harness.store.resolveTurnConfirmation(reply, approved: false, requestID: request.id)
         try await Rule.settled(harness)

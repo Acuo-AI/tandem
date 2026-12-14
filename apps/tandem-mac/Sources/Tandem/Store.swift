@@ -2268,7 +2268,7 @@ final class ChatStore: ObservableObject {
             return false
         }
         if fromComposer, user.attachments.isEmpty, let nativeConfig, let nativeTransport {
-            answerShowingCard(turn, said: text, authorizer: turnAuthorizer(transport: nativeTransport, model: nativeConfig.model))
+            answerShowingCard(turn, said: text, replyingTo: pendingReply?.messageID, authorizer: turnAuthorizer(transport: nativeTransport, model: nativeConfig.model))
         }
         scheduleConversationTurns()
         return true

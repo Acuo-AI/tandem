@@ -357,8 +357,9 @@ extension ChatStore {
         return showing.count == 1 ? showing[0] : nil
     }
 
-    func answerShowingCard(_ turn: NativeConversationTurn, said: String, authorizer: NativeRequestAuthorizer) {
-        guard !said.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, let card = soleShowingCard(turn) else { return }
+    func answerShowingCard(_ turn: NativeConversationTurn, said: String, replyingTo: UUID?, authorizer: NativeRequestAuthorizer) {
+        guard !said.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, let card = soleShowingCard(turn),
+              replyingTo == nil || replyingTo == card.reply else { return }
         showingCardAnswers[turn.id] = Task { [weak self] () -> NativeShowingCard? in
             guard (try? await authorizer.answersYes(said: said, question: card.question)) == true, !Task.isCancelled, let self,
                   self.conversationTurns.first(where: { $0.id == turn.id })?.state == .pending,
@@ -381,11 +382,22 @@ extension ChatStore {
         showingCardAnswers.removeValue(forKey: turnID)?.cancel()
     }
 
+    func showingCardRan(_ card: NativeShowingCard, conversationID: String) -> Bool {
+        let reply = conversations.first { $0.id == conversationID }?.messages.first { $0.id == card.reply }
+            ?? (try? repository?.messages(conversationID: conversationID))?.first { $0.id == card.reply }
+        guard let activity = reply?.toolActivities.first(where: { $0.id == card.request.id }), activity.state == .succeeded else { return false }
+        if let data = activity.result?.data(using: .utf8), let object = try? NativeJSONValue.piRead(data).piObject {
+            if object["error"] != nil { return false }
+            if case .bool(false)? = object["started"] { return false }
+        }
+        guard Self.asksAboutDocument(card.request) else { return true }
+        let references = nativeTaskRepository.flatMap { try? $0.taskReferences(conversationID: conversationID) } ?? []
+        return references.contains { $0.origin.assistantMessageID == card.reply && !$0.cancelRequested }
+    }
+
     func showingCardOutcome(_ turn: NativeConversationTurn) async -> NativeDocumentQuestionAnswer? {
         guard let showing = showingCardAnswers.removeValue(forKey: turn.id), let card = await showing.value else { return nil }
-        let reply = conversations.first { $0.id == turn.conversationID }?.messages.first { $0.id == card.reply }
-            ?? (try? repository?.messages(conversationID: turn.conversationID))?.first { $0.id == card.reply }
-        guard reply?.toolActivities.first(where: { $0.id == card.request.id })?.state == .succeeded else { return nil }
+        guard showingCardRan(card, conversationID: turn.conversationID) else { return nil }
         try? (repository as? LocalChatRepository)?.noteDocumentAnswer(turn.id, answer: card.answer)
         return card.answer
     }
