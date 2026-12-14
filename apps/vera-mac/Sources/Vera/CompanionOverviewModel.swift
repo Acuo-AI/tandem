@@ -189,26 +189,47 @@ struct CompanionActivityDetail: Equatable, Sendable {
     }
 }
 
+enum CompanionSidePane: Equatable, Sendable {
+    case profile, tasks
+
+    static func shown(_ state: CompanionProfileState, available: Bool) -> CompanionSidePane? {
+        available ? state.pane : nil
+    }
+}
+
 struct CompanionProfileState: Equatable, Sendable {
-    private(set) var isOpen = false
+    private(set) var pane: CompanionSidePane?
     private(set) var lastClosed: Date
 
     init(launchedAt: Date) {
         lastClosed = launchedAt
     }
 
+    var isOpen: Bool { pane == .profile }
+    var tasksOpen: Bool { pane == .tasks }
+    var sideOpen: Bool { pane != nil }
+
     mutating func toggle(now: Date) {
         if isOpen { close(now: now) } else { open() }
     }
 
     mutating func open() {
-        isOpen = true
+        pane = .profile
+    }
+
+    mutating func toggleTasks(now: Date) {
+        if tasksOpen { pane = nil } else { openTasks(now: now) }
+    }
+
+    mutating func openTasks(now: Date) {
+        if isOpen { lastClosed = now }
+        pane = .tasks
     }
 
     mutating func close(now: Date) {
-        guard isOpen else { return }
-        isOpen = false
-        lastClosed = now
+        guard let pane else { return }
+        if pane == .profile { lastClosed = now }
+        self.pane = nil
     }
 }
 

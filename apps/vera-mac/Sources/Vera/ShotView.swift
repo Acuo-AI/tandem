@@ -23,6 +23,8 @@ struct ShotView: View {
     var companionPanel: CompanionOverviewModel? = nil
     var companionSelection: String? = nil
     var companionProfileOpen = false
+    var companionTasksOpen = false
+    var companionTasksPicked: UUID? = nil
     var companionNewSince = Date.distantFuture
     var height: CGFloat = 760
     var artifactSelection: String? = nil
@@ -97,7 +99,8 @@ struct ShotView: View {
                         HStack(alignment: .top, spacing: 0) {
                             if let companionPanel {
                                 CompanionProfileLayout(state: .constant(shotProfileState), fixed: companionPanel,
-                                                       selectedID: companionSelection) { conversationColumn }
+                                                       selectedID: companionSelection, tasksPicked: companionTasksPicked,
+                                                       tasksNow: shotNow) { conversationColumn }
                             } else {
                                 VStack(spacing: 0) {
                                     if section == .vera, store.openWorkDocument != nil {
@@ -363,6 +366,7 @@ struct ShotView: View {
     private var shotProfileState: CompanionProfileState {
         var state = CompanionProfileState(launchedAt: companionNewSince)
         if companionProfileOpen { state.toggle(now: companionNewSince) }
+        if companionTasksOpen { state.openTasks(now: companionNewSince) }
         return state
     }
 
