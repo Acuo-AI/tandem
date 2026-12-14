@@ -52,6 +52,8 @@ enum TasksSuggestionsSelftest {
         try await interval()
         try await unreadable()
         try await consentWithdrawnBeforeRepair()
+        try await fallbackRechecksConsent()
+        try await savedTitleSourceRechecked()
         try await promptKeepsExcludedTitlesOut()
         try await openingWorkNeverProposes()
         try offClearsThePreview()
@@ -62,6 +64,8 @@ enum TasksSuggestionsSelftest {
         try await injectedStart()
         try await realStart()
     }
+
+    static let far = "suggest-far-chat"
 
     static func sample(_ title: String, chatID: String = chat, service: String? = nil, kind: TasksSuggestionKind = .research,
                        state: TasksSuggestionState = .open, created: Date = Date()) -> TasksSuggestion {
@@ -297,6 +301,41 @@ enum TasksSuggestionsSelftest {
         try require(store.taskRowsCache.suggestions.isEmpty, "Nothing is added once memory is off")
     }
 
+    static func fallbackRechecksConsent() async throws {
+        let calls = CompanionTalkBox(0)
+        let checks = CompanionTalkBox(0)
+        let quiet = NativeRequestAuthorizer.quiet(transport: NativeOnItsOwnRejecting(status: 400, calls: calls), model: "local-model",
+                                                  before: {
+            checks.value += 1
+            if checks.value > 1 { throw TasksSuggestionConsentWithdrawn() }
+        })
+        let answer = try? await quiet([NativeChatMessage(role: "user", content: "Anything worth doing?")])
+        try require(answer == nil && calls.value == 1 && checks.value == 2,
+                    "A server that turns down the first ask isn't asked again once memory is off")
+        let open = CompanionTalkBox(0)
+        let plain = try await NativeRequestAuthorizer.quiet(transport: NativeOnItsOwnRejecting(status: 400, calls: open), model: "local-model",
+                                                           before: {})([NativeChatMessage(role: "user", content: "Anything worth doing?")])
+        try require(plain == "plain" && open.value == 2, "With memory on, the plain ask still follows")
+    }
+
+    static func savedTitleSourceRechecked() async throws {
+        let holder = TasksSuggestionStoreBox()
+        let script = TasksSuggestionScript(["Sure, here are some ideas.", reply([item("Order mulch early")])], after: {
+            await MainActor.run {
+                guard let store = holder.store, let index = store.conversations.firstIndex(where: { $0.id == far }) else { return }
+                store.conversations[index].memoryExcluded = true
+            }
+        })
+        let store = try memoryStore(on, script: script)
+        holder.store = store
+        store.conversations.append(Conversation(id: far, title: "Last spring", messages: [], updatedAt: Date.distantPast))
+        try (store.repository as? LocalChatRepository)?.saveTaskSuggestions([sample("Mend the cold frame", chatID: far)])
+        store.reloadSuggestions()
+        await store.proposeSuggestions()
+        try require(script.calls == 1 && script.said.contains("Mend the cold frame"), "A saved title from a readable chat is listed once")
+        try require(store.openSuggestions().isEmpty, "Excluding that chat mid-look stops the repair before its title is sent again")
+    }
+
     static func promptKeepsExcludedTitlesOut() async throws {
         let script = TasksSuggestionScript([reply([])])
         let store = try memoryStore(on, script: script)
@@ -320,8 +359,7 @@ enum TasksSuggestionsSelftest {
         for _ in 0..<5 { await Task.yield() }
         try require(script.calls == 0 && store.tasksTab == .all, "Opening a piece of work goes to All and never looks for suggestions")
         store.tasksTab = .suggested
-        store.tasksOpened()
-        for _ in 0..<200 where script.calls == 0 { try? await Task.sleep(for: .milliseconds(10)) }
+        await store.tasksOpened()?.value
         try require(script.calls == 1, "Opening the list on Suggested looks once the interval has passed")
     }
 

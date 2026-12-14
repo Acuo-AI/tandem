@@ -272,7 +272,10 @@ struct TasksSidebar: View {
 
     private func start(_ suggestion: TasksSuggestion) {
         Task {
-            guard let id = await store.startSuggestion(suggestion) else { return }
+            guard let id = await store.startSuggestion(suggestion) else {
+                if store.taskRowsCache.startProblems[suggestion.id] != nil { selectedSuggestion = suggestion.id }
+                return
+            }
             tab = .all
             selected = id
             onOpen?(id)

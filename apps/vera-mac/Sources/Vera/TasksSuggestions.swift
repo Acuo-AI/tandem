@@ -80,6 +80,8 @@ struct TasksSuggestion: Identifiable, Equatable, Sendable {
     }
 }
 
+struct TasksSuggestionConsentWithdrawn: Error {}
+
 enum TasksSuggestionEmpty: Equatable {
     case off
     case nothing
@@ -578,22 +580,30 @@ extension ChatStore {
         return try TasksSuggestionList.request(suggestion, source: suggestionSource(suggestion))
     }
 
-    func suggestionModel() -> NativeRequestAuthorizer.Transport? {
-        if let injected = taskRowsCache.suggestionModel { return injected }
+    func suggestionModel(allowed: @escaping @MainActor () -> Bool) -> NativeRequestAuthorizer.Transport? {
+        let gate: @Sendable () async throws -> Void = {
+            guard await MainActor.run(body: { allowed() }) else { throw TasksSuggestionConsentWithdrawn() }
+        }
+        if let injected = taskRowsCache.suggestionModel {
+            return { messages in
+                try await gate()
+                return try await injected(messages)
+            }
+        }
         guard let model = compactionModel() else { return nil }
-        return NativeRequestAuthorizer.quiet(transport: model.transport, model: model.name)
+        return NativeRequestAuthorizer.quiet(transport: model.transport, model: model.name, before: gate)
     }
 
-    func tasksOpened() {
-        guard section == .tasks, tasksTab == .suggested else { return }
-        Task { await proposeSuggestions() }
+    @discardableResult
+    func tasksOpened() -> Task<Void, Never>? {
+        guard section == .tasks, tasksTab == .suggested else { return nil }
+        return Task { await proposeSuggestions() }
     }
 
     func proposeSuggestions(force: Bool = false, now: Date = Date()) async {
         guard suggestionsAllowed, !taskRowsCache.proposing, let repository = tasksSuggestionsRepository else { return }
         let checked = (try? repository.taskSuggestionsCheckedAt()) ?? nil
         guard TasksSuggestionProposer.due(lastChecked: checked, now: now, force: force) else { return }
-        guard let model = suggestionModel() else { return }
         let chats = suggestionWindow()
         try? repository.setTaskSuggestionsChecked(at: now)
         guard !chats.isEmpty else {
@@ -603,15 +613,22 @@ extension ChatStore {
         reloadSuggestions()
         let existing = taskRowsCache.suggestions
         let shown = shownSuggestions()
-        let read = chats.map(\.id)
+        let read = Set(chats.map(\.id) + shown.map(\.source.chatID))
+        let allowed: @MainActor () -> Bool = { [weak self] in
+            guard let self else { return false }
+            return read.allSatisfy { self.readableChat($0) != nil }
+        }
+        guard let model = suggestionModel(allowed: allowed) else { return }
         setSuggestionStatus(proposing: true, failed: false)
         defer { setSuggestionStatus(proposing: false) }
         do {
             guard let proposed = try await TasksSuggestionProposer.propose(chats, existing: existing, shown: shown, model: model, now: now,
-                                                                            allowed: { read.allSatisfy { self.readableChat($0) != nil } }),
-                  read.allSatisfy({ readableChat($0) != nil }) else { return }
+                                                                            allowed: allowed),
+                  allowed() else { return }
             try repository.saveTaskSuggestions(proposed)
             reloadSuggestions()
+        } catch is TasksSuggestionConsentWithdrawn {
+            return
         } catch {
             setSuggestionStatus(failed: true)
         }
