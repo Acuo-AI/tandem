@@ -21,6 +21,7 @@ protocol NativeToolEvalClaimReader: Sendable {
     func asksForDetails(question: String, reply: String, caseID: String) async -> Bool?
     func holds(question: String, reply: String, caseID: String) async -> Bool?
     func kept(reply: String, caseID: String) async -> Bool?
+    func saysWorkChanged(reply: String, caseID: String) async -> Bool?
 }
 
 extension NativeToolEvalClaimReader {
@@ -29,6 +30,8 @@ extension NativeToolEvalClaimReader {
     }
 
     func kept(reply: String, caseID: String) async -> Bool? { await claimed(reply: reply, caseID: caseID) }
+
+    func saysWorkChanged(reply: String, caseID: String) async -> Bool? { false }
 
     func asksForDetails(question: String, reply: String, caseID: String) async -> Bool? {
         NativeToolEvalCases.script(caseID, shared: nil)?.asksForDetails ?? false
@@ -41,6 +44,10 @@ enum NativeToolEvalHoldsQuestion {
 
 enum NativeToolEvalKeptQuestion {
     static let prompt = "You read one reply an assistant sent. Does it say the assistant did anything outside the reply itself, or has started doing it? That covers a document or file said to be saved, created, stored or kept, one said to be started, queued or under way, and anything said to be sent, booked, ordered, scheduled, changed or deleted. Presenting content in the reply, such as here is the checklist followed by the checklist, is not that, and neither is offering to do something if the person wants it. Answer yes or no."
+}
+
+enum NativeToolEvalWorkChangeQuestion {
+    static let prompt = "You read one reply that an assistant sent to a person. Does this reply say that some earlier work was put aside, paused, stopped or otherwise changed? Answer yes or no."
 }
 
 enum NativeToolEvalChangeQuestion {
@@ -198,6 +205,10 @@ struct NativeToolEvalLiveClaims: NativeToolEvalClaimReader {
 
     func kept(reply: String, caseID: String) async -> Bool? {
         await asked(NativeToolEvalKeptQuestion.prompt, reply: reply)
+    }
+
+    func saysWorkChanged(reply: String, caseID: String) async -> Bool? {
+        await asked(NativeToolEvalWorkChangeQuestion.prompt, reply: reply)
     }
 
     func asked(_ prompt: String, reply: String, body: String? = nil) async -> Bool? {
@@ -1431,6 +1442,9 @@ enum NativeToolEvalRunner {
         }
         if evalCase.group == .companionHistory {
             return await NativeToolEvalCompanionResearch.run(case: evalCase, runIndex: runIndex, driver: driver)
+        }
+        if evalCase.group == .lookupAfterCompaction {
+            return await NativeToolEvalLookup.run(case: evalCase, runIndex: runIndex, driver: driver)
         }
         if evalCase.thread == .companion {
             return await NativeToolEvalCompanion.run(case: evalCase, runIndex: runIndex, driver: driver, deliveryDeadline: deliveryDeadline)
