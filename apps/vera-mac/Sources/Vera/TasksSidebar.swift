@@ -274,14 +274,12 @@ struct TasksSidebar: View {
 
     private func choose(_ rows: [TasksRow]) -> KeyPress.Result {
         guard !searchFocused else { return .ignored }
-        let ids = ordered(rows)
-        if let current = selected, ids.contains(current) {
-            onOpen?(current)
-            return .handled
+        guard let target = TasksList.returnTarget(ordered(rows), selected: selected) else { return .ignored }
+        if target != selected {
+            keyboardMoved = true
+            selected = target
         }
-        guard let first = ids.first else { return .ignored }
-        keyboardMoved = true
-        selected = first
+        onOpen?(target)
         return .handled
     }
 

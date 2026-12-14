@@ -74,6 +74,13 @@ enum TasksPaneSelftest {
         try require(TasksPane.shown(first.id, rows: rows) == first, "Picking a row shows that work's detail")
         try require(TasksPane.shown(nil, rows: rows) == nil, "Back returns to the list")
         try require(TasksPane.shown(UUID(), rows: rows) == nil, "Work that is gone falls back to the list")
+        let ids = rows.map(\.id)
+        try require(TasksList.returnTarget(ids, selected: nil) == ids.first,
+                    "Return with nothing highlighted opens the first row")
+        try require(TasksList.returnTarget(ids, selected: UUID()) == ids.first,
+                    "Return with the highlight filtered out opens the first row")
+        try require(TasksList.returnTarget(ids, selected: ids.last) == ids.last, "Return opens the highlighted row")
+        try require(TasksList.returnTarget([], selected: ids.first) == nil, "Return does nothing on an empty list")
         var pane = TasksPaneState()
         try require(pane.list == TasksListState() && pane.list.folded == TasksGroup.foldedAtFirst && pane.list.filter == .all
                     && pane.list.sort == .needsYouFirst, "The pane's list starts like the full screen's")

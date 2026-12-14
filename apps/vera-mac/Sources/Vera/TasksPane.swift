@@ -83,12 +83,18 @@ struct TasksCompanionPane: View {
     }
 
     var body: some View {
-        Group {
-            if let row = TasksPane.shown(state.picked, rows: store.taskRows()) {
+        let row = TasksPane.shown(state.picked, rows: store.taskRows())
+        ZStack(alignment: .topLeading) {
+            TasksSidebar(now: now, selection: $state.highlight, onOpen: { state.open($0) }, onClose: onClose,
+                         headerTop: TasksPane.headerTop(), listState: $state.list)
+                .opacity(row == nil ? 1 : 0)
+                .allowsHitTesting(row == nil)
+                .disabled(row != nil)
+                .accessibilityHidden(row != nil)
+            if let row {
                 detail(row)
-            } else {
-                TasksSidebar(now: now, selection: $state.highlight, onOpen: { state.open($0) }, onClose: onClose,
-                             headerTop: TasksPane.headerTop(), listState: $state.list)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                    .background(Theme.sidebar)
             }
         }
         .frame(width: width)
@@ -130,5 +136,12 @@ struct TasksCompanionPane: View {
                             horizontal: ScheduledSidebarLook.textInset + 2, top: 14)
                 .id(row.id)
         }
+    }
+}
+
+extension TasksList {
+    static func returnTarget(_ ids: [UUID], selected: UUID?) -> UUID? {
+        if let selected, ids.contains(selected) { return selected }
+        return ids.first
     }
 }
