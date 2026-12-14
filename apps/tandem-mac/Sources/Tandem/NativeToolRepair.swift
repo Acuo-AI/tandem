@@ -40,6 +40,14 @@ struct NativeToolRepairs: Codable, Equatable, Sendable {
 
     func isClosed(_ key: String) -> Bool { closed.contains(key) }
 
+    var askedForUnavailable: Bool { isClosed(Self.unknownKey) }
+
+    var slipped: Bool { counts[Self.unknownKey] != nil }
+
+    mutating func ran() {
+        if !isClosed(Self.unknownKey) { counts[Self.unknownKey] = nil }
+    }
+
     mutating func settled(_ key: String) {
         guard !isClosed(key) else { return }
         counts[key] = nil
