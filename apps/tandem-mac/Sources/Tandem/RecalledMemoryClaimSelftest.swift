@@ -14,7 +14,7 @@ enum RecalledMemoryClaimSelftest {
     nonisolated static let ageAsk = "He turned four last week."
     nonisolated static let ageClaim = "I've saved that Biscuit is four."
     nonisolated static let ageFresh = "I've updated Biscuit's age to four in your memories."
-    nonisolated static let freshAnswer = "Biscuit."
+    nonisolated static let freshAnswer = "I don't know your dog's name yet. What is it?"
     nonisolated static let dogTitle = "Dog named Biscuit"
     nonisolated static let dogDetail = "The person's dog is named Biscuit"
     nonisolated static let dogLine = dogTitle + ": " + dogDetail
@@ -61,7 +61,7 @@ enum RecalledMemoryClaimSelftest {
         return (harness, try ReplyClaimEveryChatSelftest.chat(harness, .ordinary), recalls)
     }
 
-    nonisolated static func judgeInput() throws {
+    static func judgeInput() throws {
         let plain = NativeCompanionClaim.messages(said: dogAsk, reply: dogAnswer)
         try require(NativeCompanionClaim.messages(said: dogAsk, reply: dogAnswer, remembered: []).map(\.content) == plain.map(\.content)
                     && !(plain.last?.content ?? "").contains(NativeCompanionClaim.rememberedLead),
