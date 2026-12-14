@@ -3,7 +3,7 @@ import SwiftUI
 
 @MainActor
 enum TasksPaneShot {
-    static let views: Set<String> = ["companion-work-pane", "companion-work-pane-detail", "companion-work-pane-empty", "companion-work-pane-half"]
+    static let views: Set<String> = ["companion-work-pane", "companion-work-pane-detail", "companion-work-pane-empty", "companion-work-pane-narrowest"]
 
     static func store(empty: Bool) -> (store: ChatStore, working: UUID?) {
         let store = ChatStore(veraAPI: VeraAPIClient(base: OngoingWorkFixture.engineBase), nativeConfig: nil, nativeTransport: nil,
@@ -27,7 +27,7 @@ enum TasksPaneShot {
         let seeded = store(empty: view == "companion-work-pane-empty")
         let store = seeded.store
         let picked = view == "companion-work-pane-detail" ? seeded.working : nil
-        let size = CGSize(width: view == "companion-work-pane-half" ? 760 : 1180, height: 760)
+        let size = CGSize(width: view == "companion-work-pane-narrowest" ? 920 : 1180, height: 760)
         let config = ConfigStore(credentialStore: NativeCredentialFixtureStore(), readConfiguration: { [:] }, writeConfiguration: { _ in })
         let hosting = NSHostingView(rootView: ShotView(store: store, section: .vera, dotHeader: false,
                                                        companionPanel: CompanionOverviewFixture.model(name: store.companion.leading),
