@@ -1495,6 +1495,7 @@ struct NativeToolLoop: Sendable {
                                 repairs.settled(repairKey)
                                 result = try NativeToolResultBudget.serialized(value, maximumBytes: resultBudget)
                                 state = Self.resultFailed(value, toolName: call.name) ? .failed : .succeeded
+                                if state == .failed, CompanionTalkTools.names.contains(call.name), !CompanionTalkTools.already(value) { refused = true }
                                 if let askedKey, unconfirmedWrites.contains(askedKey) {
                                     turnRecord.unsure(call.id, NativeToolTurnRecord.shown(definition, arguments))
                                 } else if state == .succeeded, repeats.reused {
@@ -1797,7 +1798,11 @@ struct NativeToolLoop: Sendable {
                   final.finishReason == "stop" else {
                 throw NativeToolError.failed(Self.incompleteAnswerMessage)
             }
-            return (Artifact.closed(final.content), false, nil)
+            let answer = Artifact.closed(final.content)
+            if let promise, !NativeCompanionPromiseCheck.holdsDocument(answer), try await promise.verdict(answer) == .promise {
+                throw NativeToolError.failed(Self.incompleteAnswerMessage)
+            }
+            return (answer, false, nil)
         } catch is NativeRulePromptChanged where refreshes < NativeRulePrompt.maximumRefreshes {
             refreshes += 1
             continue
@@ -1860,6 +1865,7 @@ struct NativeToolLoop: Sendable {
         guard case .object(let fields) = value else { return toolName == NativeWebTools.researchToolName }
         if let error = fields["error"], error != .null, error != .string("") { return true }
         if case .array(let errors)? = fields["errors"], !errors.isEmpty { return true }
+        if CompanionTalkTools.names.contains(toolName), fields["changed"] == .bool(false) { return true }
         if toolName == NativeWebTools.researchToolName {
             guard case .string(let report)? = fields["report"] else { return true }
             return report.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty

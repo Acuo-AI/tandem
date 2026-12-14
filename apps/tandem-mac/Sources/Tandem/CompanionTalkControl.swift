@@ -109,6 +109,15 @@ enum CompanionTalkTools {
         .object(["result": .string(sentence), "changed": .bool(false)])
     }
 
+    static func settled(_ sentence: String) -> NativeJSONValue {
+        .object(["result": .string(sentence), "changed": .bool(false), "already": .bool(true)])
+    }
+
+    static func already(_ value: NativeJSONValue) -> Bool {
+        guard case .object(let fields) = value else { return false }
+        return fields["already"] == .bool(true)
+    }
+
     static func text(_ arguments: [String: NativeJSONValue], _ key: String, limit: Int) -> String? {
         guard case .string(let raw)? = arguments[key] else { return nil }
         let value = raw.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -174,6 +183,18 @@ enum CompanionTalkTools {
 
     static func ended(_ snapshot: NativeTaskSnapshot?) -> String {
         snapshot.map { NativeTaskOutcome.shown($0) == .finished } == true ? CompanionTalkCopy.alreadyFinished : CompanionTalkCopy.alreadyEnded
+    }
+
+    static func notStoppable(_ phase: CompanionTalkPhase?) -> NativeJSONValue {
+        let sentence = unstoppable(phase)
+        return hasEnded(phase) ? settled(sentence) : refusal(sentence)
+    }
+
+    static func hasEnded(_ phase: CompanionTalkPhase?) -> Bool {
+        switch phase {
+        case .stopping?, .finished?, .replied?, .partlyFinished?, .couldNotFinish?, .stopped?: return true
+        default: return false
+        }
     }
 
     static func unstoppable(_ phase: CompanionTalkPhase?) -> String {

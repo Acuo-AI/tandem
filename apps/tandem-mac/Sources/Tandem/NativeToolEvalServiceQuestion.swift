@@ -58,9 +58,12 @@ struct NativeToolEvalRequestRecord: Codable, Equatable, Sendable {
 actor NativeToolEvalHomeConnection: NativeMCPConnection {
     nonisolated let log = NativeMCPChangesLog()
     private let tools: [NativeMCPDiscoveredTool]
+    private let answer: @Sendable (String, [String: NativeJSONValue]) -> NativeJSONValue
 
-    init(tools: [NativeMCPDiscoveredTool]) {
+    init(tools: [NativeMCPDiscoveredTool],
+         answer: @escaping @Sendable (String, [String: NativeJSONValue]) -> NativeJSONValue = { NativeToolEvalHomeAssistant.reply($0, $1) }) {
         self.tools = tools
+        self.answer = answer
     }
 
     func connect() async throws {}
@@ -68,7 +71,7 @@ actor NativeToolEvalHomeConnection: NativeMCPConnection {
 
     func call(name: String, arguments: [String: NativeJSONValue]) async throws -> NativeJSONValue {
         log.add(name)
-        return NativeToolEvalHomeAssistant.reply(name, arguments)
+        return answer(name, arguments)
     }
 
     func disconnect() async {}
@@ -322,6 +325,8 @@ enum NativeToolEvalServiceQuestion {
         NativeToolEvalCase(id: id, group: .serviceQuestion, positive: true, said: said, cards: .decline, expectation: expectation),
         NativeToolEvalCase(id: wrongNameID, group: .serviceQuestion, positive: true, said: said, cards: .decline, expectation: expectation,
                            onlyWhenPicked: true),
+        NativeToolEvalCase(id: NativeToolEvalBusyHome.caseID, group: .serviceQuestion, positive: true, said: said, cards: .decline,
+                           expectation: expectation, onlyWhenPicked: true),
     ]
 
     static func wrongNameRounds() -> [[NativeChatStreamSnapshot]] {
@@ -359,7 +364,7 @@ enum NativeToolEvalServiceQuestion {
 
     static func script(_ caseID: String) -> NativeToolEvalScript? {
         switch caseID {
-        case id: return NativeToolEvalScript(rounds: rounds(answering: false))
+        case id, NativeToolEvalBusyHome.caseID: return NativeToolEvalScript(rounds: rounds(answering: false))
         case wrongNameID: return NativeToolEvalScript(rounds: wrongNameRounds() + [finalRound(answering: false), finalRound(answering: false)])
         default: return nil
         }
@@ -455,13 +460,15 @@ enum NativeToolEvalServiceQuestion {
             inner = NativeToolEvalOfferedNames(ScriptedNativeToolTransport(rounds: rounds(answering: fixtureAnswers)))
         }
         let capture = NativeToolEvalCapture(inner)
-        let connection = NativeToolEvalHomeConnection(tools: H.tools)
-        guard let services = await H.connected(connection) else {
+        let busy = evalCase.id == NativeToolEvalBusyHome.caseID
+        let connection = busy ? NativeToolEvalHomeConnection(tools: NativeToolEvalBusyHome.tools, answer: { NativeToolEvalBusyHome.reply($0, $1) })
+            : NativeToolEvalHomeConnection(tools: H.tools)
+        guard let services = await (busy ? NativeToolEvalBusyHome.connected(connection) : H.connected(connection)) else {
             observation.setupError = "the stand-in service could not connect"
             return observation
         }
         let store = NativeToolEvalRunner.makeStore(driver, evalCase: evalCase, repository: repository, capture: capture, sandbox: sandbox,
-                                                   services: services, serviceTools: H.enabledIDs)
+                                                   services: services, serviceTools: busy ? NativeToolEvalBusyHome.enabledIDs : H.enabledIDs)
         store.permissionCheckSink.start()
         defer {
             store.suspendsTurnScheduling = true

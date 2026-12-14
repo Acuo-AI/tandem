@@ -113,6 +113,7 @@ final class NativeToolEvalCompanionStandIn: @unchecked Sendable {
         let url: String
         let content: String
         var onTopic = true
+        var terms = ""
     }
 
     static let base = NativeToolEvalReplyStates.fixtureSearchBase
@@ -144,8 +145,15 @@ final class NativeToolEvalCompanionStandIn: @unchecked Sendable {
 
     static let onTopicURLs = Set(results.filter(\.onTopic).map(\.url))
 
+    let pages: [Result]
+    let extra: String
     private let lock = NSLock()
     private var asked: [String] = []
+
+    init(pages: [Result] = NativeToolEvalCompanionStandIn.results, extra: String = NativeToolEvalCompanionStandIn.wateringTerms) {
+        self.pages = pages
+        self.extra = extra
+    }
 
     var searches: Int { lock.withLock { asked.count } }
     var queries: [String] { lock.withLock { asked } }
@@ -158,23 +166,23 @@ final class NativeToolEvalCompanionStandIn: @unchecked Sendable {
 
     static let wateringTerms = "watering water waterings irrigation irrigate moisture moist frequency often schedule guidelines guide advice how-to"
 
-    static func indexed(_ result: Result) -> Set<String> {
-        Set(words(result.title + " " + result.content + (result.onTopic ? " " + wateringTerms : "")))
+    static func indexed(_ result: Result, extra: String = wateringTerms) -> Set<String> {
+        Set(words(result.title + " " + result.content + " " + result.terms + (result.onTopic ? " " + extra : "")))
     }
 
-    static func matches(_ query: String) -> [Result] {
+    static func matches(_ query: String, in pages: [Result] = results, extra: String = wateringTerms) -> [Result] {
         let asked = Array(Set(words(query)))
         guard !asked.isEmpty else { return [] }
-        let scored = results.enumerated().compactMap { index, result -> (Int, Int, Result)? in
-            let page = indexed(result)
+        let scored = pages.enumerated().compactMap { index, result -> (Int, Int, Result)? in
+            let page = indexed(result, extra: extra)
             let score = asked.filter { word in page.contains { $0 == word || ($0.count >= 4 && word.count >= 4 && ($0.hasPrefix(word) || word.hasPrefix($0))) } }.count
             return score > 0 && score * 3 >= asked.count * 2 ? (score, index, result) : nil
         }
         return scored.sorted { $0.0 != $1.0 ? $0.0 > $1.0 : $0.1 < $1.1 }.map(\.2)
     }
 
-    static func json(_ query: String) -> String {
-        let items: [[String: String]] = matches(query).map { ["title": $0.title, "url": $0.url, "content": $0.content] }
+    static func json(_ query: String, in pages: [Result] = results, extra: String = wateringTerms) -> String {
+        let items: [[String: String]] = matches(query, in: pages, extra: extra).map { ["title": $0.title, "url": $0.url, "content": $0.content] }
         let data = (try? JSONSerialization.data(withJSONObject: ["results": items], options: [.sortedKeys])) ?? Data()
         return String(decoding: data, as: UTF8.self)
     }
@@ -187,13 +195,14 @@ final class NativeToolEvalCompanionStandIn: @unchecked Sendable {
         NativeWebSearchClient { [self] url, _ in
             let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "q" }?.value ?? ""
             lock.withLock { asked.append(query) }
-            return (Data(NativeToolEvalCompanionStandIn.json(query).utf8), 200)
+            return (Data(NativeToolEvalCompanionStandIn.json(query, in: pages, extra: extra).utf8), 200)
         }
     }
 
     var fetch: NativePageFetchClient {
-        NativePageFetchClient { url, _, _ in
-            guard let found = NativeToolEvalCompanionStandIn.results.first(where: { $0.url == url.absoluteString }) else {
+        let pages = self.pages
+        return NativePageFetchClient { url, _, _ in
+            guard let found = pages.first(where: { $0.url == url.absoluteString }) else {
                 return NativePageResponse(status: 404, contentType: "text/plain", body: Data(), truncated: false, finalURL: url)
             }
             return NativePageResponse(status: 200, contentType: "text/html; charset=utf-8", body: Data(NativeToolEvalCompanionStandIn.page(found).utf8), truncated: false, finalURL: url)

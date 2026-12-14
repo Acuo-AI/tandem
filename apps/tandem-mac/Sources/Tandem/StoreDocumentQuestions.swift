@@ -10,6 +10,14 @@ struct NativeWaitingDocumentQuestion: Sendable {
     let source: Source
 }
 
+struct NativeShowingCard: Sendable {
+    let reply: UUID
+    let request: NativeToolConfirmationRequest
+    let token: UUID?
+    let question: String
+    let answer: NativeDocumentQuestionAnswer
+}
+
 struct NativeDocumentQuestionAnswer: Codable, Equatable, Sendable {
     let note: String
     let askedIn: UUID
@@ -49,6 +57,13 @@ enum NativeDocumentQuestionNote {
     static func savedLine(_ title: String) -> String { "Save the document " + named(title) + " The person's yes in this message allowed it: the work has the yes" }
 
     static func waitingLine(_ title: String) -> String { "Save the document " + named(title) + " The person's yes in this message allowed it: the yes is recorded and waits to reach the work" }
+
+    static func card(_ question: String) -> String {
+        lead.replacingOccurrences(of: "the question that was waiting about ", with: "the card that was showing, which asked: ") + question
+            + " The app allowed it once, and the work went ahead in the reply that asked." + settled
+    }
+
+    static func cardLine(_ question: String) -> String { question + " The person's yes in this message allowed it once: it went ahead" }
 
     static func beside(_ answer: NativeDocumentQuestionAnswer?, previousReply: String?, directlyBefore: UUID?) -> String? {
         guard let answer else { return previousReply }
@@ -127,9 +142,10 @@ extension ChatStore {
         return waiting.first { $0.taskID == nil && $0.messageID.flatMap(UUID.init(uuidString:)) == messageID }
     }
 
-    func settleDocumentQuestion(_ request: NativeToolConfirmationRequest?, messageID: UUID, decision: NativeCardChoiceKind, owned: Bool) {
+    func settleDocumentQuestion(_ request: NativeToolConfirmationRequest?, messageID: UUID, decision: NativeCardChoiceKind, owned: Bool,
+                                by source: NativeDocumentHold.AnsweredBy = .card) {
         guard let request, Self.asksAboutDocument(request), !(decision.approves && !owned), let hold = waitingDocumentHold(messageID) else { return }
-        _ = try? documentHoldStore?.answer(id: hold.id, allow: decision.approves, by: .card, owes: decision.approves)
+        _ = try? documentHoldStore?.answer(id: hold.id, allow: decision.approves, by: source, owes: decision.approves)
     }
 
     func owedDocumentHold(_ messageID: UUID) -> NativeDocumentHold? {
@@ -319,9 +335,80 @@ extension ChatStore {
         return found
     }
 
+    func showingCard(conversationID: String, besides current: UUID) -> NativeShowingCard? {
+        let showing = conversationTurns.filter { $0.conversationID == conversationID && $0.state == .running && $0.assistantMessageID != current }
+            .compactMap { turn -> NativeShowingCard? in
+                guard let request = turnConfirmations[turn.assistantMessageID], turnExecutions[turn.id]?.continuation != nil,
+                      request.choices.isEmpty || request.choices.contains(where: { $0.kind == .allowOnce }),
+                      request.subject.flatMap({ NativeCardChoices.confirmation(.allowOnce, subject: $0) }) == nil else { return nil }
+                if Self.asksAboutDocument(request), let arguments = Self.documentArguments(request.request) {
+                    let title = Self.heldDocumentTitle(arguments)
+                    return NativeShowingCard(reply: turn.assistantMessageID, request: request, token: turnConfirmationTokens[turn.assistantMessageID],
+                                             question: NativeTaskTools.summary(arguments) ?? title,
+                                             answer: NativeDocumentQuestionAnswer(note: NativeDocumentQuestionNote.allowed(title), askedIn: turn.assistantMessageID,
+                                                                                  ran: NativeDocumentQuestionNote.ranLine(title)))
+                }
+                let question = NativeCardChoices.sentence(actor: "The app", subject: request.subject, title: request.title)
+                return NativeShowingCard(reply: turn.assistantMessageID, request: request, token: turnConfirmationTokens[turn.assistantMessageID],
+                                         question: question,
+                                         answer: NativeDocumentQuestionAnswer(note: NativeDocumentQuestionNote.card(question), askedIn: turn.assistantMessageID,
+                                                                              ran: NativeDocumentQuestionNote.cardLine(question)))
+            }
+        return showing.count == 1 ? showing[0] : nil
+    }
+
+    func answerShowingCard(_ turn: NativeConversationTurn, said: String, replyingTo: UUID?, authorizer: NativeRequestAuthorizer) {
+        guard !said.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, let card = soleShowingCard(turn),
+              replyingTo == nil || replyingTo == card.reply else { return }
+        showingCardAnswers[turn.id] = Task { [weak self] () -> NativeShowingCard? in
+            guard (try? await authorizer.answersYes(said: said, question: card.question)) == true, !Task.isCancelled, let self,
+                  self.conversationTurns.first(where: { $0.id == turn.id })?.state == .pending,
+                  self.soleShowingCard(turn)?.request.id == card.request.id,
+                  self.turnConfirmationTokens[card.reply] == card.token else { return nil }
+            self.resolveTurnConfirmation(card.reply, decision: .allowOnce, requestID: card.request.id, token: card.token, typed: true)
+            return self.turnConfirmations[card.reply]?.id == card.request.id ? nil : card
+        }
+    }
+
+    func soleShowingCard(_ turn: NativeConversationTurn) -> NativeShowingCard? {
+        guard waitingDocumentQuestions(conversationID: turn.conversationID, besides: turn.assistantMessageID, sentAt: turn.createdAt).isEmpty,
+              !restoredDocumentQuestions.keys.contains(where: { messageID in
+                  conversations.first { $0.id == turn.conversationID }?.messages.contains { $0.id == messageID } == true
+              }) else { return nil }
+        return showingCard(conversationID: turn.conversationID, besides: turn.assistantMessageID)
+    }
+
+    func forgetShowingCardAnswer(_ turnID: UUID) {
+        showingCardAnswers.removeValue(forKey: turnID)?.cancel()
+    }
+
+    func showingCardRan(_ card: NativeShowingCard, conversationID: String) -> Bool {
+        let reply = conversations.first { $0.id == conversationID }?.messages.first { $0.id == card.reply }
+            ?? (try? repository?.messages(conversationID: conversationID))?.first { $0.id == card.reply }
+        guard let activity = reply?.toolActivities.first(where: { $0.id == card.request.id }), activity.state == .succeeded else { return false }
+        if let data = activity.result?.data(using: .utf8), let object = try? NativeJSONValue.piRead(data).piObject {
+            if object["error"] != nil { return false }
+            if case .bool(false)? = object["started"] { return false }
+        }
+        guard Self.asksAboutDocument(card.request) else { return true }
+        let references = nativeTaskRepository.flatMap { try? $0.taskReferences(conversationID: conversationID) } ?? []
+        return references.contains { $0.origin.assistantMessageID == card.reply && !$0.cancelRequested }
+    }
+
+    func showingCardOutcome(_ turn: NativeConversationTurn) async -> NativeDocumentQuestionAnswer? {
+        guard let showing = showingCardAnswers.removeValue(forKey: turn.id), let card = await showing.value else { return nil }
+        guard showingCardRan(card, conversationID: turn.conversationID) else { return nil }
+        try? (repository as? LocalChatRepository)?.noteDocumentAnswer(turn.id, answer: card.answer)
+        return card.answer
+    }
+
     func recalledDocumentAnswer(turn: NativeConversationTurn, typedHere: Bool, said: String,
                                 authorizer: NativeRequestAuthorizer) async -> NativeDocumentQuestionAnswer? {
-        if let earlier = turn.documentAnswer { return earlier }
+        if let earlier = turn.documentAnswer {
+            forgetShowingCardAnswer(turn.id)
+            return earlier
+        }
+        if let answer = await showingCardOutcome(turn) { return answer }
         if let pending = pendingDocumentAnswers[turn.id] {
             documentAnswerWaits += 1
             return await pending.value

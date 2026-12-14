@@ -14,6 +14,7 @@ enum NativeTurnAuthorityFixture {
                     "Which kinds of work are offered depends on the conversation, never on the wording of the message")
         try await concurrent()
         try await dispatchDenial()
+        try await lookBackDispatch()
         try durableEnrollment()
         print("CURRENT TURN AUTHORITY OK (concurrent context, denied stale request, one enrollment, identifier-free receipt)")
     }
@@ -105,6 +106,63 @@ enum NativeTurnAuthorityFixture {
         let saved = try repository.messages(conversationID: store.selectedID!)
         try NativeTaskFixture.require(saved.last?.toolActivities.isEmpty == true && repository.taskReferences(conversationID: nil).isEmpty,
                                       "Denied tools cannot persist effect markers or enroll tasks")
+        store.turnExecutions = [:]
+        store.conversationTurnLoop?.cancel()
+    }
+
+    static func lookBackDispatch() async throws {
+        let repository = try LocalChatRepository(inMemory: true)
+        let store = ChatStore(veraAPI: VeraAPIClient(base: URL(string: "https://look-back.test")!),
+            nativeConfig: NativeSessionFixture.config, nativeTransport: NativeSessionFixtureTransport(), repository: repository,
+            nativeEnabledToolIDs: [],
+            nativeCapabilityOverrides: [NativeSessionFixture.config.model: ModelCapabilityProfile(
+                acceptsImages: false, supportsTools: true, supportsStreaming: true, maxImagesPerRequest: 0)],
+            nativeToolRegistry: NativeToolRegistry(definitions: []),
+            nativeSearchAvailable: { true }, artifactPersistenceEnabled: false)
+        store.newConversation()
+        store.suspendsTurnScheduling = true
+        store.sendText(second)
+        let accepted = try repository.conversationTurns()[0]
+        let turn = try repository.claimTurn(accepted.id, attempt: UUID())!
+        store.turnExecutions[turn.id] = NativeTurnExecution(turn)
+        func activity(_ id: String) -> NativeToolActivity {
+            NativeToolActivity(id: id, toolID: NativeChatLookBack.toolID, name: NativeChatLookBack.toolName,
+                title: NativeChatLookBack.title, round: 1, request: "{\"search\":\"mint\"}", result: nil, state: .pending,
+                confirmationRequired: false)
+        }
+        store.lookBackOpen.set([turn.conversationID])
+        let offered = await store.prepareTurnDispatch(activity("look-back-open"), turn: turn)
+        try NativeTaskFixture.require(offered && store.turnExecutions[turn.id]?.toolTurnedOff == false,
+                                      "Looking back runs whenever it was offered for this chat")
+        store.lookBackOpen.set([])
+        let closed = await store.prepareTurnDispatch(activity("look-back-closed"), turn: turn)
+        try NativeTaskFixture.require(!closed && store.turnExecutions[turn.id]?.toolTurnedOff == false,
+                                      "Looking back doesn't run in a chat with nothing to look back at, and that's not a settings problem")
+        let search = NativeToolActivity(id: "search-off", toolID: NativeWebTools.searchToolID, name: NativeWebTools.searchToolName,
+            title: "Search the web", round: 1, request: "{\"query\":\"mint\"}", result: nil, state: .pending, confirmationRequired: false)
+        let turnedOff = await store.prepareTurnDispatch(search, turn: turn)
+        try NativeTaskFixture.require(!turnedOff && store.turnExecutions[turn.id]?.toolTurnedOff == true,
+                                      "A step whose tool is off for this chat is the one case that points to settings")
+        try NativeTaskFixture.require(NativeToolLoop.resultFailed(CompanionTalkTools.refusal("Nothing was changed."), toolName: CompanionHoldTools.setAsideName)
+                                      && NativeToolLoop.resultFailed(CompanionTalkTools.refusal("Nothing was changed."), toolName: CompanionTalkTools.stopName)
+                                      && !NativeToolLoop.resultFailed(.object(["result": .string("Put aside."), "changed": .bool(true)]),
+                                                                      toolName: CompanionHoldTools.setAsideName),
+                                      "A change to work that changed nothing is recorded as not done")
+        try NativeTaskFixture.require(CompanionTalkTools.already(CompanionTalkTools.settled(CompanionHoldCopy.alreadyAside))
+                                      && !CompanionTalkTools.already(CompanionTalkTools.refusal(CompanionTalkCopy.notCurrent))
+                                      && CompanionTalkTools.hasEnded(.finished) && CompanionTalkTools.hasEnded(.stopping)
+                                      && !CompanionTalkTools.hasEnded(.going) && !CompanionTalkTools.hasEnded(nil)
+                                      && CompanionTalkTools.already(CompanionTalkTools.notStoppable(.stopped))
+                                      && !CompanionTalkTools.already(CompanionTalkTools.notStoppable(nil)),
+                                      "Work already in the state asked for is told apart from a change that was refused")
+        try NativeTaskFixture.require(NativeTurnSafety.canReplay(NativeToolActivity(id: "lb", toolID: NativeChatLookBack.toolID,
+                                          name: NativeChatLookBack.toolName, title: NativeChatLookBack.title, round: 1, request: "{}",
+                                          result: nil, state: .pending, confirmationRequired: false)),
+                                      "Looking back changes nothing, so a reply that looked back can still be retried")
+        try NativeTaskFixture.require(ReplyStatus.stoppedBeforeStep(toolTurnedOff: true) == ReplyStatus.toolTurnedOff
+                                      && ReplyStatus.stoppedBeforeStep(toolTurnedOff: false) == ReplyStatus.stepStopped
+                                      && !ReplyStatus.stepStopped.contains("settings"),
+                                      "Only a step turned off since the reply began sends the person to settings")
         store.turnExecutions = [:]
         store.conversationTurnLoop?.cancel()
     }
