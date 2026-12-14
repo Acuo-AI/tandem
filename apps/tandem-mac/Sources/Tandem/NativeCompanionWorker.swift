@@ -1267,7 +1267,8 @@ struct NativeCompanionRun {
         }
         let unresolved = checkpoint.effects.filter { $0.settled != true || $0.reason == NativeCompanionWorker.alreadyHappenedReason }
         let notices = [NativeReadOnlyRun.undone(unresolved.filter { $0.outcome == NativeReadOnlyRun.outcome }.map(\.title)),
-                       NativeCompanionWorker.notRunLine(unresolved), correction].compactMap { $0 }
+                       NativeCompanionWorker.notRunLine(unresolved), correction,
+                       checkpoint.repairs?.askedForUnavailable == true ? NativeDSHWorker.unavailableStepMessage : nil].compactMap { $0 }
         let finished = try NativeCompanionWorker.report(checkpoint, assignment: dot.assignment, text: text, keep: checkpoint.keep, stop: stop, notices: shown ? notices : [],
                                                         usedNoTool: usedNoTool && checkpoint.keep != true, inReply: dot.inReply)
         guard stop == nil, !dot.inReply, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return finished }
@@ -1343,11 +1344,16 @@ struct NativeCompanionRun {
         let line = NativeCompanionWorker.summaryLine(result)
         let refusal = NativeCompanionWorker.handOffText(title: NativeCompanionWorker.documentStep(title), why: why, places: places)
         return try NativeCompanionWorker.report(checkpoint, assignment: dot.assignment, text: line.isEmpty ? refusal : line + "\n\n" + refusal,
-                                                keep: false, summary: line.isEmpty ? nil : line, why: why)
+                                                keep: false, summary: line.isEmpty ? nil : line, why: why, notices: closingNotices(checkpoint))
+    }
+
+    func closingNotices(_ checkpoint: NativeCompanionCheckpoint) -> [String] {
+        checkpoint.repairs?.askedForUnavailable == true ? [NativeDSHWorker.unavailableStepMessage] : []
     }
 
     func documentDeclined(_ checkpoint: NativeCompanionCheckpoint, result: [String: Any]) throws -> NativeTaskStepResult {
-        try NativeCompanionWorker.report(checkpoint, assignment: dot.assignment, text: NativeCompanionWorker.summaryLine(result), keep: false)
+        try NativeCompanionWorker.report(checkpoint, assignment: dot.assignment, text: NativeCompanionWorker.summaryLine(result), keep: false,
+                                         notices: closingNotices(checkpoint))
     }
 
     func documentAnswer(_ pending: NativeCompanionPending, action: String?, _ checkpoint: inout NativeCompanionCheckpoint) async throws -> NativeTaskStepResult {
@@ -1630,6 +1636,12 @@ struct NativeCompanionRun {
         checkpoint.repairs = repairs
     }
 
+    func stepRan(_ checkpoint: inout NativeCompanionCheckpoint) {
+        guard var repairs = checkpoint.repairs, repairs.slipped else { return }
+        repairs.ran()
+        checkpoint.repairs = repairs
+    }
+
     func countFault(_ call: NativeTaskGenerationToolCall, _ definition: NativeToolDefinition, _ message: String,
                     _ checkpoint: inout NativeCompanionCheckpoint) {
         var repairs = checkpoint.repairs ?? NativeToolRepairs()
@@ -1650,6 +1662,7 @@ struct NativeCompanionRun {
         var attempt = 0
         while true {
             checkpoint.calls += 1
+            stepRan(&checkpoint)
             do {
                 let raw = try await NativeCompanionWorker.withDeadline(seconds, stopped: stopProbe) { try await definition.execute(arguments) }
                 settleRepairs(call, &checkpoint)
@@ -1812,6 +1825,7 @@ struct NativeCompanionRun {
         }
         checkpoint.calls += 1
         let seconds = definition.timeout.map { Double($0.components.seconds) } ?? environment.defaultToolSeconds
+        stepRan(&checkpoint)
         let boundary = NativeEffectBoundary()
         do {
             let value = try await NativeToolCallContext.$boundary.withValue(boundary) {

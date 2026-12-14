@@ -50,10 +50,13 @@ enum NativeDSHWorker {
     static let reportLimitMessage = "The finished report was too large to save, so this work stopped. Earlier confirmed changes are saved."
     static let outputLimitMessage = "Max output tokens in Settings is larger than this model can hold, so this work didn't start. Lower it or clear it in the model's profile, then start the work again."
     static let notFinishedReason = "not_finished"
+    static let unavailableStepReason = "asked_for_unavailable"
+    static let unavailableStepMessage = "The model kept asking for something that isn't available here, so this work stopped. Earlier confirmed changes are saved."
     static let failureReasons = ["unavailable": "execution_unavailable", "response_cut_short": "reply_cut_short",
                                  "response_empty": "reply_empty", "report_limit": "report_too_large", "output_limit": "output_limit_too_large"]
     static let failureMessages = ["execution_unavailable": unavailableMessage, "execution_failed": stoppedMessage, "reply_cut_short": cutShortMessage,
-                                  "reply_empty": emptyMessage, "report_too_large": reportLimitMessage, "output_limit_too_large": outputLimitMessage]
+                                  "reply_empty": emptyMessage, "report_too_large": reportLimitMessage, "output_limit_too_large": outputLimitMessage,
+                                  unavailableStepReason: unavailableStepMessage]
     typealias Driver = @Sendable (Data, @escaping @Sendable (Data) async throws -> Data) async throws -> Data
 
     static func generationAttempt(_ attempt: String, nonce: String) -> String {
@@ -75,12 +78,13 @@ enum NativeDSHWorker {
     static func unfinished(_ result: NativeTaskStepResult) throws -> NativeTaskStepResult {
         guard result.state == .completed else { return result }
         var checkpoint = try restored(result.checkpoint)
-        checkpoint.failureReason = notFinishedReason
+        let unavailable = checkpoint.repairs?.askedForUnavailable == true
+        checkpoint.failureReason = unavailable ? unavailableStepReason : notFinishedReason
         var changed = result
         changed.state = .failed
         changed.event = "failed"
         changed.checkpoint = try checkpoint.encoded()
-        changed.data = try NativeTaskStore.canonical(["message": NativeTaskProjection.couldNotFinish, "reason": "worker_error"])
+        changed.data = try NativeTaskStore.canonical(["message": unavailable ? unavailableStepMessage : NativeTaskProjection.couldNotFinish, "reason": "worker_error"])
         return changed
     }
 

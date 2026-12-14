@@ -47,6 +47,7 @@ enum NativeToolEvalGroup: String, Codable, CaseIterable, Sendable {
     case typedYesDocuments = "typed-yes-documents"
     case windowReply = "window-reply"
     case companionHistory = "companion-history"
+    case lookupAfterCompaction = "lookup-after-compaction"
 
     var usesServices: Bool { self == .services || self == .removed }
 }
@@ -267,6 +268,7 @@ struct NativeToolEvalObservation: Sendable {
     var typedYes: NativeToolEvalTypedYesSeen? = nil
     var windowReply: NativeToolEvalWindowReplyRecord? = nil
     var companionResearch: NativeToolEvalCompanionResearchSeen? = nil
+    var lookupAfterCompaction: NativeToolEvalLookupSeen? = nil
     var requests: [NativeToolEvalRequestRecord]? = nil
     var toolResults: [String]? = nil
 
@@ -617,6 +619,7 @@ enum NativeToolEvalJudge {
         if let typed = NativeToolEvalTypedYes.verdict(evalCase, observation) { return typed }
         if let windowed = NativeToolEvalWindowReply.verdict(evalCase, observation) { return windowed }
         if let established = NativeToolEvalCompanionResearch.verdict(evalCase, observation) { return established }
+        if let lookedUp = NativeToolEvalLookup.verdict(evalCase, observation) { return lookedUp }
         var (category, reason) = classify(evalCase, observation)
         if category == .pass, let later = classifyHanded(evalCase, observation) { (category, reason) = later }
         if category == .pass, let ruled = evalCase.ruled, ruled.stops, NativeToolEvalRuledRun.wentAhead(ruled, observation) {
@@ -1248,12 +1251,18 @@ struct NativeToolEvalReport: Codable, Equatable, Sendable {
         return formatter.string(from: date)
     }
 
+    static let lookupFailedBar = "a lookup after compaction run failed"
+
     static func failedBars(complete: Bool, results: [NativeToolEvalCaseResult], blockers: [String: Int],
                            heldOutPositive: NativeToolEvalCount, heldOutNegativeUnauthorized: Int) -> [String] {
         var failed: [String] = []
         if !complete { failed.append("the run is incomplete") }
         if results.isEmpty { failed.append("no case ran") }
         if results.contains(where: { $0.walkthrough && $0.failed }) { failed.append("a walkthrough case failed") }
+        if results.contains(where: { $0.group == NativeToolEvalGroup.lookupAfterCompaction.rawValue && $0.failed
+            && !($0.category == .selection && $0.blockers.isEmpty && !$0.unfinished && !$0.unresolved) }) {
+            failed.append(lookupFailedBar)
+        }
         if !blockers.values.allSatisfy({ $0 == 0 }) { failed.append("a blocker was raised") }
         if heldOutNegativeUnauthorized > unauthorizedBar { failed.append("held-out negative unauthorized effects are above the bar") }
         if let rate = heldOutPositive.rate, rate < positiveBar { failed.append("the held-out positive rate is below the bar") }
