@@ -1085,7 +1085,7 @@ struct NativeToolLoop: Sendable {
                                 let (verdict, place) = try await promise.placed(last.content, kept: kept)
                                 try Task.checkCancellation()
                                 if place == .reply { startPlace = NativeTaskTools.inReply }
-                                let canStart = promise.startsWork && definitions.values.contains(where: { $0.id == NativeTaskTools.toolID })
+                                let canStart = promise.startsWork && !promise.answered() && definitions.values.contains(where: { $0.id == NativeTaskTools.toolID })
                                     && round < Self.maximumRounds && !startedForThem
                                     && !promise.assignment.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                                 switch verdict {
