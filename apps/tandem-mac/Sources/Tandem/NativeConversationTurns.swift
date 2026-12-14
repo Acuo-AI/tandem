@@ -539,7 +539,7 @@ enum NativeTurnSafety {
         switch (activity.toolID, activity.name) {
         case (NativeWebTools.searchToolID, "web_search"), (NativeWebTools.researchToolID, "deep_research"),
              (NativeTaskTools.toolID, "create_background_task"), ("apple-reminders", "apple_reminders_list"),
-             ("apple-reminders", "apple_reminders_get_lists"): return true
+             ("apple-reminders", "apple_reminders_get_lists"), (NativeChatLookBack.toolID, NativeChatLookBack.toolName): return true
         default: return false
         }
     }

@@ -65,7 +65,11 @@ struct NativeMCPServerConfiguration: Identifiable, Equatable, Sendable {
         } catch { return ([], "Connected service configuration could not be read. Check the server URL and approved tools.") }
     }
     var source: String { (endpoint.scheme ?? "https") + "://" + (endpoint.host ?? "") }
-    func toolID(_ name: String) -> String { "mcp_" + piHash(Data((id + "\n" + endpoint.absoluteString + "\n" + name).utf8)).prefix(40) }
+    static let serviceToolPrefix = "mcp_"
+
+    static func isServiceTool(_ id: String) -> Bool { id.hasPrefix(serviceToolPrefix) }
+
+    func toolID(_ name: String) -> String { Self.serviceToolPrefix + piHash(Data((id + "\n" + endpoint.absoluteString + "\n" + name).utf8)).prefix(40) }
     var reportsTools: Bool { readTools.isEmpty && actTools.isEmpty }
     func isOff(_ name: String) -> Bool { offTools.contains { $0.utf8.elementsEqual(name.utf8) } }
     func startsOn(_ name: String) -> Bool { reportsTools && !isOff(name) }

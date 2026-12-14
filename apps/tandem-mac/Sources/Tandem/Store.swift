@@ -352,6 +352,7 @@ final class ChatStore: ObservableObject {
     var turnExecutions: [UUID: NativeTurnExecution] = [:]
     var pendingDocumentAnswers: [UUID: Task<NativeDocumentQuestionAnswer?, Never>] = [:]
     var documentAnswerWaits = 0
+    var showingCardAnswers: [UUID: Task<NativeShowingCard?, Never>] = [:]
     let ruleOfferSession = RuleOfferSession()
     static let turnProcessIdentity = UUID().uuidString
     var suspendsTurnScheduling = false
@@ -2266,6 +2267,9 @@ final class ChatStore: ObservableObject {
             chatConfigurationError = "The message couldn't save: \(error.localizedDescription)"
             return false
         }
+        if fromComposer, user.attachments.isEmpty, let nativeConfig, let nativeTransport {
+            answerShowingCard(turn, said: text, replyingTo: pendingReply?.messageID, authorizer: turnAuthorizer(transport: nativeTransport, model: nativeConfig.model))
+        }
         scheduleConversationTurns()
         return true
     }
@@ -2375,8 +2379,13 @@ final class ChatStore: ObservableObject {
     }
 
     func turnAllowsDispatch(_ turn: NativeConversationTurn, activity: NativeToolActivity) -> Bool {
-        guard turnOwned(turn), turn.profile == turnProfile(for: turn.history.last?.routeNote) else { return false }
-        if isVeraThread(turn.conversationID), !NativeCompanionRouting.foregroundIDs.contains(activity.toolID) { return false }
+        turnDispatchDenial(turn, activity: activity) == nil
+    }
+
+    func turnDispatchDenial(_ turn: NativeConversationTurn, activity: NativeToolActivity) -> NativeDispatchDenial? {
+        guard turnOwned(turn) else { return .other }
+        guard turn.profile == turnProfile(for: turn.history.last?.routeNote) else { return .turnedOff }
+        if isVeraThread(turn.conversationID), !NativeCompanionRouting.foregroundIDs.contains(activity.toolID) { return .other }
         let (authority, consented) = turnToolAuthority(for: turn)
         var allowed = NativeScheduleTools.turnEnabledIDs(snapshot: turn.enabledToolIDs, consented: consented, authority: authority,
             hasEngine: nativeTaskEngine.base != nil, hasRepository: nativeTaskRepository != nil, hasStore: nativeScheduleStore != nil)
@@ -2391,9 +2400,13 @@ final class ChatStore: ObservableObject {
         if profileTool != nil && supportsTools { allowed.insert(NativeCompanionProfileTools.toolID) }
         if companionTalkOffered(turn) && supportsTools { allowed.insert(CompanionTalkTools.toolID) }
         if turn.companionEvent != nil { allowed = [] }
-        guard allowed.contains(activity.toolID) else { return false }
-        if activity.toolID == NativeTaskTools.toolID { return activity.name == NativeTaskTools.toolName }
-        if activity.toolID == CompanionTalkTools.toolID { return CompanionTalkTools.names.contains(activity.name) }
+        if activity.toolID == NativeChatLookBack.toolID {
+            return supportsTools && turn.companionEvent == nil && activity.name == NativeChatLookBack.toolName
+                && lookBackOpen.has(turn.conversationID) ? nil : .other
+        }
+        guard allowed.contains(activity.toolID) else { return NativeMCPServerConfiguration.isServiceTool(activity.toolID) ? .other : .turnedOff }
+        if activity.toolID == NativeTaskTools.toolID { return activity.name == NativeTaskTools.toolName ? nil : .other }
+        if activity.toolID == CompanionTalkTools.toolID { return CompanionTalkTools.names.contains(activity.name) ? nil : .other }
         var definitions: [NativeToolDefinition] = nativeToolRegistry.definitions
         if turn.mode != .continuous {
             let serviceDefinitions: [NativeToolDefinition] = nativeMCP?.authority.definitions(scope: "focused") ?? []
@@ -2405,7 +2418,7 @@ final class ChatStore: ObservableObject {
                                                      projectID: projectForConversation(turn.conversationID)?.id) { definitions.append(scheduleTool) }
         if let profileTool { definitions.append(profileTool) }
         let registry = NativeToolRegistry(definitions: definitions)
-        return registry.active(enabledIDs: allowed).contains { $0.id == activity.toolID && $0.name == activity.name }
+        return registry.active(enabledIDs: allowed).contains { $0.id == activity.toolID && $0.name == activity.name } ? nil : .other
     }
 
     func selectApprovedMemory(_ text: String, settings: NativeMemorySettings? = nil,
@@ -3018,7 +3031,7 @@ final class ChatStore: ObservableObject {
                     if let settled = turnExecutions[turn.id]?.settlesTo { conversations[i].messages[replyIndex].text = settled }
                     conversations[i].messages[replyIndex].state = .interrupted
                     conversations[i].messages[replyIndex].failure = error is CancellationError
-                        ? "This answer stopped before another step could run. Check its settings before retrying."
+                        ? ReplyStatus.stoppedBeforeStep(toolTurnedOff: turnExecutions[turn.id]?.toolTurnedOff == true)
                         : ReplyStatus.failed(error)
                     conversations[i].updatedAt = Date()
                     if let userIndex, userIndex >= 0, userIndex < conversations[i].messages.count,
