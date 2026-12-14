@@ -666,6 +666,7 @@ enum SelfTest {
         do { try await NativeDocumentQuestionsSelftest.run() } catch { print("SELFTEST ERROR: document questions after reopening and typed answers \(error)"); exit(1) }
         do { try await NativeTypedYesReplySelftest.run() } catch { print("SELFTEST ERROR: the reply after a typed yes or a decline \(error)"); exit(1) }
         do { try await NativeAskFirstCardSelftest.run() } catch { print("SELFTEST ERROR: the card asks under an ask first rule \(error)"); exit(1) }
+        do { try await LibraryTitleSelftest.run() } catch { print("SELFTEST ERROR: Library titles and previews \(error)"); exit(1) }
         do { try await runNativeMemoryRetrieval() } catch { print("SELFTEST ERROR: native memory retrieval \(error)"); exit(1) }
         do { try await runSettingsToolsCopy() } catch { print("SELFTEST ERROR: settings tools copy \(error)"); exit(1) }
         do { try await runNativeToolContract() } catch { print("SELFTEST ERROR: native tool contract \(error)"); exit(1) }

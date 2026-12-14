@@ -24,7 +24,10 @@ extension ChatStore {
             guard let id = update.referenceID, seen.insert(id).inserted,
                   !(nativeTaskResultDeliveries.keys.contains(id) && nativeTaskLibrarySaves.contains(id)) else { continue }
             attempted = true
-            guard let posts = try? local.deliverTaskMessages(id: id, now: now) else { continue }
+            guard let posts = try? local.deliverTaskMessages(id: id, now: now) else {
+                if let nativeTaskTracker { Task { await nativeTaskTracker.deliveryFailed() } }
+                continue
+            }
             for post in posts {
                 noteDeliveredConversation(post)
                 delivered = true

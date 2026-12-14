@@ -149,6 +149,7 @@ enum Shot {
         // NSColor brand tokens, the SwiftUI environment resolves the semantic colors.
         let scheme: ColorScheme = appearance == "light" ? .light : .dark
         NSApplication.shared.appearance = NSAppearance(named: scheme == .light ? .aqua : .darkAqua)
+        LibraryPreviewCache.decodesInline = true
         let artifactSeed = view.hasPrefix("artifacts") ? ArtifactShotFixture.store(variant: view) : nil
         let projectSeed = view.hasPrefix("projects") ? ProjectShotFixture.store(variant: view) : nil
         let integrationsSeed = view.hasPrefix("integrations") ? IntegrationsShotFixture.store(variant: view.replacingOccurrences(of: "integrations-detail", with: "integrations")) : nil
@@ -181,6 +182,8 @@ enum Shot {
             size = CGSize(width: 1180, height: 1320)
         } else if view.hasPrefix("settings-advanced") {
             size = CGSize(width: 1180, height: 1500)
+        } else if view == IconSheetShot.view {
+            size = IconSheetShot.canvas
         } else if view == WeatherCreditShot.view {
             size = CGSize(width: 640, height: 200)
         } else if view == "image-placeholder" {
@@ -338,6 +341,8 @@ enum Shot {
                 }
                 .frame(width: size.width, height: size.height).background(Theme.conversationBackground)
                 .environment(\.renderSafe, true).environmentObject(store))
+        } else if view == IconSheetShot.view {
+            content = AnyView(IconSheetShot().frame(width: size.width, height: size.height))
         } else if view == WeatherCreditShot.view {
             content = AnyView(
                 WeatherCreditShot()
@@ -848,10 +853,10 @@ struct SettingsShotView: View {
             Spacer()
             VStack(alignment: .leading, spacing: 16) {
                 HStack(spacing: 3) {
-                    shotTab("Endpoints", "link", active: true)
-                    shotTab("Model", "cpu", active: false)
-                    shotTab("Persona", "text.quote", active: false)
-                    shotTab("Tools", "wrench.and.screwdriver", active: false)
+                    shotTab("Endpoints", .link, active: true)
+                    shotTab("Model", .model, active: false)
+                    shotTab("Persona", .person, active: false)
+                    shotTab("Tools", .tool, active: false)
                 }
                 .padding(3).background(Theme.bg).clipShape(RoundedRectangle(cornerRadius: 9))
                 .overlay(RoundedRectangle(cornerRadius: 9).stroke(Theme.hairline, lineWidth: 1))
@@ -890,9 +895,9 @@ struct SettingsShotView: View {
         .environment(\.colorScheme, .dark)
     }
 
-    private func shotTab(_ title: String, _ icon: String, active: Bool) -> some View {
+    private func shotTab(_ title: String, _ icon: InterfaceIcon, active: Bool) -> some View {
         HStack(spacing: 6) {
-            Image(systemName: icon).font(.system(size: 11, weight: .medium))
+            InterfaceIconView(icon: icon, size: InterfaceIconSize.small)
             Text(title).font(.system(size: 12, weight: .medium))
         }
         .foregroundStyle(active ? Theme.textPrimary : Theme.textSecondary)
@@ -953,7 +958,7 @@ struct AdvancedControlsShotView: View {
             Spacer()
             VStack(alignment: .leading, spacing: 14) {
                 HStack(spacing: 8) {
-                    Image(systemName: "chevron.down").font(.system(size: 11, weight: .semibold))
+                    InterfaceIconView(icon: .expand, size: InterfaceIconSize.mark)
                         .foregroundStyle(Theme.textSecondary)
                     Text("Advanced controls").font(.system(size: 13, weight: .medium))
                     Text("\(overrides.values.count + overrides.custom.count) overridden")
@@ -1081,10 +1086,10 @@ struct NativeSettingsShotView: View {
             Spacer()
             VStack(alignment: .leading, spacing: 16) {
                 HStack(spacing: 3) {
-                    shotTab("Endpoints", "link")
-                    shotTab("Model", "cpu")
-                    shotTab("Persona", "text.quote")
-                    shotTab("Tools", "wrench.and.screwdriver")
+                    shotTab("Endpoints", .link)
+                    shotTab("Model", .model)
+                    shotTab("Persona", .person)
+                    shotTab("Tools", .tool)
                 }
                 .padding(3).background(Theme.bg).clipShape(RoundedRectangle(cornerRadius: 9))
                 .overlay(RoundedRectangle(cornerRadius: 9).stroke(Theme.hairline, lineWidth: 1))
@@ -1122,7 +1127,7 @@ struct NativeSettingsShotView: View {
                 Text("TOOLS").font(.system(size: 10, weight: .semibold)).tracking(0.5)
                     .foregroundStyle(Theme.textSecondary)
                 HStack(spacing: 10) {
-                    Image(systemName: "checkmark.square.fill").foregroundStyle(Theme.accent)
+                    InterfaceIconView(icon: .checkboxOn, size: InterfaceIconSize.regular).foregroundStyle(Theme.accent)
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Apple Reminders").font(.system(size: 12, weight: .medium))
                         Text("Reads and updates your reminder lists.")
@@ -1172,8 +1177,8 @@ struct NativeSettingsShotView: View {
         }
     }
 
-    private func shotTab(_ title: String, _ icon: String) -> some View {
-        HStack(spacing: 5) { Image(systemName: icon); Text(title) }
+    private func shotTab(_ title: String, _ icon: InterfaceIcon) -> some View {
+        HStack(spacing: 5) { InterfaceIconView(icon: icon, size: InterfaceIconSize.small); Text(title) }
             .font(.system(size: 11, weight: .medium))
             .foregroundStyle(title == tab ? Theme.textPrimary : Theme.textSecondary)
             .frame(maxWidth: .infinity).padding(.vertical, 5)
@@ -1183,7 +1188,7 @@ struct NativeSettingsShotView: View {
 
     private func unavailable(_ title: String, _ detail: String) -> some View {
         VStack(alignment: .leading, spacing: 3) {
-            Label(title, systemImage: "minus.circle")
+            Label { Text(title) } icon: { InterfaceIconView(icon: .withheld, size: InterfaceIconSize.small) }
             Text(detail).font(.system(size: 11)).foregroundStyle(.orange)
         }
         .padding(9).frame(maxWidth: .infinity, alignment: .leading)

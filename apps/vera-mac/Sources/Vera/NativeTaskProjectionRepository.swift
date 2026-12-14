@@ -38,19 +38,19 @@ protocol NativeTaskProjectionRepository: NativeTaskRepository {
     func pendingTaskRetries() throws -> [NativeTaskDecisionIntent]
     func resolveTaskRetry(_ intent: NativeTaskDecisionIntent) throws
     func taskChangeToken() throws -> [Int64]?
+    func taskDeliveryWaits() throws -> Bool
     func reopenTask(id: UUID) throws -> NativeTaskReference?
 }
 
 extension NativeTaskProjectionRepository {
     func taskChangeToken() throws -> [Int64]? { nil }
+    func taskDeliveryWaits() throws -> Bool { false }
 }
 
 extension LocalChatRepository: NativeTaskProjectionRepository {
     func taskChangeToken() throws -> [Int64]? {
-        try database.read { db in
-            [try Int64.fetchOne(db, sql: "PRAGMA data_version") ?? 0,
-             try Int64.fetchOne(db, sql: "SELECT total_changes()") ?? 0]
-        }
+        let version = try database.read { db in try Int64.fetchOne(db, sql: "PRAGMA data_version") ?? 0 }
+        return [version, workWrites.count]
     }
 
     static func migrateTaskDecisionChoices(_ db: Database) throws {

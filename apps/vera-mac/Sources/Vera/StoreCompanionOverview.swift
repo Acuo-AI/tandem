@@ -27,7 +27,7 @@ extension ChatStore {
         }
         let runs = scheduleRuns.values.flatMap { $0 }
         let activity = CompanionOverviewModel.activity(tasks: tasks, runs: runs, schedules: schedules)
-        let results = threadID == nil ? [] : artifactRecords.filter { $0.conversationID == threadID || ($0.conversationID != nil && $0.originTitle == CompanionSavedText.marker) }.map(CompanionOverviewModel.result)
+        let results = threadID == nil ? [] : artifactRecords.filter { $0.conversationID == threadID || ($0.conversationID != nil && $0.originTitle == CompanionSavedText.marker) }.map { CompanionOverviewModel.result($0, title: libraryTitle($0)) }
         return CompanionOverviewModel.build(
             name: companion.leading, profile: dotProfile,
             rules: companionRulesSummary, activity: activity, results: results, schedules: schedules,

@@ -24,12 +24,18 @@ actor NativeTaskTracker {
     private var carriedOn: Set<String> = []
     private var settled: [Int64]?
     private var quietPasses = 0
+    private var retrying = false
+    private var failed = false
+    var isRetrying: Bool { retrying || failed }
     private var resting = false
     private var knownReferences: [NativeTaskReference]?
     private var knownProjections: [UUID: NativeTaskSavedProjection?] = [:]
     private(set) var fullPasses = 0
     var isResting: Bool { resting }
-    static let quietLimit = 20
+    static let recheckSeconds = ProcessInfo.processInfo.environment["TANDEM_SAVED_WORK_RECHECK_SECONDS"].flatMap(Double.init) ?? 60
+    static let ticksPerSecond = 4
+    static let quietLimit = max(1, Int(recheckSeconds * Double(ticksPerSecond)))
+    static let retryLimit = min(quietLimit, 5 * ticksPerSecond)
 
     init(repository: any NativeTaskProjectionRepository, client: NativeTaskClient,
          service: NativeTaskHandoffService, transport: NativeTaskEventTransport = .live,
@@ -41,6 +47,10 @@ actor NativeTaskTracker {
         self.transport = transport
         self.configuredBase = configuredBase
         self.onUpdate = onUpdate
+    }
+
+    func deliveryFailed() {
+        failed = true
     }
 
     func stop() {
@@ -86,7 +96,7 @@ actor NativeTaskTracker {
         do {
             if let lease, try !repository.taskStreamIsCurrent(lease) { stop() }
             let token = try repository.taskChangeToken()
-            let full = token == nil || token != settled || quietPasses >= Self.quietLimit
+            let full = token == nil || token != settled || quietPasses >= (isRetrying ? Self.retryLimit : Self.quietLimit)
             if full { forgetSaved() }
             let all = try knownReferences ?? repository.taskReferences(conversationID: nil)
             knownReferences = all
@@ -94,13 +104,20 @@ actor NativeTaskTracker {
                 quietPasses = 0
                 fullPasses += 1
                 var updates: [NativeTaskMessageUpdate] = []
+                var dropped = false
                 for reference in all {
-                    let update = try? repository.projectTask(id: reference.id, snapshot: nil, cursor: 0,
-                        connectionNote: try repository.taskProjection(id: reference.id)?.connectionNote,
-                        lease: nil, generation: nil)
-                    if let update { updates.append(update) }
+                    do {
+                        let update = try repository.projectTask(id: reference.id, snapshot: nil, cursor: 0,
+                            connectionNote: try repository.taskProjection(id: reference.id)?.connectionNote,
+                            lease: nil, generation: nil)
+                        if let update { updates.append(update) }
+                    } catch {
+                        dropped = true
+                    }
                 }
+                failed = dropped
                 if !updates.isEmpty { await onUpdate(updates) }
+                retrying = (try? repository.taskDeliveryWaits()) ?? true
                 if try repository.taskChangeToken() != token { forgetSaved() }
             } else {
                 quietPasses += 1

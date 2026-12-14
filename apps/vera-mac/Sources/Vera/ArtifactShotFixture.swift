@@ -19,7 +19,7 @@ enum ArtifactShotFixture {
         let ages: [(String, made: Double, changed: Double, opened: Double?)] = [
             ("Greenhouse heating options", 50 * hour, 23 * hour, 2 * hour),
             ("Planting calendar", 9 * 24 * hour, 9 * 24 * hour, 26 * hour),
-            ("Greenhouse at dusk", 3 * 24 * hour, 3 * 24 * hour, nil),
+            ("a-small-glass-greenhouse-at-dusk-1024x640", 3 * 24 * hour, 3 * 24 * hour, nil),
             ("beds.md", 5 * 24 * hour, 5 * 24 * hour, nil),
             ("old-seed-list.txt", 12 * 24 * hour, 12 * 24 * hour, nil),
             ("Heater controller notes", 30 * 24 * hour, 4 * 24 * hour, nil),
@@ -77,7 +77,7 @@ enum ArtifactShotFixture {
             messageID: nil, sourceKey: "shot:file", data: Data(afterText.utf8), mime: "text/markdown", fileExtension: "md",
             details: ArtifactDetails(filePath: "~/Documents/Garden/beds.md", changeKind: .edited, beforeText: beforeText)))
         let image = record(ArtifactDraft(
-            kind: .image, title: "Greenhouse at dusk", conversationID: conversation.id, originTitle: conversation.title,
+            kind: .image, title: "a-small-glass-greenhouse-at-dusk-1024x640", conversationID: conversation.id, originTitle: conversation.title,
             messageID: nil, sourceKey: "shot:image", data: gradientPNG(), mime: "image/png", fileExtension: "png",
             details: ArtifactDetails(prompt: "A small glass greenhouse at dusk", imageSize: "1024x640")))
         let sources = [

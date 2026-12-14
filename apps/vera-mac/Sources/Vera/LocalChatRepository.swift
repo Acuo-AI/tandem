@@ -58,6 +58,7 @@ final class LocalChatRepository: ChatRepository, NativeMemoryRepository, NativeP
     let projectsDirectory: URL
     let createdThisLaunch: Bool
     let taskReferencesRead = Mutex<(token: [Int64], references: [NativeTaskReference])?>(nil)
+    let workWrites = StoreWriteCount()
 
     static var defaultURL: URL { AppLocations.current.database }
 
@@ -77,6 +78,7 @@ final class LocalChatRepository: ChatRepository, NativeMemoryRepository, NativeP
         configuration.busyMode = .timeout(0.25)
         configuration.prepareDatabase { db in try db.execute(sql: "PRAGMA foreign_keys = ON") }
         database = try DatabaseQueue(path: url.path, configuration: configuration)
+        database.add(transactionObserver: workWrites, extent: .databaseLifetime)
         try migrate()
         try recoverInterruptedMessages()
     }
@@ -88,6 +90,7 @@ final class LocalChatRepository: ChatRepository, NativeMemoryRepository, NativeP
         self.projectsDirectory = projectsDirectory
         createdThisLaunch = true
         database = try DatabaseQueue()
+        database.add(transactionObserver: workWrites, extent: .databaseLifetime)
         try migrate()
         try recoverInterruptedMessages()
     }

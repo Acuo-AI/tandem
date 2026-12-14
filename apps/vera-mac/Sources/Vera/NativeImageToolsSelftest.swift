@@ -328,7 +328,7 @@ extension SelfTest {
                   success?.content == "Here is the door.",
                   progress.map(\.label) == ["Step 10 of 40", "Step 40 of 40"],
                   let image = NativeImageTools.attachment(from: activity),
-                  image.name == "a-red-door-1024x1024.png", image.mime == "image/png",
+                  image.name == "A red door.png", image.mime == "image/png",
                   let fileName = image.fileName, attachments.image(for: fileName) != nil,
                   activity.result?.contains("\"seed\":7") == true else {
                 print("SELFTEST ERROR: image generation success path \(String(describing: success))"); exit(1)

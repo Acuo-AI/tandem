@@ -16,8 +16,7 @@ struct ReplyWorkLine<Said: View>: View {
     private func stepsOpen(_ id: Int) -> Bool { shown[id] ?? stepsStartOpen }
 
     private func chevron(_ down: Bool) -> some View {
-        Image(systemName: down ? "chevron.down" : "chevron.right")
-            .font(.system(size: Look.chevron, weight: .medium))
+        InterfaceIconView(icon: down ? .expand : .next, size: Look.chevron)
             .frame(width: Look.chevron, height: Look.chevron)
             .accessibilityHidden(true)
     }

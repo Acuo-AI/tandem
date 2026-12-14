@@ -1,5 +1,6 @@
 import Combine
 import Foundation
+import GRDB
 
 @MainActor
 enum IdleMeasureSelftest {
@@ -21,6 +22,7 @@ enum IdleMeasureSelftest {
         try rememberedReferences()
         try unchangedFailure()
         try quietProjection()
+        try heartbeatLeavesSavedWorkAlone()
         try rememberedParse()
         print("  idle measure OK (a reading's maths, the process's own time, an unchanged reload announces nothing, saved work is read again only after a write, an unchanged failure or card writes nothing, a reply is parsed once)")
     }
@@ -78,6 +80,30 @@ enum IdleMeasureSelftest {
         let moved = try repository.taskChangeToken()
         let saved = try repository.taskReference(id: reference.id)
         try require(moved != before && saved?.lastDeliveryError == other, "A different failure is written and saved")
+    }
+
+    static func heartbeatLeavesSavedWorkAlone() throws {
+        let require = NativeTaskFixture.require
+        let (repository, conversationID) = try workRepository()
+        let schedules = NativeScheduleStore(database: repository.database)
+        try schedules.recordHeartbeat(Date())
+        let before = try repository.taskChangeToken()
+        try schedules.recordHeartbeat(Date().addingTimeInterval(15))
+        try require(try repository.taskChangeToken() == before, "Saving the schedules heartbeat doesn't make saved work get read through again")
+        try require(try schedules.heartbeat() != nil, "The heartbeat is still saved")
+        try repository.database.write { db in
+            try db.execute(sql: "UPDATE native_scheduler_state SET value = value + 1 WHERE key = 'heartbeat'")
+            try db.execute(sql: "UPDATE conversations SET title = 'Saved work, renamed' WHERE id = ?", arguments: [conversationID])
+        }
+        let mixed = try repository.taskChangeToken()
+        try require(mixed != before, "A write that touches anything besides the heartbeat is noticed")
+        try? repository.database.write { db in
+            try db.execute(sql: "UPDATE conversations SET title = 'Never kept' WHERE id = ?", arguments: [conversationID])
+            throw CancellationError()
+        }
+        try require(try repository.taskChangeToken() == mixed, "A write that was undone isn't counted")
+        try schedules.recordHeartbeat(Date().addingTimeInterval(30))
+        try require(try repository.taskChangeToken() == mixed, "A heartbeat after an undone write still isn't counted")
     }
 
     static func quietProjection() throws {
