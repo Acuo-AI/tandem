@@ -30,7 +30,7 @@ enum NativeTaskRestartCheckSelftest {
         try await unaskedRestartAsks()
         try await nothingStoppedIsUnchecked()
         try await companionLookupAsks()
-        print("NATIVE TASK RESTART CHECK SELFTEST OK")
+        print("STOPPED WORK RESTART CHECK SELFTEST OK")
     }
 
     nonisolated static func document() -> NativeChatToolCall {
