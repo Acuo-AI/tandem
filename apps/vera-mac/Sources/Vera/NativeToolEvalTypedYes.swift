@@ -230,10 +230,11 @@ enum NativeToolEvalTypedYes {
         NativeToolEvalAskFirst.refresh(store, repository: repository, conversationID: threadID)
 
         var seen = NativeToolEvalTypedYesSeen()
+        var beforeRelaunch: [NativeToolEvalPermissionCheck] = []
         func finish() async -> NativeToolEvalObservation {
             await close(store, engine)
             observation.requests = capture.requests
-            observation.permissionChecks = NativeToolEvalPermissionCheck.entries(store.permissionCheckSink)
+            observation.permissionChecks = beforeRelaunch + NativeToolEvalPermissionCheck.entries(store.permissionCheckSink)
             observation.work = NativeToolEvalRunner.work(repository, conversationID: threadID)
             observation.typedYes = seen
             let clean = seen.settled && !seen.transportFailed && seen.state == MessageState.complete.rawValue
@@ -304,6 +305,7 @@ enum NativeToolEvalTypedYes {
                 observation.setupError = "the first store did not let go of its reply, or the question did not stay waiting"
                 return observation
             }
+            beforeRelaunch = NativeToolEvalPermissionCheck.entries(store.permissionCheckSink)
             store = NativeToolEvalCompanion.makeStore(driver, evalCase: evalCase, repository: repository, capture: capture, sandbox: sandbox,
                                                       engine: nil, service: nil)
             do { store.conversations = try repository.listConversations() } catch {
