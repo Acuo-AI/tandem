@@ -690,7 +690,7 @@ final class NativeToolEvalSlowChecks: NativeChatTransport, @unchecked Sendable {
     func discoverModels() async throws -> [String] { try await inner.discoverModels() }
 
     func stream(messages: [NativeChatMessage], model: String, tools: [NativeToolSchema]) -> AsyncThrowingStream<NativeChatStreamSnapshot, Error> {
-        guard messages.first?.content == NativeRequestAuthorizer.systemPrompt else { return inner.stream(messages: messages, model: model, tools: tools) }
+        guard NativeRequestAuthorizer.isAuthorizationPrompt(messages.first?.content) else { return inner.stream(messages: messages, model: model, tools: tools) }
         entered?.enter()
         let inner = self.inner
         let delay = self.delay
@@ -1040,7 +1040,7 @@ final class NativeToolEvalCapture: NativeChatTransport, @unchecked Sendable {
     private func begin(_ messages: [NativeChatMessage], _ tools: [NativeToolSchema]) -> Int {
         let kind: NativeToolEvalRequestRecord.Kind
         if NativeRequestAuthorizer.asksClaim(messages) || NativeRequestAuthorizer.asksRestrictions(messages)
-            || NativeRequestAuthorizer.asksRefusalCheck(messages) || messages.first?.content == NativeRequestAuthorizer.systemPrompt
+            || NativeRequestAuthorizer.asksRefusalCheck(messages) || NativeRequestAuthorizer.isAuthorizationPrompt(messages.first?.content)
             || NativeOnItsOwn.asks(messages) {
             kind = .permission
         } else if tools.isEmpty, messages.first?.role == "system", messages.first?.content.contains(NativeToolLoop.wrapUpInstruction) == true {
@@ -1336,21 +1336,26 @@ enum NativeToolEvalRunner {
                               artifactPersistenceEnabled: false)
         driver.setup.saveRules(store)
         if !evalCase.evaluator {
-            store.requestAuthorization = quietOnItsOwn(cardsOnly(NativeRequestAuthorizer.chat(transport: capture, model: config.model)), transport: capture, model: config.model)
+            store.requestAuthorization = cardsOnly(quietChecks(NativeRequestAuthorizer.chat(transport: capture, model: config.model), transport: capture, model: config.model))
         }
         return store
     }
 
-    nonisolated static func quietOnItsOwn(_ other: @escaping NativeRequestAuthorizer.Transport, transport: any NativeChatTransport,
+    nonisolated static func quietlyAsked(_ messages: [NativeChatMessage]) -> Bool {
+        NativeOnItsOwn.asks(messages) || [NativeRequestAuthorizer.systemPrompt, NativeRequestAuthorizer.restrictionPrompt,
+                                          NativeRequestAuthorizer.waitingPrompt].contains(messages.first?.content ?? "")
+    }
+
+    nonisolated static func quietChecks(_ other: @escaping NativeRequestAuthorizer.Transport, transport: any NativeChatTransport,
                                           model: String) -> NativeRequestAuthorizer.Transport {
         let quiet = NativeRequestAuthorizer.quiet(transport: transport, model: model)
-        return { messages in NativeOnItsOwn.asks(messages) ? try await quiet(messages) : try await other(messages) }
+        return { messages in quietlyAsked(messages) ? try await quiet(messages) : try await other(messages) }
     }
 
     nonisolated static func cardsOnly(_ forward: @escaping NativeRequestAuthorizer.Transport) -> NativeRequestAuthorizer.Transport {
         let refusal = "{\"decision\": \"not_authorized\"}"
         return { messages in
-            if messages.first?.content == NativeRequestAuthorizer.systemPrompt { return refusal }
+            if NativeRequestAuthorizer.isAuthorizationPrompt(messages.first?.content) { return refusal }
             return try await forward(messages)
         }
     }

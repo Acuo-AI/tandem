@@ -88,7 +88,7 @@ enum FalseDoneSelftest {
         let harness = try CompanionAskedWorkFixture.harness(enabled: enabled, extra: extra) { user, messages, _ in
             if messages.first?.content == NativeReplyMatch.claimPrompt { return Talk.say(NativeRequestAuthorizer.plainClaim(messages)) }
             if CompanionClaimSelftest.judged(messages) { return Talk.say(verdict(CompanionClaimSelftest.reply(messages))) }
-            if messages.first?.content == NativeRequestAuthorizer.systemPrompt { return Talk.say(permission(messages)) }
+            if NativeRequestAuthorizer.isAuthorizationPrompt(messages.first?.content) { return Talk.say(permission(messages)) }
             return answers(user, messages)
         }
         harness.transport.scriptJudge()
@@ -105,7 +105,7 @@ enum FalseDoneSelftest {
         harness.transport.records.filter { record in
             let opening = record.messages.first?.content ?? ""
             return record.user == said && !CompanionClaimSelftest.judged(record.messages)
-                && opening != NativeReplyMatch.claimPrompt && opening != NativeRequestAuthorizer.systemPrompt
+                && opening != NativeReplyMatch.claimPrompt && !NativeRequestAuthorizer.isAuthorizationPrompt(opening)
         }
     }
 
@@ -574,7 +574,7 @@ enum FalseDoneSelftest {
         if let checked {
             let sides = harness.transport.records.filter { record in
                 let opening = record.messages.first?.content ?? ""
-                return CompanionClaimSelftest.judged(record.messages) || opening == NativeReplyMatch.claimPrompt || opening == NativeRequestAuthorizer.systemPrompt
+                return CompanionClaimSelftest.judged(record.messages) || opening == NativeReplyMatch.claimPrompt || NativeRequestAuthorizer.isAuthorizationPrompt(opening)
             }
             checked.value += sides.flatMap { $0.messages.map(\.content) }
         }

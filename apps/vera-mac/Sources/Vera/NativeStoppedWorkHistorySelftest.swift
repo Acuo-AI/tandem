@@ -15,7 +15,7 @@ final class NativeStoppedWorkTransport: NativeChatTransport, @unchecked Sendable
         if NativeRequestAuthorizer.asksClaim(messages) { return NativeRequestAuthorizer.answered(NativeRequestAuthorizer.plainClaim(messages)) }
         if NativeRequestAuthorizer.asksRestrictions(messages) { return NativeRequestAuthorizer.answered(NativeRequestAuthorizer.noRestrictions) }
         let system = messages.first(where: { $0.role == "system" })?.content ?? ""
-        if system == NativeRequestAuthorizer.systemPrompt { return NativeRequestAuthorizer.answered(#"{"decision": "authorized"}"#) }
+        if NativeRequestAuthorizer.isAuthorizationPrompt(system) { return NativeRequestAuthorizer.answered(#"{"decision": "authorized"}"#) }
         if system.contains(NativePreferenceClassifier.marker) { return NativeRequestAuthorizer.answered(#"{"preference": null}"#) }
         lock.withLock { sent.append(messages) }
         return NativeRequestAuthorizer.answered(Self.answer)
