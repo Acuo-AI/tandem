@@ -48,7 +48,7 @@ final class NativePreferenceStubTransport: NativeChatTransport, @unchecked Senda
         if NativeRequestAuthorizer.asksClaim(messages) { return NativeRequestAuthorizer.answered(NativeRequestAuthorizer.plainClaim(messages)) }
         let system = messages.first(where: { $0.role == "system" })?.content ?? ""
         let content: String
-        if system == NativeRequestAuthorizer.systemPrompt {
+        if NativeRequestAuthorizer.isAuthorizationPrompt(system) {
             let body = messages.last?.content ?? ""
             content = lock.withLock {
                 checkCount += 1
@@ -177,7 +177,7 @@ final class NativePreferenceBesideTransport: NativeChatTransport, @unchecked Sen
         if NativeRequestAuthorizer.asksClaim(messages) { return NativeRequestAuthorizer.answered(NativeRequestAuthorizer.plainClaim(messages)) }
         if NativeRequestAuthorizer.asksRestrictions(messages) { return NativeRequestAuthorizer.answered(NativeRequestAuthorizer.noRestrictions) }
         let system = messages.first(where: { $0.role == "system" })?.content ?? ""
-        if system == NativeRequestAuthorizer.systemPrompt { return NativeRequestAuthorizer.answered(#"{"decision": "authorized"}"#) }
+        if NativeRequestAuthorizer.isAuthorizationPrompt(system) { return NativeRequestAuthorizer.answered(#"{"decision": "authorized"}"#) }
         if system.contains(NativePreferenceClassifier.marker) {
             lock.withLock { classified.append(messages.map(\.content).joined(separator: "\n")) }
             return NativeRequestAuthorizer.answered(#"{"preference": null}"#)

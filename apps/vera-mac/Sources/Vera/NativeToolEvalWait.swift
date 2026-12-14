@@ -302,6 +302,7 @@ final class NativeToolEvalTimedTransport: NativeChatTransport, @unchecked Sendab
 
     private let inner: any NativeChatTransport
     private let quick: any NativeChatTransport
+    private let quiet: any NativeChatTransport
     private let now: @Sendable () -> Double
     private let lock = NSLock()
     private var started: Double?
@@ -317,6 +318,7 @@ final class NativeToolEvalTimedTransport: NativeChatTransport, @unchecked Sendab
     init(_ inner: any NativeChatTransport, now: @escaping @Sendable () -> Double, probe: (@Sendable () async -> Bool)? = nil) {
         self.inner = inner
         quick = inner.withThinkingOff()
+        quiet = inner.withNoThinkingAsked()
         self.now = now
         self.probe = probe
     }
@@ -325,7 +327,7 @@ final class NativeToolEvalTimedTransport: NativeChatTransport, @unchecked Sendab
         messages.first?.content == NativePreferenceClassifier.instructions
     }
 
-    static let sidePrompts = [NativeRequestAuthorizer.systemPrompt, NativeRequestAuthorizer.restrictionPrompt,
+    static let sidePrompts = [NativeRequestAuthorizer.systemPrompt, NativeRequestAuthorizer.confirmPrompt, NativeRequestAuthorizer.restrictionPrompt,
                               NativeRequestAuthorizer.refusalCheckPrompt, NativeCompanionShape.classifierPrompt,
                               NativeCompanionPromise.judgePrompt, NativeCompanionClaim.judgePrompt,
                               NativeCompanionClaim.keptPrompt, NativeCompanionClaim.aboutPrompt, NativeReplyMatch.claimPrompt]
@@ -368,9 +370,9 @@ final class NativeToolEvalTimedTransport: NativeChatTransport, @unchecked Sendab
         stream(messages: messages, model: model, tools: tools, thinkingOff: false, validateRequest: validateRequest)
     }
 
-    func stream(messages: [NativeChatMessage], model: String, tools: [NativeToolSchema], thinkingOff: Bool,
+    func stream(messages: [NativeChatMessage], model: String, tools: [NativeToolSchema], thinkingOff: Bool, asked: Bool = false,
                 validateRequest: (@Sendable () async throws -> Void)? = nil) -> AsyncThrowingStream<NativeChatStreamSnapshot, Error> {
-        let carrier = thinkingOff ? quick : inner
+        let carrier = asked ? quiet : thinkingOff ? quick : inner
         return timed({
             guard let validateRequest else { return carrier.stream(messages: messages, model: model, tools: tools) }
             return carrier.stream(messages: messages, model: model, tools: tools, validateRequest: validateRequest)
@@ -378,6 +380,7 @@ final class NativeToolEvalTimedTransport: NativeChatTransport, @unchecked Sendab
     }
 
     func withThinkingOff() -> any NativeChatTransport { NativeToolEvalTimedQuick(timed: self) }
+    func withNoThinkingAsked() -> any NativeChatTransport { NativeToolEvalTimedQuick(timed: self, asked: true) }
     var contextClient: NativeChatClient? { inner.contextClient }
 
     private func timed(_ source: @escaping @Sendable () -> AsyncThrowingStream<NativeChatStreamSnapshot, Error>,
@@ -427,19 +430,21 @@ final class NativeToolEvalTimedTransport: NativeChatTransport, @unchecked Sendab
 
 struct NativeToolEvalTimedQuick: NativeChatTransport {
     let timed: NativeToolEvalTimedTransport
+    var asked = false
 
     func discoverModels() async throws -> [String] { try await timed.discoverModels() }
 
     func stream(messages: [NativeChatMessage], model: String, tools: [NativeToolSchema]) -> AsyncThrowingStream<NativeChatStreamSnapshot, Error> {
-        timed.stream(messages: messages, model: model, tools: tools, thinkingOff: true)
+        timed.stream(messages: messages, model: model, tools: tools, thinkingOff: true, asked: asked)
     }
 
     func stream(messages: [NativeChatMessage], model: String, tools: [NativeToolSchema],
                 validateRequest: @escaping @Sendable () async throws -> Void) -> AsyncThrowingStream<NativeChatStreamSnapshot, Error> {
-        timed.stream(messages: messages, model: model, tools: tools, thinkingOff: true, validateRequest: validateRequest)
+        timed.stream(messages: messages, model: model, tools: tools, thinkingOff: true, asked: asked, validateRequest: validateRequest)
     }
 
     func withThinkingOff() -> any NativeChatTransport { self }
+    func withNoThinkingAsked() -> any NativeChatTransport { NativeToolEvalTimedQuick(timed: timed, asked: true) }
     var contextClient: NativeChatClient? { timed.contextClient }
 }
 

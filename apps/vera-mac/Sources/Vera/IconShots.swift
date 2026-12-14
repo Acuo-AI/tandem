@@ -78,10 +78,6 @@ enum IconShot {
         store.activeArtifact = Artifact.mock()
         let config = ConfigStore(credentialStore: NativeCredentialFixtureStore(), readConfiguration: { [:] }, writeConfiguration: { _ in })
         let file = Attachment(url: URL(fileURLWithPath: "/tmp/seed-order.pdf"))
-        func tool(_ id: String, _ state: NativeToolActivityState, result: String? = nil) -> NativeToolActivity {
-            NativeToolActivity(id: id, toolID: "apple-reminders", name: "apple_reminders_list", title: "List reminders", round: 1,
-                               request: "{}", result: result, state: state, confirmationRequired: false)
-        }
         func run(_ outcome: NativeCommandRun.Outcome, exit: Int? = nil) -> NativeCommandRun {
             NativeCommandRun(id: "icons-\(outcome.rawValue)", command: "make check", directory: "", outcome: outcome, reason: .userApproved,
                              exitCode: exit, stdout: "", durationMilliseconds: 1200)
@@ -103,14 +99,6 @@ enum IconShot {
                                        .send(active: true, generating: false), .stop(enabled: true)].enumerated()), id: \.offset) { _, kind in
                             ComposerControlGlyph(kind: kind)
                         }
-                    }
-                }
-                part("Tool rows") {
-                    VStack(alignment: .leading, spacing: 4) {
-                        NativeToolActivityChip(activity: tool("done", .succeeded, result: "{}"))
-                        NativeToolActivityChip(activity: tool("failed", .failed, result: "{}"))
-                        NativeToolActivityChip(activity: tool("declined", .failed, result: NativeToolActivityChip.declineMarkers[0]))
-                        NativeToolActivityChip(activity: tool("canceled", .canceled))
                     }
                 }
                 part("Command rows") {

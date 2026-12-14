@@ -84,7 +84,7 @@ final class NativeCompanionScriptedModel: @unchecked Sendable {
             }
             return .text(answer(messages.last?.content ?? ""))
         }
-        if messages.first?.content == NativeRequestAuthorizer.systemPrompt {
+        if NativeRequestAuthorizer.isAuthorizationPrompt(messages.first?.content) {
             let reply = lock.withLock { () -> @Sendable () throws -> NativeTaskGenerationCompletion in
                 checked.append((attempt, messages.last?.content ?? ""))
                 return checkReply

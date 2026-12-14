@@ -56,6 +56,7 @@ enum NativeDocumentQuestionsSelftest {
         try await typedYes(require)
         try await nothingWaiting(require)
         try await pausedWork(require)
+        try await pausedWork(require, reaches: false)
         try await deletingConversation(require)
         try await noRule(require)
         try await retriedYes(require)
@@ -157,6 +158,11 @@ enum NativeDocumentQuestionsSelftest {
     static func systems(_ harness: Harness, said: String) -> [String] {
         harness.transport.records.filter { $0.user.hasPrefix(said) && $0.messages.first?.content != NativeRequestAuthorizer.waitingPrompt }
             .compactMap { record in record.messages.first { $0.role == "system" }?.content }
+    }
+
+    static func heard(_ harness: Harness, said: String) -> [String] {
+        harness.transport.records.filter { $0.user.hasPrefix(said) && $0.messages.first?.content != NativeRequestAuthorizer.waitingPrompt }
+            .map(\.user)
     }
 
     static func focusedChat(_ harness: Harness) throws -> String {
@@ -308,15 +314,16 @@ enum NativeDocumentQuestionsSelftest {
         try require(started.count == 1 && started.first?.request.title == expectedTitle() && started.first?.request.length == fullLength
                     && started.first?.request.deliverables == fullItems && started.first?.origin.assistantMessageID == earlier.id,
                     "A clear yes starts one document from what was asked for: \(started.count)")
-        let told = systems(harness, said: yes)
-        try require(!told.isEmpty && told.allSatisfy { $0.contains(NativeDocumentQuestionNote.allowed) }, "The reply is told the document was allowed")
+        let told = heard(harness, said: yes)
+        try require(!told.isEmpty && told.allSatisfy { $0.contains(NativeDocumentQuestionNote.allowed(fullTitle)) }, "The reply is told the document was started")
+        try require(systems(harness, said: yes).allSatisfy { !$0.contains(NativeDocumentQuestionNote.lead) }, "The note sits beside the yes, not in the instructions")
         let saved = try harness.repository.messages(conversationID: harness.threadID)
-        try require(!saved.contains { $0.text.contains(NativeDocumentQuestionNote.allowed) }, "The note is never saved in the chat")
+        try require(!saved.contains { $0.text.contains(NativeDocumentQuestionNote.lead) }, "The note is never saved in the chat")
 
         _ = try await CompanionAskedWorkFixture.send(harness, yes, typed: true)
         try require(waitingChecks(harness) == 1 && Rule.references(harness).count == 1, "A second yes checks nothing and starts nothing")
-        let toldAgain = systems(harness, said: yes)
-        try require(toldAgain.count > told.count && toldAgain.last?.contains(NativeDocumentQuestionNote.allowed) == false, "The second reply is told nothing")
+        let toldAgain = heard(harness, said: yes)
+        try require(toldAgain.count > told.count && toldAgain.last?.contains(NativeDocumentQuestionNote.lead) == false, "The second reply is told nothing")
 
         let second = try await CompanionAskedWorkFixture.send(harness, squash, typed: true)
         let beans = try store.open(NativeDocumentHold(conversationID: harness.threadID, messageID: second.id.uuidString, title: "Bean rows",
@@ -326,7 +333,7 @@ enum NativeDocumentQuestionsSelftest {
         try require(waitingChecks(harness) == 2, "A new request is checked against the waiting question")
         try require(try store.hold(id: beans.id)?.state == .waiting && Rule.references(harness).count == 1,
                     "A new request answers nothing and the question still waits")
-        try require(!systems(harness, said: other).contains { $0.contains(NativeDocumentQuestionNote.allowed) }, "The reply to a new request is told nothing")
+        try require(!heard(harness, said: other).contains { $0.contains(NativeDocumentQuestionNote.lead) }, "The reply to a new request is told nothing")
 
         let third = try await CompanionAskedWorkFixture.send(harness, corn, typed: true)
         try require(waitingChecks(harness) == 3 && store.hold(id: beans.id)?.state == .waiting,
@@ -354,10 +361,10 @@ enum NativeDocumentQuestionsSelftest {
         try require(plain.transport.records.count == beside.transport.records.count,
                     "A plain message makes the same requests with or without a question waiting elsewhere: \(plain.transport.records.count) \(beside.transport.records.count)")
         try require(systems(plain, said: hello).count == systems(beside, said: hello).count
-                    && !(systems(beside, said: hello).contains { $0.contains(NativeDocumentQuestionNote.allowed) }), "The reply is asked the same way")
+                    && !(heard(beside, said: hello).contains { $0.contains(NativeDocumentQuestionNote.lead) }), "The reply is asked the same way")
     }
 
-    static func pausedWork(_ require: Require) async throws {
+    static func pausedWork(_ require: Require, reaches: Bool = true) async throws {
         let decisions = NativeTaskDisplayFixtureBodies()
         let decided = NativeDocumentQuestionsBox<Data?>(nil)
         let scripted = client(decisions: decisions, decided: decided)
@@ -377,7 +384,7 @@ enum NativeDocumentQuestionsSelftest {
             checkpoint: ["pending": ["kind": NativeCompanionWorker.documentKind, "title": "\"Seed notes\""]])
         _ = try harness.repository.acknowledgeTaskReference(id: reference.id, snapshot: paused)
         _ = try harness.repository.projectTask(id: reference.id, snapshot: paused)
-        decided.value = try nativeTaskEncoded(try NativeTaskDisplayFixture.snapshot(reference, id: remote, state: "queued"))
+        if reaches { decided.value = try nativeTaskEncoded(try NativeTaskDisplayFixture.snapshot(reference, id: remote, state: "queued")) }
         guard let service = harness.store.nativeTaskService else { throw fail("The store can start work") }
         harness.store.nativeTaskTracker = NativeTaskTracker(repository: harness.repository, client: scripted, service: service, configuredBase: { api })
         let projected = try harness.repository.taskProjection(id: reference.id)?.snapshot
@@ -386,11 +393,18 @@ enum NativeDocumentQuestionsSelftest {
         _ = try await CompanionAskedWorkFixture.send(harness, yes, conversationID: focused, typed: true)
         try require(waitingChecks(harness) == 1, "The paused question is checked once: \(waitingChecks(harness))")
         let sent = await decisions.values
+        guard reaches else {
+            let told = heard(harness, said: yes).first ?? ""
+            try require(sent.isEmpty && told.contains(NativeDocumentQuestionNote.queued) && !told.contains(NativeDocumentQuestionNote.saving),
+                        "When the yes can't reach the work yet, the reply is told it is recorded, not that saving started: \(told)")
+            await harness.store.nativeTaskTracker?.stop()
+            return
+        }
         let body = sent.first.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
         let reply = body?["reply"] as? [String: Any]
         try require(sent.count == 1 && reply?["action"] as? String == NativeCardChoiceKind.allowOnce.rawValue && body?["decision_id"] as? String == "save-1",
                     "A clear yes answers the paused question with Allow once: \(sent.count)")
-        try require(systems(harness, said: yes).first?.contains(NativeDocumentQuestionNote.allowed) == true, "The reply is told the document was allowed")
+        try require(heard(harness, said: yes).first?.contains(NativeDocumentQuestionNote.saving) == true, "The reply is told the work is saving the document")
         _ = try await CompanionAskedWorkFixture.send(harness, yes, conversationID: focused, typed: true)
         let again = await decisions.values
         try require(waitingChecks(harness) == 1 && again.count == 1, "A second yes answers nothing")

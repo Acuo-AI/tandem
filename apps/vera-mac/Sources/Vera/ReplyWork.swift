@@ -142,7 +142,7 @@ enum ReplyWorkModel {
     }
 
     static func arguments(_ activity: NativeToolActivity) -> [String: NativeJSONValue] {
-        NativeToolActivityChip.fields(activity.request) ?? [:]
+        NativeToolActivityText.fields(activity.request) ?? [:]
     }
 
     static func cut(_ text: String) -> String {
@@ -168,13 +168,13 @@ enum ReplyWorkModel {
 
     static func problem(_ activity: NativeToolActivity) -> String? {
         if let why = activity.why { return RefusalCopy.label(why) }
-        if activity.unconfirmed == true { return NativeToolActivityChip.unconfirmedLine }
-        if NativeToolActivityChip.isDeclined(activity) { return "You declined this." }
+        if activity.unconfirmed == true { return NativeToolActivityText.unconfirmedLine }
+        if NativeToolActivityText.isDeclined(activity) { return "You declined this." }
         switch activity.state {
         case .pending, .succeeded: return nil
         case .canceled: return "This was stopped before it finished."
         case .failed:
-            let shown = activity.result.map { NativeToolActivityChip.shownResult($0, toolID: activity.toolID) } ?? ""
+            let shown = activity.result.map { NativeToolActivityText.shownResult($0, toolID: activity.toolID) } ?? ""
             let first = shown.split(whereSeparator: \.isNewline).first.map(String.init)?.trimmingCharacters(in: .whitespaces) ?? ""
             let plain = !first.isEmpty && !first.hasPrefix("{") && !first.hasPrefix("[")
             return plain ? cut(first) : "This didn't work."

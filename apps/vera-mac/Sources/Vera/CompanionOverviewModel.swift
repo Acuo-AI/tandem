@@ -48,6 +48,7 @@ struct CompanionUpcoming: Identifiable, Equatable, Sendable {
     let title: String
     let when: String
     let enabled: Bool
+    var companionOwned = true
 }
 
 struct CompanionOverviewModel: Equatable, Sendable {
@@ -131,10 +132,12 @@ struct CompanionOverviewModel: Equatable, Sendable {
         CompanionOverviewResult(id: record.id, title: record.title, kind: record.kind, updatedAt: record.updatedAt)
     }
 
-    static func upcoming(_ schedules: [NativeSchedule]) -> [CompanionUpcoming] {
-        schedules.filter(\.runsAsCompanion)
-            .sorted { ($0.nextRunAt ?? .distantFuture, $0.title) < ($1.nextRunAt ?? .distantFuture, $1.title) }
-            .map { CompanionUpcoming(id: $0.id, title: $0.title, when: $0.cadenceSummary, enabled: $0.enabled) }
+    static func upcoming(_ schedules: [NativeSchedule], now: Date = Date(),
+                         held: (NativeSchedule) -> String? = { _ in nil }) -> [CompanionUpcoming] {
+        let mine = schedules.filter(\.runsAsCompanion)
+        return (ScheduledList.byNextRun(mine.filter(\.enabled)) + ScheduledList.byNextRun(mine.filter { !$0.enabled }))
+            .map { CompanionUpcoming(id: $0.id, title: $0.title, when: ScheduledList.nextRunWords($0, now: now, held: held($0)), enabled: $0.enabled,
+                                     companionOwned: $0.owner == .dot) }
     }
 
     static func lastActive(lastMessage: Date?, activity: [CompanionActivityItem]) -> Date? {
@@ -151,10 +154,11 @@ struct CompanionOverviewModel: Equatable, Sendable {
 
     static func build(name: String, profile: NativeDotProfile, rules: String,
                       activity: [CompanionActivityItem], results: [CompanionOverviewResult],
-                      schedules: [NativeSchedule] = [], lastMessage: Date? = nil, paused: Bool? = nil) -> CompanionOverviewModel {
+                      schedules: [NativeSchedule] = [], lastMessage: Date? = nil, paused: Bool? = nil, now: Date = Date(),
+                      held: (NativeSchedule) -> String? = { _ in nil }) -> CompanionOverviewModel {
         CompanionOverviewModel(name: name, rules: rules, paused: paused ?? profile.isPaused,
                                activity: activity, outputs: results.sorted { $0.updatedAt > $1.updatedAt },
-                               upcoming: upcoming(schedules), lastActive: lastActive(lastMessage: lastMessage, activity: activity))
+                               upcoming: upcoming(schedules, now: now, held: held), lastActive: lastActive(lastMessage: lastMessage, activity: activity))
     }
 
     func selected(_ id: String?) -> CompanionActivityItem? {
@@ -185,26 +189,47 @@ struct CompanionActivityDetail: Equatable, Sendable {
     }
 }
 
+enum CompanionSidePane: Equatable, Sendable {
+    case profile, tasks
+
+    static func shown(_ state: CompanionProfileState, available: Bool) -> CompanionSidePane? {
+        available ? state.pane : nil
+    }
+}
+
 struct CompanionProfileState: Equatable, Sendable {
-    private(set) var isOpen = false
+    private(set) var pane: CompanionSidePane?
     private(set) var lastClosed: Date
 
     init(launchedAt: Date) {
         lastClosed = launchedAt
     }
 
+    var isOpen: Bool { pane == .profile }
+    var tasksOpen: Bool { pane == .tasks }
+    var sideOpen: Bool { pane != nil }
+
     mutating func toggle(now: Date) {
         if isOpen { close(now: now) } else { open() }
     }
 
     mutating func open() {
-        isOpen = true
+        pane = .profile
+    }
+
+    mutating func toggleTasks(now: Date) {
+        if tasksOpen { pane = nil } else { openTasks(now: now) }
+    }
+
+    mutating func openTasks(now: Date) {
+        if isOpen { lastClosed = now }
+        pane = .tasks
     }
 
     mutating func close(now: Date) {
-        guard isOpen else { return }
-        isOpen = false
-        lastClosed = now
+        guard let pane else { return }
+        if pane == .profile { lastClosed = now }
+        self.pane = nil
     }
 }
 

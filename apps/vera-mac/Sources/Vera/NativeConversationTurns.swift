@@ -19,11 +19,13 @@ struct NativeTurnHistoryMessage: Codable, Sendable {
     let activities: [NativeToolActivity]
     var ask: VeraAsk?
     var interrupted: NativeInterruptedEnd?
+    var checkIn: NativeCheckInRecord?
 
     init(_ message: Message) {
         id = message.id
         role = message.role.rawValue
-        text = message.delivery.map { NativeTaskDelivery.modelText($0.modelWords(shown: message.text)) } ?? message.text
+        checkIn = message.checkIn
+        text = message.checkIn != nil ? "" : message.delivery.map { NativeTaskDelivery.modelText($0.modelWords(shown: message.text)) } ?? message.text
         attachments = message.attachments
         routeNote = message.routeNote
         activities = message.toolActivities
@@ -31,8 +33,13 @@ struct NativeTurnHistoryMessage: Codable, Sendable {
     }
 
     var message: Message {
-        Message(id: id, role: Message.Role(rawValue: role) ?? .user, text: text, ask: ask,
-                attachments: attachments, toolActivities: activities, routeNote: routeNote)
+        var rebuilt = Message(id: id, role: Message.Role(rawValue: role) ?? .user, text: text, ask: ask,
+                              attachments: attachments, toolActivities: activities, routeNote: routeNote)
+        if let checkIn {
+            rebuilt.contentType = .checkIn
+            rebuilt.checkIn = checkIn
+        }
+        return rebuilt
     }
 
     static func snapshot(_ messages: [Message], current: Message, mode: NativeSessionMode = .chat,
@@ -97,6 +104,7 @@ struct NativeConversationTurn: Codable, Sendable, Identifiable {
     var stoppedByPerson: Bool?
     var claims: Int?
     var keptExchange: NativeKeptExchange? = .text
+    var documentAnswer: NativeDocumentQuestionAnswer?
 
     static func processBirth(_ pid: Int32) -> String? {
         var info = kinfo_proc()
@@ -415,6 +423,18 @@ extension LocalChatRepository: NativeConversationTurnRepository {
             else { message.toolActivities.append(activity) }
             turn.mayHaveEffect = turn.mayHaveEffect || !NativeTurnSafety.canReplay(activity)
             try Self.saveMessage(message, conversationID: turn.conversationID, ordinal: ordinal, db: db)
+            try Self.writeTurn(turn, db: db)
+        }
+    }
+
+    func documentAnswer(_ id: UUID) throws -> NativeDocumentQuestionAnswer? {
+        try database.read { db in try Self.readTurn(id, db: db)?.documentAnswer }
+    }
+
+    func noteDocumentAnswer(_ id: UUID, answer: NativeDocumentQuestionAnswer) throws {
+        try database.write { db in
+            guard var turn = try Self.readTurn(id, db: db), turn.documentAnswer == nil else { return }
+            turn.documentAnswer = answer
             try Self.writeTurn(turn, db: db)
         }
     }

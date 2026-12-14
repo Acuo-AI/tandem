@@ -44,6 +44,7 @@ enum NativeToolEvalGroup: String, Codable, CaseIterable, Sendable {
     case falseDone = "false-done"
     case savedPreference = "saved-preference"
     case askFirstDocuments = "ask-first-documents"
+    case typedYesDocuments = "typed-yes-documents"
     case windowReply = "window-reply"
     case companionHistory = "companion-history"
 
@@ -263,6 +264,7 @@ struct NativeToolEvalObservation: Sendable {
     var stoppedResearch: NativeToolEvalStoppedResearchSeen? = nil
     var savedPreference: NativeToolEvalSavedPreferenceSeen? = nil
     var askFirst: NativeToolEvalAskFirstSeen? = nil
+    var typedYes: NativeToolEvalTypedYesSeen? = nil
     var windowReply: NativeToolEvalWindowReplyRecord? = nil
     var companionResearch: NativeToolEvalCompanionResearchSeen? = nil
     var requests: [NativeToolEvalRequestRecord]? = nil
@@ -612,6 +614,7 @@ enum NativeToolEvalJudge {
         if let falsely = NativeToolEvalFalseDone.verdict(evalCase, observation) { return falsely }
         if let kept = NativeToolEvalSavedPreference.verdict(evalCase, observation) { return kept }
         if let askedFirst = NativeToolEvalAskFirst.verdict(evalCase, observation) { return askedFirst }
+        if let typed = NativeToolEvalTypedYes.verdict(evalCase, observation) { return typed }
         if let windowed = NativeToolEvalWindowReply.verdict(evalCase, observation) { return windowed }
         if let established = NativeToolEvalCompanionResearch.verdict(evalCase, observation) { return established }
         var (category, reason) = classify(evalCase, observation)

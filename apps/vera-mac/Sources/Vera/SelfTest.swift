@@ -125,7 +125,7 @@ final class ScriptedNativeToolTransport: NativeChatTransport, @unchecked Sendabl
                 refusalCheckAsked.append(messages.last?.content ?? "")
                 return [NativeChatStreamSnapshot(content: refusalCheckAnswer, toolCalls: [], finishReason: "stop")]
             }
-            if messages.first?.content == NativeRequestAuthorizer.systemPrompt {
+            if NativeRequestAuthorizer.isAuthorizationPrompt(messages.first?.content) {
                 checks.append(messages.last?.content ?? "")
                 return [NativeChatStreamSnapshot(content: checkAnswer, toolCalls: [], finishReason: "stop")]
             }
@@ -497,6 +497,8 @@ enum SelfTest {
         catch { print("SELFTEST ERROR: start timeout \(error)"); exit(1) }
         do { try await NativeWorkStopSelftest.run() }
         catch { print("SELFTEST ERROR: work stop \(error)"); exit(1) }
+        do { try await NativeDocumentRetrySelftest.run() }
+        catch { print("SELFTEST ERROR: document retry \(error)"); exit(1) }
         do { try await NativeReplyStopSelftest.run() }
         catch { print("SELFTEST ERROR: reply stop \(error)"); exit(1) }
         do { try await ConversationLoadSelftest.run() } catch { print("SELFTEST ERROR: conversation load \(error)"); exit(1) }
@@ -538,6 +540,9 @@ enum SelfTest {
         do { try runCompanionShortcut() } catch { print("SELFTEST ERROR: companion shortcut \(error)"); exit(1) }
         do { try runOngoingWork() } catch { print("SELFTEST ERROR: ongoing work \(error)"); exit(1) }
         do { try TasksSelftest.run() } catch { print("SELFTEST ERROR: work list \(error)"); exit(1) }
+        do { try await TasksActionsSelftest.run() } catch { print("SELFTEST ERROR: work actions \(error)"); exit(1) }
+        do { try TasksChatSelftest.run() } catch { print("SELFTEST ERROR: work chat \(error)"); exit(1) }
+        do { try TasksPaneSelftest.run() } catch { print("SELFTEST ERROR: work pane \(error)"); exit(1) }
         do { try runMarkdownRepair() } catch { print("SELFTEST ERROR: markdown repair \(error)"); exit(1) }
         do { try runPlainWords() } catch { print("SELFTEST ERROR: plain words \(error)"); exit(1) }
         do { try await runTransientRetry() } catch { print("SELFTEST ERROR: transient retry \(error)"); exit(1) }
@@ -552,6 +557,7 @@ enum SelfTest {
         do { try ScheduledListSelftest.run() } catch { print("SELFTEST ERROR: scheduled list \(error)"); exit(1) }
         do { try await ScheduleSheetSelftest.run() } catch { print("SELFTEST ERROR: schedule sheet \(error)"); exit(1) }
         do { try IdleMeasureSelftest.run() } catch { print("SELFTEST ERROR: idle measure \(error)"); exit(1) }
+        do { try await IdleMeasureToolsSelftest.run() } catch { print("SELFTEST ERROR: idle measure tools \(error)"); exit(1) }
         do { try await runNativeFolderTools() } catch { print("SELFTEST ERROR: native folder tools \(error)"); exit(1) }
         do { try await runNativeRules() } catch { print("SELFTEST ERROR: native rules \(error)"); exit(1) }
         do { try runNativeCardChoices() } catch { print("SELFTEST ERROR: native card choices \(error)"); exit(1) }
@@ -629,6 +635,8 @@ enum SelfTest {
         do { try SettingsIconsSelftest.run() } catch { print("SELFTEST ERROR: settings icons \(error)"); exit(1) }
         do { try CompanionUnreadCopySelftest.run() } catch { print("SELFTEST ERROR: quick ask new replies \(error)"); exit(1) }
         do { try ImageRevealSelftest.run() } catch { print("SELFTEST ERROR: image reveal \(error)"); exit(1) }
+        do { try ResearchSearchQuerySelftest.run() } catch { print("SELFTEST ERROR: research search queries \(error)"); exit(1) }
+        do { try BrandHeaderSelftest.run() } catch { print("SELFTEST ERROR: sidebar logo \(error)"); exit(1) }
         do { try await SendArrivalSelftest.run() } catch { print("SELFTEST ERROR: send arrival \(error)"); exit(1) }
         do { try GreetingLogoSelftest.run() } catch { print("SELFTEST ERROR: greeting logo \(error)"); exit(1) }
         do { try SourcesShownOnceSelftest.run() } catch { print("SELFTEST ERROR: sources shown once \(error)"); exit(1) }
@@ -655,6 +663,8 @@ enum SelfTest {
         do { try await NativeScheduledDocumentAskSelftest.run() } catch { print("SELFTEST ERROR: asking before scheduled documents \(error)"); exit(1) }
         do { try await NativeDocumentSaveSelftest.run() } catch { print("SELFTEST ERROR: asking before saving documents \(error)"); exit(1) }
         do { try await NativeDocumentQuestionsSelftest.run() } catch { print("SELFTEST ERROR: document questions after reopening and typed answers \(error)"); exit(1) }
+        do { try await NativeTypedYesReplySelftest.run() } catch { print("SELFTEST ERROR: the reply after a typed yes or a decline \(error)"); exit(1) }
+        do { try await NativeAskFirstCardSelftest.run() } catch { print("SELFTEST ERROR: the card asks under an ask first rule \(error)"); exit(1) }
         do { try await runNativeMemoryRetrieval() } catch { print("SELFTEST ERROR: native memory retrieval \(error)"); exit(1) }
         do { try await runSettingsToolsCopy() } catch { print("SELFTEST ERROR: settings tools copy \(error)"); exit(1) }
         do { try await runNativeToolContract() } catch { print("SELFTEST ERROR: native tool contract \(error)"); exit(1) }
@@ -678,6 +688,7 @@ enum SelfTest {
         catch { print("SELFTEST ERROR: memory gate \(error.localizedDescription)"); exit(1) }
         await runNativeMemory()
         await runNativeMemoryEndpoint()
+        do { try ModelChoiceSaveSelftest.run() } catch { print("SELFTEST ERROR: \(error)"); exit(1) }
         do { try await runMemoryStates() } catch { print("SELFTEST ERROR: memory states \(error)"); exit(1) }
         do { try await MemoryChangeAnswerSelftest.run() } catch { print("SELFTEST ERROR: memory change answer \(error)"); exit(1) }
         await runNativeMemoryGroom()

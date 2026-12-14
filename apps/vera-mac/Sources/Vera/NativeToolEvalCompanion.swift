@@ -360,7 +360,7 @@ final class NativeToolEvalWorkRecorder: @unchecked Sendable {
 
     static func side(_ messages: [NativeTaskGenerationMessage]) -> Bool {
         let lead = messages.first?.content
-        return lead == NativeRequestAuthorizer.systemPrompt || lead == NativeCompanionShape.classifierPrompt
+        return NativeRequestAuthorizer.isAuthorizationPrompt(lead) || lead == NativeCompanionShape.classifierPrompt
             || lead == NativeRequestAuthorizer.refusalCheckPrompt || NativeCompanionClaim.isJudge(lead)
     }
 
@@ -370,7 +370,7 @@ final class NativeToolEvalWorkRecorder: @unchecked Sendable {
                 if messages.first?.content == NativeRequestAuthorizer.refusalCheckPrompt, completion.toolCalls.isEmpty {
                     rulings.append(NativeToolEvalRefusalCheck.read(messages.map(\.content), reply: completion.content))
                 }
-                guard messages.first?.content == NativeRequestAuthorizer.systemPrompt else { return }
+                guard NativeRequestAuthorizer.isAuthorizationPrompt(messages.first?.content) else { return }
                 checkCount += 1
                 answers.append(completion.toolCalls.isEmpty ? String(NativeToolEvalSavedText.clean(completion.content).prefix(200)) : "a tool call")
             }
@@ -553,7 +553,8 @@ enum NativeToolEvalCompanion {
         let store = makeStore(driver, evalCase: evalCase, repository: repository, capture: capture, sandbox: sandbox, engine: built, service: service)
         store.permissionCheckSink.start()
         let asking = NativeToolEvalChatAsking()
-        store.requestAuthorization = asking.wrap(NativeRequestAuthorizer.chat(transport: capture, model: driver.config(for: evalCase).model),
+        store.requestAuthorization = asking.wrap(NativeToolEvalRunner.quietChecks(NativeRequestAuthorizer.chat(transport: capture, model: driver.config(for: evalCase).model),
+                                                                                  transport: capture, model: driver.config(for: evalCase).model),
                                                  deadline: store.instructionCheckTimeout)
         store.loadDotProfile()
         store.skipDotSetup()

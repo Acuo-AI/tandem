@@ -31,7 +31,11 @@ extension ChatStore {
         return CompanionOverviewModel.build(
             name: companion.leading, profile: dotProfile,
             rules: companionRulesSummary, activity: activity, results: results, schedules: schedules,
-            lastMessage: conversations.first { $0.id == threadID }?.messages.last?.createdAt, paused: isDotPaused)
+            lastMessage: conversations.first { $0.id == threadID }?.messages.last?.createdAt, paused: isDotPaused,
+            held: { schedule in
+                NativeScheduleControls.pausedNote(schedule, assistantPaused: self.isDotPaused)
+                    .map { CompanionLine.named($0).plain(name: self.companionName) }
+            })
     }
 
     func refreshCompanionOverview() {

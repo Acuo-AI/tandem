@@ -169,7 +169,7 @@ enum OrdinaryReplyWordsSelftest {
                 try require(rows[0].state == .failed && rows[0].unconfirmed == nil, "The companion conversation's rows are as before")
                 continue
             }
-            try require(rows.allSatisfy { $0.state == .succeeded && $0.unconfirmed == nil && NativeToolActivityChip.failureSummary($0) == nil },
+            try require(rows.allSatisfy { $0.state == .succeeded && $0.unconfirmed == nil && NativeToolActivityText.failureSummary($0) == nil },
                         "A start confirmed later in the same reply no longer reads as not confirmed: \(rows.map { "\($0.state) \(String(describing: $0.unconfirmed))" })")
             try require(rows[0].result == rows[1].result, "The earlier row shows the start that went through: \(rows[0].result ?? "-")")
             let reloaded = try JSONDecoder().decode([NativeToolActivity].self, from: JSONEncoder().encode(rows))
@@ -238,10 +238,10 @@ enum OrdinaryReplyWordsSelftest {
             try require(row.id == request.id && row.state == .failed && sent.value == (stopped != .waiting), "The row ends failed (\(stopped)): \(row.state)")
             switch stopped {
             case .sent, .start:
-                try require(row.unconfirmed == true && NativeToolActivityChip.failureSummary(row) == NativeToolActivityChip.unconfirmedLine,
+                try require(row.unconfirmed == true && NativeToolActivityText.failureSummary(row) == NativeToolActivityText.unconfirmedLine,
                             "An action stopped after it was sent says it may or may not have happened (\(stopped))")
             case .waiting, .read:
-                try require(row.unconfirmed == nil && NativeToolActivityChip.failureSummary(row) != NativeToolActivityChip.unconfirmedLine,
+                try require(row.unconfirmed == nil && NativeToolActivityText.failureSummary(row) != NativeToolActivityText.unconfirmedLine,
                             "A stop before anything was sent, or during a lookup, isn't marked as maybe done (\(stopped))")
             }
             if stopped == .start {
@@ -364,9 +364,9 @@ enum OrdinaryReplyWordsSelftest {
                 try require(row.unconfirmed == nil, "The companion conversation's rows are as before")
             } else {
                 try require(row.unconfirmed == true && row.state == .failed
-                            && NativeToolActivityChip.failureSummary(row) == NativeToolActivityChip.unconfirmedLine
-                            && NativeToolActivityChip.icon(for: row, awaitingDecision: false) == .needsYou,
-                            "An action that may have run says so on its row: \(String(describing: NativeToolActivityChip.failureSummary(row)))")
+                            && NativeToolActivityText.failureSummary(row) == NativeToolActivityText.unconfirmedLine
+                            && NativeToolActivityText.icon(for: row, awaitingDecision: false) == .needsYou,
+                            "An action that may have run says so on its row: \(String(describing: NativeToolActivityText.failureSummary(row)))")
                 let encoded = try JSONEncoder().encode(row)
                 try require(try JSONDecoder().decode(NativeToolActivity.self, from: encoded).unconfirmed == true, "The row keeps saying so after a restart")
             }
@@ -404,7 +404,7 @@ enum OrdinaryReplyWordsSelftest {
             harness.store.conversationTurnLoop?.cancel()
         }
         let first = try await CompanionAskedWorkFixture.send(harness, ReplyMatchesWhatRanSelftest.said, conversationID: id, typed: true)
-        try require(first.text == falseDone && !first.text.contains("Not run") && first.toolActivities.allSatisfy { NativeToolActivityChip.isDeclined($0) },
+        try require(first.text == falseDone && !first.text.contains("Not run") && first.toolActivities.allSatisfy { NativeToolActivityText.isDeclined($0) },
                     "The reply stands as the model wrote it and the rows show the decline: \(first.text)")
         _ = try await CompanionAskedWorkFixture.send(harness, "Thanks.", conversationID: id, typed: true)
         guard let next = harness.transport.records.first(where: { $0.user == "Thanks." })?.messages else {

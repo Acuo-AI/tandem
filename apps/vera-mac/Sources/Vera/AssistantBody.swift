@@ -1,4 +1,5 @@
 import SwiftUI
+import Synchronization
 import AppKit
 import MarkdownUI
 
@@ -14,6 +15,7 @@ struct AssistantBody: View {
     var onOpenArtifact: ((Artifact) -> Void)? = nil
     var whole: Message? = nil
     @State private var copies = CopyFeedback()
+    @Environment(\.tasksLinksHidden) private var tasksLinksHidden
 
     var body: some View {
         switch section {
@@ -152,14 +154,20 @@ struct AssistantBody: View {
 
     @ViewBuilder private var actions: some View {
         let clean = parsed.clean
-        if !clean.isEmpty {
+        let work = nativeActions && !companionThread ? TasksLinks.shown(store.tasksTarget(delivered: message), hidden: tasksLinksHidden) : nil
+        if !clean.isEmpty || work != nil {
             HStack(spacing: 16) {
-                msgAction(copies.outcome(for: message.id) == .copied ? .tick : .copy, label: "Copy response") {
-                    _ = copies.copy(message.id) { .text(Self.copiedText(message)) }
+                if !clean.isEmpty {
+                    msgAction(copies.outcome(for: message.id) == .copied ? .tick : .copy, label: "Copy response") {
+                        _ = copies.copy(message.id) { .text(Self.copiedText(message)) }
+                    }
+                    if nativeActions {
+                        msgAction(.good, chosen: .goodChosen, label: "Good response", on: store.messageRatings[message.id] == "up") { rate("up") }
+                        msgAction(.bad, chosen: .badChosen, label: "Bad response", on: store.messageRatings[message.id] == "down") { rate("down") }
+                    }
                 }
-                if nativeActions {
-                    msgAction(.good, chosen: .goodChosen, label: "Good response", on: store.messageRatings[message.id] == "up") { rate("up") }
-                    msgAction(.bad, chosen: .badChosen, label: "Bad response", on: store.messageRatings[message.id] == "down") { rate("down") }
+                if let work {
+                    TasksQuietLink(title: TasksLinks.openInTasks, label: TasksLinks.label(message.delivery?.title)) { store.openInTasks(work) }
                 }
             }
             .copyFeedback(copies, id: message.id, placement: .after)
@@ -226,11 +234,30 @@ struct ToolCallGroup: Identifiable {
 }
 
 enum ToolCallParser {
+    private static let callBlock = try? NSRegularExpression(
+        pattern: "<details type=\"tool_calls\"[^>]*?name=\"([^\"]+)\"[^>]*>([\\s\\S]*?)</details>", options: [])
+    private static let closedBlock = try? NSRegularExpression(
+        pattern: "<details type=\"(?:tool_calls|reasoning)\"[\\s\\S]*?</details>", options: [])
+    private static let openBlock = try? NSRegularExpression(
+        pattern: "<details type=\"(?:tool_calls|reasoning)\"[\\s\\S]*$", options: [])
+    private static let parsedReplies = Mutex<[String: (clean: String, calls: [ToolCall])]>([:])
+    private static let parsedLimit = 256
+
     static func parse(_ text: String) -> (clean: String, calls: [ToolCall]) {
+        if let held = parsedReplies.withLock({ $0[text] }) { return held }
+        let result = read(text)
+        parsedReplies.withLock {
+            if $0.count >= parsedLimit { $0.removeAll(keepingCapacity: true) }
+            $0[text] = result
+        }
+        return result
+    }
+
+    private static func read(_ text: String) -> (clean: String, calls: [ToolCall]) {
+        IdleMeasureCounts.parsed()
         let ns = text as NSString
         var calls: [ToolCall] = []
-        if let re = try? NSRegularExpression(
-            pattern: "<details type=\"tool_calls\"[^>]*?name=\"([^\"]+)\"[^>]*>([\\s\\S]*?)</details>", options: []) {
+        if let re = callBlock {
             for m in re.matches(in: text, range: NSRange(location: 0, length: ns.length)) {
                 let name = ns.substring(with: m.range(at: 1))
                 var inner = ns.substring(with: m.range(at: 2))
@@ -240,12 +267,11 @@ enum ToolCallParser {
         }
         var clean = text
         // Reasoning blocks are model thinking, never part of the reply — stripped entirely.
-        if let re = try? NSRegularExpression(
-            pattern: "<details type=\"(?:tool_calls|reasoning)\"[\\s\\S]*?</details>", options: []) {
+        if let re = closedBlock {
             clean = re.stringByReplacingMatches(in: clean, range: NSRange(location: 0, length: (clean as NSString).length), withTemplate: "")
         }
         // Strip an incomplete trailing block while streaming.
-        if let re = try? NSRegularExpression(pattern: "<details type=\"(?:tool_calls|reasoning)\"[\\s\\S]*$", options: []) {
+        if let re = openBlock {
             let cns = clean as NSString
             if let mm = re.firstMatch(in: clean, range: NSRange(location: 0, length: cns.length)) {
                 clean = cns.replacingCharacters(in: mm.range, with: "")

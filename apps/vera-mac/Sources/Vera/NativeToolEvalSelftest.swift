@@ -32,6 +32,7 @@ extension NativeToolEval {
             try await falseDoneChecks()
             try await savedPreferenceChecks()
             try askFirstChecks()
+            try typedYesChecks()
             try await windowReplyChecks()
             try await companionResearchChecks()
             try caseChecks()

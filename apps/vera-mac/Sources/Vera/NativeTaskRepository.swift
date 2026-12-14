@@ -124,7 +124,15 @@ extension LocalChatRepository: NativeTaskRepository {
                     WHERE conversation_id = ? AND reference_json IS NOT NULL
                     """, arguments: [conversationID])
             } else {
-                rows = try Row.fetchAll(db, sql: "SELECT reference_json FROM native_task_outbox WHERE reference_json IS NOT NULL")
+                let token = [try Int64.fetchOne(db, sql: "PRAGMA data_version") ?? 0,
+                             try Int64.fetchOne(db, sql: "SELECT total_changes()") ?? 0]
+                if let held = taskReferencesRead.withLock({ $0 }), held.token == token { return held.references }
+                let references = try Row.fetchAll(db, sql: "SELECT reference_json FROM native_task_outbox WHERE reference_json IS NOT NULL").map { row in
+                    let bytes: Data = row["reference_json"]
+                    return try Self.asked(db, try JSONDecoder().decode(NativeTaskReference.self, from: bytes))
+                }
+                taskReferencesRead.withLock { $0 = (token, references) }
+                return references
             }
             return try rows.map { row in
                 let bytes: Data = row["reference_json"]
@@ -141,7 +149,7 @@ extension LocalChatRepository: NativeTaskRepository {
         try mutateTaskReference(id) { reference in
             guard reference.remoteTaskID == nil || reference.remoteTaskID == snapshot.id,
                   reference.createRequest.payload == snapshot.payload else { throw NativeTaskError.invalidResponse }
-            if reference.snapshot?.state.isTerminal == true { return }
+            if reference.snapshot?.state.isTerminal == true || NativeTaskReference.older(snapshot, than: reference.snapshot) { return }
             reference.remoteTaskID = snapshot.id
             reference.deliveryState = .accepted
             reference.snapshot = snapshot
@@ -183,6 +191,7 @@ extension LocalChatRepository: NativeTaskRepository {
             guard reference.remoteTaskID == snapshot.id,
                   reference.createRequest.payload == snapshot.payload,
                   snapshot.cancelRequested || snapshot.state.isTerminal else { throw NativeTaskError.invalidResponse }
+            if NativeTaskReference.older(snapshot, than: reference.snapshot) { return }
             if reference.snapshot?.state.isTerminal == true {
                 reference.cancelDelivered = true
                 reference.lastDeliveryError = nil
@@ -200,9 +209,12 @@ extension LocalChatRepository: NativeTaskRepository {
             guard var reference = try Self.readTaskReference(db, id: id) else {
                 throw NativeTaskError.persistenceUnavailable
             }
+            let before = reference
             try change(&reference)
-            try db.execute(sql: "UPDATE native_task_outbox SET reference_json = ? WHERE id = ?",
-                           arguments: [try nativeTaskEncoded(reference), id.uuidString])
+            if reference != before {
+                try db.execute(sql: "UPDATE native_task_outbox SET reference_json = ? WHERE id = ?",
+                               arguments: [try nativeTaskEncoded(reference), id.uuidString])
+            }
             try Self.cleanOrphanedTask(db, reference: reference)
             return reference
         }

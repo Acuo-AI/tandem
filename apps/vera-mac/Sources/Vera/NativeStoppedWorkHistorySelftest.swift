@@ -15,7 +15,7 @@ final class NativeStoppedWorkTransport: NativeChatTransport, @unchecked Sendable
         if NativeRequestAuthorizer.asksClaim(messages) { return NativeRequestAuthorizer.answered(NativeRequestAuthorizer.plainClaim(messages)) }
         if NativeRequestAuthorizer.asksRestrictions(messages) { return NativeRequestAuthorizer.answered(NativeRequestAuthorizer.noRestrictions) }
         let system = messages.first(where: { $0.role == "system" })?.content ?? ""
-        if system == NativeRequestAuthorizer.systemPrompt { return NativeRequestAuthorizer.answered(#"{"decision": "authorized"}"#) }
+        if NativeRequestAuthorizer.isAuthorizationPrompt(system) { return NativeRequestAuthorizer.answered(#"{"decision": "authorized"}"#) }
         if system.contains(NativePreferenceClassifier.marker) { return NativeRequestAuthorizer.answered(#"{"preference": null}"#) }
         lock.withLock { sent.append(messages) }
         return NativeRequestAuthorizer.answered(Self.answer)
@@ -76,8 +76,15 @@ enum NativeStoppedWorkHistorySelftest {
         try rig.repository.messages(conversationID: rig.conversationID).first { $0.id == rig.origins[0].assistantMessageID }?.toolActivities ?? []
     }
 
-    static func asked(_ request: [NativeChatMessage]) -> String? {
+    static let stoppedNote = NativeInterruptedHistory.stoppedAfterNote + NativeInterruptedHistory.noteTail
+
+    static func latest(_ request: [NativeChatMessage]) -> String? {
         NativePreferenceBeside.latestRequest(request).map { request[$0].content }
+    }
+
+    static func asked(_ request: [NativeChatMessage]) -> String? {
+        let bare = NativeInterruptedHistory.without(request, note: stoppedNote)
+        return NativePreferenceBeside.latestRequest(bare).map { bare[$0].content }
     }
 
     static func send(_ rig: Rig, _ transport: NativeStoppedWorkTransport, _ text: String) async throws -> [NativeChatMessage] {
@@ -128,7 +135,10 @@ enum NativeStoppedWorkHistorySelftest {
         }
         try require(first[told].content == NativeInterruptedHistory.stoppedLater,
                     "The start of work stopped after its reply finished is sent as started and then stopped: \(first[told].content)")
-        try require(asked(first) == question, "The person's message is sent as typed")
+        try require(latest(first) == question + "\n\n" + stoppedNote,
+                    "The request right after the stop carries the app's note that the work was stopped, beside the person's message: \(latest(first) ?? "")")
+        try require(first.filter { $0.content.contains(NativeInterruptedHistory.stoppedAfterNote) }.count == 1 && first.first?.content.contains(NativeInterruptedHistory.noteLead) != true,
+                    "The note is sent once, beside the latest message, and never in the instructions")
         try require(!first.contains { $0.content.contains(produced) } && !first[told].content.contains(produced),
                     "Nothing in the request says the work produced nothing")
         try require(shownSteps(rig).map(\.result) == [saved] && (try savedSteps(rig)).map(\.result) == [saved],
@@ -137,6 +147,11 @@ enum NativeStoppedWorkHistorySelftest {
         let second = try await send(rig, transport, again)
         try require(second.count > told && Array(second.prefix(told + 1)) == Array(first.prefix(told + 1)),
                     "A later request repeats the same start of the conversation through the stopped work, unchanged")
+        try require(latest(second) == again && !second.contains { $0.content.contains(NativeInterruptedHistory.noteLead) },
+                    "Once a reply has followed the stop, the next request carries no note")
+        try require(rig.store.selected?.messages.contains { $0.text.contains(NativeInterruptedHistory.noteLead) } == false
+                    && !((try? rig.repository.messages(conversationID: rig.conversationID)) ?? []).contains { $0.text.contains(NativeInterruptedHistory.noteLead) },
+                    "The note is never shown or saved")
         try require(shownSteps(rig).map(\.result) == [saved] && (try savedSteps(rig)).map(\.result) == [saved],
                     "Sending twice never changes the saved reply")
         await rig.stop()
@@ -159,7 +174,7 @@ enum NativeStoppedWorkHistorySelftest {
         let sent = try await send(rig, transport, said)
         try require(sent.first { $0.role == "tool" && $0.toolCallID == call }?.content == NativeInterruptedHistory.stoppedLater,
                     "The research stopped from its card is sent as started and then stopped")
-        try require(asked(sent) == said, "The person's message is sent as typed")
+        try require(latest(sent) == said + "\n\n" + stoppedNote, "The research stopped from its card is noted beside the next message")
         guard let turn = rig.store.conversationTurns.last(where: { $0.conversationID == rig.conversationID && $0.userMessageID != rig.origins[0].userMessageID }),
               let check = rig.store.replyClaimCheck(turn, said: said, transport: transport, model: NativeSessionFixture.config.model) else {
             throw NativeTaskFixture.Failure.assertion("Stopped work told as stopped: the reply to \"\(said)\" is checked")
@@ -190,7 +205,7 @@ enum NativeStoppedWorkHistorySelftest {
         try require(sent.first { $0.role == "tool" && $0.toolCallID == fixed.id }?.content == NativeInterruptedHistory.stoppedLater,
                     "After a refused start and a corrected one, the call that made the work is sent as started and then stopped")
         try require(sent.first { $0.role == "tool" && $0.toolCallID == failed.id }?.content == refused, "The refused call is sent with its own result, untouched")
-        try require(asked(sent) == question, "The person's message is sent as typed")
+        try require(latest(sent) == question + "\n\n" + stoppedNote, "The corrected start's stopped work is noted beside the next message")
         guard let turn = rig.store.conversationTurns.last(where: { $0.conversationID == rig.conversationID && $0.userMessageID != rig.origins[0].userMessageID }),
               let check = rig.store.replyClaimCheck(turn, said: question, transport: transport, model: NativeSessionFixture.config.model) else {
             throw NativeTaskFixture.Failure.assertion("Stopped work told as stopped: the reply to \"\(question)\" is checked")

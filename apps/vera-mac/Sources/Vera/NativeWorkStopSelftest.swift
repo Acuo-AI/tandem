@@ -25,6 +25,7 @@ enum NativeWorkStopSelftest {
     nonisolated static let otherEngine = "elsewhere"
     nonisolated static let release = "release"
     nonisolated static let partway = "partway"
+    nonisolated static let finish = "finish"
 
     @MainActor
     final class Rig {
@@ -51,6 +52,8 @@ enum NativeWorkStopSelftest {
                     return "{\"sections\":[{\"heading\":\"Week one\",\"instructions\":\"List the books\"},{\"heading\":\"Week two\",\"instructions\":\"List the books\"}]}"
                 }
                 if gate[NativeWorkStopSelftest.partway], job.phase == "draft-0" { return "{\"text\":\"Week one starts with two short novels.\"}" }
+                if gate[NativeWorkStopSelftest.finish], job.phase.hasPrefix("draft") { return "{\"text\":\"Week two adds one long history.\"}" }
+                if gate[NativeWorkStopSelftest.finish], job.phase.hasPrefix("revise") { return SectionTextFixture.draft(in: job) ?? "" }
                 if job.phase.hasPrefix("draft") || job.phase.hasPrefix("revise") {
                     try await Task.sleep(for: .seconds(3600))
                     return ""

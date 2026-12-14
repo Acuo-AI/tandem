@@ -34,7 +34,7 @@ struct MessageReplyChip: View {
     static let maxWidth: CGFloat = 300
 
     var body: some View {
-        if companionThread, message.role == .user, let reply = store.companionMarks.replies[message.id] {
+        if message.role == .user, let reply = store.companionMarks.replies[message.id] {
             Text(reply.quote + "\u{2026}")
                 .font(.system(size: 11))
                 .foregroundStyle(Theme.textSecondary)

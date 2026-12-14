@@ -598,6 +598,22 @@ struct NativeMemoryService: NativeMemoryServing, Sendable {
         return extraction.proposals
     }
 
+    static let workedOutOrigin = "calculated by the app from records the user approved; the user did not write it, and it can change when a record's dates pass"
+
+    static func existingPayload(_ records: [NativeMemoryRecord]) -> [[String: String]] {
+        records.filter(NativeMemorySafety.recordIsSafe).prefix(40).map {
+            var entry = [
+                "id": $0.id,
+                "summary": NativeMemorySafety.boundedUTF8($0.summary, maximumBytes: 180),
+                "details": NativeMemorySafety.boundedUTF8(
+                    $0.details.joined(separator: "\n"), maximumBytes: 1_200),
+                "bank": NativeMemorySafety.boundedUTF8($0.bank, maximumBytes: 40),
+            ]
+            if $0.domainEntityID != nil { entry["origin"] = workedOutOrigin }
+            return entry
+        }
+    }
+
     private func extract(
         _ input: String, sourceConversationID: String?, sourceMessageID: String?,
         existing: @escaping @Sendable () throws -> [NativeMemoryRecord], now: Date, priority: NativeInferenceAdmission.Priority
@@ -609,15 +625,7 @@ struct NativeMemoryService: NativeMemoryServing, Sendable {
         \(NativeDomainCandidateParser.instructions)
         """
         let build: @Sendable ([NativeMemoryRecord]) throws -> URLRequest = { records in
-            let existingSummary = records.filter(NativeMemorySafety.recordIsSafe).prefix(40).map {
-                [
-                    "id": $0.id,
-                    "summary": NativeMemorySafety.boundedUTF8($0.summary, maximumBytes: 180),
-                    "details": NativeMemorySafety.boundedUTF8(
-                        $0.details.joined(separator: "\n"), maximumBytes: 1_200),
-                    "bank": NativeMemorySafety.boundedUTF8($0.bank, maximumBytes: 40),
-                ]
-            }
+            let existingSummary = Self.existingPayload(records)
             var request = URLRequest(url: configuration.completionsURL)
             request.httpMethod = "POST"
             request.timeoutInterval = 25

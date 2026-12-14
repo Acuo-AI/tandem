@@ -237,6 +237,7 @@ struct CardAnswerRow: View {
     var allowApprove = true
     var allowDecline = true
     var context: String? = nil
+    var leading = false
     let onAllow: () -> Void
     let onDecline: () -> Void
     let onItem: (String) -> Void
@@ -265,7 +266,7 @@ struct CardAnswerRow: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            Spacer(minLength: 0)
+            if !leading { Spacer(minLength: 0) }
             CardSplitButton(title: answers.declineTitle, kind: .secondary, enabled: allowDecline, context: context, items: answers.declineMenu,
                             onPrimary: onDecline, onItem: choose)
             CardSplitButton(title: answers.allowTitle, kind: even ? .secondary : .primary, isDefault: defaultApproval, enabled: allowApprove,

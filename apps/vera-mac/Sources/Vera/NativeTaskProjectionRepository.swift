@@ -38,6 +38,7 @@ protocol NativeTaskProjectionRepository: NativeTaskRepository {
     func pendingTaskRetries() throws -> [NativeTaskDecisionIntent]
     func resolveTaskRetry(_ intent: NativeTaskDecisionIntent) throws
     func taskChangeToken() throws -> [Int64]?
+    func reopenTask(id: UUID) throws -> NativeTaskReference?
 }
 
 extension NativeTaskProjectionRepository {
@@ -186,7 +187,7 @@ extension LocalChatRepository: NativeTaskProjectionRepository {
                      generation: Int64? = nil) throws -> NativeTaskMessageUpdate? {
         try database.write { db in
             if let lease { try Self.requireTaskLease(db, lease: lease) }
-            guard var reference = try Self.readTaskReference(db, id: id) else { return nil }
+            guard var reference = try Self.readTaskReference(db, id: id), try !TasksMarksStore.orphaned(db, id: id) else { return nil }
             if let generation {
                 let current = try Int64.fetchOne(db,
                     sql: "SELECT request_generation FROM native_task_projections WHERE reference_id = ?", arguments: [id.uuidString])
@@ -198,6 +199,7 @@ extension LocalChatRepository: NativeTaskProjectionRepository {
                 """, arguments: [reference.origin.assistantMessageID.uuidString, reference.origin.conversationID]) else { return nil }
             let previous = try Self.readTaskProjection(db, id: id)
             var canonical = snapshot ?? previous?.snapshot
+            if let snapshot, NativeTaskReference.older(snapshot, than: previous?.snapshot) { canonical = previous?.snapshot }
             if previous?.snapshot?.state.isTerminal == true { canonical = previous?.snapshot }
             else if reference.snapshot?.state.isTerminal == true { canonical = reference.snapshot }
             if let canonical {
@@ -216,6 +218,7 @@ extension LocalChatRepository: NativeTaskProjectionRepository {
                     display.card.milestone = "Your answer is saved. Waiting to continue."
                 }
             }
+            if let name = TasksMarksStore.name(db, id: id) { display.card.title = name }
             let bytes: Data? = row["display_blocks_json"]
             var envelope = NativeMessageEnvelope(spokenText: row["spoken_text"] ?? "",
                 displayBlocks: try bytes.map { try JSONDecoder().decode([NativeDisplayBlock].self, from: $0) } ?? [])
@@ -233,7 +236,7 @@ extension LocalChatRepository: NativeTaskProjectionRepository {
             if !shows { envelope.displayBlocks.removeAll { $0.id == block } }
             if let previous, previous.snapshot == canonical, previous.cursor >= cursor,
                previous.connectionNote == connectionNote, oldBlocks == envelope.displayBlocks,
-               reference.snapshot == canonical {
+               reference.snapshot == canonical || canonical == nil {
                 return NativeTaskMessageUpdate(conversationID: reference.origin.conversationID,
                     messageID: reference.origin.assistantMessageID, blocks: envelope.displayBlocks,
                     mirrors: try Self.refreshTaskCardMirrors(db, referenceID: id, card: display.card, artifact: artifact, shows: copies),

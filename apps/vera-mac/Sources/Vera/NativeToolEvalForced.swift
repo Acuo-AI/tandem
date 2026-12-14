@@ -32,7 +32,7 @@ enum NativeToolEvalForcedQuestion: String, Codable, Sendable {
         switch lead {
         case NativeRequestAuthorizer.restrictionPrompt?: .list
         case NativeRequestAuthorizer.refusalCheckPrompt?: .ruledOut
-        case NativeRequestAuthorizer.systemPrompt?: .asked
+        case NativeRequestAuthorizer.systemPrompt?, NativeRequestAuthorizer.confirmPrompt?: .asked
         default: nil
         }
     }
@@ -156,6 +156,10 @@ final class NativeToolEvalForcedTransport: NativeChatTransport, @unchecked Senda
 
     func withThinkingOff() -> any NativeChatTransport {
         NativeToolEvalForcedTransport(live: live.withThinkingOff(), scripted: scripted, routing: routing)
+    }
+
+    func withNoThinkingAsked() -> any NativeChatTransport {
+        NativeToolEvalForcedTransport(live: live.withNoThinkingAsked(), scripted: scripted, routing: routing)
     }
 
     var contextClient: NativeChatClient? { live.contextClient }

@@ -33,7 +33,7 @@ final class NativeToolEvalQuestionScript: NativeChatTransport, @unchecked Sendab
                 continuation.finish()
             }
         }
-        let reply: String? = lead == NativeRequestAuthorizer.systemPrompt ? nil
+        let reply: String? = NativeRequestAuthorizer.isAuthorizationPrompt(lead) ? nil
             : lead == NativeRequestAuthorizer.restrictionPrompt ? list : check
         guard let reply else {
             return AsyncThrowingStream { $0.finish(throwing: NativeChatClient.ClientError.invalidResponse) }
