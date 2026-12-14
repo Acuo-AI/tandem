@@ -181,7 +181,8 @@ extension ChatStore {
                 }
                 guard live.owned else { return CompanionTalkTools.refusal(CompanionTalkCopy.notCurrent) }
                 guard let current = live.entry, current.canStop else {
-                    return CompanionTalkTools.refusal(CompanionTalkTools.unstoppable(live.entry?.phase))
+                    let sentence = CompanionTalkTools.unstoppable(live.entry?.phase)
+                    return CompanionTalkTools.hasEnded(live.entry?.phase) ? CompanionTalkTools.settled(sentence) : CompanionTalkTools.refusal(sentence)
                 }
                 let about = CompanionTalkTools.about(stop: entry, among: entries)
                 guard await CompanionTalkTools.checkable(said, action: about, earlier: earlier, authorizer: authorizer) else {

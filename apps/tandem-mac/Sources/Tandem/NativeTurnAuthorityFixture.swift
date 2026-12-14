@@ -147,6 +147,11 @@ enum NativeTurnAuthorityFixture {
                                       && !NativeToolLoop.resultFailed(.object(["result": .string("Put aside."), "changed": .bool(true)]),
                                                                       toolName: CompanionHoldTools.setAsideName),
                                       "A change to work that changed nothing is recorded as not done")
+        try NativeTaskFixture.require(CompanionTalkTools.already(CompanionTalkTools.settled(CompanionHoldCopy.alreadyAside))
+                                      && !CompanionTalkTools.already(CompanionTalkTools.refusal(CompanionTalkCopy.notCurrent))
+                                      && CompanionTalkTools.hasEnded(.finished) && CompanionTalkTools.hasEnded(.stopping)
+                                      && !CompanionTalkTools.hasEnded(.going) && !CompanionTalkTools.hasEnded(nil),
+                                      "Work already in the state asked for is told apart from a change that was refused")
         try NativeTaskFixture.require(NativeTurnSafety.canReplay(NativeToolActivity(id: "lb", toolID: NativeChatLookBack.toolID,
                                           name: NativeChatLookBack.toolName, title: NativeChatLookBack.title, round: 1, request: "{}",
                                           result: nil, state: .pending, confirmationRequired: false)),

@@ -122,7 +122,9 @@ enum CompanionHoldCopy {
 extension ChatStore {
     func companionHoldCleared(_ gate: CompanionHoldGate, handle: String, eligible: @escaping @Sendable (CompanionTalkEntry?) -> String?,
                               about: @Sendable (CompanionTalkEntry) -> String) async throws -> (entry: CompanionTalkEntry?, refusal: NativeJSONValue?) {
-        func no(_ sentence: String) -> (entry: CompanionTalkEntry?, refusal: NativeJSONValue?) { (nil, CompanionTalkTools.refusal(sentence)) }
+        func no(_ sentence: String) -> (entry: CompanionTalkEntry?, refusal: NativeJSONValue?) {
+            (nil, sentence == CompanionHoldCopy.alreadyAside ? CompanionTalkTools.settled(sentence) : CompanionTalkTools.refusal(sentence))
+        }
         guard gate.typedHere else { return no(CompanionTalkCopy.notTyped) }
         guard CompanionTalkTools.firstInReply() else { return no(CompanionTalkCopy.notFirst) }
         guard let entry = gate.control.entry(handle) else { return no(CompanionTalkCopy.unknownItem) }

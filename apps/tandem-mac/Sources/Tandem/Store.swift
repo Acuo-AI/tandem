@@ -2400,7 +2400,7 @@ final class ChatStore: ObservableObject {
             return supportsTools && turn.companionEvent == nil && activity.name == NativeChatLookBack.toolName
                 && lookBackOpen.has(turn.conversationID) ? nil : .other
         }
-        guard allowed.contains(activity.toolID) else { return .turnedOff }
+        guard allowed.contains(activity.toolID) else { return NativeMCPServerConfiguration.isServiceTool(activity.toolID) ? .other : .turnedOff }
         if activity.toolID == NativeTaskTools.toolID { return activity.name == NativeTaskTools.toolName ? nil : .other }
         if activity.toolID == CompanionTalkTools.toolID { return CompanionTalkTools.names.contains(activity.name) ? nil : .other }
         var definitions: [NativeToolDefinition] = nativeToolRegistry.definitions
