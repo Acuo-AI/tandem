@@ -2469,8 +2469,9 @@ final class ChatStore: ObservableObject {
                 let workerTypes = turnToolAuthority(for: turn).0.allowedWorkerTypes
                 let documentRules = nativeRuleSource
                 let documentSaid = typed.said
+                let stoppedKinds = NativeTaskRestartCheck.stoppedKinds(nativeTaskReferences, conversationID: id, current: turn.userMessageID)
                 turnRegistry = NativeToolRegistry(definitions: sharedDefinitions + [
-                    NativeTaskTools.definition(service: service, origin: origin, profile: profile,
+                    NativeTaskRestartCheck.checked(NativeTaskTools.definition(service: service, origin: origin, profile: profile,
                         searchAvailable: nativeSearchAvailable, allowedWorkerTypes: { workerTypes },
                         general: isVeraThread(id) ? companionHandOff(said: typed.said, restrictions: restrictions, profile: profile) : nil,
                         refusals: handOffRefusals(said: typed.said, restrictions: restrictions),
@@ -2485,7 +2486,7 @@ final class ChatStore: ObservableObject {
                         didSave: { [weak self] reference in
                             await self?.reloadNativeTaskReferences()
                             await self?.linkDocumentHold(reference)
-                        }),
+                        }), stopped: stoppedKinds),
                 ])
             }
         }
