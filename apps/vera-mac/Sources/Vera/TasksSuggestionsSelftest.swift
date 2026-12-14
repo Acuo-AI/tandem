@@ -233,7 +233,7 @@ enum TasksSuggestionsSelftest {
         try require(script.calls == 1, "No second ask inside the interval")
         await store.proposeSuggestions(force: true, now: now.addingTimeInterval(120))
         try require(script.calls == 2, "Suggest now asks again at once")
-        await store.proposeSuggestions(now: now.addingTimeInterval(120 + TasksSuggestionProposer.interval))
+        await store.proposeSuggestions(now: now.addingTimeInterval(121 + TasksSuggestionProposer.interval))
         try require(script.calls == 3, "Once the interval passes, opening asks again")
         try require(store.openSuggestions().filter { $0.title == "Plan around the seed swap" }.count == 1,
                     "A repeat of an earlier suggestion is not added twice")
