@@ -11,6 +11,20 @@ enum NativeTaskProjection {
         return choices.count == carryOnChoices.count && Set(choices) == carryOnChoices
     }
 
+    static let restartsOnly: Set<String> = ["input_limit", "request_conflict", NativeDocumentWorker.declinedReason, NativeDocumentWorker.notAllowedReason,
+                                            "profile_changed", "progress_too_large", "plan_too_large", "result_too_large"]
+
+    static func reopens(reference: NativeTaskReference, snapshot: NativeTaskSnapshot?) -> Bool {
+        guard let snapshot, reference.createRequest.workerType == "document", reference.request.scheduleID == nil,
+              reference.replacedBy == nil, reference.pendingChange == nil, reference.engine == NativeTaskLocalEngine.identity,
+              reference.remoteTaskID == snapshot.id, WorkDocument.writtenSections(snapshot.checkpoint) > 0 else { return false }
+        switch snapshot.state {
+        case .canceled: return true
+        case .failed: return !restartsOnly.contains(snapshot.checkpoint.failureReason ?? "")
+        default: return false
+        }
+    }
+
     static func display(reference: NativeTaskReference, snapshot: NativeTaskSnapshot?,
                         connectionNote: String? = nil, retryPending: Bool = false)
         throws -> (card: NativeTaskCardPresentation, artifact: NativeResearchArtifact?) {
@@ -136,6 +150,7 @@ enum NativeTaskProjection {
             if dot, !retryPending { card.notice = CardAnswers.shown(decision.notice) }
         case .failed:
             card.status = .failed
+            card.canRetry = !retryPending && reopens(reference: reference, snapshot: snapshot)
             let again = neutral ? "Start the work again" : document ? "Start a new document" : "Start a new research request"
             switch snapshot.checkpoint.failureReason {
             case let reason? where dot && NativeDSHWorker.failureMessages[reason] != nil:
@@ -174,6 +189,7 @@ enum NativeTaskProjection {
             }
         case .canceled:
             card.status = .stopped
+            card.canRetry = !retryPending && reopens(reference: reference, snapshot: snapshot)
             if dot {
                 let unsure = snapshot.checkpoint.unconfirmedEffects
                 card.milestone = unsure.isEmpty ? stoppedLine : stoppedLine + " Check whether this finished: " + unsure.joined(separator: "; ") + "."

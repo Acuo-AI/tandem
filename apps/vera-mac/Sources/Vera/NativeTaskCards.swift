@@ -96,9 +96,15 @@ struct NativeTaskCardView: View {
                     CardAnswerRow(answers: question.answers, defaultApproval: false, even: question.even,
                                   onAllow: { answer(question.allow) }, onDecline: { answer(decline) }, onItem: { answer($0) })
                 } else {
-                    Button(question.answers.allowTitle) { answer(question.allow) }
-                        .buttonStyle(ConversationButtonStyle(kind: .secondary))
-                        .accessibilityLabel("\(question.answers.allowTitle), answer for \(card.title)")
+                    HStack(spacing: 8) {
+                        Button(question.answers.allowTitle) { answer(question.allow) }
+                            .buttonStyle(ConversationButtonStyle(kind: .secondary))
+                            .accessibilityLabel("\(question.answers.allowTitle), answer for \(card.title)")
+                        if let onOpen, opensBeside {
+                            Button(WorkDocument.openTitle, action: onOpen)
+                                .buttonStyle(ConversationButtonStyle(kind: .secondary))
+                        }
+                    }
                 }
             } else if card.canCancel {
                 HStack(spacing: 8) {
@@ -110,7 +116,7 @@ struct NativeTaskCardView: View {
                         .buttonStyle(ConversationButtonStyle(kind: .secondary))
                 }
             }
-            if let onOpen, opensAlone {
+            if let onOpen, opensAlone, !opensBeside {
                 Button(WorkDocument.openTitle, action: onOpen)
                     .buttonStyle(ConversationButtonStyle(kind: .secondary))
             }
@@ -149,7 +155,11 @@ struct NativeTaskCardView: View {
     private var opensAlone: Bool {
         guard !isApproval, card.status != .completed, card.status != .needsInput, !card.canCancel else { return false }
         guard let question else { return true }
-        return card.status == .stopping && question.decline == nil
+        return (card.status == .stopping || ((card.status == .stopped || card.status == .failed) && card.canRetry)) && question.decline == nil
+    }
+
+    private var opensBeside: Bool {
+        opensAlone && card.canRetry && (card.status == .stopped || card.status == .failed)
     }
 
     private var question: CardQuestion? {
@@ -181,7 +191,7 @@ struct NativeTaskCardView: View {
     private func answer(_ id: String) {
         switch CardQuestion.route(id) {
         case .stop: onCancel?()
-        case .answer(let choice): if let onDecide { onDecide(choice) } else if choice == "retry" { onRetry?() }
+        case .answer(let choice): if choice == "retry", let onRetry { onRetry() } else { onDecide?(choice) }
         }
     }
 }

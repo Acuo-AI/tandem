@@ -497,6 +497,8 @@ enum SelfTest {
         catch { print("SELFTEST ERROR: start timeout \(error)"); exit(1) }
         do { try await NativeWorkStopSelftest.run() }
         catch { print("SELFTEST ERROR: work stop \(error)"); exit(1) }
+        do { try await NativeDocumentRetrySelftest.run() }
+        catch { print("SELFTEST ERROR: document retry \(error)"); exit(1) }
         do { try await NativeReplyStopSelftest.run() }
         catch { print("SELFTEST ERROR: reply stop \(error)"); exit(1) }
         do { try await ConversationLoadSelftest.run() } catch { print("SELFTEST ERROR: conversation load \(error)"); exit(1) }
@@ -632,6 +634,7 @@ enum SelfTest {
         do { try SettingsIconsSelftest.run() } catch { print("SELFTEST ERROR: settings icons \(error)"); exit(1) }
         do { try CompanionUnreadCopySelftest.run() } catch { print("SELFTEST ERROR: quick ask new replies \(error)"); exit(1) }
         do { try ImageRevealSelftest.run() } catch { print("SELFTEST ERROR: image reveal \(error)"); exit(1) }
+        do { try ResearchSearchQuerySelftest.run() } catch { print("SELFTEST ERROR: research search queries \(error)"); exit(1) }
         do { try BrandHeaderSelftest.run() } catch { print("SELFTEST ERROR: sidebar logo \(error)"); exit(1) }
         do { try await SendArrivalSelftest.run() } catch { print("SELFTEST ERROR: send arrival \(error)"); exit(1) }
         do { try GreetingLogoSelftest.run() } catch { print("SELFTEST ERROR: greeting logo \(error)"); exit(1) }
@@ -659,6 +662,7 @@ enum SelfTest {
         do { try await NativeScheduledDocumentAskSelftest.run() } catch { print("SELFTEST ERROR: asking before scheduled documents \(error)"); exit(1) }
         do { try await NativeDocumentSaveSelftest.run() } catch { print("SELFTEST ERROR: asking before saving documents \(error)"); exit(1) }
         do { try await NativeDocumentQuestionsSelftest.run() } catch { print("SELFTEST ERROR: document questions after reopening and typed answers \(error)"); exit(1) }
+        do { try await NativeTypedYesReplySelftest.run() } catch { print("SELFTEST ERROR: the reply after a typed yes or a decline \(error)"); exit(1) }
         do { try await runNativeMemoryRetrieval() } catch { print("SELFTEST ERROR: native memory retrieval \(error)"); exit(1) }
         do { try await runSettingsToolsCopy() } catch { print("SELFTEST ERROR: settings tools copy \(error)"); exit(1) }
         do { try await runNativeToolContract() } catch { print("SELFTEST ERROR: native tool contract \(error)"); exit(1) }

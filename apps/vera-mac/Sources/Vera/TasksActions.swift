@@ -123,6 +123,7 @@ enum TasksActions {
 
     static func offersRetry(_ card: NativeTaskCardPresentation) -> Bool {
         card.asksRetry || (card.status == .failed && card.offeredChoices.contains("retry"))
+            || (card.canRetry && (card.status == .stopped || card.status == .failed))
     }
 
     static func offered(_ row: TasksRow, chat: NativeTaskCardPresentation? = nil, connected: Bool = true) -> [TasksAction] {

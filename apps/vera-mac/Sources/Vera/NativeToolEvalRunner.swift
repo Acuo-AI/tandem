@@ -1418,6 +1418,9 @@ enum NativeToolEvalRunner {
         if evalCase.group == .askFirstDocuments {
             return await NativeToolEvalAskFirst.run(case: evalCase, runIndex: runIndex, driver: driver, deliveryDeadline: deliveryDeadline)
         }
+        if evalCase.group == .typedYesDocuments {
+            return await NativeToolEvalTypedYes.run(case: evalCase, runIndex: runIndex, driver: driver)
+        }
         if evalCase.group == .windowReply {
             return await NativeToolEvalWindowReply.run(case: evalCase, runIndex: runIndex, driver: driver)
         }

@@ -11,6 +11,7 @@ struct OngoingWorkItem: Identifiable, Equatable {
     let artifact: NativeResearchArtifact?
     let reference: NativeTaskReference?
     let stopTitle: String?
+    var retries = false
 
     init(id: String, conversationID: String, title: String, state: String, glyph: Glyph,
          artifact: NativeResearchArtifact?, reference: NativeTaskReference?, stopTitle: String? = nil) {
@@ -81,9 +82,11 @@ enum OngoingWork {
         let shown = presentation(status: status, document: document, hasArtifact: artifact != nil, title: display?.card.statusTitle)
         let offered = display.map { NativeDisplayBlocksView.displayed($0.card, connected: connected?.contains(reference.id.uuidString) ?? true).card }
         let line = display.map { $0.card.asksRetry ? waitingRetry : $0.card.listState(shown.state) } ?? shown.state
-        return OngoingWorkItem(reference: reference, title: NativeTaskDelivery.workTitle(reference, snapshot: reference.snapshot),
-                               state: line, glyph: display?.card.listGlyph ?? shown.glyph, artifact: artifact,
-                               stopTitle: offered.flatMap { $0.canCancel && [.preparing, .queued, .working].contains($0.status) ? $0.stopTitle : nil })
+        var item = OngoingWorkItem(reference: reference, title: NativeTaskDelivery.workTitle(reference, snapshot: reference.snapshot),
+                                   state: line, glyph: display?.card.listGlyph ?? shown.glyph, artifact: artifact,
+                                   stopTitle: offered.flatMap { $0.canCancel && [.preparing, .queued, .working].contains($0.status) ? $0.stopTitle : nil })
+        item.retries = offered?.canRetry == true && (status == .stopped || status == .failed)
+        return item
     }
 
     static func items(_ references: [NativeTaskReference], conversationID: String?, newFlow: Set<UUID> = [],

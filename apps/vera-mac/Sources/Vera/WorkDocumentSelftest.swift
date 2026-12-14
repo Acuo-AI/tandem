@@ -559,6 +559,16 @@ enum WorkDocumentSelftest {
         try check(MenuAccessSelftest.buttons(ended, store: store, config: config) == 1,
                   "a stopped document's card with something written offers Open document and nothing else")
         let stoppedCard = try NativeTaskProjection.display(reference: stopped, snapshot: stopped.snapshot).card
+        var retryable = stoppedCard
+        retryable.canRetry = true
+        let again = NativeDisplayBlocksView(blocks: [.taskCard(retryable)], onCancel: { _ in }, onRetry: { _ in }, onOpenDocument: { _ in })
+        try check(MenuAccessSelftest.buttons(again, store: store, config: config) == 2,
+                  "a stopped document that can be retried offers Retry and Open document, and nothing else")
+        var failedCard = retryable
+        failedCard.status = .failed
+        let failedAgain = NativeDisplayBlocksView(blocks: [.taskCard(failedCard)], onCancel: { _ in }, onRetry: { _ in }, onOpenDocument: { _ in })
+        try check(MenuAccessSelftest.buttons(failedAgain, store: store, config: config) == 2,
+                  "a failed document that can be retried offers Retry and Open document, and nothing else")
         let under = NativeTaskCardView.underHeading(stoppedCard.milestone, card: stoppedCard)
         try check(stoppedCard.milestone.hasPrefix("Stopped. Saved") && under.hasPrefix("Saved") && !under.contains("Stopped"),
                   "a stopped document's card says stopped once, in its heading: \(under)")
