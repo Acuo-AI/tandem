@@ -81,28 +81,7 @@ struct ScheduledPage: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(Theme.bg)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
-        .sheet(item: $editing) { target in
-            ScheduleEditor(target: target) { draft in
-                switch target {
-                case .new:
-                    if let created = store.createAndStart(draft) { store.openSchedule(created.id) }
-                case .existing(let schedule):
-                    store.updateSchedule(schedule.id, with: draft)
-                }
-            }
-            .environmentObject(store)
-        }
-        .alert(confirmingDelete.map { Self.deleteTitle($0.title) } ?? "",
-               isPresented: Binding(get: { confirmingDelete != nil }, set: { if !$0 { confirmingDelete = nil } }),
-               presenting: confirmingDelete) { schedule in
-            Button("Cancel", role: .cancel) {}
-            Button(Self.deleteButton, role: .destructive) {
-                store.deleteSchedule(schedule.id)
-                if store.selectedScheduleID == schedule.id { store.selectedScheduleID = nil }
-            }
-        } message: { _ in
-            Text(Self.deleteLine)
-        }
+        .modifier(ScheduleActionPresentation(editing: $editing, confirmingDelete: $confirmingDelete))
         .onAppear { if !renderSafe { store.reloadSchedules() } }
     }
 
@@ -265,7 +244,7 @@ struct ScheduledPage: View {
                                   focus: $focusedRow,
                                   shotFocused: shotFocusFirst && schedule.id == rows.first?.id,
                                   open: { schedule.owner == .dot ? store.openCompanionSchedule(schedule.id) : store.openSchedule(schedule.id) },
-                                  menu: { actions(schedule) })
+                                  menu: { ScheduleActions(schedule: schedule, editing: $editing, confirmingDelete: $confirmingDelete) })
                     .overlay(alignment: .topTrailing) {
                         if shotMenu == schedule.id {
                             ScheduledMenuShot(controls: NativeScheduleControls.controls(for: schedule, assistantPaused: store.isDotPaused, now: now))
@@ -280,8 +259,47 @@ struct ScheduledPage: View {
         .onChange(of: rows.map(\.id)) { _, ids in focusedRow = RowFocus.kept(focusedRow, in: ids) }
     }
 
-    @ViewBuilder
-    private func actions(_ schedule: NativeSchedule) -> some View {
+}
+
+struct ScheduleActionPresentation: ViewModifier {
+    @EnvironmentObject var store: ChatStore
+    @Binding var editing: ScheduleEditorTarget?
+    @Binding var confirmingDelete: NativeSchedule?
+
+    func body(content: Content) -> some View {
+        content
+            .sheet(item: $editing) { target in
+                ScheduleEditor(target: target) { draft in
+                    switch target {
+                    case .new:
+                        if let created = store.createAndStart(draft) { store.openSchedule(created.id) }
+                    case .existing(let schedule):
+                        store.updateSchedule(schedule.id, with: draft)
+                    }
+                }
+                .environmentObject(store)
+            }
+            .alert(confirmingDelete.map { ScheduledPage.deleteTitle($0.title) } ?? "",
+                   isPresented: Binding(get: { confirmingDelete != nil }, set: { if !$0 { confirmingDelete = nil } }),
+                   presenting: confirmingDelete) { schedule in
+                Button("Cancel", role: .cancel) {}
+                Button(ScheduledPage.deleteButton, role: .destructive) {
+                    store.deleteSchedule(schedule.id)
+                    if store.selectedScheduleID == schedule.id { store.selectedScheduleID = nil }
+                }
+            } message: { _ in
+                Text(ScheduledPage.deleteLine)
+            }
+    }
+}
+
+struct ScheduleActions: View {
+    @EnvironmentObject var store: ChatStore
+    let schedule: NativeSchedule
+    @Binding var editing: ScheduleEditorTarget?
+    @Binding var confirmingDelete: NativeSchedule?
+
+    var body: some View {
         ForEach(NativeScheduleControls.controls(for: schedule, assistantPaused: store.isDotPaused), id: \.self) { control in
             Button {
                 store.clearScheduleNotice()

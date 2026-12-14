@@ -246,6 +246,19 @@ extension SelfTest {
         try require(MessageReaction.addIcon == .addReaction, "Adding a reaction shows its own icon")
         try require(VeraResources.url("interface-icons-NOTICE", ext: "txt") != nil, "The icon notice ships inside the app")
 
+        let bar = ConversationTopBarMetrics.self
+        try require(bar.figure > bar.height && bar.overlap > 0 && bar.overlap < bar.pillHeight,
+                    "The name meets the feet of the larger figure")
+        try require(bar.inset(companion: true) >= bar.top + bar.figure + bar.pillHeight - bar.overlap
+                    && bar.inset(companion: false) == WindowStripMetrics.height,
+                    "The transcript starts below the visible controls")
+        try require(bar.stacksControls(column: 139) && !bar.stacksControls(column: 338),
+                    "The buttons clear the figure even beside a narrow canvas")
+        for width in [CGFloat(338), 360, 619, 880] {
+            let pill = bar.nameWidth(column: width)
+            try require(pill >= bar.figure && (width - pill) / 2 >= bar.controlsWidth + bar.gap,
+                        "The centered figure and pill leave room for both buttons")
+        }
         let strip = WindowStripMetrics.self
         for index in 0..<3 {
             let origin = strip.buttonOrigin(index: index)

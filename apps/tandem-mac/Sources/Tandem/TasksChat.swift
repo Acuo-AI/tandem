@@ -101,49 +101,23 @@ struct TasksChatPane: View {
     var column: AnyView? = nil
     let onBack: () -> Void
 
-    private var title: String? {
-        guard !store.isVeraThread(target.conversationID) else { return nil }
-        return store.conversations.first { $0.id == target.conversationID }?.title
+    @State private var profile = CompanionProfileState(launchedAt: Date())
+
+    @ViewBuilder private var transcript: some View {
+        if let column { column } else { ChatPane(companion: false) }
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            TasksChatBar(title: title, onBack: onBack)
-            if let column { column } else { ChatPane(companion: false) }
-        }
-        .environment(\.tasksLinksHidden, true)
-        .background(Theme.conversationBackground)
-    }
-}
-
-struct TasksChatBar: View {
-    @Environment(\.conversationSidebar) private var sidebar
-    let title: String?
-    let onBack: () -> Void
-
-    private var leadingClearance: CGFloat {
-        guard let sidebar else { return 0 }
-        return WindowStripMetrics.titleClearance(sidebarWide: !sidebar.collapsed, fullScreen: sidebar.fullScreen)
-    }
-
-    var body: some View {
-        HStack(alignment: .top, spacing: ConversationTopBarMetrics.gap) {
-            Color.clear.frame(width: max(0, leadingClearance - ConversationTopBarMetrics.edge), height: ConversationTopBarMetrics.height)
-            VStack(alignment: .leading, spacing: 4) {
-                TasksBackButton(label: TasksChat.backLabel, action: onBack)
-                if let title {
-                    Text(title).font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.warmTextPrimary)
-                        .lineLimit(1).truncationMode(.tail)
-                        .padding(.horizontal, 8)
-                        .accessibilityAddTraits(.isHeader)
+        Group {
+            if store.isVeraThread(target.conversationID) {
+                CompanionProfileLayout(state: $profile, onBack: onBack) { transcript }
+            } else {
+                transcript.conversationHeader {
+                    ConversationTopBar(conversation: store.conversations.first { $0.id == target.conversationID }, onBack: onBack)
                 }
             }
-            Spacer(minLength: 0)
         }
-        .padding(.horizontal, ConversationTopBarMetrics.edge)
-        .padding(.top, ConversationTopBarMetrics.top)
-        .padding(.bottom, 8)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .environment(\.tasksLinksHidden, true)
         .background(Theme.conversationBackground)
     }
 }

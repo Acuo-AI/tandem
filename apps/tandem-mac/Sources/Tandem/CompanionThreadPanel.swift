@@ -42,16 +42,19 @@ struct CompanionProfileLayout<Conversation: View>: View {
     var selectedID: String?
     var tasksPicked: UUID?
     var tasksNow: Date?
+    var onBack: (() -> Void)?
     let conversation: Conversation
 
     init(state: Binding<CompanionProfileState>, shown: Bool = true, fixed: CompanionOverviewModel? = nil,
-         selectedID: String? = nil, tasksPicked: UUID? = nil, tasksNow: Date? = nil, @ViewBuilder conversation: () -> Conversation) {
+         selectedID: String? = nil, tasksPicked: UUID? = nil, tasksNow: Date? = nil, onBack: (() -> Void)? = nil,
+         @ViewBuilder conversation: () -> Conversation) {
         _state = state
         self.shown = shown
         self.fixed = fixed
         self.selectedID = selectedID
         self.tasksPicked = tasksPicked
         self.tasksNow = tasksNow
+        self.onBack = onBack
         self.conversation = conversation()
     }
 
@@ -74,23 +77,28 @@ struct CompanionProfileLayout<Conversation: View>: View {
 
     var body: some View {
         GeometryReader { proxy in
+            let pane = CompanionSidePane.shown(state, available: shown)
+            let paneWidth = CompanionProfileMetrics.panelWidth(available: proxy.size.width)
+            let column = proxy.size.width - (pane == nil ? 0 : paneWidth + CompanionProfileMetrics.divider)
+            let centered = shown && onBack == nil
+            let stacked = centered && ConversationTopBarMetrics.stacksControls(column: column)
             HStack(spacing: 0) {
-                VStack(spacing: 0) {
-                    ConversationTopBar(profile: shown ? $state : nil, fixed: fixed)
-                    conversation
-                        .environment(\.companionProfileOpener, shown ? CompanionProfileOpener(open: open) : nil)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                }
-                switch CompanionSidePane.shown(state, available: shown) {
+                conversation
+                    .environment(\.companionProfileOpener, shown ? CompanionProfileOpener(open: open) : nil)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .conversationHeader(companion: centered, stacked: stacked) {
+                        ConversationTopBar(profile: shown ? $state : nil, fixed: fixed, onBack: onBack, stacked: stacked)
+                    }
+                switch pane {
                 case .profile:
                     side {
                         CompanionThreadPanel(fixed: fixed, selectedID: selectedID, newSince: state.lastClosed,
-                                             width: CompanionProfileMetrics.panelWidth(available: proxy.size.width),
+                                             width: paneWidth,
                                              onClose: close)
                     }
                 case .tasks:
                     side {
-                        TasksCompanionPane(width: CompanionProfileMetrics.panelWidth(available: proxy.size.width),
+                        TasksCompanionPane(width: paneWidth,
                                            picked: tasksPicked, now: tasksNow ?? Date(), onClose: close)
                     }
                 case nil:

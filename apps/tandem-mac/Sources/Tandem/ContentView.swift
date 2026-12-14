@@ -58,10 +58,8 @@ struct ContentView: View {
                     case .vera:
                         CompanionProfileLayout(state: $companionProfile, shown: companionThread) { ChatPane(companion: true) }
                     case .chat:
-                        VStack(spacing: 0) {
-                            ConversationTopBar(conversation: store.selected)
-                            ChatPane(companion: false)
-                        }
+                        ChatPane(companion: false)
+                            .conversationHeader { ConversationTopBar(conversation: store.selected) }
                     case .memory: MemoryView()
                     case .scheduled: ScheduledMain()
                     case .tasks: TasksMain()
@@ -339,6 +337,7 @@ enum TranscriptRevealTiming {
 
 struct ChatPane: View {
     var companion: Bool? = nil
+    @Environment(\.conversationInset) private var headerInset
     @EnvironmentObject var store: ChatStore
     @EnvironmentObject var config: ConfigStore
     @Environment(\.isEnabled) private var enabled
@@ -647,8 +646,8 @@ struct ChatPane: View {
 
     private var showsNotice: Bool {
         if let notice = store.pendingSourceNotice, notice.conversationID == conversation?.id { return true }
-        guard let convo = conversation, !convo.messages.isEmpty, store.isVeraThread(convo.id) else { return false }
-        return store.companionConfigurationError != nil
+        guard let convo = conversation, !convo.messages.isEmpty else { return false }
+        return store.isVeraThread(convo.id) ? store.companionConfigurationError != nil : store.focusedChatConfigurationError != nil
     }
 
     var body: some View {
@@ -694,6 +693,9 @@ struct ChatPane: View {
             if let convo = conversation, !convo.messages.isEmpty {
                 ScrollViewReader { proxy in
                     followedTranscript(convo, proxy)
+                    .scrollClipDisabled(!showsNotice)
+                    .padding(.top, showsNotice ? 0 : headerInset)
+                    .clipped()
                     .overlay(alignment: .bottom) { transcriptControl(convo.id, proxy) }
                     .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: showsJump)
                     .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: unseenReplies)
@@ -747,6 +749,7 @@ struct ChatPane: View {
                 EmptyChatView()
             }
         }
+        .padding(.top, showsNotice || conversation?.messages.isEmpty != false ? headerInset : 0)
         .background(Theme.conversationBackground)
         .onChange(of: conversation?.id) {
             follow(conversation?.id ?? "")

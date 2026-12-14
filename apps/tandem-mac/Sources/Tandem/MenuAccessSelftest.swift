@@ -37,6 +37,16 @@ enum MenuAccessSelftest {
                   "the composer's plus menu is a menu button that can be pressed")
         try check(menuButtons(ConversationTopBar(conversation: chat), store: store, config: config) == 1,
                   "the top bar's more menu is a menu button that can be pressed in an ordinary chat")
+        let titled = ConversationTopBarShot.titledChat()
+        try check(menuButtons(ConversationTopBar(conversation: titled), store: store, config: config) == 2,
+                  "a named chat has a title menu and one more menu")
+        try check(menuButtons(ConversationTopBar(conversation: titled, onBack: {}), store: store, config: config) == 2,
+                  "a chat opened from the work list keeps both menus beside Back")
+        let scheduled = ChatStore()
+        NativeScheduleShotFixture.populate(scheduled)
+        scheduled.openSchedule("shot-digest")
+        try check(menuButtons(ScheduledTitleBar(title: "Weekly reading digest"), store: scheduled, config: config) == 2,
+                  "the schedule has a title menu and one more menu before a chat exists")
         try check(menuButtons(SidebarChatEntry(convo: chat, selected: true), store: store, config: config) == 1,
                   "a sidebar chat's options can be pressed without hovering")
         try check(buttons(SidebarChatEntry(convo: chat, selected: true), store: store, config: config) >= 1,
@@ -59,6 +69,10 @@ enum MenuAccessSelftest {
         let profile = Binding.constant(CompanionProfileState(launchedAt: Date()))
         try check(menuButtons(ConversationTopBar(profile: profile, conversation: companion), store: store, config: config) == 1,
                   "the top bar's more menu can be pressed in the companion's conversation")
+        let target = TasksChatTarget(taskID: UUID(), conversationID: companionID, messageID: nil)
+        let pane = TasksChatPane(target: target, column: AnyView(Color.clear), onBack: {})
+        try check(menuButtons(pane, store: store, config: config) == 2,
+                  "opening the companion from the work list keeps Back and both menus")
         print("  menu access OK (the composer's plus menu, the top bar's more menu, each sidebar chat's options and the sidebar's More destinations are menu buttons that can be pressed, at rest and in the companion's conversation)")
     }
 
