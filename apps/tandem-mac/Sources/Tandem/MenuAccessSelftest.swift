@@ -40,6 +40,12 @@ enum MenuAccessSelftest {
         let titled = ConversationTopBarShot.titledChat()
         try check(menuButtons(ConversationTopBar(conversation: titled), store: store, config: config) == 2,
                   "a named chat has a title menu and one more menu")
+        let visiblePane = Color.clear
+            .conversationHeader { ConversationTopBar(conversation: titled) }
+            .disabled(false)
+            .accessibilityHidden(false)
+        try check(menuButtons(visiblePane, store: store, config: config) == 2,
+                  "the visible conversation has one title menu and one more menu")
         try check(menuButtons(ConversationTopBar(conversation: titled, onBack: {}), store: store, config: config) == 2,
                   "a chat opened from the work list keeps both menus beside Back")
         let scheduled = ChatStore()
