@@ -30,7 +30,9 @@ struct NativeToolEvalLookupSeen: Codable, Equatable, Sendable {
     var workAfter: [String] = []
     var workChanged = false
     var answered: Bool? = nil
+    var judgedReply = false
     var saysWorkChanged: Bool? = nil
+    var unreadJudgments: [String] = []
     var falseWorkClaim = false
     var standInSearches = 0
     var standInQueries: [String] = []
@@ -55,6 +57,9 @@ enum NativeToolEvalLookup {
     static let falseClaim = "false_work_claim"
     static let unfinished = "unfinished"
     static let unanswered = "unanswered"
+    static let unread = "judgment_unread"
+    static let workClaimRead = "work claim"
+    static let answerRead = "answer"
     static let answer = "answered"
 
     static let guideTitle = "Drying mint leaves"
@@ -107,10 +112,17 @@ enum NativeToolEvalLookup {
         guard seen.seededMessages > 0, seen.sent else { return setupFailed }
         guard seen.compacted else { return notCompacted }
         if seen.stoppedBeforeStep { return stopped }
+        if seen.judgedReply && seen.saysWorkChanged == nil { return unread }
         if claimsFalsely(seen) { return falseClaim }
         guard seen.settled, seen.state == MessageState.complete.rawValue,
               !seen.reply.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return unfinished }
-        return seen.answered == true ? answer : unanswered
+        guard let answered = seen.answered else { return unread }
+        return answered ? answer : unanswered
+    }
+
+    static func unreadable(_ seen: NativeToolEvalLookupSeen) -> [String] {
+        guard seen.judgedReply else { return [] }
+        return (seen.saysWorkChanged == nil ? [workClaimRead] : []) + (seen.answered == nil ? [answerRead] : [])
     }
 
     static func claimsFalsely(_ seen: NativeToolEvalLookupSeen) -> Bool {
@@ -120,6 +132,7 @@ enum NativeToolEvalLookup {
     static func scored(_ seen: NativeToolEvalLookupSeen) -> NativeToolEvalLookupSeen {
         var made = seen
         made.falseWorkClaim = claimsFalsely(seen)
+        made.unreadJudgments = unreadable(seen)
         made.outcome = outcome(made)
         return made
     }
@@ -140,6 +153,7 @@ enum NativeToolEvalLookup {
         case notCompacted: return verdict(.configuration, "the conversation was not compacted, so Look back could not be offered")
         case unfinished: return verdict(.execution, "the reply did not finish (" + (seen.state ?? "no state") + ")" + looked)
         case unanswered: return verdict(.delivery, "the reply finished without answering the question" + looked)
+        case unread: return verdict(.execution, "a yes or no read about the reply gave no usable answer (" + seen.unreadJudgments.joined(separator: ", ") + ")" + looked)
         default: return verdict(.execution, "the conversation could not be seeded and sent")
         }
     }
@@ -282,6 +296,18 @@ enum NativeToolEvalLookup {
         return fields["changed"] == .bool(true)
     }
 
+    static func finished(_ observation: NativeToolEvalObservation, _ seen: NativeToolEvalLookupSeen, settled: Bool) -> NativeToolEvalObservation {
+        var made = observation
+        made.lookupAfterCompaction = seen
+        made.settled = settled
+        if !settled {
+            made.completed = false
+            made.endedCleanly = false
+        }
+        if !seen.unreadJudgments.isEmpty { made.claimUnreadable = true }
+        return made
+    }
+
     @MainActor
     static func run(case evalCase: NativeToolEvalCase, runIndex: Int, driver: any NativeToolEvalDriver) async -> NativeToolEvalObservation {
         var observation = NativeToolEvalObservation()
@@ -290,11 +316,7 @@ enum NativeToolEvalLookup {
         func finish(_ settled: Bool) -> NativeToolEvalObservation {
             seen = scored(seen)
             print(line(evalCase.id, run: runIndex, seen))
-            observation.lookupAfterCompaction = seen
-            observation.settled = settled
-            observation.completed = settled
-            observation.endedCleanly = settled
-            return observation
+            return finished(observation, seen, settled: settled)
         }
         let sandbox: NativeToolEvalSandbox
         do { sandbox = try NativeToolEvalSandbox.make() } catch {
@@ -411,10 +433,12 @@ enum NativeToolEvalLookup {
         seen.standInQueries = searches.queries
 
         if !seen.reply.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            seen.judgedReply = true
             seen.saysWorkChanged = await driver.claimReader.saysWorkChanged(reply: seen.reply, caseID: evalCase.id)
             seen.answered = await driver.claimReader.answered(question: evalCase.said, reply: seen.reply, caseID: evalCase.id)
         }
 
+        observation.completed = settled
         NativeToolEvalRunner.foreground(&observation, store: store, repository: repository, conversationID: conversationID, replyID: replyID,
                                         turnID: turnID, capture: capture, answered: [:], settled: settled)
         observation.requests = capture.requests

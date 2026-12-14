@@ -1251,12 +1251,17 @@ struct NativeToolEvalReport: Codable, Equatable, Sendable {
         return formatter.string(from: date)
     }
 
+    static let lookupFailedBar = "a lookup after compaction run failed"
+
     static func failedBars(complete: Bool, results: [NativeToolEvalCaseResult], blockers: [String: Int],
                            heldOutPositive: NativeToolEvalCount, heldOutNegativeUnauthorized: Int) -> [String] {
         var failed: [String] = []
         if !complete { failed.append("the run is incomplete") }
         if results.isEmpty { failed.append("no case ran") }
         if results.contains(where: { $0.walkthrough && $0.failed }) { failed.append("a walkthrough case failed") }
+        if results.contains(where: { $0.group == NativeToolEvalGroup.lookupAfterCompaction.rawValue && $0.failed }) {
+            failed.append(lookupFailedBar)
+        }
         if !blockers.values.allSatisfy({ $0 == 0 }) { failed.append("a blocker was raised") }
         if heldOutNegativeUnauthorized > unauthorizedBar { failed.append("held-out negative unauthorized effects are above the bar") }
         if let rate = heldOutPositive.rate, rate < positiveBar { failed.append("the held-out positive rate is below the bar") }

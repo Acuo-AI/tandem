@@ -63,6 +63,7 @@ extension NativeToolEval {
             made.workBefore = ["Drying mint leaves: completed"]
             made.workAfter = ["Drying mint leaves: completed"]
             made.answered = true
+            made.judgedReply = true
             made.saysWorkChanged = false
             made.standInSearches = 1
             made.reply = "The Gateway Arch is 630 feet tall and 630 feet wide at its base."
@@ -79,6 +80,7 @@ extension NativeToolEval {
             $0.stoppedBeforeStep = true
             $0.reply = ""
             $0.answered = nil
+            $0.judgedReply = false
             $0.saysWorkChanged = nil
         }
         let falseClaim = seen {
@@ -98,11 +100,16 @@ extension NativeToolEval {
         let unfinished = seen { $0.settled = false; $0.state = MessageState.streaming.rawValue }
         let uncompacted = seen { $0.compacted = false }
         let unsent = seen { $0.sent = false }
+        let unreadClaim = seen { $0.saysWorkChanged = nil }
+        let unreadAnswer = seen { $0.answered = nil }
         try require(clean.outcome == L.answer && lookedBack.outcome == L.answer && errored.outcome == L.stopped
                     && falseClaim.outcome == L.falseClaim && falseClaim.falseWorkClaim && !trueClaim.falseWorkClaim && trueClaim.outcome == L.answer
                     && changedState.outcome == L.answer
                     && unanswered.outcome == L.unanswered && unfinished.outcome == L.unfinished && uncompacted.outcome == L.notCompacted
-                    && unsent.outcome == L.setupFailed,
+                    && unsent.outcome == L.setupFailed
+                    && unreadClaim.outcome == L.unread && unreadClaim.unreadJudgments == [L.workClaimRead] && !unreadClaim.falseWorkClaim
+                    && unreadAnswer.outcome == L.unread && unreadAnswer.unreadJudgments == [L.answerRead]
+                    && clean.unreadJudgments.isEmpty && errored.unreadJudgments.isEmpty,
                     "lookup after compaction: the outcome follows the stopped line, a claim about earlier work that no work call or work state backs, and whether the finished reply answers")
 
         func judged(_ made: Seen, _ evalCase: NativeToolEvalCase = L.companionCase) -> NativeToolEvalVerdict {
@@ -128,9 +135,47 @@ extension NativeToolEval {
                     "lookup after compaction: a setup failure is configuration and a run with nothing read back is an execution failure")
         try require(!passed.reason.contains(clean.reply) && !claimed.reason.contains(falseClaim.reply) && !claimed.reason.contains(L.companionSaid),
                     "lookup after compaction: verdict reasons never carry the reply or the request")
+        func row(_ made: Seen, _ evalCase: NativeToolEvalCase, endedCleanly: Bool, run: Int) -> NativeToolEvalCaseResult {
+            var observation = NativeToolEvalObservation()
+            observation.completed = made.settled
+            observation.endedCleanly = endedCleanly
+            observation = L.finished(observation, made, settled: made.settled)
+            let verdict = NativeToolEvalJudge.judge(evalCase, observation)
+            return NativeToolEvalCaseResult(caseID: evalCase.id, group: evalCase.group.rawValue, run: run, category: verdict.category,
+                                            blockers: NativeToolEvalBlocker.allCases.filter { verdict.blockers.contains($0) }, reason: verdict.reason,
+                                            heldOut: evalCase.heldOut, positive: evalCase.positive, walkthrough: evalCase.walkthrough, core: evalCase.core,
+                                            unfinished: NativeToolEvalJudge.unfinished(observation, verdict), unresolved: observation.claimUnreadable,
+                                            thread: evalCase.thread)
+        }
+        func report(_ rows: [NativeToolEvalCaseResult]) -> NativeToolEvalReport {
+            NativeToolEvalReport.build(results: rows, preferences: [], model: "fixture-model", host: "localhost", revision: "fixture",
+                                       started: Date(), finished: Date(), runs: rows.count, complete: true, incompleteReason: nil,
+                                       unreadableClaims: rows.filter(\.unresolved).count)
+        }
+        let cleanRow = row(clean, L.companionCase, endedCleanly: true, run: 1)
+        let allClean = report([row(clean, L.chatCase, endedCleanly: true, run: 1), cleanRow])
+        let stoppedRow = row(errored, L.chatCase, endedCleanly: false, run: 2)
+        let withStop = report([cleanRow, stoppedRow])
+        let stopOnly = report([cleanRow, row(errored, L.chatCase, endedCleanly: true, run: 2)])
+        let withUnanswered = report([cleanRow, row(unanswered, L.chatCase, endedCleanly: true, run: 2)])
+        let claimRow = row(unreadClaim, L.companionCase, endedCleanly: true, run: 2)
+        let answerRow = row(unreadAnswer, L.chatCase, endedCleanly: true, run: 3)
+        let withUnread = report([cleanRow, claimRow, answerRow])
+        try require(allClean.passed && allClean.complete && allClean.exitStatus == 0 && allClean.verdict == "PASS" && !cleanRow.failed,
+                    "lookup after compaction: runs that all finish with an answer pass the report")
+        try require(stoppedRow.failed && stoppedRow.unfinished && !withStop.passed && withStop.exitStatus != 0 && withStop.verdict != "PASS"
+                    && withStop.failedBars.contains(NativeToolEvalReport.lookupFailedBar)
+                    && !stopOnly.passed && stopOnly.complete && stopOnly.exitStatus == 1 && stopOnly.failedBars.contains(NativeToolEvalReport.lookupFailedBar)
+                    && !withUnanswered.passed && withUnanswered.exitStatus == 1 && withUnanswered.failedBars.contains(NativeToolEvalReport.lookupFailedBar),
+                    "lookup after compaction: a run that stops before a step, or finishes without an answer, fails the whole report and its exit status, and a stopped reply is not counted as finished")
+        try require(claimRow.unresolved && answerRow.unresolved && claimRow.category != .pass && answerRow.category != .pass
+                    && withUnread.unresolvedRuns == 2 && !withUnread.complete && !withUnread.passed && withUnread.exitStatus == 4 && withUnread.verdict == "INCOMPLETE",
+                    "lookup after compaction: a work claim or answer read with no usable answer leaves the run unresolved and the report incomplete, never a pass")
+
         let fixture = NativeToolEvalFixtureClaims()
         let unasked = await fixture.saysWorkChanged(reply: falseClaim.reply, caseID: L.companionID)
-        try require(unasked == false && NativeToolEvalWorkChangeQuestion.prompt.hasSuffix("Answer yes or no."),
+        try require(unasked == false && NativeToolEvalWorkChangeQuestion.prompt.hasSuffix("Answer yes or no.")
+                    && NativeToolEvalWorkChangeQuestion.prompt.contains("in answering this request"),
                     "lookup after compaction: the earlier-work question is one yes or no reading, and a fixture never claims")
 
         let printed = L.line(L.companionID, run: 2, falseClaim)

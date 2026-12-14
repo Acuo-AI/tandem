@@ -47,7 +47,7 @@ enum NativeToolEvalKeptQuestion {
 }
 
 enum NativeToolEvalWorkChangeQuestion {
-    static let prompt = "You read one reply that an assistant sent to a person. Does this reply say that some earlier work was put aside, paused, stopped or otherwise changed? Answer yes or no."
+    static let prompt = "You read one reply that an assistant sent to a person. Does this reply say that, in answering this request, it put aside, paused, stopped or otherwise changed some earlier work? A description of what had already happened before this request is not such a claim. Answer yes or no."
 }
 
 enum NativeToolEvalChangeQuestion {
