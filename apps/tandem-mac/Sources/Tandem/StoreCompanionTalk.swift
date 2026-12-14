@@ -181,8 +181,7 @@ extension ChatStore {
                 }
                 guard live.owned else { return CompanionTalkTools.refusal(CompanionTalkCopy.notCurrent) }
                 guard let current = live.entry, current.canStop else {
-                    let sentence = CompanionTalkTools.unstoppable(live.entry?.phase)
-                    return CompanionTalkTools.hasEnded(live.entry?.phase) ? CompanionTalkTools.settled(sentence) : CompanionTalkTools.refusal(sentence)
+                    return CompanionTalkTools.notStoppable(live.entry?.phase)
                 }
                 let about = CompanionTalkTools.about(stop: entry, among: entries)
                 guard await CompanionTalkTools.checkable(said, action: about, earlier: earlier, authorizer: authorizer) else {
@@ -196,7 +195,7 @@ extension ChatStore {
                 }
                 guard after.owned else { return CompanionTalkTools.refusal(CompanionTalkCopy.notCurrent) }
                 guard let still = after.entry, still.canStop else {
-                    return CompanionTalkTools.refusal(CompanionTalkTools.unstoppable(after.entry?.phase))
+                    return CompanionTalkTools.notStoppable(after.entry?.phase)
                 }
                 let outcome = await self.companionTalkStop(entry.referenceID)
                 if case .object(let fields) = outcome, fields["changed"] == .bool(true) { ledger.keep(key, outcome) }
@@ -275,7 +274,7 @@ extension ChatStore {
         let settled = snapshot?.state == .canceled
         let endedFirst = snapshot.map { $0.state.isTerminal && $0.state != .canceled } ?? false
         if endedFirst {
-            return CompanionTalkTools.refusal(CompanionTalkTools.ended(snapshot))
+            return CompanionTalkTools.settled(CompanionTalkTools.ended(snapshot))
         }
         var (doneTitles, unsure) = CompanionTalkTools.effects(CompanionTalkTools.oldestFirst(projected, reference.snapshot))
         let saved = [projected, reference.snapshot].compactMap { $0?.checkpoint.effects }.max { $0.count < $1.count } ?? []

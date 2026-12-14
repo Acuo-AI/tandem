@@ -185,6 +185,11 @@ enum CompanionTalkTools {
         snapshot.map { NativeTaskOutcome.shown($0) == .finished } == true ? CompanionTalkCopy.alreadyFinished : CompanionTalkCopy.alreadyEnded
     }
 
+    static func notStoppable(_ phase: CompanionTalkPhase?) -> NativeJSONValue {
+        let sentence = unstoppable(phase)
+        return hasEnded(phase) ? settled(sentence) : refusal(sentence)
+    }
+
     static func hasEnded(_ phase: CompanionTalkPhase?) -> Bool {
         switch phase {
         case .stopping?, .finished?, .replied?, .partlyFinished?, .couldNotFinish?, .stopped?: return true
