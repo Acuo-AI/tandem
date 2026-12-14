@@ -75,7 +75,7 @@ struct LibraryItemMenu: View {
     let record: ArtifactRecord
     let handlers: LibraryItemHandlers
 
-    static func label(_ record: ArtifactRecord) -> String { "More for \(record.title)" }
+    static func label(_ record: ArtifactRecord) -> String { "More for \(record.shownTitle)" }
 
     var body: some View {
         if renderSafe {
@@ -158,7 +158,7 @@ struct LibraryCard: View {
                     .overlay(RoundedRectangle(cornerRadius: 12)
                         .stroke(focused ? Theme.accent : hovering ? Theme.textSecondary.opacity(0.5) : Theme.hairline,
                                 lineWidth: focused ? RowFocus.outline + 0.5 : 1))
-                Text(record.title).font(.system(size: 13, weight: .medium)).foregroundStyle(Theme.textPrimary)
+                Text(record.shownTitle).font(.system(size: 13, weight: .medium)).foregroundStyle(Theme.textPrimary)
                     .lineLimit(1).truncationMode(.tail)
                     .padding(.top, 10).padding(.horizontal, 4)
                 Text(LibraryTime.card(record)).font(.system(size: 12)).foregroundStyle(Theme.textSecondary)
@@ -170,7 +170,7 @@ struct LibraryCard: View {
         .buttonStyle(.plain)
         .focused(focus, equals: record.id)
         .onKeyPress(.return) { handlers.open(record); return .handled }
-        .accessibilityLabel("\(record.kind.label), \(record.title)")
+        .accessibilityLabel("\(record.kind.label), \(record.shownTitle)")
         .accessibilityValue(LibraryTime.activity(record))
         .accessibilityHint("Opens it")
         .overlay(alignment: .topTrailing) {
@@ -219,7 +219,7 @@ struct LibraryListRow: View {
                         .frame(width: 30, height: 30)
                         .background(RoundedRectangle(cornerRadius: 7).fill(Theme.surface))
                         .overlay(RoundedRectangle(cornerRadius: 7).stroke(Theme.hairline, lineWidth: 1))
-                    Text(record.title).font(.system(size: 13)).foregroundStyle(Theme.textPrimary)
+                    Text(record.shownTitle).font(.system(size: 13)).foregroundStyle(Theme.textPrimary)
                         .lineLimit(1).truncationMode(.tail)
                     Spacer(minLength: 12)
                     Text(LibraryTime.activity(record)).font(.system(size: 12)).foregroundStyle(Theme.textSecondary)
@@ -230,7 +230,7 @@ struct LibraryListRow: View {
             .buttonStyle(.plain)
             .focused(focus, equals: record.id)
             .onKeyPress(.return) { handlers.open(record); return .handled }
-            .accessibilityLabel("\(record.kind.label), \(record.title)")
+            .accessibilityLabel("\(record.kind.label), \(record.shownTitle)")
             .accessibilityValue(LibraryTime.activity(record))
             .accessibilityHint("Opens it")
             LibraryItemMenu(record: record, handlers: handlers)

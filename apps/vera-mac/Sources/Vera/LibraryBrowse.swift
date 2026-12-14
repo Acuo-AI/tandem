@@ -24,7 +24,7 @@ enum LibrarySort: String, CaseIterable, Identifiable {
                 let a = Self.lastActive(left), b = Self.lastActive(right)
                 if a != b { return a > b }
             case .name:
-                let order = left.title.localizedStandardCompare(right.title)
+                let order = left.shownTitle.localizedStandardCompare(right.shownTitle)
                 if order != .orderedSame { return order == .orderedAscending }
             case .made:
                 if left.createdAt != right.createdAt { return left.createdAt > right.createdAt }

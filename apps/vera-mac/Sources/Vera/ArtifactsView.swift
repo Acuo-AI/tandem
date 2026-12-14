@@ -123,7 +123,7 @@ struct ArtifactLibrarySelection: Equatable {
             guard filter.matches(record.kind) else { return false }
             if let conversationFilter, !Self.matches(record, conversation: conversationFilter, companionThreadID: companionID(companionThreadID)) { return false }
             guard !query.isEmpty else { return true }
-            return record.title.localizedCaseInsensitiveContains(query)
+            return LibraryTitle.matches(record, query: query)
                 || (Self.searchableOrigin(record, companionName: companionName)?.localizedCaseInsensitiveContains(query) ?? false)
         }
     }
@@ -578,7 +578,7 @@ private struct ArtifactDetail: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .firstTextBaseline, spacing: 12) {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(record.title).font(.system(size: 17, weight: .semibold)).lineLimit(2)
+                    Text(record.shownTitle).font(.system(size: 17, weight: .semibold)).lineLimit(2)
                         .textSelection(.enabled)
                     CompanionLineText(line: store.artifactOriginLine(record, lead: "\(record.kind.label) · ",
                                                                      tail: " · \(ArtifactDateLabel.text(version?.createdAt ?? record.updatedAt))"))
@@ -762,7 +762,7 @@ private struct ArtifactContent: View {
                 .frame(maxWidth: min(picture.size.width, 640), alignment: .leading)
                 .clipShape(RoundedRectangle(cornerRadius: 12))
                 .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.hairline, lineWidth: 1))
-                .accessibilityLabel(version.details.prompt ?? record.title)
+                .accessibilityLabel(version.details.prompt ?? record.shownTitle)
         } else {
             Text("This image is no longer on disk.").font(.system(size: 13)).foregroundStyle(Theme.textSecondary)
         }

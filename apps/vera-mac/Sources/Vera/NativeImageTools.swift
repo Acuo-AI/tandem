@@ -138,6 +138,8 @@ enum NativeImageTools {
                                            "description": .string("A full description of the finished picture: subject, setting, style, lighting and composition, with any exact text to show written in quotes.")]),
                         "size": .object(["type": .string("string"), "minLength": .number(1),
                                          "description": .string("Width and height in pixels written as WIDTHxHEIGHT, for example 1536x1024. Each side must be \(NativeImageSize.minimumSide) to \(NativeImageSize.maximumSide) and is rounded to a multiple of \(NativeImageSize.step). Default \(NativeImageSize.standard.label).")]),
+                        "title": .object(["type": .string("string"), "minLength": .number(1), "maxLength": .number(Double(titleLimit)),
+                                          "description": .string("An optional short name for the picture that says what it shows, not the instruction, on one line of up to \(titleLimit) characters.")]),
                         "seed": .object(["type": .string("integer"), "minimum": .number(0), "maximum": .number(Double(maximumSeed)),
                                          "description": .string("A whole number from 0 to \(maximumSeed) that makes the result repeatable. Omit for a random seed.")]),
                     ], required: ["prompt"]),
@@ -163,7 +165,7 @@ enum NativeImageTools {
                     }
                     let attachment: MessageAttachment
                     do {
-                        attachment = try attachments.save(data: output.data, preferredName: preferredName(prompt: prompt, size: size))
+                        attachment = try attachments.save(data: output.data, preferredName: preferredName(prompt: prompt, title: arguments.imageString("title")))
                     } catch {
                         throw NativeToolError.failed("The image could not be saved: \(error.localizedDescription)")
                     }
@@ -206,10 +208,12 @@ enum NativeImageTools {
         return attachment
     }
 
-    static func preferredName(prompt: String, size: NativeImageSize) -> String {
-        let words = prompt.split(whereSeparator: { !$0.isLetter && !$0.isNumber }).prefix(6)
-        let slug = words.map { $0.lowercased() }.joined(separator: "-")
-        return (slug.isEmpty ? "image" : slug) + "-" + size.label + ".png"
+    static let titleLimit = 120
+
+    static func preferredName(prompt: String, title: String?) -> String {
+        let given = (title ?? "").split(whereSeparator: { $0.isWhitespace || $0.isNewline }).joined(separator: " ")
+        let named = given.isEmpty ? LibraryTitle.fromPrompt(prompt) : String(given.prefix(titleLimit))
+        return (named.isEmpty ? "Image" : named) + ".png"
     }
 
     private static func objectSchema(
