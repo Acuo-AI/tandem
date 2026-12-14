@@ -36,6 +36,6 @@ enum LibraryTitle {
 extension ChatStore {
     func libraryTitle(_ record: ArtifactRecord) -> String {
         guard record.kind == .image else { return record.title }
-        return LibraryTitle.shown(record.title, kind: record.kind, prompt: LibraryPreviewCache.shared.version(record, store: self)?.details.prompt)
+        return LibraryPreviewCache.shared.title(record, store: self)
     }
 }

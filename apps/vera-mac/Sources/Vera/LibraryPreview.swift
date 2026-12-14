@@ -11,6 +11,7 @@ final class LibraryPreviewCache {
     static var decodesInline = false
 
     private var latest: [String: ArtifactVersion?] = [:]
+    private var titles: [String: String] = [:]
     private let pictures: NSCache<NSString, NSImage> = {
         let cache = NSCache<NSString, NSImage>()
         cache.countLimit = pictureCount
@@ -19,6 +20,15 @@ final class LibraryPreviewCache {
     }()
     private var unreadable: Set<String> = []
     private var excerpts: [String: String?] = [:]
+
+    func title(_ record: ArtifactRecord, store: ChatStore) -> String {
+        let key = "\(record.id)|\(record.title)|\(record.updatedAt.timeIntervalSince1970)|\(record.versionCount)"
+        if let cached = titles[key] { return cached }
+        let made = LibraryTitle.shown(record.title, kind: record.kind, prompt: version(record, store: store)?.details.prompt)
+        if titles.count >= Self.pictureCount * 4 { titles.removeAll() }
+        titles[key] = made
+        return made
+    }
 
     func version(_ record: ArtifactRecord, store: ChatStore) -> ArtifactVersion? {
         let key = "\(record.id)|\(record.updatedAt.timeIntervalSince1970)|\(record.versionCount)"
@@ -29,7 +39,7 @@ final class LibraryPreviewCache {
     }
 
     func cachedThumbnail(_ version: ArtifactVersion, store: ChatStore) -> LibraryThumbnailState? {
-        guard let url = store.artifactFileURL(version), FileManager.default.fileExists(atPath: url.path) else {
+        guard store.artifactFileURL(version) != nil else {
             pictures.removeObject(forKey: version.id as NSString)
             return .unreadable
         }

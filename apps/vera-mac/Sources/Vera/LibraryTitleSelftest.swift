@@ -66,8 +66,12 @@ enum LibraryTitleSelftest {
         let titles = [old.id: shown, plan.id: plan.title]
         let found = ArtifactLibrarySelection(search: "green reading").visible([old, plan], title: { titles[$0.id] ?? $0.title })
         try require(found.map(\.id) == [old.id], "Library search finds the image once by its readable title")
-        let sorted = LibrarySort.name.sorted([plan, old], title: { titles[$0.id] ?? $0.title })
-        try require(sorted.map(\.id) == [old.id, plan.id], "Sort by name uses the readable title")
+        let zinnia = record("a-zinnia-bed-1024x1024")
+        let mint = record("Mint guide", kind: .document)
+        let named = [zinnia.id: "Zinnia bed", mint.id: mint.title]
+        try require(LibrarySort.name.sorted([zinnia, mint]).map(\.id) == [zinnia.id, mint.id], "By stored title the image would come first")
+        let sorted = LibrarySort.name.sorted([zinnia, mint], title: { named[$0.id] ?? $0.title })
+        try require(sorted.map(\.id) == [mint.id, zinnia.id], "Sort by name uses the readable title, so Mint guide comes before Zinnia bed")
     }
 
     static func png(width: Int, height: Int) -> Data? {

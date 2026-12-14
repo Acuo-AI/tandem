@@ -212,7 +212,7 @@ extension ChatStore {
             scheduleConversationTurns()
             focusTick &+= 1
         }
-        guard sendText("Revise \"\(record.title)\": \(trimmed)"),
+        guard sendText("Revise \"\(libraryTitle(record))\": \(trimmed)"),
               let user = conversations.first(where: { $0.id == conversationID })?.messages.last(where: { $0.role == .user })
         else { return }
         setArtifactRevisionTarget(messageID: user.id.uuidString, artifactID: record.id)
