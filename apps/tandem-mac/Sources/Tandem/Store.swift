@@ -2375,8 +2375,13 @@ final class ChatStore: ObservableObject {
     }
 
     func turnAllowsDispatch(_ turn: NativeConversationTurn, activity: NativeToolActivity) -> Bool {
-        guard turnOwned(turn), turn.profile == turnProfile(for: turn.history.last?.routeNote) else { return false }
-        if isVeraThread(turn.conversationID), !NativeCompanionRouting.foregroundIDs.contains(activity.toolID) { return false }
+        turnDispatchDenial(turn, activity: activity) == nil
+    }
+
+    func turnDispatchDenial(_ turn: NativeConversationTurn, activity: NativeToolActivity) -> NativeDispatchDenial? {
+        guard turnOwned(turn) else { return .other }
+        guard turn.profile == turnProfile(for: turn.history.last?.routeNote) else { return .turnedOff }
+        if isVeraThread(turn.conversationID), !NativeCompanionRouting.foregroundIDs.contains(activity.toolID) { return .other }
         let (authority, consented) = turnToolAuthority(for: turn)
         var allowed = NativeScheduleTools.turnEnabledIDs(snapshot: turn.enabledToolIDs, consented: consented, authority: authority,
             hasEngine: nativeTaskEngine.base != nil, hasRepository: nativeTaskRepository != nil, hasStore: nativeScheduleStore != nil)
@@ -2393,11 +2398,11 @@ final class ChatStore: ObservableObject {
         if turn.companionEvent != nil { allowed = [] }
         if activity.toolID == NativeChatLookBack.toolID {
             return supportsTools && turn.companionEvent == nil && activity.name == NativeChatLookBack.toolName
-                && lookBackOpen.has(turn.conversationID)
+                && lookBackOpen.has(turn.conversationID) ? nil : .other
         }
-        guard allowed.contains(activity.toolID) else { return false }
-        if activity.toolID == NativeTaskTools.toolID { return activity.name == NativeTaskTools.toolName }
-        if activity.toolID == CompanionTalkTools.toolID { return CompanionTalkTools.names.contains(activity.name) }
+        guard allowed.contains(activity.toolID) else { return .turnedOff }
+        if activity.toolID == NativeTaskTools.toolID { return activity.name == NativeTaskTools.toolName ? nil : .other }
+        if activity.toolID == CompanionTalkTools.toolID { return CompanionTalkTools.names.contains(activity.name) ? nil : .other }
         var definitions: [NativeToolDefinition] = nativeToolRegistry.definitions
         if turn.mode != .continuous {
             let serviceDefinitions: [NativeToolDefinition] = nativeMCP?.authority.definitions(scope: "focused") ?? []
@@ -2409,7 +2414,7 @@ final class ChatStore: ObservableObject {
                                                      projectID: projectForConversation(turn.conversationID)?.id) { definitions.append(scheduleTool) }
         if let profileTool { definitions.append(profileTool) }
         let registry = NativeToolRegistry(definitions: definitions)
-        return registry.active(enabledIDs: allowed).contains { $0.id == activity.toolID && $0.name == activity.name }
+        return registry.active(enabledIDs: allowed).contains { $0.id == activity.toolID && $0.name == activity.name } ? nil : .other
     }
 
     func selectApprovedMemory(_ text: String, settings: NativeMemorySettings? = nil,

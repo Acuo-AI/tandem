@@ -137,6 +137,20 @@ enum NativeTurnAuthorityFixture {
         let closed = await store.prepareTurnDispatch(activity("look-back-closed"), turn: turn)
         try NativeTaskFixture.require(!closed && store.turnExecutions[turn.id]?.toolTurnedOff == false,
                                       "Looking back doesn't run in a chat with nothing to look back at, and that's not a settings problem")
+        let search = NativeToolActivity(id: "search-off", toolID: NativeWebTools.searchToolID, name: NativeWebTools.searchToolName,
+            title: "Search the web", round: 1, request: "{\"query\":\"mint\"}", result: nil, state: .pending, confirmationRequired: false)
+        let turnedOff = await store.prepareTurnDispatch(search, turn: turn)
+        try NativeTaskFixture.require(!turnedOff && store.turnExecutions[turn.id]?.toolTurnedOff == true,
+                                      "A step whose tool is off for this chat is the one case that points to settings")
+        try NativeTaskFixture.require(NativeToolLoop.resultFailed(CompanionTalkTools.refusal("Nothing was changed."), toolName: CompanionHoldTools.setAsideName)
+                                      && NativeToolLoop.resultFailed(CompanionTalkTools.refusal("Nothing was changed."), toolName: CompanionTalkTools.stopName)
+                                      && !NativeToolLoop.resultFailed(.object(["result": .string("Put aside."), "changed": .bool(true)]),
+                                                                      toolName: CompanionHoldTools.setAsideName),
+                                      "A change to work that changed nothing is recorded as not done")
+        try NativeTaskFixture.require(NativeTurnSafety.canReplay(NativeToolActivity(id: "lb", toolID: NativeChatLookBack.toolID,
+                                          name: NativeChatLookBack.toolName, title: NativeChatLookBack.title, round: 1, request: "{}",
+                                          result: nil, state: .pending, confirmationRequired: false)),
+                                      "Looking back changes nothing, so a reply that looked back can still be retried")
         try NativeTaskFixture.require(ReplyStatus.stoppedBeforeStep(toolTurnedOff: true) == ReplyStatus.toolTurnedOff
                                       && ReplyStatus.stoppedBeforeStep(toolTurnedOff: false) == ReplyStatus.stepStopped
                                       && !ReplyStatus.stepStopped.contains("settings"),

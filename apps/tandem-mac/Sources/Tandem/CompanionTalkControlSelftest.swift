@@ -1239,21 +1239,6 @@ enum CompanionTalkControlFixture {
 
     static func sweep() throws {
         let require = NativeTaskFixture.require
-        func entry(_ phase: CompanionTalkPhase, aside: Bool = false, pickUp: Bool = false) -> CompanionTalkEntry {
-            var made = CompanionTalkEntry(referenceID: UUID(), what: "Writing a short guide to drying mint leaves", phase: phase, why: nil, note: nil,
-                                          question: nil, decisionID: nil, spoken: [:], buttonOnly: [:], canStop: phase == .going, date: 1)
-            made.canSetAside = aside
-            made.canPickUp = pickUp
-            return made
-        }
-        try require(CompanionHoldTools.offered([entry(.finished)]) == [CompanionHoldTools.changeName],
-                    "With only finished work listed, nothing is offered to put aside or pick up")
-        try require(CompanionHoldTools.offered([entry(.finished), entry(.going, aside: true)])
-                        == [CompanionHoldTools.changeName, CompanionHoldTools.setAsideName],
-                    "Put aside is offered while something it can put aside is going")
-        try require(CompanionHoldTools.offered([entry(.setAside, pickUp: true)])
-                        == [CompanionHoldTools.changeName, CompanionHoldTools.pickUpName],
-                    "Pick up is offered while something is put aside")
         let sample = CompanionTalkControl(entries: [
             CompanionTalkEntry(referenceID: UUID(), what: "Researching quiet library spaces", phase: .going, why: nil, note: "I'm checking each library's own page.",
                                question: nil, decisionID: nil, spoken: [:], buttonOnly: [:], canStop: true, date: 2),

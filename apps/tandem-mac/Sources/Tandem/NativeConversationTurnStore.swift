@@ -25,6 +25,11 @@ struct NativeTurnScheduleRead: Sendable {
     let finalized: [UUID: NativeTurnFinalizationResult]
 }
 
+enum NativeDispatchDenial: Equatable {
+    case turnedOff
+    case other
+}
+
 final class NativeTurnExecution {
     let record: NativeConversationTurn
     var task: Task<Void, Never>?
@@ -73,13 +78,13 @@ extension ChatStore {
 
     func prepareTurnDispatch(_ activity: NativeToolActivity, turn: NativeConversationTurn, changes: Bool = false) async -> Bool {
         guard await turnCurrency(turn) == .current else { return false }
-        guard turnAllowsDispatch(turn, activity: activity) else {
-            turnExecutions[turn.id]?.toolTurnedOff = activity.toolID != NativeChatLookBack.toolID
+        if let denial = turnDispatchDenial(turn, activity: activity) {
+            turnExecutions[turn.id]?.toolTurnedOff = denial == .turnedOff
             return false
         }
         guard await markTurnDispatchOffMain(activity, turn: turn) else { return false }
-        guard turnAllowsDispatch(turn, activity: activity) else {
-            turnExecutions[turn.id]?.toolTurnedOff = activity.toolID != NativeChatLookBack.toolID
+        if let denial = turnDispatchDenial(turn, activity: activity) {
+            turnExecutions[turn.id]?.toolTurnedOff = denial == .turnedOff
             return false
         }
         if changes { turnExecutions[turn.id]?.sentActions.insert(activity.id) }

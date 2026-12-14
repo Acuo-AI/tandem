@@ -26,13 +26,6 @@ enum CompanionHoldTools {
             + CompanionTalkTools.others(entry, entries) + " Answer authorized only if the message clearly means this one thing and " + only
     }
 
-    static func offered(_ entries: [CompanionTalkEntry]) -> Set<String> {
-        var names: Set<String> = [changeName]
-        if entries.contains(where: \.canSetAside) { names.insert(setAsideName) }
-        if entries.contains(where: \.canPickUp) { names.insert(pickUpName) }
-        return names
-    }
-
     static func setAside(_ entry: CompanionTalkEntry?) -> String? {
         guard let entry else { return CompanionHoldCopy.notGoing }
         if entry.canSetAside { return nil }
@@ -222,8 +215,7 @@ extension ChatStore {
                 guard let entry = cleared.entry else { return cleared.refusal ?? CompanionTalkTools.refusal(CompanionHoldCopy.couldNotChange) }
                 return kept(key, await self.companionTalkChange(entry.referenceID, work: work, gate: gate))
             })
-        let offered = CompanionHoldTools.offered(entries)
-        return [setAside, pickUp, change].filter { offered.contains($0.name) }
+        return [setAside, pickUp, change]
     }
 
     func companionTalkHold(_ id: UUID, resume: Bool) async -> NativeJSONValue {
