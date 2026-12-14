@@ -58,8 +58,8 @@ enum NativeAskFirstCardSelftest {
         try require(NativeRulePrompt.cardMark == " (Tandem does this asking itself, with a card)"
                     && NativeRulePrompt.cardLine == "For a rule marked as Tandem's to ask, call the tool as soon as the user asks for that. Tandem shows the user a card whenever the saved rules need one. Don't ask for permission in your own words first.",
                     "The wording promises a card only when the saved rules need one, so it stays true when a saved allow covers the call")
-        try require(NativeTaskTools.asksWithCard.contains("before a document is created") && NativeTaskTools.asksWithCard.contains("for a document"),
-                    "The document tool's card sentence is about documents only, since research starts without one")
+        try require(NativeTaskTools.asksWithCard == "the person's saved rules say to ask first before a document is created, so for a document the app shows them a card when you call this. Call it as soon as they ask, rather than asking in your own words.",
+                    "The document tool's card sentence is about documents only, since research starts without one, and says exactly what was reviewed")
         for line in [NativeRulePrompt.cardMark, NativeRulePrompt.cardLine, NativeTaskTools.asksWithCard] {
             try require(!line.contains("\u{2014}"), "The wording has no em dash")
         }
