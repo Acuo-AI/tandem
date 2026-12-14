@@ -34,6 +34,7 @@ enum TasksPaneShot {
                                                        companionTasksOpen: true, companionTasksPicked: picked,
                                                        height: size.height, width: size.width)
             .environment(\.renderSafe, true)
+            .environment(\.companionName, store.companionDisplayName)
             .environmentObject(store)
             .environmentObject(config)
             .frame(width: size.width, height: size.height)
