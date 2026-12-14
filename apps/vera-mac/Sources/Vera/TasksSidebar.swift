@@ -19,16 +19,54 @@ extension ChatStore {
 struct TasksSidebar: View {
     @EnvironmentObject var store: ChatStore
     @Environment(\.renderSafe) private var renderSafe
-    @State private var folded: Set<TasksGroup> = TasksGroup.foldedAtFirst
+    @State private var ownList = TasksListState()
     @State private var prompt: TasksPrompt?
-    @State private var searching = false
-    @State private var search = ""
-    @State private var filter: TasksFilter = .all
-    @State private var sort: TasksSort = .needsYouFirst
     @FocusState private var searchFocused: Bool
     @FocusState private var listFocused: Bool
     @State private var keyboardMoved = false
     var now = Date()
+    var selection: Binding<UUID?>? = nil
+    var onOpen: ((UUID) -> Void)? = nil
+    var onClose: (() -> Void)? = nil
+    var headerTop: CGFloat = ScheduledSidebarLook.titleTop
+    var listState: Binding<TasksListState>? = nil
+
+    private var list: Binding<TasksListState> { listState ?? $ownList }
+
+    private var folded: Set<TasksGroup> {
+        get { list.wrappedValue.folded }
+        nonmutating set { list.wrappedValue.folded = newValue }
+    }
+
+    private var searching: Bool {
+        get { list.wrappedValue.searching }
+        nonmutating set { list.wrappedValue.searching = newValue }
+    }
+
+    private var search: String {
+        get { list.wrappedValue.search }
+        nonmutating set { list.wrappedValue.search = newValue }
+    }
+
+    private var filter: TasksFilter {
+        get { list.wrappedValue.filter }
+        nonmutating set { list.wrappedValue.filter = newValue }
+    }
+
+    private var sort: TasksSort {
+        get { list.wrappedValue.sort }
+        nonmutating set { list.wrappedValue.sort = newValue }
+    }
+
+    private var selected: UUID? {
+        get {
+            if let selection { return selection.wrappedValue }
+            return store.selectedTaskID
+        }
+        nonmutating set {
+            if let selection { selection.wrappedValue = newValue } else { store.selectedTaskID = newValue }
+        }
+    }
 
     private typealias Look = ScheduledSidebarLook
 
@@ -52,7 +90,7 @@ struct TasksSidebar: View {
                     .onKeyPress(.upArrow) { move(rows, by: -1) }
                     .onKeyPress(.return) { choose(rows) }
                     .onKeyPress(.delete) { requestDelete(rows) }
-                    .onChange(of: store.selectedTaskID) { _, selected in
+                    .onChange(of: selected) { _, selected in
                         guard keyboardMoved, let selected else { return }
                         keyboardMoved = false
                         withAnimation(.easeInOut(duration: 0.12)) { proxy.scrollTo(selected) }
@@ -80,9 +118,20 @@ struct TasksSidebar: View {
             }
             .buttonStyle(SidebarRowStyle(selected: searching))
             .help(TasksList.searchTitle).accessibilityLabel(TasksList.searchTitle)
+            if let onClose {
+                Button(action: onClose) {
+                    InterfaceIconView(icon: .close, size: InterfaceIconSize.regular)
+                        .foregroundStyle(Look.muted)
+                        .frame(width: 24, height: 24)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(SidebarRowStyle(selected: false))
+                .padding(.leading, 4)
+                .help(TasksPane.closeTitle).accessibilityLabel(TasksPane.closeTitle)
+            }
         }
         .padding(.leading, Look.textInset).padding(.trailing, Look.textInset - 6)
-        .padding(.top, Look.titleTop)
+        .padding(.top, headerTop)
     }
 
     @ViewBuilder private var filterMenu: some View {
@@ -92,13 +141,13 @@ struct TasksSidebar: View {
         } else {
             Menu {
                 Section(TasksList.filterHeading) {
-                    Picker(TasksList.showTitle, selection: $filter) {
+                    Picker(TasksList.showTitle, selection: list.filter) {
                         ForEach(TasksFilter.allCases) { Text($0.title).tag($0) }
                     }
                     .pickerStyle(.menu)
                 }
                 Divider()
-                Picker(TasksList.sortTitle, selection: $sort) {
+                Picker(TasksList.sortTitle, selection: list.sort) {
                     ForEach(TasksSort.allCases) { Text($0.title).tag($0) }
                 }
                 .pickerStyle(.menu)
@@ -112,7 +161,7 @@ struct TasksSidebar: View {
     private var searchField: some View {
         HStack(spacing: 6) {
             InterfaceIconView(icon: .search, size: InterfaceIconSize.small).foregroundStyle(Theme.textSecondary)
-            TextField(TasksList.searchTitle, text: $search).textFieldStyle(.plain).font(.system(size: SidebarMetrics.labelSize))
+            TextField(TasksList.searchTitle, text: list.search).textFieldStyle(.plain).font(.system(size: SidebarMetrics.labelSize))
                 .focused($searchFocused)
                 .onExitCommand { clearSearch() }
         }
@@ -197,11 +246,12 @@ struct TasksSidebar: View {
     }
 
     private func rowView(_ row: TasksRow, now: Date) -> some View {
-        TasksSidebarRow(row: row, now: now, selected: store.selectedTaskID == row.id,
+        TasksSidebarRow(row: row, now: now, selected: selected == row.id,
                         actions: TasksActions.menu(store.taskActions(row)), disabled: store.disabledTaskActions(row),
                         onAction: { prompt = store.runTaskAction($0, on: row) }) {
-            store.selectedTaskID = row.id
+            selected = row.id
             listFocused = true
+            onOpen?(row.id)
         }
         .padding(.leading, Look.boxInset).padding(.trailing, Look.boxTrailing)
         .id(row.id)
@@ -216,25 +266,26 @@ struct TasksSidebar: View {
         guard !searchFocused else { return .ignored }
         let ids = ordered(rows)
         guard !ids.isEmpty else { return .ignored }
-        let next = TasksList.step(ids, from: store.selectedTaskID, by: offset)
-        keyboardMoved = next != store.selectedTaskID
-        store.selectedTaskID = next
+        let next = TasksList.step(ids, from: selected, by: offset)
+        keyboardMoved = next != selected
+        selected = next
         return .handled
     }
 
     private func choose(_ rows: [TasksRow]) -> KeyPress.Result {
         guard !searchFocused else { return .ignored }
-        let ids = ordered(rows)
-        if let selected = store.selectedTaskID, ids.contains(selected) { return .handled }
-        guard let first = ids.first else { return .ignored }
-        keyboardMoved = true
-        store.selectedTaskID = first
+        guard let target = TasksList.returnTarget(ordered(rows), selected: selected) else { return .ignored }
+        if target != selected {
+            keyboardMoved = true
+            selected = target
+        }
+        onOpen?(target)
         return .handled
     }
 
     private func requestDelete(_ rows: [TasksRow]) -> KeyPress.Result {
-        guard !searchFocused, let selected = store.selectedTaskID,
-              ordered(rows).contains(selected), let row = rows.first(where: { $0.id == selected }) else { return .ignored }
+        guard !searchFocused, let current = selected,
+              ordered(rows).contains(current), let row = rows.first(where: { $0.id == current }) else { return .ignored }
         prompt = .delete(row)
         return .handled
     }

@@ -130,20 +130,7 @@ struct TasksChatBar: View {
         HStack(alignment: .top, spacing: ConversationTopBarMetrics.gap) {
             Color.clear.frame(width: max(0, leadingClearance - ConversationTopBarMetrics.edge), height: ConversationTopBarMetrics.height)
             VStack(alignment: .leading, spacing: 4) {
-                Button(action: onBack) {
-                    HStack(spacing: 4) {
-                        InterfaceIconView(icon: .back, size: InterfaceIconSize.small)
-                        Text(TasksChat.backTitle).font(.system(size: 12, weight: .medium))
-                    }
-                    .foregroundStyle(Theme.textSecondary)
-                    .padding(.horizontal, 8).padding(.vertical, 5)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .pointerCursor()
-                .help(TasksChat.backLabel)
-                .accessibilityLabel(TasksChat.backLabel)
-                .frame(minHeight: ConversationTopBarMetrics.height, alignment: .leading)
+                TasksBackButton(label: TasksChat.backLabel, action: onBack)
                 if let title {
                     Text(title).font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.warmTextPrimary)
                         .lineLimit(1).truncationMode(.tail)
@@ -223,5 +210,27 @@ struct TasksReplyBox: View {
                 .onSubmit(send)
                 .onChange(of: text) { failed = false }
         }
+    }
+}
+
+struct TasksBackButton: View {
+    let label: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 4) {
+                InterfaceIconView(icon: .back, size: InterfaceIconSize.small)
+                Text(TasksChat.backTitle).font(.system(size: 12, weight: .medium))
+            }
+            .foregroundStyle(Theme.textSecondary)
+            .padding(.horizontal, 8).padding(.vertical, 5)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .pointerCursor()
+        .help(label)
+        .accessibilityLabel(label)
+        .frame(minHeight: ConversationTopBarMetrics.height, alignment: .leading)
     }
 }

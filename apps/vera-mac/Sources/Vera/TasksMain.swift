@@ -71,6 +71,8 @@ struct TasksDetailView: View {
     var onOpenChat: (() -> Void)? = nil
     var answerCard: NativeTaskCardPresentation? = nil
     var onAnswer: (String) -> Void = { _ in }
+    var horizontal: CGFloat = TasksMainLook.horizontal
+    var top: CGFloat = WindowStripMetrics.height + TasksMainLook.top
 
     private typealias Look = TasksMainLook
 
@@ -127,8 +129,8 @@ struct TasksDetailView: View {
                 }
             }
             .frame(maxWidth: Look.maxWidth, alignment: .leading)
-            .padding(.horizontal, Look.horizontal)
-            .padding(.top, WindowStripMetrics.height + Look.top)
+            .padding(.horizontal, horizontal)
+            .padding(.top, top)
             .padding(.bottom, Look.top)
             .frame(maxWidth: .infinity, alignment: .center)
         }

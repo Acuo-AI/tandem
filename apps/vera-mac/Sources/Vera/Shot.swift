@@ -29,6 +29,10 @@ enum Shot {
             TasksShot.render(view: view, to: path, appearance: appearance)
             return
         }
+        if TasksPaneShot.views.contains(view) {
+            TasksPaneShot.render(view: view, to: path, appearance: appearance)
+            return
+        }
         if DocumentAskShot.views.contains(view) {
             DocumentAskShot.render(view: view, to: path, appearance: appearance)
             return
