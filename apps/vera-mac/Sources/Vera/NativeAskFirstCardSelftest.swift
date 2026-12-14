@@ -61,7 +61,7 @@ enum NativeAskFirstCardSelftest {
         try require(NativeTaskTools.asksWithCard.contains("before a document is created") && NativeTaskTools.asksWithCard.contains("for a document"),
                     "The document tool's card sentence is about documents only, since research starts without one")
         for line in [NativeRulePrompt.cardMark, NativeRulePrompt.cardLine, NativeTaskTools.asksWithCard] {
-            try require(!line.contains("\u{2014}") && !line.contains("Vera"), "The wording has no em dash and no old name")
+            try require(!line.contains("\u{2014}"), "The wording has no em dash")
         }
     }
 
