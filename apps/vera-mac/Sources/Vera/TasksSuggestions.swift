@@ -147,6 +147,10 @@ protocol TasksSuggestionsRepository: Sendable {
 enum TasksSuggestionsStore {
     static let migration = "tasksSuggestionsV59"
 
+    static func remove(_ db: Database, chatID: String) throws {
+        try db.execute(sql: "DELETE FROM native_task_suggestions WHERE chat_id = ?", arguments: [chatID])
+    }
+
     static func migrate(_ db: Database) throws {
         try db.execute(sql: """
             CREATE TABLE native_task_suggestions (

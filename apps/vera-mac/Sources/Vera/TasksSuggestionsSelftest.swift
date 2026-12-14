@@ -41,6 +41,7 @@ enum TasksSuggestionsSelftest {
         try await interval()
         try await unreadable()
         try sourceStaysReadable()
+        try deletedChatTakesItsSuggestions()
         try await injectedStart()
         try await realStart()
     }
@@ -248,7 +249,19 @@ enum TasksSuggestionsSelftest {
         store.conversations[0].memoryExcluded = false
         try require(store.openSuggestions().count == 2, "Including it again brings them back")
         store.conversations.removeAll { $0.id == chat }
-        try require(store.openSuggestions().isEmpty, "Deleting the chat hides what it suggested")
+        try require(store.openSuggestions().isEmpty, "A chat that's gone shows nothing it suggested")
+    }
+
+    static func deletedChatTakesItsSuggestions() throws {
+        let repository = try LocalChatRepository(inMemory: true, artifactDirectory: scratch)
+        try repository.saveConversation(seeded())
+        try repository.saveConversation(excluded())
+        let kept = sample("Water the seedlings", chatID: hidden)
+        try repository.saveTaskSuggestions([sample("Order mulch"), sample("Plan around the seed swap", state: .dismissed), kept])
+        try repository.deleteConversation(chat)
+        let left = try repository.taskSuggestions()
+        try require(left.map(\.id) == [kept.id], "Deleting a chat deletes everything it suggested, dismissed ones too")
+        try require(!left.contains { $0.source.chatID == chat }, "Nothing from the deleted chat is left")
     }
 
     static func injectedStart() async throws {

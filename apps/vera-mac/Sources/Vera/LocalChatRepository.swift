@@ -589,6 +589,7 @@ final class LocalChatRepository: ChatRepository, NativeMemoryRepository, NativeP
             try db.execute(sql: "DELETE FROM native_rule_offers WHERE conversation_id = ? AND conversation_id != ''", arguments: [id])
             try NativeInstructionUseStore.remove(db, conversationID: id)
             try NativeDocumentHoldStore.remove(db, conversationID: id)
+            try TasksSuggestionsStore.remove(db, chatID: id)
         }
     }
 
