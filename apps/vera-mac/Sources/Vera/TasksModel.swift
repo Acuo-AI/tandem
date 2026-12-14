@@ -227,6 +227,15 @@ struct TasksRowsCache {
     var busy: Set<UUID> = []
     var problems: [UUID: String] = [:]
     var chat: TasksChatTarget?
+    var suggestions: [TasksSuggestion] = []
+    var selectedSuggestion: UUID?
+    var tab: TasksTab = .all
+    var proposing = false
+    var proposeFailed = false
+    var startProblem: UUID?
+    var starting: Set<UUID> = []
+    var suggestionStarter: (@MainActor (TasksSuggestion) async -> UUID?)?
+    var suggestionModel: NativeRequestAuthorizer.Transport?
     private(set) var key: TasksRowsKey?
     private(set) var rows: [TasksRow] = []
     private(set) var builds = 0

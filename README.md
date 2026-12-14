@@ -170,6 +170,8 @@ Tasks, in the rail, lists the research, documents and other work started from yo
 
 Open chat, next to its state, shows the conversation the work started in, at its card, and Back returns to the details. The Reply box at the bottom sends your message into that same conversation as a reply to the message that started the work, with the start of that message quoted above yours, the same way a reply looks in your companion's conversation. Then it shows the conversation so you can follow the answer. In an ordinary chat, a card for work and the message its result arrives in have Open in Tasks, which opens Tasks with that work selected.
 
+**All** and **Suggested** sit at the top of the list. Suggested holds a few things you might want done next, drawn from your recent chats when you open it, at most every few hours, with a refresh button to look again now. Each one shows why it came up, the chat it came from and the steps it would take. Start runs it in a new chat and it moves to All; Dismiss removes it for good. It needs memory and Search past chats on, and it never reads a chat you left out of memory.
+
 ### Tandem identity
 
 Tandem is the application name. The assistant inside keeps whatever name you chose. There is no built-in name: until you choose one, the app calls it "your companion". The app icon is two overlapping green circles on a charcoal tile, and the menu bar item uses a monochrome two-circle mark that adapts to light and dark menu bars. The logo moves in response to real events, such as a greeting on launch and a bounded orbit while an answer is being generated, and it stays still when Reduce Motion is on. Details are in the [setup guide](docs/SETUP.md#tandem-identity).

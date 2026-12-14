@@ -301,6 +301,7 @@ final class LocalChatRepository: ChatRepository, NativeMemoryRepository, NativeP
         migrator.registerMigration(NativeDocumentHoldStore.rebuildMigration) { db in try NativeDocumentHoldStore.migrateRebuild(db) }
         migrator.registerMigration(Self.openedMigration) { db in try Self.migrateArtifactOpened(db) }
         migrator.registerMigration(TasksMarksStore.migration) { db in try TasksMarksStore.migrate(db) }
+        migrator.registerMigration(TasksSuggestionsStore.migration) { db in try TasksSuggestionsStore.migrate(db) }
         return migrator
     }
 

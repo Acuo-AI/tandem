@@ -6,6 +6,7 @@ struct TasksListState: Equatable {
     var search = ""
     var filter: TasksFilter = .all
     var sort: TasksSort = .needsYouFirst
+    var tab: TasksTab = .all
 }
 
 struct TasksPaneState: Equatable {
@@ -84,15 +85,21 @@ struct TasksCompanionPane: View {
 
     var body: some View {
         let row = TasksPane.shown(state.picked, rows: store.taskRows())
+        let suggestion = row == nil ? store.suggestion(state.picked) : nil
+        let covered = row != nil || suggestion != nil
         ZStack(alignment: .topLeading) {
             TasksSidebar(now: now, selection: $state.highlight, onOpen: { state.open($0) }, onClose: onClose,
                          headerTop: TasksPane.headerTop(), listState: $state.list)
-                .opacity(row == nil ? 1 : 0)
-                .allowsHitTesting(row == nil)
-                .disabled(row != nil)
-                .accessibilityHidden(row != nil)
+                .opacity(covered ? 0 : 1)
+                .allowsHitTesting(!covered)
+                .disabled(covered)
+                .accessibilityHidden(covered)
             if let row {
                 detail(row)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                    .background(Theme.sidebar)
+            } else if let suggestion {
+                preview(suggestion)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                     .background(Theme.sidebar)
             }
@@ -108,24 +115,39 @@ struct TasksCompanionPane: View {
         .accessibilityLabel(AppSection.tasks.title)
     }
 
+    private var bar: some View {
+        HStack(spacing: 0) {
+            TasksBackButton(label: TasksPane.backLabel) { state.back() }
+            Spacer(minLength: 8)
+            Button(action: onClose) {
+                InterfaceIconView(icon: .close, size: InterfaceIconSize.regular)
+                    .foregroundStyle(ScheduledSidebarLook.muted)
+                    .frame(width: 24, height: 24)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(SidebarRowStyle(selected: false))
+            .help(TasksPane.closeTitle).accessibilityLabel(TasksPane.closeTitle)
+        }
+        .padding(.leading, ConversationTopBarMetrics.edge - 8)
+        .padding(.trailing, ScheduledSidebarLook.textInset - 6)
+        .padding(.top, ConversationTopBarMetrics.top)
+    }
+
+    private func preview(_ suggestion: TasksSuggestion) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            bar
+            store.suggestionPreview(suggestion, horizontal: ScheduledSidebarLook.textInset + 2, top: 14) { id in
+                state.list.tab = .all
+                state.open(id)
+            }
+            .id(suggestion.id)
+        }
+    }
+
     private func detail(_ row: TasksRow) -> some View {
         let chat = store.taskPaneChat(row)
         return VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 0) {
-                TasksBackButton(label: TasksPane.backLabel) { state.back() }
-                Spacer(minLength: 8)
-                Button(action: onClose) {
-                    InterfaceIconView(icon: .close, size: InterfaceIconSize.regular)
-                        .foregroundStyle(ScheduledSidebarLook.muted)
-                        .frame(width: 24, height: 24)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(SidebarRowStyle(selected: false))
-                .help(TasksPane.closeTitle).accessibilityLabel(TasksPane.closeTitle)
-            }
-            .padding(.leading, ConversationTopBarMetrics.edge - 8)
-            .padding(.trailing, ScheduledSidebarLook.textInset - 6)
-            .padding(.top, ConversationTopBarMetrics.top)
+            bar
             TasksDetailView(detail: TasksStepsModel.detail(row), now: now, actions: store.taskActions(row),
                             disabled: store.disabledTaskActions(row), decision: store.taskDecision(row),
                             problem: store.taskProblem(row),

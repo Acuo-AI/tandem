@@ -45,6 +45,8 @@ struct TasksMain: View {
                     }
                     .id(row.id)
                 }
+            } else if let suggestion = store.suggestion(store.selectedSuggestionID) {
+                store.suggestionPreview(suggestion).id(suggestion.id)
             } else {
                 Text(Self.noneSelected)
                     .font(.system(size: ScheduledEmptyLook.titleSize, weight: .light))
@@ -53,7 +55,10 @@ struct TasksMain: View {
             }
         }
         .background(Theme.conversationBackground)
-        .onAppear { store.reloadTaskMarks() }
+        .onAppear {
+            store.reloadTaskMarks()
+            store.reloadSuggestions()
+        }
         .onChange(of: store.selectedTaskID) { store.closeTaskChat() }
         .modifier(TasksActionPrompts(prompt: $prompt))
     }
