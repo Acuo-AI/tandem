@@ -55,7 +55,12 @@ enum NativeAskFirstCardSelftest {
         let unread = try NativeRulePrompt.section(source, conversationID: "c1") ?? ""
         try require(unread.hasSuffix(NativeRulePrompt.cardLine + "\n" + NativeRulePrompt.unreadLine),
                     "When some rules can't be read, the card line still follows the list and comes before the unread line")
-        for line in [NativeRulePrompt.cardMark, NativeRulePrompt.cardLine] {
+        try require(NativeRulePrompt.cardMark == " (Tandem does this asking itself, with a card)"
+                    && NativeRulePrompt.cardLine == "For a rule marked as Tandem's to ask, call the tool as soon as the user asks for that. Tandem shows the user a card whenever the saved rules need one. Don't ask for permission in your own words first.",
+                    "The wording promises a card only when the saved rules need one, so it stays true when a saved allow covers the call")
+        try require(NativeTaskTools.asksWithCard.contains("before a document is created") && NativeTaskTools.asksWithCard.contains("for a document"),
+                    "The document tool's card sentence is about documents only, since research starts without one")
+        for line in [NativeRulePrompt.cardMark, NativeRulePrompt.cardLine, NativeTaskTools.asksWithCard] {
             try require(!line.contains("\u{2014}") && !line.contains("Vera"), "The wording has no em dash and no old name")
         }
     }
@@ -117,8 +122,12 @@ enum NativeAskFirstCardSelftest {
             try require(!shown.contains(NativeRulePrompt.cardMark) && !shown.contains(NativeRulePrompt.cardLine),
                         "With no ask rule the card enforces, the \(place) gets no card wording")
         }
-        let plainTool = documentTool(harness)
-        try require(plainTool.contains(NativeTaskTools.doesNotAsk) && !plainTool.contains(NativeTaskTools.asksWithCard),
+        try require(documentTool(harness) == NativeTaskTools.description,
                     "With no ask rule, the ordinary chat's document tool is described exactly as before")
+
+        _ = try Rule.plant(harness)
+        _ = try await CompanionAskedWorkFixture.send(harness, hello, conversationID: focused, typed: true)
+        try require(documentTool(harness) == NativeTaskTools.description(asksFirst: true),
+                    "Once the rule is saved, the next request describes the document tool with the card, without a new chat")
     }
 }

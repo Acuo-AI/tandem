@@ -48,7 +48,7 @@ enum NativeTaskTools {
     static let description = "Starts one piece of work that carries on while the conversation continues and posts its result in this conversation when it is ready. When to use: the person wants research across many sources gathered into a cited report, or a written document, such as a report, plan or guide, that the person wants created and saved in their Library. When not to use: a quick question you can answer from what you know or from one web_search call, so just answer it; reading one known page, which fetch_page does; something that should happen later or on a repeat, which schedule_task handles when it is offered; a piece the person asked for in your reply, here or in chat, which you write there at any length. " + whereWritingGoes + " Effects: saves and starts one new piece of work and changes nothing else; " + doesNotAsk + " Inputs: worker_type research investigates a question from web sources and needs web search set up; worker_type document writes from the objective, which is the brief, and the deliverables, which are the facts, notes or requirements to include, and must be given in length how long the person said it should be, whenever they said; asked_for_in says where the person asked for the result, reply or document. Give a short title for the result. Returns message and started. Then reply with one short first-person sentence that says what you'll do in the person's terms, and end your turn. The result arrives by itself, so don't wait for it, don't say it's done, don't say where or how it will arrive, don't repeat its status on unrelated turns, and never show identifiers. If it says nothing was started, say so in one sentence and help as well as you can in the conversation."
 
     static let doesNotAsk = "the app does not ask first."
-    static let asksWithCard = "the person's saved rules say to ask first, so the app shows them a card when you call this. Call it as soon as they ask, rather than asking in your own words."
+    static let asksWithCard = "the person's saved rules say to ask first before a document is created, so for a document the app shows them a card when you call this. Call it as soon as they ask, rather than asking in your own words."
 
     static func description(asksFirst: Bool) -> String {
         asksFirst ? description.replacingOccurrences(of: doesNotAsk, with: asksWithCard) : description
@@ -126,7 +126,7 @@ enum NativeTaskTools {
         }
         let kinds: [NativeJSONValue] = [.string("research"), .string("document")] + (general == nil ? [] : [.string(generalWorkerType)])
         var built = NativeToolDefinition(id: toolID, name: toolName, title: title,
-            description: general == nil ? description(asksFirst: documents?().outcome.decision == .ask) : generalDescription,
+            description: general == nil ? description : generalDescription,
             parameters: .object([
                 "type": .string("object"), "additionalProperties": .bool(false),
                 "required": .array([.string("worker_type"), .string("objective"), .string(placeKey)]),
@@ -270,6 +270,7 @@ enum NativeTaskTools {
         }
         built.summary = summary
         if let documents {
+            if general == nil { built.described = { description(asksFirst: documents().outcome.decision == .ask) } }
             built.confirmationFor = { arguments in
                 createsDocument(arguments) && documents().outcome.decision == .ask
             }

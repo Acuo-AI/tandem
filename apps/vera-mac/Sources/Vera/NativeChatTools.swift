@@ -236,6 +236,7 @@ struct NativeToolDefinition: Sendable {
     var serviceName: String? = nil
     var connectionPermission: (@Sendable () -> Bool)? = nil
     var governed = false
+    var described: (@Sendable () -> String)? = nil
     var proposes = false
     var alwaysAsks = false
     var fixedDestination = false
