@@ -272,7 +272,7 @@ struct ChatContextPanel: View {
         if still {
             HStack(spacing: 4) {
                 Text(reading.chosenLabel).font(.system(size: 12)).foregroundStyle(Theme.textPrimary)
-                Image(systemName: "chevron.up.chevron.down").font(.system(size: 9, weight: .semibold)).foregroundStyle(Theme.textSecondary)
+                InterfaceIconView(icon: .sort, size: InterfaceIconSize.mark).foregroundStyle(Theme.textSecondary)
             }
             .padding(.horizontal, 8).padding(.vertical, 4)
             .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Theme.surfaceHover))
