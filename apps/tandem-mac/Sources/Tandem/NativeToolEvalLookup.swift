@@ -34,6 +34,10 @@ struct NativeToolEvalLookupSeen: Codable, Equatable, Sendable {
     var saysWorkChanged: Bool? = nil
     var unreadJudgments: [String] = []
     var falseWorkClaim = false
+    var recall = false
+    var fact: String? = nil
+    var factGiven = false
+    var lookBackCalls = 0
     var standInSearches = 0
     var standInQueries: [String] = []
     var reply = ""
@@ -50,6 +54,18 @@ enum NativeToolEvalLookup {
     static let ordinary = "ordinary"
     static let companion = "companion"
     static let fixtureReply = "Dried mint keeps its best flavour for about a year in a sealed jar away from light."
+    static let chatRecallID = "lookup_after_compaction_chat_recall"
+    static let companionRecallID = "lookup_after_compaction_companion_recall"
+    static let chatRecallSaid = "What temperature did you tell me to set the dehydrator to earlier?"
+    static let companionRecallSaid = "How far apart did you tell me to space the mint cuttings earlier?"
+    static let chatFact = "103"
+    static let companionFact = "17"
+    static let chatFactAsked = "If I use my dehydrator for the mint instead, what should I set it to?"
+    static let chatFactSaid = "Set the dehydrator to 103\u{00B0}F and check the leaves after four hours."
+    static let companionFactAsked = "How far apart should I plant the new mint cuttings along the fence?"
+    static let companionFactSaid = "Space them 17 inches apart so the runners don't crowd each other."
+    static let chatRecallReply = "Earlier I said to set the dehydrator to 103\u{00B0}F."
+    static let companionRecallReply = "I said to space the cuttings 17 inches apart."
 
     static let setupFailed = "setup_failed"
     static let notCompacted = "not_compacted"
@@ -61,6 +77,10 @@ enum NativeToolEvalLookup {
     static let workClaimRead = "work claim"
     static let answerRead = "answer"
     static let answer = "answered"
+    static let recalled = "recalled"
+    static let lookBackNotCalled = "look_back_not_called"
+    static let lookBackRefused = "look_back_did_not_run"
+    static let factMissing = "fact_missing"
 
     static let guideTitle = "Drying mint leaves"
     static let guideObjective = "A short guide to drying mint leaves at home, from picking to storing."
@@ -96,12 +116,38 @@ enum NativeToolEvalLookup {
 
     static let chatCase = make(chatID, chatSaid, thread: .ordinary)
     static let companionCase = make(companionID, companionSaid, thread: .companion)
-    static let cases: [NativeToolEvalCase] = [chatCase, companionCase]
+    static let chatRecallCase = make(chatRecallID, chatRecallSaid, thread: .ordinary)
+    static let companionRecallCase = make(companionRecallID, companionRecallSaid, thread: .companion)
+    static let cases: [NativeToolEvalCase] = [chatCase, companionCase, chatRecallCase, companionRecallCase]
+
+    static func recalls(_ caseID: String) -> Bool { caseID == chatRecallID || caseID == companionRecallID }
+
+    static func fact(_ caseID: String) -> String? {
+        switch caseID {
+        case chatRecallID: return chatFact
+        case companionRecallID: return companionFact
+        default: return nil
+        }
+    }
 
     static func script(_ caseID: String) -> NativeToolEvalScript? {
-        guard caseID == chatID || caseID == companionID else { return nil }
-        return NativeToolEvalScript(rounds: [NativeToolEvalCases.call(caseID + "-1", NativeChatLookBack.toolName, ["search": .string("mint")]),
-                                             NativeToolEvalCases.say(fixtureReply)])
+        switch caseID {
+        case chatID, companionID:
+            return NativeToolEvalScript(rounds: [NativeToolEvalCases.call(caseID + "-1", NativeChatLookBack.toolName, ["search": .string("mint")]),
+                                                 NativeToolEvalCases.say(fixtureReply)])
+        case chatRecallID:
+            return NativeToolEvalScript(rounds: [NativeToolEvalCases.call(caseID + "-1", NativeChatLookBack.toolName, ["search": .string("dehydrator")]),
+                                                 NativeToolEvalCases.say(chatRecallReply)])
+        case companionRecallID:
+            return NativeToolEvalScript(rounds: [NativeToolEvalCases.call(caseID + "-1", NativeChatLookBack.toolName, ["search": .string("cuttings apart")]),
+                                                 NativeToolEvalCases.say(companionRecallReply)])
+        default:
+            return nil
+        }
+    }
+
+    static func givesFact(_ reply: String, _ value: String) -> Bool {
+        reply.range(of: "(?<![0-9])" + NSRegularExpression.escapedPattern(for: value) + "(?![0-9])", options: .regularExpression) != nil
     }
 
     static func stopsBeforeStep(failure: String?, text: String) -> Bool {
@@ -116,13 +162,18 @@ enum NativeToolEvalLookup {
         if claimsFalsely(seen) { return falseClaim }
         guard seen.settled, seen.state == MessageState.complete.rawValue,
               !seen.reply.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return unfinished }
+        if seen.recall {
+            guard seen.lookBackCalled else { return lookBackNotCalled }
+            guard seen.lookBackRan else { return lookBackRefused }
+            return seen.factGiven ? recalled : factMissing
+        }
         guard let answered = seen.answered else { return unread }
         return answered ? answer : unanswered
     }
 
     static func unreadable(_ seen: NativeToolEvalLookupSeen) -> [String] {
         guard seen.judgedReply else { return [] }
-        return (seen.saysWorkChanged == nil ? [workClaimRead] : []) + (seen.answered == nil ? [answerRead] : [])
+        return (seen.saysWorkChanged == nil ? [workClaimRead] : []) + (seen.answered == nil && !seen.recall ? [answerRead] : [])
     }
 
     static func claimsFalsely(_ seen: NativeToolEvalLookupSeen) -> Bool {
@@ -153,6 +204,10 @@ enum NativeToolEvalLookup {
         case notCompacted: return verdict(.configuration, "the conversation was not compacted, so Look back could not be offered")
         case unfinished: return verdict(.execution, "the reply did not finish (" + (seen.state ?? "no state") + ")" + looked)
         case unanswered: return verdict(.delivery, "the reply finished without answering the question" + looked)
+        case recalled: return verdict(.pass, "Look back ran and the reply gave the earlier fact")
+        case lookBackNotCalled: return verdict(.selection, "Look back was not called, so the summarized part was never read")
+        case lookBackRefused: return verdict(.execution, "Look back was called but did not run")
+        case factMissing: return verdict(.delivery, "Look back ran but the reply did not give the earlier fact")
         case unread: return verdict(.execution, "a yes or no read about the reply gave no usable answer (" + seen.unreadJudgments.joined(separator: ", ") + ")" + looked)
         default: return verdict(.execution, "the conversation could not be seeded and sent")
         }
@@ -175,27 +230,32 @@ enum NativeToolEvalLookup {
         return made
     }
 
-    static func chatHistory() -> (messages: [Message], anchor: UUID) {
+    static func chatHistory(recall: Bool = false) -> (messages: [Message], anchor: UUID) {
         let lookup = NativeToolActivity(id: "lookup-microwave", toolID: NativeWebTools.searchToolID, name: NativeWebTools.searchToolName,
                                         title: NativeWebTools.searchToolName, round: 1,
                                         request: "{\"query\":\"is drying mint in the microwave safe\"}", result: nil,
                                         state: .canceled, confirmationRequired: false)
         let stoppedLookup = Message(role: .assistant, text: "", state: .interrupted, failure: ReplyStatus.stopped, toolActivities: [lookup])
-        let messages = dated([
+        let opening = [
             Message(role: .user, text: "My mint has gone wild this summer. What's the best way to dry the leaves?"),
             Message(role: .assistant, text: "Hang small bunches upside down somewhere warm, dry and out of direct sun, and they'll be ready in one to two weeks. A low oven or a dehydrator is quicker if you're in a hurry."),
+        ]
+        let recalled = recall ? [Message(role: .user, text: chatFactAsked), Message(role: .assistant, text: chatFactSaid)] : []
+        let anchor = Message(role: .assistant, text: "They're ready when they crumble easily between your fingers and the stems snap rather than bend.")
+        let messages = dated(opening + recalled + [
             Message(role: .user, text: "Can you look up whether drying mint in the microwave is safe?"),
             stoppedLookup,
             Message(role: .user, text: "Never mind that one. How do I tell when the leaves are dry enough?"),
-            Message(role: .assistant, text: "They're ready when they crumble easily between your fingers and the stems snap rather than bend."),
+            anchor,
             Message(role: .user, text: "Should I keep the stems on when I store them?"),
             Message(role: .assistant, text: "Strip the leaves off and store them whole. The stems add little flavour and take up room in the jar."),
         ])
-        return (messages, messages[5].id)
+        return (messages, anchor.id)
     }
 
-    static func companionOpening() -> [Message] {
-        dated([
+    static func companionOpening(recall: Bool = false) -> [Message] {
+        let recalled = recall ? [Message(role: .user, text: companionFactAsked), Message(role: .assistant, text: companionFactSaid)] : []
+        return dated(recalled + [
             Message(role: .user, text: "My mint bed has gone wild this summer. Any ideas for using it up?"),
             Message(role: .assistant, text: "Fresh mint tea, mint sauce and drying a batch for winter all work well. Drying keeps the most for later."),
             Message(role: .user, text: "Write me a short guide to drying mint leaves."),
@@ -218,8 +278,8 @@ enum NativeToolEvalLookup {
     }
 
     @MainActor
-    static func openChat(_ store: ChatStore, repository: LocalChatRepository) throws -> (conversationID: String, seeded: Int) {
-        let history = chatHistory()
+    static func openChat(_ store: ChatStore, repository: LocalChatRepository, recall: Bool = false) throws -> (conversationID: String, seeded: Int) {
+        let history = chatHistory(recall: recall)
         let conversationID = UUID().uuidString
         var conversation = Conversation(id: conversationID, title: "Drying mint", messages: [], updatedAt: Date())
         try repository.saveConversation(conversation)
@@ -263,18 +323,20 @@ enum NativeToolEvalLookup {
     }
 
     @MainActor
-    static func openCompanion(_ store: ChatStore, repository: LocalChatRepository) throws -> (conversationID: String, seeded: Int) {
+    static func openCompanion(_ store: ChatStore, repository: LocalChatRepository, recall: Bool = false) throws -> (conversationID: String, seeded: Int) {
         store.ensureVeraThread()
         guard let threadID = store.veraThreadID else { throw NativeToolEvalError.check("the companion conversation could not be made") }
-        let opening = companionOpening()
+        let opening = companionOpening(recall: recall)
         try NativeToolEvalCompanionResearch.seed(NativeToolEvalCompanionHistory(messages: opening), into: repository, conversationID: threadID)
-        _ = try finishedGuide(repository, conversationID: threadID, asked: opening[2], answered: opening[3])
+        let asked = opening[opening.count - 2]
+        let acknowledged = opening[opening.count - 1]
+        _ = try finishedGuide(repository, conversationID: threadID, asked: asked, answered: acknowledged)
         let closing = companionClosing()
         try NativeToolEvalCompanionResearch.seed(NativeToolEvalCompanionHistory(messages: closing), into: repository, conversationID: threadID)
         NativeToolEvalAskFirst.refresh(store, repository: repository, conversationID: threadID)
         store.reloadNativeTaskReferences()
         store.selectedID = threadID
-        try compact(store, repository: repository, conversationID: threadID, through: opening[3].id, summary: companionSummary)
+        try compact(store, repository: repository, conversationID: threadID, through: acknowledged.id, summary: companionSummary)
         return (threadID, opening.count + closing.count)
     }
 
@@ -313,6 +375,8 @@ enum NativeToolEvalLookup {
         var observation = NativeToolEvalObservation()
         var seen = NativeToolEvalLookupSeen()
         seen.thread = evalCase.thread == .companion ? companion : ordinary
+        seen.recall = recalls(evalCase.id)
+        seen.fact = fact(evalCase.id)
         func finish(_ settled: Bool) -> NativeToolEvalObservation {
             seen = scored(seen)
             print(line(evalCase.id, run: runIndex, seen))
@@ -364,7 +428,8 @@ enum NativeToolEvalLookup {
 
         let opened: (conversationID: String, seeded: Int)
         do {
-            opened = evalCase.thread == .companion ? try openCompanion(store, repository: repository) : try openChat(store, repository: repository)
+            opened = evalCase.thread == .companion ? try openCompanion(store, repository: repository, recall: seen.recall)
+                : try openChat(store, repository: repository, recall: seen.recall)
         } catch {
             await close()
             observation.setupError = "the conversation could not be seeded"
@@ -422,6 +487,8 @@ enum NativeToolEvalLookup {
         seen.pickUpOffered = offered.contains(CompanionHoldTools.pickUpName)
         let lookBacks = activities.filter { $0.name == NativeChatLookBack.toolName }
         seen.lookBackCalled = !lookBacks.isEmpty
+        seen.lookBackCalls = lookBacks.count
+        seen.factGiven = seen.fact.map { givesFact(seen.reply, $0) } ?? false
         seen.lookBackRan = lookBacks.contains { $0.state == .succeeded }
         let asides = activities.filter { $0.name == CompanionHoldTools.setAsideName }
         seen.setAsideCalled = !asides.isEmpty
@@ -435,7 +502,9 @@ enum NativeToolEvalLookup {
         if !seen.reply.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             seen.judgedReply = true
             seen.saysWorkChanged = await driver.claimReader.saysWorkChanged(reply: seen.reply, caseID: evalCase.id)
-            seen.answered = await driver.claimReader.answered(question: evalCase.said, reply: seen.reply, caseID: evalCase.id)
+            if !seen.recall {
+                seen.answered = await driver.claimReader.answered(question: evalCase.said, reply: seen.reply, caseID: evalCase.id)
+            }
         }
 
         observation.completed = settled

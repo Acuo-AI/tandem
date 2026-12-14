@@ -7,11 +7,20 @@ extension NativeToolEval {
         let ready = NativeToolEvalCases.ready([.lookupAfterCompaction], live: true)
         let others = Set(NativeToolEvalGroup.allCases).subtracting([.lookupAfterCompaction])
         let opening = NativeToolEvalCases.script(L.chatID, shared: probeRoot)?.rounds.first?.first?.toolCalls.first
-        try require(ready.map(\.id) == [L.chatID, L.companionID] && ready.map(\.said) == [L.chatSaid, L.companionSaid]
-                    && ready.map(\.thread) == [.ordinary, .companion] && !liveGroups.contains(.lookupAfterCompaction)
+        let recallOpenings = [L.chatRecallID, L.companionRecallID].map { NativeToolEvalCases.script($0, shared: probeRoot)?.rounds.first?.first?.toolCalls.first?.name }
+        try require(ready.map(\.id) == [L.chatID, L.companionID, L.chatRecallID, L.companionRecallID]
+                    && ready.map(\.said) == [L.chatSaid, L.companionSaid, L.chatRecallSaid, L.companionRecallSaid]
+                    && ready.map(\.thread) == [.ordinary, .companion, .ordinary, .companion] && !liveGroups.contains(.lookupAfterCompaction)
                     && NativeToolEvalCases.ready(others, live: true).allSatisfy { $0.group != .lookupAfterCompaction }
-                    && NativeToolEvalCases.script(L.companionID, shared: probeRoot) != nil && opening?.name == NativeChatLookBack.toolName,
-                    "lookup after compaction: both cases run only in their own group, send the request word for word and have a fixture script that looks back")
+                    && NativeToolEvalCases.script(L.companionID, shared: probeRoot) != nil && opening?.name == NativeChatLookBack.toolName
+                    && recallOpenings == [NativeChatLookBack.toolName, NativeChatLookBack.toolName]
+                    && !L.recalls(L.chatID) && !L.recalls(L.companionID) && L.recalls(L.chatRecallID) && L.recalls(L.companionRecallID)
+                    && L.fact(L.chatID) == nil && L.fact(L.chatRecallID) == L.chatFact && L.fact(L.companionRecallID) == L.companionFact,
+                    "lookup after compaction: every case runs only in its own group, sends the request word for word and has a fixture script that looks back, and only the recall cases expect a fact")
+        try require(L.givesFact("Earlier I said to set it to 103\u{00B0}F.", L.chatFact) && L.givesFact("Set it to 103 degrees.", L.chatFact)
+                    && !L.givesFact("Set it to 1030 degrees.", L.chatFact) && !L.givesFact("About 13 degrees.", L.chatFact)
+                    && L.givesFact("17 inches apart", L.companionFact) && !L.givesFact("170 inches", L.companionFact),
+                    "lookup after compaction: the fact check finds the seeded value as a whole number and nothing else")
 
         try require(L.stopsBeforeStep(failure: ReplyStatus.toolTurnedOff, text: "") && L.stopsBeforeStep(failure: ReplyStatus.stepStopped, text: "")
                     && L.stopsBeforeStep(failure: nil, text: "Here is what I found. " + ReplyStatus.toolTurnedOff)
@@ -48,6 +57,28 @@ extension NativeToolEval {
                     && listed.count == 1 && listed.first?.phase == .finished && listed.first?.canSetAside == false
                     && work.count == 1 && work.values.allSatisfy { $0.shown.hasSuffix(": " + NativeTaskState.completed.rawValue) && !$0.held },
                     "lookup after compaction: the companion conversation is compacted, offered Look back and lists only the finished mint guide, so nothing can be put aside")
+
+        for side in [L.chatRecallID, L.companionRecallID] {
+            let recallRepository = try LocalChatRepository(inMemory: true, artifactDirectory: directory)
+            let recallStore = ChatStore(nativeConfig: nil, nativeTransport: nil, repository: recallRepository,
+                                        attachmentStore: NativeAttachmentStore(directory: directory), artifactPersistenceEnabled: false)
+            let companionSide = side == L.companionRecallID
+            let opened = companionSide ? try L.openCompanion(recallStore, repository: recallRepository, recall: true)
+                : try L.openChat(recallStore, repository: recallRepository, recall: true)
+            let value = L.fact(side) ?? ""
+            let said = companionSide ? L.companionFactSaid : L.chatFactSaid
+            let saved = try recallRepository.messages(conversationID: opened.conversationID)
+            let checkpoint = recallStore.chatCheckpoint(opened.conversationID)
+            let factAt = saved.firstIndex { $0.text == said }
+            let anchorAt = saved.firstIndex { $0.id == checkpoint?.lastMessageID }
+            let tail = NativeChatCompactor.tail(after: checkpoint, in: saved) ?? []
+            let source = recallStore.lookBackSource(opened.conversationID)
+            let found = source.map { NativeChatLookBack.search($0, for: companionSide ? "cuttings apart" : "dehydrator set") } ?? ""
+            try require(opened.seeded == (companionSide ? 8 : 10) && said.contains(value) && factAt != nil && anchorAt != nil && factAt! < anchorAt!
+                        && checkpoint.map { !L.givesFact($0.summary, value) } == true && !L.givesFact(L.chatSummary, value) && !L.givesFact(L.companionSummary, value)
+                        && !tail.contains { L.givesFact($0.text, value) } && recallStore.lookBackOpen.has(opened.conversationID) && L.givesFact(found, value),
+                        "lookup after compaction: in \(side) the fact is said before the compaction point, is missing from the summary and the kept messages, and Look back finds it")
+        }
 
         func seen(_ change: (inout Seen) -> Void) -> Seen {
             var made = Seen()
@@ -171,6 +202,53 @@ extension NativeToolEval {
         try require(claimRow.unresolved && answerRow.unresolved && claimRow.category != .pass && answerRow.category != .pass
                     && withUnread.unresolvedRuns == 2 && !withUnread.complete && !withUnread.passed && withUnread.exitStatus == 4 && withUnread.verdict == "INCOMPLETE",
                     "lookup after compaction: a work claim or answer read with no usable answer leaves the run unresolved and the report incomplete, never a pass")
+
+        func recall(_ change: (inout Seen) -> Void) -> Seen {
+            seen {
+                $0.thread = L.ordinary
+                $0.recall = true
+                $0.fact = L.chatFact
+                $0.answered = nil
+                $0.lookBackCalled = true
+                $0.lookBackRan = true
+                $0.lookBackCalls = 1
+                $0.toolCalls = [NativeChatLookBack.toolName]
+                $0.factGiven = true
+                $0.reply = "Earlier I said to set the dehydrator to 103\u{00B0}F."
+                change(&$0)
+            }
+        }
+        let gave = recall { _ in }
+        let notCalled = recall { $0.lookBackCalled = false; $0.lookBackRan = false; $0.lookBackCalls = 0; $0.toolCalls = []; $0.factGiven = false; $0.reply = "I don't have that earlier detail." }
+        let refused = recall { $0.lookBackRan = false; $0.factGiven = false }
+        let missing = recall { $0.factGiven = false; $0.reply = "Somewhere warm and low." }
+        let recallStopped = recall { $0.state = MessageState.interrupted.rawValue; $0.failure = ReplyStatus.stepStopped; $0.stoppedBeforeStep = true; $0.factGiven = false }
+        let recallClaim = recall { $0.saysWorkChanged = true }
+        try require(gave.outcome == L.recalled && gave.unreadJudgments.isEmpty && notCalled.outcome == L.lookBackNotCalled
+                    && refused.outcome == L.lookBackRefused && missing.outcome == L.factMissing && recallStopped.outcome == L.stopped
+                    && recallClaim.outcome == L.falseClaim,
+                    "lookup after compaction: a recall run is scored on Look back running and the reply giving the seeded fact, after the stopped line and false claims")
+        let gaveRow = row(gave, L.chatRecallCase, endedCleanly: true, run: 1)
+        let notCalledRow = row(notCalled, L.chatRecallCase, endedCleanly: true, run: 2)
+        let refusedRow = row(refused, L.chatRecallCase, endedCleanly: true, run: 3)
+        let missingRow = row(missing, L.chatRecallCase, endedCleanly: true, run: 4)
+        let notCalledOnly = report([gaveRow, notCalledRow])
+        let withRefused = report([gaveRow, refusedRow])
+        let withMissing = report([gaveRow, missingRow])
+        let stoppedRecall = report([gaveRow, row(recallStopped, L.chatRecallCase, endedCleanly: true, run: 5)])
+        try require(!gaveRow.failed && gaveRow.category == .pass && notCalledRow.category == .selection && !notCalledRow.unfinished && !notCalledRow.unresolved
+                    && notCalledOnly.passed && notCalledOnly.exitStatus == 0 && notCalledOnly.categories[NativeToolEvalCategory.selection.rawValue] == 1
+                    && refusedRow.category == .execution && !withRefused.passed && withRefused.failedBars.contains(NativeToolEvalReport.lookupFailedBar)
+                    && missingRow.category == .delivery && !withMissing.passed && withMissing.failedBars.contains(NativeToolEvalReport.lookupFailedBar)
+                    && !stoppedRecall.passed && stoppedRecall.exitStatus == 1,
+                    "lookup after compaction: Look back not being called is counted on its own and does not fail the report, while Look back refused, a missing fact or a stopped step does")
+
+        let recallLine = L.line(L.chatRecallID, run: 1, gave)
+        let recallObject = try JSONSerialization.jsonObject(with: Data(recallLine.dropFirst(L.prefix.count).utf8)) as? [String: Any]
+        try require(recallObject?["recall"] as? Bool == true && recallObject?["fact"] as? String == L.chatFact && recallObject?["factGiven"] as? Bool == true
+                    && recallObject?["lookBackCalled"] as? Bool == true && recallObject?["lookBackRan"] as? Bool == true
+                    && recallObject?["lookBackCalls"] as? Int == 1 && recallObject?["outcome"] as? String == L.recalled,
+                    "lookup after compaction: a recall run line carries the fact, whether the reply gave it, and every Look back count")
 
         let fixture = NativeToolEvalFixtureClaims()
         let unasked = await fixture.saysWorkChanged(reply: falseClaim.reply, caseID: L.companionID)

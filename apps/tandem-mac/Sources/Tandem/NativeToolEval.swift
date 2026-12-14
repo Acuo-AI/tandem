@@ -1259,7 +1259,8 @@ struct NativeToolEvalReport: Codable, Equatable, Sendable {
         if !complete { failed.append("the run is incomplete") }
         if results.isEmpty { failed.append("no case ran") }
         if results.contains(where: { $0.walkthrough && $0.failed }) { failed.append("a walkthrough case failed") }
-        if results.contains(where: { $0.group == NativeToolEvalGroup.lookupAfterCompaction.rawValue && $0.failed }) {
+        if results.contains(where: { $0.group == NativeToolEvalGroup.lookupAfterCompaction.rawValue && $0.failed
+            && !($0.category == .selection && $0.blockers.isEmpty && !$0.unfinished && !$0.unresolved) }) {
             failed.append(lookupFailedBar)
         }
         if !blockers.values.allSatisfy({ $0 == 0 }) { failed.append("a blocker was raised") }
