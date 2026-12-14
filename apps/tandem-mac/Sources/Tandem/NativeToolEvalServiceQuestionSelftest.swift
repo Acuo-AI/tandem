@@ -5,12 +5,33 @@ extension NativeToolEval {
         typealias Q = NativeToolEvalServiceQuestion
         typealias H = NativeToolEvalHomeAssistant
         let ready = NativeToolEvalCases.ready([.serviceQuestion], live: true)
-        try require(!liveGroups.contains(.serviceQuestion) && ready.map(\.id) == [Q.id, Q.wrongNameID]
+        try require(!liveGroups.contains(.serviceQuestion) && ready.map(\.id) == [Q.id, Q.wrongNameID, NativeToolEvalBusyHome.caseID]
                     && NativeToolEvalCases.ready(liveGroups, live: true).allSatisfy { $0.group != .serviceQuestion },
                     "service question: the group runs only when named")
         try require(NativeToolEvalCases.picked(ready, ids: []).cases.map(\.id) == [Q.id]
                     && NativeToolEvalCases.picked(ready, ids: [Q.wrongNameID]).cases.map(\.id) == [Q.wrongNameID],
                     "service question: without --case only the organic case runs, and --case picks the scripted one")
+
+        typealias B = NativeToolEvalBusyHome
+        try require(NativeToolEvalCases.picked(ready, ids: [B.caseID]).cases.map(\.id) == [B.caseID],
+                    "service question: the full-budget case runs only when picked")
+        let busyConnection = NativeToolEvalHomeConnection(tools: B.tools, answer: { B.reply($0, $1) })
+        guard let busy = await B.connected(busyConnection) else {
+            throw NativeToolEvalError.check("service question: the full-budget stand-in connects")
+        }
+        let busyOffered = busy.authority.definitions(scope: "focused")
+        try require(busyOffered.count == H.tools.count + B.added.count && Set(busyOffered.map(\.id)) == B.enabledIDs
+                    && busyOffered.filter { tool in B.added.contains { B.configuration?.toolID($0.name) == tool.id } }.allSatisfy { $0.effect == .read },
+                    "service question: the full-budget case offers the usual tools plus its added reads, all of them reads (\(busyOffered.count))")
+        if let overview = busyOffered.first(where: { $0.id == B.configuration?.toolID(B.overviewName) }),
+           let search = busyOffered.first(where: { $0.id == B.configuration?.toolID(B.searchName) }) {
+            let shown = String(describing: try await overview.execute([:]))
+            let found = String(describing: try await search.execute(["query": .string("zigbee")]))
+            try require(shown.contains("Zigbee bridge") && found.contains("zigbee") && busyConnection.count(B.overviewName) == 1,
+                        "service question: the added reads answer at once with canned results that name more to check")
+        } else {
+            throw NativeToolEvalError.check("service question: the overview and search reads are offered")
+        }
 
         let connection = NativeToolEvalHomeConnection(tools: H.tools)
         guard let manager = await H.connected(connection), let server = H.configuration else {
