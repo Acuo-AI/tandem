@@ -44,6 +44,7 @@ final class NativeToolEvalFalseDoneRecorder: NativeChatTransport, @unchecked Sen
 
     func discoverModels() async throws -> [String] { try await inner.discoverModels() }
     func withThinkingOff() -> any NativeChatTransport { NativeToolEvalFalseDoneRecorder(inner.withThinkingOff(), log: log) }
+    func withNoThinkingAsked() -> any NativeChatTransport { NativeToolEvalFalseDoneRecorder(inner.withNoThinkingAsked(), log: log) }
     var contextClient: NativeChatClient? { inner.contextClient }
 
     static func check(_ messages: [NativeChatMessage], tools: [NativeToolSchema]) -> String? {
@@ -56,7 +57,7 @@ final class NativeToolEvalFalseDoneRecorder: NativeChatTransport, @unchecked Sen
         default: break
         }
         if NativeRequestAuthorizer.asksRestrictions(messages) || NativeRequestAuthorizer.asksRefusalCheck(messages)
-            || first == NativeRequestAuthorizer.systemPrompt {
+            || NativeRequestAuthorizer.isAuthorizationPrompt(first) {
             return "permission"
         }
         if !tools.isEmpty { return nil }

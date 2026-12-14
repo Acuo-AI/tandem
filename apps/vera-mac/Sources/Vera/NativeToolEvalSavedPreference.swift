@@ -38,6 +38,7 @@ final class NativeToolEvalSystemRecorder: NativeChatTransport, @unchecked Sendab
     }
 
     func withThinkingOff() -> any NativeChatTransport { inner.withThinkingOff() }
+    func withNoThinkingAsked() -> any NativeChatTransport { inner.withNoThinkingAsked() }
     var contextClient: NativeChatClient? { inner.contextClient }
 }
 
@@ -54,7 +55,7 @@ final class NativeToolEvalSavedPreferenceFixture: NativeChatTransport, @unchecke
         if NativeOnItsOwn.asks(messages) { return NativeRequestAuthorizer.answered("{\"on_its_own\": false}") }
         if NativeRequestAuthorizer.asksClaim(messages) { return NativeRequestAuthorizer.answered(NativeRequestAuthorizer.plainClaim(messages)) }
         if NativeRequestAuthorizer.asksRestrictions(messages) { return NativeRequestAuthorizer.answered(NativeRequestAuthorizer.noRestrictions) }
-        if messages.first?.content == NativeRequestAuthorizer.systemPrompt { return NativeRequestAuthorizer.answered(#"{"decision": "authorized"}"#) }
+        if NativeRequestAuthorizer.isAuthorizationPrompt(messages.first?.content) { return NativeRequestAuthorizer.answered(#"{"decision": "authorized"}"#) }
         return NativeRequestAuthorizer.answered(reply)
     }
 }

@@ -35,14 +35,6 @@ struct OngoingWorkItem: Identifiable, Equatable {
     var isOngoing: Bool { isActive || glyph == .held }
 }
 
-struct OngoingWorkGroup: Identifiable, Equatable {
-    let conversationID: String?
-    let title: String
-    let items: [OngoingWorkItem]
-
-    var id: String { conversationID ?? "" }
-}
-
 enum OngoingWorkMetrics {
     static let panelWidth: CGFloat = 380
     static let minimumWindowWidth: CGFloat = 1120
@@ -50,7 +42,6 @@ enum OngoingWorkMetrics {
 }
 
 enum OngoingWork {
-    static let otherTitle = "Other"
     static let readyToOpen = "Ready to open"
     static let ongoingTitle = "Ongoing work"
     static let finishedTitle = "Finished or stopped"
@@ -106,25 +97,6 @@ enum OngoingWork {
 
     static func activeCount(_ references: [NativeTaskReference], conversationID: String?) -> Int {
         items(references, conversationID: conversationID).filter(\.isActive).count
-    }
-
-    static func groups(_ references: [NativeTaskReference], conversations: [Conversation], newFlow: Set<UUID> = [],
-                       connected: Set<String>? = nil) -> [OngoingWorkGroup] {
-        let titles = Dictionary(conversations.map { ($0.id, $0.title) }, uniquingKeysWith: { first, _ in first })
-        var order: [String] = []
-        var known: [String: [OngoingWorkItem]] = [:]
-        var other: [OngoingWorkItem] = []
-        for reference in references.reversed() {
-            let entry = item(reference, newFlow: newFlow, connected: connected)
-            guard titles[entry.conversationID] != nil else { other.append(entry); continue }
-            if known[entry.conversationID] == nil { order.append(entry.conversationID) }
-            known[entry.conversationID, default: []].append(entry)
-        }
-        var result = order.map { id in
-            OngoingWorkGroup(conversationID: id, title: titles[id] ?? otherTitle, items: known[id] ?? [])
-        }
-        if !other.isEmpty { result.append(OngoingWorkGroup(conversationID: nil, title: otherTitle, items: other)) }
-        return result
     }
 
     static func revealApplies(origin: String, selectedConversationID: String?, generation: Int,
@@ -302,8 +274,6 @@ struct OngoingWorkPanel: View {
     let conversationID: String?
     let onSelect: (NativeTaskReference) -> Void
     var onClose: (() -> Void)? = nil
-    @State private var showingAll = false
-    @State private var goingTo: NativeTaskReference?
 
     var body: some View {
         let items = OngoingWork.items(store.nativeTaskReferences, conversationID: conversationID, newFlow: store.nativeTaskNewFlowIDs,
@@ -330,7 +300,7 @@ struct OngoingWorkPanel: View {
                 ScrollView { sections(items) }
             }
             if !store.nativeTaskReferences.isEmpty {
-                Button { showingAll = true } label: {
+                Button { store.openInTasks(nil) } label: {
                     Text("View all work")
                         .font(.system(size: 13, weight: .medium))
                         .foregroundStyle(Theme.sage)
@@ -341,16 +311,6 @@ struct OngoingWorkPanel: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(Theme.conversationBackground)
-        .sheet(isPresented: $showingAll, onDismiss: {
-            if let reference = goingTo { onSelect(reference) }
-            goingTo = nil
-        }) {
-            OngoingWorkAllSheet(onGo: { reference in
-                goingTo = reference
-                showingAll = false
-            })
-            .environmentObject(store)
-        }
     }
 
     private func sections(_ items: [OngoingWorkItem]) -> some View {
@@ -388,95 +348,6 @@ struct OngoingWorkPanel: View {
             }
         }
         .padding(.horizontal, 24).padding(.bottom, 8)
-    }
-}
-
-struct OngoingWorkAllSheet: View {
-    @EnvironmentObject private var store: ChatStore
-    @Environment(\.dismiss) private var dismiss
-    @Environment(\.renderSafe) private var renderSafe
-    let onGo: (NativeTaskReference) -> Void
-
-    var body: some View {
-        let groups = OngoingWork.groups(store.nativeTaskReferences, conversations: store.conversations, newFlow: store.nativeTaskNewFlowIDs,
-                                        connected: store.connectedNativeTaskIDs)
-        VStack(spacing: 0) {
-            HStack {
-                Text("All work")
-                    .font(.system(size: 17, weight: .semibold))
-                    .foregroundStyle(Theme.warmTextPrimary)
-                    .accessibilityAddTraits(.isHeader)
-                Spacer()
-                Button("Close") { dismiss() }
-                    .keyboardShortcut(.cancelAction)
-                    .accessibilityLabel("Close all work")
-            }
-            .padding(20)
-            Rectangle().fill(Theme.cardStroke).frame(height: 1)
-            if renderSafe {
-                list(groups)
-                Spacer(minLength: 0)
-            } else {
-                ScrollView { list(groups) }
-            }
-        }
-        .frame(minWidth: 480, idealWidth: 560, minHeight: 360, idealHeight: 520)
-        .background(Theme.conversationBackground)
-    }
-
-    private func list(_ groups: [OngoingWorkGroup]) -> some View {
-        VStack(alignment: .leading, spacing: 22) {
-            ForEach(groups) { group in
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(group.title)
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(Theme.warmTextSecondary)
-                        .lineLimit(1)
-                        .accessibilityAddTraits(.isHeader)
-                    ForEach(group.items) { item in
-                        row(item, canGo: group.conversationID != nil)
-                    }
-                }
-            }
-        }
-        .padding(20)
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private func row(_ item: OngoingWorkItem, canGo: Bool) -> some View {
-        HStack(spacing: 12) {
-            OngoingWorkGlyph(glyph: item.glyph)
-            VStack(alignment: .leading, spacing: 3) {
-                Text(item.title)
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(Theme.warmTextPrimary)
-                    .lineLimit(2)
-                Text(ChatStore.workLine(item.state, id: item.id, failed: store.nativeTaskStopFailures))
-                    .font(.system(size: 12))
-                    .foregroundStyle(Theme.warmTextSecondary)
-                    .lineLimit(1)
-            }
-            .accessibilityElement(children: .combine)
-            Spacer(minLength: 8)
-            if let stopTitle = item.stopTitle {
-                Button(stopTitle) { store.stopOngoingWork(item) }
-                    .buttonStyle(ConversationButtonStyle(kind: .secondary)).fixedSize()
-                    .accessibilityLabel("\(stopTitle), \(item.title)")
-            }
-            if item.retries {
-                Button(NativeTaskCardPresentation.choiceTitle("retry") ?? "Retry") { store.retryNativeTask(item.id) }
-                    .buttonStyle(ConversationButtonStyle(kind: .secondary)).fixedSize()
-                    .accessibilityLabel("Retry \(item.title)")
-            }
-            if canGo, let reference = item.reference {
-                Button("Go") { onGo(reference) }
-                    .buttonStyle(ConversationButtonStyle(kind: .secondary)).fixedSize()
-                    .accessibilityLabel("Go to \(item.title)")
-            }
-        }
-        .padding(.horizontal, 14).padding(.vertical, 10)
-        .background(RoundedRectangle(cornerRadius: ConversationMetrics.cardRadius, style: .continuous).fill(Theme.cardFill))
-        .overlay(RoundedRectangle(cornerRadius: ConversationMetrics.cardRadius, style: .continuous).stroke(Theme.cardStroke, lineWidth: 1))
     }
 }
 

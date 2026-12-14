@@ -78,7 +78,7 @@ struct ShotView: View {
                     } else {
                         ScheduledMain()
                     }
-                case .tasks: TasksMain(now: shotNow)
+                case .tasks: TasksMain(now: shotNow, chatColumn: AnyView(conversationColumn))
                 case .artifacts:
                     ArtifactsView(initialSelection: artifactSelection, initialFilter: artifactFilter,
                                   initialSearch: artifactSearch, initialExportNotice: artifactNotice,

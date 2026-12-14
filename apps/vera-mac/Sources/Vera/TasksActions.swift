@@ -123,6 +123,7 @@ enum TasksActions {
 
     static func offersRetry(_ card: NativeTaskCardPresentation) -> Bool {
         card.asksRetry || (card.status == .failed && card.offeredChoices.contains("retry"))
+            || (card.canRetry && (card.status == .stopped || card.status == .failed))
     }
 
     static func offered(_ row: TasksRow, chat: NativeTaskCardPresentation? = nil, connected: Bool = true) -> [TasksAction] {
@@ -143,6 +144,11 @@ enum TasksActions {
         }
         actions += [.rename, row.marks.archived ? TasksAction.unarchive : TasksAction.archive, .delete]
         return actions
+    }
+
+    static func answerCard(_ row: TasksRow, chat: NativeTaskCardPresentation? = nil, connected: Bool = true) -> NativeTaskCardPresentation? {
+        guard offered(row, chat: chat, connected: connected).contains(where: \.answers) else { return nil }
+        return shown(row, chat: chat, connected: connected)
     }
 
     static func disabled(_ row: TasksRow, chat: NativeTaskCardPresentation? = nil, connected: Bool = true,
@@ -198,6 +204,10 @@ extension ChatStore {
 
     func taskActions(_ row: TasksRow) -> [TasksAction] {
         TasksActions.offered(row, chat: chatCard(row), connected: taskConnected(row))
+    }
+
+    func taskAnswerCard(_ row: TasksRow) -> NativeTaskCardPresentation? {
+        TasksActions.answerCard(row, chat: chatCard(row), connected: taskConnected(row))
     }
 
     func disabledTaskActions(_ row: TasksRow) -> Set<TasksAction> {
@@ -349,6 +359,36 @@ struct TasksActionRow: View {
                     .buttonStyle(ConversationButtonStyle(kind: .secondary))
                     .disabled(disabled.contains(action))
                     .accessibilityLabel(action.answers ? TasksActions.answerLabel(action.title, work: work) : action.title)
+            }
+        }
+    }
+}
+
+struct TasksAnswerRow: View {
+    let card: NativeTaskCardPresentation
+    let work: String
+    let onAnswer: (String) -> Void
+
+    var body: some View {
+        if TasksActions.approval(card) {
+            CardAnswerRow(answers: card.isCompanion && card.service != nil ? CardAnswers()
+                            : CardAnswers.task(choices: card.offeredChoices, covers: card.covers, neverTitle: card.neverTitle,
+                                               service: card.service, arguments: card.arguments),
+                          leading: true,
+                          onAllow: { onAnswer(NativeCardChoiceKind.allowOnce.rawValue) },
+                          onDecline: { onAnswer(NativeCardChoiceKind.decline.rawValue) },
+                          onItem: { onAnswer($0) },
+                          onConfirmed: { _, confirmed in onAnswer(NativeCardChoices.confirmedWire(confirmed)) },
+                          onPicked: { _, free in onAnswer(NativeCardChoices.whenWire(free)) })
+                .id(card.details ?? card.id)
+        } else if let question = CardQuestion.make(choices: card.offeredChoices, stop: nil) {
+            if let decline = question.decline {
+                CardAnswerRow(answers: question.answers, defaultApproval: false, even: question.even, leading: true,
+                              onAllow: { onAnswer(question.allow) }, onDecline: { onAnswer(decline) }, onItem: { onAnswer($0) })
+            } else {
+                Button(question.answers.allowTitle) { onAnswer(question.allow) }
+                    .buttonStyle(ConversationButtonStyle(kind: .secondary))
+                    .accessibilityLabel(TasksActions.answerLabel(question.answers.allowTitle, work: work))
             }
         }
     }
