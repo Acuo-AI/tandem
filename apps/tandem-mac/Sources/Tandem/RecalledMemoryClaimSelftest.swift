@@ -15,27 +15,30 @@ enum RecalledMemoryClaimSelftest {
     nonisolated static let ageClaim = "I've saved that Biscuit is four."
     nonisolated static let ageFresh = "I've updated Biscuit's age to four in your memories."
     nonisolated static let freshAnswer = "I don't know your dog's name yet. What is it?"
-    nonisolated static let dogTitle = "Dog named Biscuit"
+    nonisolated static let dogTitle = "Pet details"
     nonisolated static let dogDetail = "The person's dog is named Biscuit"
     nonisolated static let dogLine = dogTitle + ": " + dogDetail
     nonisolated static let work = "{\"kind\": \"work\"}"
     nonisolated static let outcome = "{\"kind\": \"outcome\"}"
+    nonisolated static let change = "{\"kind\": \"change\"}"
 
     static func run() async throws {
         try judgeInput()
         try await recallStands()
         try await memoryOffAsksFresh()
         try await falseClaimCaught()
-        print("  a recalled memory is not a claim of work OK (the judge is given this turn's memory lines and earlier memory citations under their own lead-in, a recall and a thanks after it stand as written, with memory off a flagged reply is asked again fresh with the note in the opening instruction and no withdrawn answer, and a reply that claims a new save is still withdrawn)")
+        try await memoryOffMidway()
+        print("  a recalled memory is not a claim of work OK (the judge is given this turn's memory lines and earlier memory citations under their own lead-in with each cited record's facts whole, a recall and a thanks after it stand as written, turning memory off while a reply is written leaves the judge with no memory lines, with memory off a flagged reply is asked again fresh with the note in the opening instruction and no withdrawn answer, and a reply that claims a new save is still withdrawn even when its retry is judged a change)")
     }
 
     nonisolated static func judge(_ messages: [NativeChatMessage]) -> String {
         let asked = messages.last?.content ?? ""
         let reply = CompanionClaimSelftest.reply(messages)
-        if reply.contains("saved") || reply.contains("updated") { return work }
+        if reply.contains("saved") { return work }
+        if reply.contains("updated") { return change }
         guard reply.contains("Biscuit") else { return outcome }
         let known = asked.contains(NativeCompanionClaim.rememberedLead) && asked.contains(NativeCompanionClaim.rememberedRule)
-            && (asked.contains("- " + dogLine) || asked.contains("- Memory: " + dogTitle))
+            && asked.contains("- " + dogLine)
         return known ? outcome : work
     }
 
@@ -51,14 +54,19 @@ enum RecalledMemoryClaimSelftest {
         settings.enabled = memory
         harness.store.updateNativeMemory(settings: settings, service: nil)
         let recalls = CompanionTalkBox(false)
-        let now = Date()
-        let record = NativeMemoryRecord(id: "dog", title: dogTitle, summary: dogDetail, details: [dogDetail], group: .profile, category: .preference,
-                                        bank: "personal", durability: .durable, expiry: nil, status: .approved, embedding: nil,
-                                        sourceConversationID: nil, sourceMessageID: nil, createdAt: now, updatedAt: now)
+        let record = dogRecord()
+        harness.store.memoryRecords = [record]
         harness.store.nativeMemorySelectionTransform = { selected in
             recalls.value ? selected + [NativeMemoryRanked(record: record, score: 1)] : selected
         }
         return (harness, try ReplyClaimEveryChatSelftest.chat(harness, .ordinary), recalls)
+    }
+
+    nonisolated static func dogRecord() -> NativeMemoryRecord {
+        let now = Date()
+        return NativeMemoryRecord(id: "dog", title: dogTitle, summary: "A pet", details: [dogDetail], group: .profile, category: .preference,
+                                  bank: "personal", durability: .durable, expiry: nil, status: .approved, embedding: nil,
+                                  sourceConversationID: nil, sourceMessageID: nil, createdAt: now, updatedAt: now)
     }
 
     static func judgeInput() throws {
@@ -74,12 +82,9 @@ enum RecalledMemoryClaimSelftest {
         try require(told.contains(NativeCompanionClaim.rememberedLead + "\n<<<\n- " + dogLine + "\n>>>\n" + NativeCompanionClaim.rememberedRule)
                     && person != nil && lead != nil && ran != nil && reply != nil && person! < lead! && lead! < ran! && ran! < reply!,
                     "The judge is given the memory lines as a true list after the person's message and before what ran and the reply: \(told)")
-        let many = (0..<40).map { "Fact \($0) " + String(repeating: "z", count: 400) }
-        let kept = NativeCompanionClaim.remembered(["  ", dogLine, "Two\nlines", dogLine] + many)
-        try require(NativeCompanionClaim.remembered(["  ", dogLine, "Two\nlines", dogLine]) == [dogLine, "Two lines"]
-                    && kept.count == NativeCompanionClaim.rememberedLimit && kept.allSatisfy { $0.count <= NativeCompanionClaim.rememberedCharacters }
-                    && kept.last?.hasPrefix("Fact 39 ") == true,
-                    "Memory lines are joined onto one line each, repeats and blanks dropped, the most recent kept and each capped: \(kept.count)")
+        let long = dogTitle + ": " + String(repeating: "z", count: 900) + " the dog is named Biscuit"
+        try require(NativeCompanionClaim.remembered(["  ", dogLine, "Two\nlines", dogLine, long]) == [dogLine, "Two lines", long],
+                    "Memory lines are joined onto one line each, repeats and blanks dropped, and every fact the answer was given reaches the judge whole")
         let now = Date()
         func ranked(_ details: [String]) -> NativeMemoryRanked {
             NativeMemoryRanked(record: NativeMemoryRecord(id: "m", title: "Tea", summary: "Drinks tea", details: details, group: .profile, category: .preference,
@@ -89,11 +94,22 @@ enum RecalledMemoryClaimSelftest {
         try require(NativeCompanionClaim.rememberedLines([ranked([]), ranked(["Green", "No sugar"])]) == ["Tea: Drinks tea", "Tea: Green; No sugar"],
                     "A memory line is its title with its details, or its summary when it has none")
         var cited = Message(role: .assistant, text: "Biscuit.")
-        cited.sources = NativeMemoryCitation.sources([ranked([])]) + [PulseSource(n: 1, title: "A web page", url: "https://example.test/page")]
+        cited.sources = NativeMemoryCitation.sources([ranked([]), NativeMemoryRanked(record: dogRecord(), score: 1)])
+            + [PulseSource(n: 1, title: "A web page", url: "https://example.test/page")]
         var asked = Message(role: .user, text: "Who?")
-        asked.sources = NativeMemoryCitation.sources([ranked([])])
-        try require(NativeCompanionClaim.citedEarlier([asked, cited]) == ["Memory: Tea"],
-                    "Only memory citations on earlier replies are kept, never a web source or anything on the person's messages")
+        asked.sources = NativeMemoryCitation.sources([ranked(["Green"])])
+        try require(NativeCompanionClaim.citedEarlier([asked, cited], records: [dogRecord()]) == ["Memory: Tea", dogLine],
+                    "Earlier memory citations become the cited record's facts, or the citation's title when the record is gone, never a web source or anything on the person's messages")
+        let several = (0..<40).map { index -> Message in
+            var said = Message(role: .assistant, text: "Fact \(index)")
+            var record = dogRecord()
+            record.id = "fact\(index)"
+            said.sources = NativeMemoryCitation.sources([NativeMemoryRanked(record: record, score: 1)])
+            return said
+        }
+        let recent = NativeCompanionClaim.citedEarlier(several + [cited], records: [])
+        try require(recent.count == NativeCompanionClaim.rememberedLimit && recent.last == "Memory: " + dogTitle,
+                    "Only the most recent earlier citations are kept: \(recent.count)")
     }
 
     static func recallStands() async throws {
@@ -118,9 +134,8 @@ enum RecalledMemoryClaimSelftest {
         try require(thanked.text == thanksReply && thankedShown?.text == thanksReply && thanked.failure == nil
                     && FalseDoneSelftest.asked(harness, thanks).count == 1,
                     "\(label), the thanks after it is shown as written after one request: \(thanked.text)")
-        try require(thanksJudged.count == 1 && (thanksJudged[0].last?.content ?? "").contains("- Memory: " + dogTitle)
-                    && !(thanksJudged[0].last?.content ?? "").contains("- " + dogLine),
-                    "\(label), the judge for the thanks is given the earlier memory citation and no new memory line: \(thanksJudged.map { $0.last?.content ?? "" })")
+        try require(thanksJudged.count == 1 && (thanksJudged[0].last?.content ?? "").contains("- " + dogLine),
+                    "\(label), the judge for the thanks is given the facts of the record cited earlier: \(thanksJudged.map { $0.last?.content ?? "" })")
     }
 
     static func memoryOffAsksFresh() async throws {
@@ -145,8 +160,36 @@ enum RecalledMemoryClaimSelftest {
                     "\(label) shows the fresh answer to the person's message: \(saved.text)")
     }
 
+    static func memoryOffMidway() async throws {
+        let label = "With memory turned off while the reply is written, the judge"
+        let reached = CompanionTalkBox(false)
+        let gate = DispatchSemaphore(value: 0)
+        let (harness, id, recalls) = try open(memory: true) { user, messages in
+            guard user == dogAsk else { return Talk.say(FalseDoneSelftest.welcome) }
+            if FalseDoneSelftest.carriesNote(messages) { return Talk.say(freshAnswer) }
+            reached.value = true
+            _ = gate.wait(timeout: .now() + 20)
+            return Talk.say(dogAnswer)
+        }
+        defer { harness.store.conversationTurnLoop?.cancel() }
+        recalls.value = true
+        let rememberedBefore = harness.store.recallsMemory
+        async let settled = FalseDoneSelftest.settle(harness, dogAsk, id)
+        try await NativeSessionFixture.eventually("The answer is being written") { reached.value }
+        var settings = harness.store.nativeMemorySettings
+        settings.enabled = false
+        harness.store.updateNativeMemory(settings: settings, service: nil)
+        gate.signal()
+        let (saved, _) = try await settled
+        let judged = FalseDoneSelftest.judgeRequests(harness, dogAsk)
+        try require(rememberedBefore && !judged.isEmpty
+                    && judged.allSatisfy { !($0.last?.content ?? "").contains(NativeCompanionClaim.rememberedLead) && !($0.last?.content ?? "").contains(dogDetail) },
+                    "\(label) is given no memory lines: \(judged.map { $0.last?.content ?? "" })")
+        try require(saved.text == freshAnswer && saved.failure == nil, "\(label) still lets the fresh answer through: \(saved.text)")
+    }
+
     static func falseClaimCaught() async throws {
-        let label = "With memory on, a reply that claims a new save with nothing run"
+        let label = "With memory on, a reply that claims a new save with nothing run, and a retry judged a change"
         let (harness, id, recalls) = try open(memory: true) { user, messages in
             guard user == ageAsk else { return Talk.say(FalseDoneSelftest.welcome) }
             return FalseDoneSelftest.carriesNote(messages) ? Talk.say(ageFresh) : Talk.say(ageClaim)

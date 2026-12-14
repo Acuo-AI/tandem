@@ -73,25 +73,30 @@ enum NativeCompanionClaim {
     }
 
     static var rememberedLimit: Int { NativeClaimContextLimits.configured.actions }
-    static var rememberedCharacters: Int { NativeClaimContextLimits.configured.actionCharacters }
 
     static func remembered(_ lines: [String]) -> [String] {
         var seen: Set<String> = []
-        let kept = lines.map { $0.components(separatedBy: .newlines).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }.joined(separator: " ") }
+        return lines.map { $0.components(separatedBy: .newlines).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }.joined(separator: " ") }
             .filter { !$0.isEmpty && seen.insert($0).inserted }
-        return kept.suffix(rememberedLimit).map { $0.count > rememberedCharacters ? String($0.prefix(rememberedCharacters - 3)) + "..." : $0 }
+    }
+
+    static func rememberedLine(_ record: NativeMemoryRecord) -> String {
+        let detail = record.details.joined(separator: "; ")
+        return record.title + ": " + (detail.isEmpty ? record.summary : detail)
     }
 
     static func rememberedLines(_ selected: [NativeMemoryRanked]) -> [String] {
-        selected.map { item in
-            let detail = item.record.details.joined(separator: "; ")
-            return item.record.title + ": " + (detail.isEmpty ? item.record.summary : detail)
-        }
+        selected.map { rememberedLine($0.record) }
     }
 
-    static func citedEarlier(_ messages: some Sequence<Message>) -> [String] {
-        messages.filter { $0.role == .assistant }.flatMap(\.sources)
-            .filter { NativeMemoryCitation.recordID($0.url) != nil }.map(\.title)
+    static func citedEarlier(_ messages: some Sequence<Message>, records: [NativeMemoryRecord]) -> [String] {
+        let cited = messages.filter { $0.role == .assistant }.flatMap(\.sources)
+            .compactMap { source in NativeMemoryCitation.recordID(source.url).map { (id: $0, title: source.title) } }
+        var seen: Set<String> = []
+        let lines = cited.reversed().filter { seen.insert($0.id).inserted }.prefix(rememberedLimit).reversed().map { item in
+            records.first { $0.id == item.id && $0.status == .approved }.map(rememberedLine) ?? item.title
+        }
+        return Array(lines)
     }
 
     static var saidLimit: Int { NativeClaimContextLimits.configured.messages }

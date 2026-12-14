@@ -62,7 +62,7 @@ struct NativeCompanionPromiseCheck: Sendable {
     var earlier: [String] = []
     var saidEarlier: [String] = []
     var approved: @Sendable () -> [String] = { [] }
-    var remembered: @Sendable () -> [String] = { [] }
+    var remembered: @Sendable () async -> [String] = { [] }
 
     var ran: [String] { earlier + approved() }
 
@@ -89,7 +89,7 @@ struct NativeCompanionPromiseCheck: Sendable {
         }
         let saved = NativeCompanionClaim.savedFromMessage(await askFirstSaved())
         guard let claimed = try await asked(NativeCompanionClaim.messages(said: assignment, reply: reply, earlier: ran, saidEarlier: saidEarlier,
-                                                                          saved: saved, remembered: NativeCompanionClaim.remembered(remembered())))
+                                                                          saved: saved, remembered: NativeCompanionClaim.remembered(await remembered())))
                                         .flatMap(NativeCompanionClaim.parse) else { return (.unknown, nil) }
         switch claimed.kind {
         case .outcome: return (.finished, nil)

@@ -2569,6 +2569,8 @@ final class ChatStore: ObservableObject {
                                        deadline: instructionCheckTimeout, observe: observe, record: record, room: room)
     }
 
+    var recallsMemory: Bool { nativeMemorySettings.enabled }
+
     func replyClaimCheck(_ turn: NativeConversationTurn, said: String, transport: any NativeChatTransport,
                          model: String, spoken: NativeSpokenAskHeld? = nil, document: NativeDocumentAnswerHeld? = nil,
                          remembered: NativeRememberedHeld? = nil) -> NativeCompanionPromiseCheck? {
@@ -2595,7 +2597,10 @@ final class ChatStore: ObservableObject {
         check.kept = { [weak self] in await self?.keptPreference(turn) }
         check.askFirstSaved = { spoken?.saved ?? [] }
         check.approved = { document?.ran ?? [] }
-        check.remembered = { remembered?.lines ?? [] }
+        check.remembered = { [weak self] in
+            guard await self?.recallsMemory == true else { return [] }
+            return remembered?.lines ?? []
+        }
         return check
     }
 
@@ -2832,8 +2837,9 @@ final class ChatStore: ObservableObject {
                 }
                 let admittedMemories = selectedMemories
                 if let transform = nativeMemorySelectionTransform { selectedMemories = transform(selectedMemories) }
-                rememberedHeld.hold(memorySettings.enabled && nativeMemorySettings.enabled
-                    ? NativeCompanionClaim.citedEarlier(turnLocation(turn).map { Array(conversations[$0.conversation].messages.prefix($0.user ?? $0.reply)) } ?? [])
+                rememberedHeld.hold(memorySettings.enabled && recallsMemory
+                    ? NativeCompanionClaim.citedEarlier(turnLocation(turn).map { Array(conversations[$0.conversation].messages.prefix($0.user ?? $0.reply)) } ?? [],
+                                                        records: memoryRecords)
                         + NativeCompanionClaim.rememberedLines(selectedMemories) : [])
                 var contracts = NativePresentationContract.chatDefaults
                 if activeTools.contains(where: { NativeWebTools.researchCapableIDs.contains($0.id) }) {
