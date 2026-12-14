@@ -236,6 +236,7 @@ struct NativeToolDefinition: Sendable {
     var serviceName: String? = nil
     var connectionPermission: (@Sendable () -> Bool)? = nil
     var governed = false
+    var described: (@Sendable () -> String)? = nil
     var proposes = false
     var alwaysAsks = false
     var fixedDestination = false
@@ -948,12 +949,14 @@ struct NativeToolLoop: Sendable {
                         let active = registry.active(enabledIDs: enabledToolIDs)
                         let offered = NativeToolAdapter.carried(active, for: .chat).definitions.filter { !startedForThem || $0.id != NativeTaskTools.toolID }
                         let definitions = Dictionary(offered.map { ($0.name, $0) }, uniquingKeysWith: { first, _ in first })
-                        let schemas = offered.map(NativeToolAdapter.schema)
+                        var sentSchemas: [NativeToolSchema] = []
                         let served = await window()
                         let context = served?.tokens
                         var last = NativeChatStreamSnapshot(content: "", toolCalls: [], finishReason: nil)
                         var refreshes = 0
                         while true {
+                            let schemas = offered.map(NativeToolAdapter.schema)
+                            sentSchemas = schemas
                             let refreshed = try await current(history, base: &systemBase)
                             history = NativeToolResultBudget.fitted(refreshed.history, budget: budget(refreshed.history, schemas: schemas, rules: refreshed.rules, window: served))
                             if let compaction {
@@ -1209,7 +1212,7 @@ struct NativeToolLoop: Sendable {
                             if let set = definitions[call.name]?.resultByteBudget { resultBudget = set }
                             else {
                                 resultBudget = NativeToolResultBudget.sized(contextTokens: context, outputTokens: outputTokens,
-                                                                            used: NativeChatBudget.cost(history) + NativeChatBudget.cost(schemas))
+                                                                            used: NativeChatBudget.cost(history) + NativeChatBudget.cost(sentSchemas))
                             }
                             let result: String
                             let state: NativeToolActivityState
