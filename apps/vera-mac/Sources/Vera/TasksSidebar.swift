@@ -543,7 +543,8 @@ struct TasksSuggestionRow: View {
                     VStack(alignment: .leading, spacing: Look.lineGap) {
                         Text(suggestion.title).font(.system(size: Look.rowSize))
                             .foregroundStyle(selected ? Theme.textPrimary : Look.name)
-                            .lineLimit(1).truncationMode(.tail)
+                            .lineLimit(2).truncationMode(.tail)
+                            .fixedSize(horizontal: false, vertical: true)
                         Text(suggestion.reason).font(.system(size: Look.lineSize)).foregroundStyle(Look.muted)
                             .lineLimit(1).truncationMode(.tail)
                     }

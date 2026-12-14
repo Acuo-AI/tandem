@@ -47,6 +47,8 @@ struct TasksMain: View {
                 }
             } else if let suggestion = store.suggestion(store.selectedSuggestionID) {
                 store.suggestionPreview(suggestion).id(suggestion.id)
+            } else if store.tasksTab == .suggested {
+                Color.clear.frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 Text(Self.noneSelected)
                     .font(.system(size: ScheduledEmptyLook.titleSize, weight: .light))
