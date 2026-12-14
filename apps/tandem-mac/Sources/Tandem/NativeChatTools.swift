@@ -1066,8 +1066,7 @@ struct NativeToolLoop: Sendable {
                                     quietRounds += 1
                                     if correction.work { roundLimit = Self.maximumRounds + 1 }
                                     let withdrawn = history + [NativeChatMessage(role: "assistant", content: last.content)]
-                                    history = correction.work ? withdrawn + [NativeChatMessage(role: "user", content: correction.note)]
-                                        : NativeRequestShape.withOpeningInstruction(withdrawn, correction.note)
+                                    history = NativeRequestShape.withOpeningInstruction(correction.work ? history : withdrawn, correction.note)
                                     content = earlier
                                     continuation.yield(NativeToolTurnSnapshot(content: content, activities: activities))
                                     continue
@@ -1118,8 +1117,7 @@ struct NativeToolLoop: Sendable {
                                             claimRetried = true
                                             quietRounds += 1
                                             roundLimit = Self.maximumRounds + 1
-                                            history = history + [NativeChatMessage(role: "assistant", content: last.content),
-                                                                 NativeChatMessage(role: "user", content: promise.workNote)]
+                                            history = NativeRequestShape.withOpeningInstruction(history, promise.workNote)
                                             content = earlier
                                             continuation.yield(NativeToolTurnSnapshot(content: content, activities: activities))
                                             continue

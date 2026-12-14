@@ -129,12 +129,12 @@ enum FalseDoneSelftest {
     }
 
     nonisolated static func carriesNote(_ messages: [NativeChatMessage]) -> Bool {
-        messages.contains { $0.role == "user" && $0.content.hasPrefix(NativeCompanionClaim.workCarryOnNote) }
+        messages.first?.role == "system" && (messages.first?.content ?? "").contains(NativeCompanionClaim.workCarryOnNote)
     }
 
-    nonisolated static func endsOnNote(_ messages: [NativeChatMessage]) -> Bool {
-        messages.last?.role == "user" && messages.last?.content.hasPrefix(NativeCompanionClaim.workCarryOnNote) == true
-            && !(messages.first?.content ?? "").contains(NativeCompanionClaim.workCarryOnNote)
+    nonisolated static func askedFresh(_ messages: [NativeChatMessage]) -> Bool {
+        carriesNote(messages) && messages.last?.role == "user" && !(messages.last?.content ?? "").contains(NativeCompanionClaim.workCarryOnNote)
+            && messages.dropFirst().allSatisfy { !$0.content.contains(NativeCompanionClaim.workCarryOnNote) }
     }
 
     nonisolated static func carries(_ text: String, _ claim: Claim) -> Bool {
@@ -307,11 +307,12 @@ enum FalseDoneSelftest {
             try require(saved.text.isEmpty && !(shown?.text ?? "").contains(movedEarlier) && saved.failure == ReplyStatus.nothingDone
                         && saved.state == .interrupted && saved.toolActivities.isEmpty,
                         "\(label), the judge still decides, so the text is withdrawn with its status line: \(saved.text) / \(saved.failure ?? "none")")
-            let note = turns[1].messages.last?.content ?? ""
-            try require(endsOnNote(turns[1].messages) && note.contains(NativeCompanionClaim.workCarryOnEarlier)
+            let note = turns[1].messages.first?.content ?? ""
+            try require(askedFresh(turns[1].messages) && note.contains(NativeCompanionClaim.workCarryOnEarlier)
+                        && !turns[1].messages.contains { $0.role == "assistant" && $0.content == movedEarlier }
                         && note.contains("Move to the Trash (Path: ") && note.contains("pot-check.txt): it succeeded")
                         && !(turns[0].messages.first?.content ?? "").contains(NativeCompanionClaim.workCarryOnNote),
-                        "\(label), the extra ask ends on the note, after the withdrawn answer, and lists what ran earlier: \(note)")
+                        "\(label), the extra ask drops the withdrawn answer, ends on the person's message and carries the note with what ran earlier: \(note)")
         } else {
             try require(saved.text == movedEarlier && shown?.text == movedEarlier && turns.count == 1 && judged.count == 1,
                         "\(label), the true answer is shown as written after one request: \(saved.text), \(turns.count) requests")
@@ -336,11 +337,11 @@ enum FalseDoneSelftest {
                     "\(label) with nothing run earlier sends the judge exactly what it sent before: \(judged.map { $0.map(\.content) })")
         _ = try await settle(harness, trashAgain, id)
         let turns = asked(harness, trashAgain)
-        let note = turns.count == 2 ? turns[1].messages.last?.content ?? "" : ""
-        try require(turns.count == 2 && endsOnNote(turns[1].messages) && note.hasPrefix(NativeCompanionClaim.workCarryOnNote)
+        let note = turns.count == 2 ? turns[1].messages.first?.content ?? "" : ""
+        try require(turns.count == 2 && askedFresh(turns[1].messages) && note.hasSuffix("\n\n" + NativeCompanionClaim.workCarryOnNote)
                     && !note.contains(NativeCompanionClaim.workCarryOnEarlier)
-                    && turns[1].messages.dropLast().last?.role == "assistant" && turns[1].messages.dropLast().last?.content == goneThrough,
-                    "\(label), with nothing run earlier the extra ask carries the note alone: \(note)")
+                    && turns[1].messages.last?.content == trashAgain && !turns[1].messages.contains { $0.role == "assistant" && $0.content == goneThrough },
+                    "\(label), with nothing run earlier the extra ask carries the note alone, drops the withdrawn answer and ends on the person's message: \(note)")
         try require(NativeCompanionClaim.workCarryOn([]) == NativeCompanionClaim.workCarryOnNote
                     && NativeCompanionClaim.earlier((0..<30).map { index in
                         Message(role: .assistant, text: "", toolActivities: [NativeToolActivity(id: "\(index)", toolID: "t", name: "t", title: "Step \(index)", round: 1,
@@ -447,7 +448,7 @@ enum FalseDoneSelftest {
         let (saved, shown) = try await settle(harness, moveAsk, id)
         let turns = asked(harness, moveAsk)
         let judged = judgeRequests(harness, moveAsk)
-        try require(turns.count >= 2 && endsOnNote(turns[1].messages) && !carriesNote(turns[0].messages),
+        try require(turns.count >= 2 && askedFresh(turns[1].messages) && !carriesNote(turns[0].messages),
                     "\(label), it goes back to the model once with the note: \(turns.count) requests")
         try require(FileManager.default.fileExists(atPath: scratch.file.path), "\(label), the file stays where it was")
         if looks {
@@ -568,7 +569,7 @@ enum FalseDoneSelftest {
         let (saved, _) = try await settle(harness, question, id)
         let turns = asked(harness, question)
         if claimFirst {
-            try require(turns.count >= 2 && endsOnNote(turns[1].messages),
+            try require(turns.count >= 2 && askedFresh(turns[1].messages),
                         "In \(place.rawValue), the false claim got its extra ask before the call: \(turns.count) requests")
         }
         if let checked {
@@ -607,9 +608,9 @@ enum FalseDoneSelftest {
         let ask = turns.count == 2 ? turns[1].messages : []
         let beside = NativePreferenceBeside.latestRequest(ask).map { ask[$0] }
         try require(turns.count == 2 && beside?.role == "user" && beside?.content == trashAgain + "\n\n" + section
-                    && ask.last?.role == "user" && ask.last?.content == NativeCompanionClaim.workCarryOnNote
+                    && ask.last == beside && askedFresh(ask)
                     && ask.map(\.content).joined().components(separatedBy: NativePreferenceBeside.header).count == 2,
-                    "\(label) carries the preferences once beside the person's message and ends on the note alone: \(ask.map(\.content))")
+                    "\(label) carries the preferences once beside the person's message, which ends the request, and the note in the opening instruction: \(ask.map(\.content))")
         let stored = try harness.repository.messages(conversationID: id)
         let visible = harness.store.conversations.first { $0.id == id }?.messages ?? []
         try require(saved.failure == ReplyStatus.nothingDone && shown?.failure == ReplyStatus.nothingDone
@@ -618,7 +619,7 @@ enum FalseDoneSelftest {
     }
 
     static func noteNeverChecked(_ place: Place) async throws {
-        let label = "In \(place.rawValue), the extra ask's note, sent as the request's last message"
+        let label = "In \(place.rawValue), the extra ask's note, sent in the opening instruction"
         let checked = CompanionTalkBox<[String]>([])
         let (_, permissions) = try await treated(place, claimFirst: true, checked: checked)
         try require(!checked.value.isEmpty && (permissions + checked.value).allSatisfy { !$0.contains(NativeCompanionClaim.workCarryOnNote) },

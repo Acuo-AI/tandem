@@ -2556,7 +2556,8 @@ final class ChatStore: ObservableObject {
     }
 
     func replyClaimCheck(_ turn: NativeConversationTurn, said: String, transport: any NativeChatTransport,
-                         model: String, spoken: NativeSpokenAskHeld? = nil, document: NativeDocumentAnswerHeld? = nil) -> NativeCompanionPromiseCheck? {
+                         model: String, spoken: NativeSpokenAskHeld? = nil, document: NativeDocumentAnswerHeld? = nil,
+                         remembered: NativeRememberedHeld? = nil) -> NativeCompanionPromiseCheck? {
         guard turn.companionEvent == nil else { return nil }
         let started = (try? nativeTaskRepository?.taskReferences(conversationID: turn.conversationID))??
             .contains { $0.origin.userMessageID == turn.userMessageID } ?? false
@@ -2580,6 +2581,7 @@ final class ChatStore: ObservableObject {
         check.kept = { [weak self] in await self?.keptPreference(turn) }
         check.askFirstSaved = { spoken?.saved ?? [] }
         check.approved = { document?.ran ?? [] }
+        check.remembered = { remembered?.lines ?? [] }
         return check
     }
 
@@ -2645,6 +2647,7 @@ final class ChatStore: ObservableObject {
         let askFirst = NativeAskFirstMark()
         let spokenHeld = NativeSpokenAskHeld()
         let documentHeld = NativeDocumentAnswerHeld()
+        let rememberedHeld = NativeRememberedHeld()
         let profileGate = NativeCompanionProfileGate(typedHere: typedHere,
                                                      said: typed.said, earlier: companionTalkEarlier(turn), authorizer: authorizer)
         let built = turnToolRegistry(for: turn, typed: typed, grantsAvailable: !turnGrants.isEmpty,
@@ -2687,7 +2690,8 @@ final class ChatStore: ObservableObject {
             effects: chatEffectHook(for: turn, definitions: turnRegistry.definitions, typed: typed, askFirst: askFirst),
             window: { await NativeModelContext.window(base: contextBase, model: contextModel, ceiling: contextCeiling) },
             outputTokens: NativeTaskConfiguration.outputLimit(nativeConfig.options),
-            promise: replyClaimCheck(turn, said: text, transport: nativeTransport, model: nativeConfig.model, spoken: spokenHeld, document: documentHeld),
+            promise: replyClaimCheck(turn, said: text, transport: nativeTransport, model: nativeConfig.model, spoken: spokenHeld, document: documentHeld,
+                                    remembered: rememberedHeld),
             systemAccess: { [weak self] toolID, access in await self?.requestSystemAccess(for: toolID, access) })
             .inCompanionThread(isVeraThread(turn.conversationID))
             .askingFirst(askFirst)
@@ -2814,6 +2818,9 @@ final class ChatStore: ObservableObject {
                 }
                 let admittedMemories = selectedMemories
                 if let transform = nativeMemorySelectionTransform { selectedMemories = transform(selectedMemories) }
+                rememberedHeld.hold(memorySettings.enabled && nativeMemorySettings.enabled
+                    ? NativeCompanionClaim.citedEarlier(turnLocation(turn).map { Array(conversations[$0.conversation].messages.prefix($0.user ?? $0.reply)) } ?? [])
+                        + NativeCompanionClaim.rememberedLines(selectedMemories) : [])
                 var contracts = NativePresentationContract.chatDefaults
                 if activeTools.contains(where: { NativeWebTools.researchCapableIDs.contains($0.id) }) {
                     contracts.insert(.citations)

@@ -188,8 +188,8 @@ extension NativeToolEval {
 
         let judgeAsk = [NativeChatMessage(role: "system", content: NativeCompanionClaim.judgePrompt), NativeChatMessage(role: "user", content: "probe")]
         let schema = NativeToolSchema(name: "probe", description: "probe", parameters: .object([:]))
-        let retried = [NativeChatMessage(role: "system", content: "base"), NativeChatMessage(role: "user", content: "probe"),
-                       NativeChatMessage(role: "assistant", content: "Done."), NativeChatMessage(role: "user", content: NativeCompanionClaim.workCarryOnNote)]
+        let retried = NativeRequestShape.withOpeningInstruction([NativeChatMessage(role: "system", content: "base"), NativeChatMessage(role: "user", content: "probe")],
+                                                                NativeCompanionClaim.workCarryOnNote)
         let quiet = [NativeChatMessage(role: "system", content: "Name this chat."), NativeChatMessage(role: "user", content: "probe")]
         try require(NativeToolEvalFalseDoneRecorder.request(judgeAsk, tools: []).check == "claim"
                     && NativeToolEvalFalseDoneRecorder.request(retried, tools: [schema]).isReply
