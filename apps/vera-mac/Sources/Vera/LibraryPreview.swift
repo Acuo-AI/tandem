@@ -6,9 +6,29 @@ import SwiftUI
 final class LibraryPreviewCache {
     static let shared = LibraryPreviewCache()
 
+    static let pictureCount = 240
+    static let pictureBytes = 128 * 1024 * 1024
+    static var decodesInline = false
+
     private var latest: [String: ArtifactVersion?] = [:]
-    private var thumbnails: [String: NSImage?] = [:]
+    private var titles: [String: String] = [:]
+    private let pictures: NSCache<NSString, NSImage> = {
+        let cache = NSCache<NSString, NSImage>()
+        cache.countLimit = pictureCount
+        cache.totalCostLimit = pictureBytes
+        return cache
+    }()
+    private var unreadable: Set<String> = []
     private var excerpts: [String: String?] = [:]
+
+    func title(_ record: ArtifactRecord, store: ChatStore) -> String {
+        let key = "\(record.id)|\(record.title)|\(record.updatedAt.timeIntervalSince1970)|\(record.versionCount)"
+        if let cached = titles[key] { return cached }
+        let made = LibraryTitle.shown(record.title, kind: record.kind, prompt: version(record, store: store)?.details.prompt)
+        if titles.count >= Self.pictureCount * 4 { titles.removeAll() }
+        titles[key] = made
+        return made
+    }
 
     func version(_ record: ArtifactRecord, store: ChatStore) -> ArtifactVersion? {
         let key = "\(record.id)|\(record.updatedAt.timeIntervalSince1970)|\(record.versionCount)"
@@ -18,21 +38,42 @@ final class LibraryPreviewCache {
         return found
     }
 
-    func thumbnail(_ version: ArtifactVersion, store: ChatStore) -> NSImage? {
-        if let cached = thumbnails[version.id] { return cached }
-        var made: NSImage?
-        if let url = store.artifactFileURL(version), let source = CGImageSourceCreateWithURL(url as CFURL, nil) {
-            let options: [CFString: Any] = [
-                kCGImageSourceCreateThumbnailFromImageAlways: true,
-                kCGImageSourceThumbnailMaxPixelSize: 720,
-                kCGImageSourceCreateThumbnailWithTransform: true,
-            ]
-            if let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) {
-                made = NSImage(cgImage: image, size: NSSize(width: image.width, height: image.height))
-            }
+    func cachedThumbnail(_ version: ArtifactVersion, store: ChatStore) -> LibraryThumbnailState? {
+        guard store.artifactFileURL(version) != nil else {
+            pictures.removeObject(forKey: version.id as NSString)
+            return .unreadable
         }
-        thumbnails[version.id] = made
-        return made
+        if let hit = pictures.object(forKey: version.id as NSString) { return .shown(hit) }
+        return unreadable.contains(version.id) ? .unreadable : nil
+    }
+
+    func thumbnail(_ version: ArtifactVersion, store: ChatStore) async -> LibraryThumbnailState {
+        if let known = cachedThumbnail(version, store: store) { return known }
+        guard let url = store.artifactFileURL(version) else { return .unreadable }
+        let decoded: LibraryDecodedPicture?
+        if Self.decodesInline {
+            decoded = LibraryThumbnailDecoder.decode(url)
+        } else {
+            decoded = await LibraryThumbnailDecoder.shared.image(url)
+        }
+        if Task.isCancelled { return .waiting }
+        return remember(decoded, for: version)
+    }
+
+    func inlineThumbnail(_ version: ArtifactVersion, store: ChatStore) -> LibraryThumbnailState {
+        if let known = cachedThumbnail(version, store: store) { return known }
+        return remember(store.artifactFileURL(version).flatMap(LibraryThumbnailDecoder.decode), for: version)
+    }
+
+    private func remember(_ decoded: LibraryDecodedPicture?, for version: ArtifactVersion) -> LibraryThumbnailState {
+        guard let decoded else {
+            if unreadable.count >= Self.pictureCount { unreadable.removeAll() }
+            unreadable.insert(version.id)
+            return .unreadable
+        }
+        let picture = NSImage(cgImage: decoded.image, size: NSSize(width: decoded.image.width, height: decoded.image.height))
+        pictures.setObject(picture, forKey: version.id as NSString, cost: decoded.image.width * decoded.image.height * 4)
+        return .shown(picture)
     }
 
     func excerpt(_ version: ArtifactVersion, title: String, store: ChatStore) -> String? {
@@ -91,6 +132,74 @@ enum LibraryExcerpt {
     }
 }
 
+enum LibraryThumbnailState {
+    case waiting
+    case shown(NSImage)
+    case unreadable
+}
+
+final class LibraryDecodedPicture: @unchecked Sendable {
+    let image: CGImage
+
+    init(_ image: CGImage) { self.image = image }
+}
+
+actor LibraryThumbnailDecoder {
+    static let shared = LibraryThumbnailDecoder()
+    static let pixels = 720
+
+    func image(_ url: URL) -> LibraryDecodedPicture? {
+        guard !Task.isCancelled else { return nil }
+        return Self.decode(url)
+    }
+
+    nonisolated static func decode(_ url: URL) -> LibraryDecodedPicture? {
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceThumbnailMaxPixelSize: pixels,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceShouldCacheImmediately: true,
+        ]
+        return CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary).map(LibraryDecodedPicture.init)
+    }
+}
+
+struct LibraryThumbnail<Fallback: View>: View {
+    @EnvironmentObject var store: ChatStore
+    let version: ArtifactVersion
+    @ViewBuilder let fallback: () -> Fallback
+    @State private var loaded: (id: String, state: LibraryThumbnailState)?
+
+    private var state: LibraryThumbnailState {
+        if LibraryPreviewCache.decodesInline { return LibraryPreviewCache.shared.inlineThumbnail(version, store: store) }
+        if let known = LibraryPreviewCache.shared.cachedThumbnail(version, store: store) { return known }
+        if let loaded, loaded.id == version.id { return loaded.state }
+        return .waiting
+    }
+
+    var body: some View {
+        Group {
+            switch state {
+            case .shown(let picture): Image(nsImage: picture).resizable().aspectRatio(contentMode: .fill)
+            case .unreadable: fallback()
+            case .waiting: Color.clear
+            }
+        }
+        .task(id: version.id) {
+            let id = version.id
+            let found = await LibraryPreviewCache.shared.thumbnail(version, store: store)
+            guard !Task.isCancelled, id == version.id, !Self.waiting(found) else { return }
+            loaded = (id, found)
+        }
+    }
+
+    static func waiting(_ state: LibraryThumbnailState) -> Bool {
+        if case .waiting = state { return true }
+        return false
+    }
+}
+
 struct LibraryPreview: View {
     @EnvironmentObject var store: ChatStore
     let record: ArtifactRecord
@@ -102,8 +211,8 @@ struct LibraryPreview: View {
             Theme.sidebar
             switch record.kind {
             case .image:
-                if let version, let picture = cache.thumbnail(version, store: store) {
-                    Image(nsImage: picture).resizable().aspectRatio(contentMode: .fill)
+                if let version {
+                    LibraryThumbnail(version: version) { mark }
                 } else {
                     mark
                 }
@@ -147,7 +256,7 @@ struct LibraryPreview: View {
 
     private func writing(_ text: String, mono: Bool) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(record.title).font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.textPrimary)
+            Text(store.libraryTitle(record)).font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.textPrimary)
                 .lineLimit(2)
             Text(text)
                 .font(mono ? .system(size: 7.5, design: .monospaced) : .system(size: 8))

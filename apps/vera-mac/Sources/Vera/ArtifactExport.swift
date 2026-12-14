@@ -211,10 +211,10 @@ struct ArtifactExportFlow {
         return FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory) && isDirectory.boolValue
     }
 
-    func begin(_ record: ArtifactRecord, version: ArtifactVersion, fileName: String) -> ArtifactExportNotice? {
+    func begin(_ record: ArtifactRecord, version: ArtifactVersion, fileName: String, title: String? = nil) -> ArtifactExportNotice? {
         guard let destination = choose(fileName, nil) else { return nil }
         let attempt = ArtifactExportAttempt(
-            id: UUID(), artifactID: record.id, title: record.title, version: version, destination: destination)
+            id: UUID(), artifactID: record.id, title: title ?? record.title, version: version, destination: destination)
         return exporter.run(attempt)
     }
 
