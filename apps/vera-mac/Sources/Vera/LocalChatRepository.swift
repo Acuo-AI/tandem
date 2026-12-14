@@ -304,6 +304,7 @@ final class LocalChatRepository: ChatRepository, NativeMemoryRepository, NativeP
         migrator.registerMigration(NativeDocumentHoldStore.rebuildMigration) { db in try NativeDocumentHoldStore.migrateRebuild(db) }
         migrator.registerMigration(Self.openedMigration) { db in try Self.migrateArtifactOpened(db) }
         migrator.registerMigration(TasksMarksStore.migration) { db in try TasksMarksStore.migrate(db) }
+        migrator.registerMigration(TasksSuggestionsStore.migration) { db in try TasksSuggestionsStore.migrate(db) }
         return migrator
     }
 
@@ -591,6 +592,7 @@ final class LocalChatRepository: ChatRepository, NativeMemoryRepository, NativeP
             try db.execute(sql: "DELETE FROM native_rule_offers WHERE conversation_id = ? AND conversation_id != ''", arguments: [id])
             try NativeInstructionUseStore.remove(db, conversationID: id)
             try NativeDocumentHoldStore.remove(db, conversationID: id)
+            try TasksSuggestionsStore.remove(db, chatID: id)
         }
     }
 

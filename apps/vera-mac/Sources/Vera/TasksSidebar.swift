@@ -64,8 +64,43 @@ struct TasksSidebar: View {
             return store.selectedTaskID
         }
         nonmutating set {
-            if let selection { selection.wrappedValue = newValue } else { store.selectedTaskID = newValue }
+            if let selection {
+                selection.wrappedValue = newValue
+            } else {
+                if newValue != nil { store.selectedSuggestionID = nil }
+                store.selectedTaskID = newValue
+            }
         }
+    }
+
+    private var selectedSuggestion: UUID? {
+        get {
+            if let selection { return selection.wrappedValue }
+            return store.selectedSuggestionID
+        }
+        nonmutating set {
+            if let selection {
+                selection.wrappedValue = newValue
+            } else {
+                if newValue != nil { store.selectedTaskID = nil }
+                store.selectedSuggestionID = newValue
+            }
+        }
+    }
+
+    private var tab: TasksTab {
+        get { listState == nil ? store.tasksTab : list.wrappedValue.tab }
+        nonmutating set {
+            if listState == nil { store.tasksTab = newValue } else { list.wrappedValue.tab = newValue }
+        }
+    }
+
+    private var tabBinding: Binding<TasksTab> {
+        Binding(get: { tab }, set: { chosen in
+            let changed = chosen != tab
+            tab = chosen
+            if changed { opened(chosen) }
+        })
     }
 
     private typealias Look = ScheduledSidebarLook
@@ -74,14 +109,17 @@ struct TasksSidebar: View {
         let rows = store.taskRows()
         VStack(alignment: .leading, spacing: 0) {
             header
+            PagePills(selection: tabBinding)
+                .padding(.leading, Look.textInset - 12)
+                .padding(.top, 10)
             if searching { searchField.padding(.top, 8) }
             if renderSafe {
-                content(rows, now: now)
+                tabContent(rows, now: now)
                 Spacer(minLength: 0)
             } else {
                 ScrollViewReader { proxy in
                     TimelineView(.everyMinute) { context in
-                        ScrollView { content(rows, now: context.date) }
+                        ScrollView { tabContent(rows, now: context.date) }
                     }
                     .focusable()
                     .focused($listFocused)
@@ -100,7 +138,12 @@ struct TasksSidebar: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .onChange(of: filter) { _, chosen in folded = chosen.unfolding(folded) }
-        .onAppear { store.reloadTaskMarks() }
+        .onAppear {
+            store.reloadTaskMarks()
+            store.reloadSuggestions()
+            store.settleSuggestionSelection()
+        }
+        .onChange(of: store.suggestionsAllowed) { store.settleSuggestionSelection() }
         .modifier(TasksActionPrompts(prompt: $prompt))
     }
 
@@ -109,7 +152,11 @@ struct TasksSidebar: View {
             Text(AppSection.tasks.title).font(.system(size: Look.titleSize, weight: .medium)).foregroundStyle(Theme.textPrimary)
                 .accessibilityAddTraits(.isHeader)
             Spacer(minLength: 8)
-            filterMenu
+            if tab.filters {
+                filterMenu
+            } else if store.suggestionsAllowed {
+                refreshButton
+            }
             Button { toggleSearch() } label: {
                 InterfaceIconView(icon: .search, size: InterfaceIconSize.regular)
                     .foregroundStyle(Look.muted)
@@ -132,6 +179,110 @@ struct TasksSidebar: View {
         }
         .padding(.leading, Look.textInset).padding(.trailing, Look.textInset - 6)
         .padding(.top, headerTop)
+    }
+
+    private var refreshButton: some View {
+        Button { propose(force: true) } label: {
+            InterfaceIconView(icon: .refresh, size: InterfaceIconSize.regular)
+                .foregroundStyle(Look.muted)
+                .frame(width: 24, height: 24)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(SidebarRowStyle(selected: false))
+        .disabled(store.taskRowsCache.proposing)
+        .padding(.trailing, Look.filterGap)
+        .help(TasksSuggestionList.refreshTitle).accessibilityLabel(TasksSuggestionList.refreshTitle)
+    }
+
+    @ViewBuilder private func tabContent(_ rows: [TasksRow], now: Date) -> some View {
+        switch tab {
+        case .all: content(rows, now: now)
+        case .suggested: suggested
+        }
+    }
+
+    @ViewBuilder private var suggested: some View {
+        let all = store.shownSuggestions()
+        VStack(alignment: .leading, spacing: 0) {
+            if store.suggestionsAllowed, store.taskRowsCache.proposing {
+                quietLine(TasksSuggestionList.proposingLine)
+            } else if store.suggestionsAllowed, store.taskRowsCache.proposeFailed {
+                quietLine(TasksSuggestionList.failedLine)
+            }
+            switch TasksSuggestionList.empty(all, search: search, allowed: store.suggestionsAllowed) {
+            case .off:
+                quietLine(TasksSuggestionList.offLine)
+            case .nothing:
+                if !store.taskRowsCache.proposing { quietLine(TasksSuggestionList.nothingLine) }
+            case .noMatch(let needle):
+                VStack(alignment: .leading, spacing: Look.rowGap) {
+                    Text(TasksList.noMatch(needle))
+                    if !renderSafe {
+                        Button(TasksList.clearSearch) { clearSearch() }
+                            .buttonStyle(.plain)
+                            .foregroundStyle(Look.name)
+                            .underline()
+                    }
+                }
+                .font(.system(size: Look.lineSize))
+                .foregroundStyle(Look.muted)
+                .padding(.horizontal, Look.textInset)
+                .padding(.top, Look.newToSection)
+            case nil:
+                VStack(alignment: .leading, spacing: Look.rowGap) {
+                    ForEach(TasksSuggestionList.visible(all, search: search)) { suggestion in
+                        TasksSuggestionRow(suggestion: suggestion, selected: selectedSuggestion == suggestion.id,
+                                           starting: store.taskRowsCache.starting.contains(suggestion.id),
+                                           onStart: { start(suggestion) }) {
+                            selectedSuggestion = suggestion.id
+                            listFocused = true
+                            onOpen?(suggestion.id)
+                        }
+                        .padding(.leading, Look.boxInset).padding(.trailing, Look.boxTrailing)
+                        .id(suggestion.id)
+                    }
+                }
+                .padding(.top, Look.newToSection)
+            }
+        }
+        .padding(.bottom, 16)
+    }
+
+    private func quietLine(_ text: String) -> some View {
+        Text(text)
+            .font(.system(size: Look.lineSize))
+            .foregroundStyle(Look.muted)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, Look.textInset)
+            .padding(.top, Look.newToSection)
+    }
+
+    private func opened(_ chosen: TasksTab) {
+        if chosen == .suggested {
+            store.reloadSuggestions()
+            propose(force: false)
+        } else if listState == nil {
+            store.selectedSuggestionID = nil
+        }
+    }
+
+    private func propose(force: Bool) {
+        Task { await store.proposeSuggestions(force: force) }
+    }
+
+    private func start(_ suggestion: TasksSuggestion) {
+        Task {
+            guard let id = await store.startSuggestion(suggestion) else {
+                if store.taskRowsCache.startProblems[suggestion.id] != nil {
+                    selectedSuggestion = suggestion.id
+                    onOpen?(suggestion.id)
+                }
+                return
+            }
+            tab = .all
+            selected = id
+            onOpen?(id)
+        }
     }
 
     @ViewBuilder private var filterMenu: some View {
@@ -262,8 +413,18 @@ struct TasksSidebar: View {
         return TasksList.ordered(listing, folded: folded).map(\.id)
     }
 
+    private var suggestionIDs: [UUID] {
+        store.suggestionsAllowed ? TasksSuggestionList.visible(store.shownSuggestions(), search: search).map(\.id) : []
+    }
+
     private func move(_ rows: [TasksRow], by offset: Int) -> KeyPress.Result {
         guard !searchFocused else { return .ignored }
+        if tab == .suggested {
+            let ids = suggestionIDs
+            guard !ids.isEmpty else { return .ignored }
+            selectedSuggestion = TasksList.step(ids, from: selectedSuggestion, by: offset)
+            return .handled
+        }
         let ids = ordered(rows)
         guard !ids.isEmpty else { return .ignored }
         let next = TasksList.step(ids, from: selected, by: offset)
@@ -274,6 +435,12 @@ struct TasksSidebar: View {
 
     private func choose(_ rows: [TasksRow]) -> KeyPress.Result {
         guard !searchFocused else { return .ignored }
+        if tab == .suggested {
+            guard let target = TasksList.returnTarget(suggestionIDs, selected: selectedSuggestion) else { return .ignored }
+            selectedSuggestion = target
+            onOpen?(target)
+            return .handled
+        }
         guard let target = TasksList.returnTarget(ordered(rows), selected: selected) else { return .ignored }
         if target != selected {
             keyboardMoved = true
@@ -284,7 +451,7 @@ struct TasksSidebar: View {
     }
 
     private func requestDelete(_ rows: [TasksRow]) -> KeyPress.Result {
-        guard !searchFocused, let current = selected,
+        guard !searchFocused, tab == .all, let current = selected,
               ordered(rows).contains(current), let row = rows.first(where: { $0.id == current }) else { return .ignored }
         prompt = .delete(row)
         return .handled
@@ -351,5 +518,53 @@ struct TasksSidebarRow: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(TasksList.accessibilityLabel(row, now: now))
         .accessibilityAddTraits(selected ? [.isButton, .isSelected] : [.isButton])
+    }
+}
+
+struct TasksSuggestionRow: View {
+    @Environment(\.renderSafe) private var renderSafe
+    let suggestion: TasksSuggestion
+    let selected: Bool
+    var starting = false
+    let onStart: () -> Void
+    let open: () -> Void
+    @State private var hovering = false
+
+    private typealias Look = ScheduledSidebarLook
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: Look.radius, style: .continuous)
+        HStack(alignment: .center, spacing: 8) {
+            Button(action: open) {
+                HStack(alignment: .top, spacing: 8) {
+                    InterfaceIconView(icon: .idea, size: InterfaceIconSize.small)
+                        .foregroundStyle(Look.muted)
+                        .padding(.top, 2)
+                    VStack(alignment: .leading, spacing: Look.lineGap) {
+                        Text(suggestion.title).font(.system(size: Look.rowSize))
+                            .foregroundStyle(selected ? Theme.textPrimary : Look.name)
+                            .lineLimit(2).truncationMode(.tail)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Text(suggestion.reason).font(.system(size: Look.lineSize)).foregroundStyle(Look.muted)
+                            .lineLimit(1).truncationMode(.tail)
+                    }
+                    Spacer(minLength: 0)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel([suggestion.title, suggestion.reason].joined(separator: ", "))
+            .accessibilityAddTraits(selected ? [.isButton, .isSelected] : [.isButton])
+            Button(TasksSuggestionList.startTitle, action: onStart)
+                .buttonStyle(ConversationButtonStyle(kind: .secondary))
+                .disabled(starting)
+                .accessibilityLabel(TasksSuggestionList.startLabel(suggestion.title))
+        }
+        .padding(.leading, Look.textInset - Look.boxInset)
+        .padding(.trailing, 6)
+        .padding(.vertical, Look.boxPadding)
+        .background(shape.fill(selected ? Look.selection : hovering && !renderSafe ? Theme.surfaceHover : .clear))
+        .onHover { hovering = $0 }
     }
 }

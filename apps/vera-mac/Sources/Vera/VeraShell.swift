@@ -468,7 +468,9 @@ struct VeraSidebar: View {
         case .projects: onSelect(.projects)
         case .library: onSelect(.artifacts)
         case .scheduled: onSelect(.scheduled)
-        case .tasks: onSelect(.tasks)
+        case .tasks:
+            onSelect(.tasks)
+            store.tasksOpened()
         case .integrations: onSelect(.integrations)
         case .memory: onSelect(.memory)
         }

@@ -287,6 +287,13 @@ This is separate from the server scheduler in [section 6](#6-the-scheduler), whi
 
 In an ordinary chat, the card for a piece of work and the message its result or a progress note arrives in have **Open in Tasks**, which opens Tasks with that work selected. The Ongoing work panel's **View all work** opens Tasks too.
 
+**All** and **Suggested** sit at the top of the list. Suggested holds a few things you might want done next, drawn from your recent chats. It only looks when you open Suggested yourself (tapping the tab, or opening Tasks while Suggested is the tab), at most once every four hours, and the refresh button looks again right away. Opening a piece of work in Tasks goes to All, so it doesn't look then. It reads the same recent chats that Search past chats reads, including results already saved in them, and it never reads a chat you left out of memory. Looking sends no messages and changes nothing. It asks your chat model once, and once more if that answer can't be read, and it stops if memory or Search past chats is turned off in between. With memory or Search past chats off, Suggested says so and suggests nothing. Selecting a suggestion shows why it came up, the chat it came from (and the connected service, when its saved results came from one), and the steps it would take. **Start** runs it as ordinary research or a document, with ordinary permissions, in a new chat named after it, and it appears in All. The work gets the suggestion, its steps and recent text and saved results from the chat it came from, read again at that moment under the same memory rules. Research needs a search URL, the same as scheduled research. **Dismiss** removes it for good. The filter button applies to All, and search works in both.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `TANDEM_SUGGESTIONS_HOURS` | `4` | The fewest hours between two looks when you open Suggested. |
+| `TANDEM_SUGGESTIONS_MOST` | `3` | The most suggestions added in one look. |
+
 ### Tandem identity
 
 Tandem is the application name. The assistant inside uses the name you chose (there is no built-in name: until you choose one, the app calls it "your companion"). The app icon is two overlapping green circles on a charcoal tile. The menu bar item is a monochrome two-circle template that adapts to light and dark menu bars.

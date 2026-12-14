@@ -1865,6 +1865,7 @@ final class ChatStore: ObservableObject {
             if let next { select(next.id) }
         }
         reloadNativeMemory()
+        reloadSuggestions()
         if selectedID == nil { newConversation() }
     }
 

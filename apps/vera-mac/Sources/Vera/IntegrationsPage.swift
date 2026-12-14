@@ -53,12 +53,20 @@ private struct IntegrationsPageAdd: View {
     }
 }
 
-struct IntegrationsPagePills: View {
-    @Binding var selection: IntegrationsTab
+protocol PagePillOption: CaseIterable, Identifiable, Hashable {
+    var title: String { get }
+}
+
+extension IntegrationsTab: PagePillOption {}
+
+typealias IntegrationsPagePills = PagePills<IntegrationsTab>
+
+struct PagePills<Option: PagePillOption>: View {
+    @Binding var selection: Option
 
     var body: some View {
         HStack(spacing: 4) {
-            ForEach(IntegrationsTab.allCases) { option in
+            ForEach(Array(Option.allCases)) { option in
                 let selected = option == selection
                 Button { selection = option } label: {
                     Text(option.title).font(.system(size: 13, weight: .medium))
