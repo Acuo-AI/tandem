@@ -15,12 +15,16 @@ enum NativeTaskRestartCheck {
         }
     }
 
+    static func saved(_ kind: String) -> String {
+        kind == "general" ? "companion" : kind
+    }
+
     static func checked(_ definition: NativeToolDefinition, stopped: Set<String>) -> NativeToolDefinition {
         guard !stopped.isEmpty, definition.instructionFor == nil else { return definition }
         let original = definition
         var checked = definition
         checked.instructionFor = { arguments in
-            guard case .string(let kind)? = arguments["worker_type"], stopped.contains(kind),
+            guard case .string(let kind)? = arguments["worker_type"], stopped.contains(saved(kind)),
                   !NativeTaskTools.writtenInReply(arguments) else { return nil }
             let call = NativeProposedCall(original, arguments: arguments)
             return NativeInstructionPending(action: NativeProposedAction(call, action: kind == "document" ? .documents : .otherChanges,

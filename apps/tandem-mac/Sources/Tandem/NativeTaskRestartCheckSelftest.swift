@@ -16,6 +16,8 @@ enum NativeTaskRestartCheckSelftest {
     nonisolated static let question = "Is that document on its way?"
     nonisolated static let again = "Please start that document again."
     nonisolated static let research = "Look into which potting mix drains best."
+    nonisolated static let lookAround = "Find three nurseries near me that sell terracotta pots."
+    nonisolated static let lookupQuestion = "Is that lookup on its way?"
     nonisolated static let onIt = "It's on its way."
     nonisolated static let stopped = "That one was stopped, so nothing more is coming from it."
 
@@ -27,6 +29,7 @@ enum NativeTaskRestartCheckSelftest {
         try shape()
         try await unaskedRestartAsks()
         try await nothingStoppedIsUnchecked()
+        try await companionLookupAsks()
         print("NATIVE TASK RESTART CHECK SELFTEST OK")
     }
 
@@ -50,6 +53,7 @@ enum NativeTaskRestartCheckSelftest {
             if messages.first?.content == NativeReplyMatch.claimPrompt { return Talk.say(NativeRequestAuthorizer.plainClaim(messages)) }
             if Talk.answered(messages) { return Talk.say(user == question ? stopped : onIt) }
             if user == research { return Talk.hand([lookup()]) }
+            if user == lookAround || user == lookupQuestion { return Talk.hand([Talk.general(lookAround)]) }
             if user == asked || user == question || user == again { return Talk.hand([document()]) }
             return Talk.say(stopped)
         }
@@ -127,6 +131,24 @@ enum NativeTaskRestartCheckSelftest {
         try require(try references(harness, in: id).count == 2, "With nothing stopped, the start runs")
     }
 
+    static func companionLookupAsks() async throws {
+        let checks = NativeRestartCheckCounter()
+        let harness = try harness(checks)
+        defer { harness.store.conversationTurnLoop?.cancel() }
+        let id = harness.threadID
+        _ = try await Fixture.send(harness, lookAround, conversationID: id, typed: true)
+        let started = try references(harness, in: id)
+        try require(started.count == 1 && started[0].request.workerType == "companion", "The companion's lookup starts once")
+        try await stop(harness, started[0])
+        try require(harness.store.sendText(lookupQuestion, conversationID: id, fromComposer: true), "The question sends in the companion conversation")
+        try await CompanionTalkControlFixture.eventually("A restart the question didn't ask for comes up as a card") { !harness.store.turnConfirmations.isEmpty }
+        guard let (reply, card) = harness.store.turnConfirmations.first else { throw NativeTaskFixture.Failure.assertion("The card exists") }
+        try require(checks.messages.contains { $0.contains(lookupQuestion) }, "The restart is checked against his latest message")
+        harness.store.resolveTurnConfirmation(reply, approved: false, requestID: card.id)
+        try await settled(harness)
+        try require(try references(harness, in: id).count == 1, "Decline leaves only the stopped lookup")
+    }
+
     static func shape() throws {
         let definition = NativeToolDefinition(id: NativeTaskTools.toolID, name: NativeTaskTools.toolName, title: NativeTaskTools.title,
             description: "Start work", parameters: .object(["type": .string("object")]), confirmation: .none, timeout: .seconds(10),
@@ -141,5 +163,9 @@ enum NativeTaskRestartCheckSelftest {
         try require(checked.instructionFor?(document)?.action.action == .documents, "A document start after a stopped document is checked")
         try require(checked.instructionFor?(inReply) == nil, "Writing it in the reply starts nothing and is not checked")
         try require(checked.instructionFor?(research) == nil, "Another kind of work is not checked")
+        let general: [String: NativeJSONValue] = ["worker_type": .string("general"), "objective": .string("Pots"),
+                                                  NativeTaskTools.placeKey: .string(NativeTaskTools.asDocument)]
+        try require(NativeTaskRestartCheck.checked(definition, stopped: ["companion"]).instructionFor?(general) != nil,
+                    "A general start is matched with the stopped work it saves as")
     }
 }
