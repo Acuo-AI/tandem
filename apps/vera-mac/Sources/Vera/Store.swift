@@ -750,7 +750,7 @@ final class ChatStore: ObservableObject {
     }
 
     func loadMessagesIfNeeded(_ id: String) {
-        if isVeraThread(id) { loadCompanionMarks() }
+        loadReplyMarks(id)
         guard let repository,
               let idx = conversations.firstIndex(where: { $0.id == id }),
               conversations[idx].messages.isEmpty else { return }

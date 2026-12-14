@@ -541,6 +541,7 @@ enum SelfTest {
         do { try runOngoingWork() } catch { print("SELFTEST ERROR: ongoing work \(error)"); exit(1) }
         do { try TasksSelftest.run() } catch { print("SELFTEST ERROR: work list \(error)"); exit(1) }
         do { try await TasksActionsSelftest.run() } catch { print("SELFTEST ERROR: work actions \(error)"); exit(1) }
+        do { try TasksChatSelftest.run() } catch { print("SELFTEST ERROR: work chat \(error)"); exit(1) }
         do { try runMarkdownRepair() } catch { print("SELFTEST ERROR: markdown repair \(error)"); exit(1) }
         do { try runPlainWords() } catch { print("SELFTEST ERROR: plain words \(error)"); exit(1) }
         do { try await runTransientRetry() } catch { print("SELFTEST ERROR: transient retry \(error)"); exit(1) }

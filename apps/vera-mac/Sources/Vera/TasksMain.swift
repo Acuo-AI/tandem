@@ -20,16 +20,31 @@ struct TasksMain: View {
     @EnvironmentObject var store: ChatStore
     @State private var prompt: TasksPrompt?
     var now = Date()
+    var chatColumn: AnyView? = nil
 
     static let noneSelected = "No task selected"
 
     var body: some View {
         Group {
             if let id = store.selectedTaskID, let row = store.taskRows().first(where: { $0.id == id }) {
-                TasksDetailView(detail: TasksStepsModel.detail(row), now: now, actions: store.taskActions(row),
-                                disabled: store.disabledTaskActions(row), decision: store.taskDecision(row),
-                                problem: store.taskProblem(row),
-                                onAction: { prompt = store.runTaskAction($0, on: row) }).id(row.id)
+                if let open = store.shownTaskChat {
+                    TasksChatPane(target: open, column: chatColumn, onBack: { store.closeTaskChat() })
+                } else {
+                    let chat = store.taskChatTarget(row) != nil
+                    VStack(spacing: 0) {
+                        TasksDetailView(detail: TasksStepsModel.detail(row), now: now, actions: store.taskActions(row),
+                                        disabled: store.disabledTaskActions(row), decision: store.taskDecision(row),
+                                        problem: store.taskProblem(row),
+                                        onAction: { prompt = store.runTaskAction($0, on: row) },
+                                        onOpenChat: chat ? { _ = store.openTaskChat(row) } : nil,
+                                        answerCard: store.taskAnswerCard(row),
+                                        onAnswer: { prompt = store.runTaskAction(.answer(choice: $0, title: ""), on: row) })
+                        if chat {
+                            TasksReplyBox(onSend: { store.replyToTask(row, text: $0) })
+                        }
+                    }
+                    .id(row.id)
+                }
             } else {
                 Text(Self.noneSelected)
                     .font(.system(size: ScheduledEmptyLook.titleSize, weight: .light))
@@ -39,6 +54,7 @@ struct TasksMain: View {
         }
         .background(Theme.conversationBackground)
         .onAppear { store.reloadTaskMarks() }
+        .onChange(of: store.selectedTaskID) { store.closeTaskChat() }
         .modifier(TasksActionPrompts(prompt: $prompt))
     }
 }
@@ -52,6 +68,9 @@ struct TasksDetailView: View {
     var decision: NativeTaskCardPresentation? = nil
     var problem: String? = nil
     var onAction: (TasksAction) -> Void = { _ in }
+    var onOpenChat: (() -> Void)? = nil
+    var answerCard: NativeTaskCardPresentation? = nil
+    var onAnswer: (String) -> Void = { _ in }
 
     private typealias Look = TasksMainLook
 
@@ -89,8 +108,12 @@ struct TasksDetailView: View {
                     }
                     .padding(.top, Look.metaToActions)
                 }
-                if !actions.isEmpty {
-                    TasksActionRow(actions: actions, disabled: disabled, work: detail.title, onAction: onAction)
+                if let answerCard {
+                    TasksAnswerRow(card: answerCard, work: detail.title, onAnswer: onAnswer)
+                        .padding(.top, Look.metaToActions)
+                }
+                if !TasksActions.menu(actions).isEmpty {
+                    TasksActionRow(actions: TasksActions.menu(actions), disabled: disabled, work: detail.title, onAction: onAction)
                         .padding(.top, Look.metaToActions)
                 }
                 if let problem {
@@ -113,13 +136,19 @@ struct TasksDetailView: View {
 
     private var meta: some View {
         HStack(spacing: 6) {
-            InterfaceIconView(icon: detail.icon, size: InterfaceIconSize.small)
-            Text(metaLine).lineLimit(1)
+            HStack(spacing: 6) {
+                InterfaceIconView(icon: detail.icon, size: InterfaceIconSize.small)
+                Text(metaLine).lineLimit(1)
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(metaLine)
+            if let onOpenChat {
+                Text("\u{00B7}").accessibilityHidden(true)
+                TasksQuietLink(title: TasksChat.openTitle, action: onOpenChat)
+            }
         }
         .font(.system(size: Look.metaSize))
         .foregroundStyle(ScheduledRunLook.muted)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(metaLine)
     }
 
     private var metaLine: String {

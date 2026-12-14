@@ -74,7 +74,8 @@ enum NativeDocumentRetrySelftest {
                     "Two Retry presses reopen the work once: \(try rig.eventKinds(reference))")
         guard let ended = try rig.saved(reference) else { throw NativeTaskFixture.Failure.assertion("Document retry: the work is still saved") }
         try require(!NativeTaskProjection.reopens(reference: ended, snapshot: (try rig.repository.taskProjection(id: reference.id))?.snapshot)
-                    && !OngoingWork.item(ended).retries, "A finished document offers no Retry, on its card or in All work")
+                    && !OngoingWork.item(ended).retries && !TasksActions.offered(TasksList.row(ended, order: 0)).contains(.retry),
+                    "A finished document offers no Retry, on its card, in the panel or in the work list")
     }
 
     static func stoppedThenRelaunchedThenRetried() async throws {
@@ -85,6 +86,7 @@ enum NativeDocumentRetrySelftest {
         try require(before.card()?.canRetry == true, "A stopped document with a written section offers Retry")
         if let saved = try before.saved(reference) {
             try require(OngoingWork.item(saved).retries, "All work offers Retry for the stopped document")
+            try require(TasksActions.offered(TasksList.row(saved, order: 0)).contains(.retry), "The work list offers Retry for the stopped document")
         }
         let partial = try versions(before)
         try require(partial.count == 1 && partial.first?.details.unfinished == true && text(before, partial.first).contains(first),
