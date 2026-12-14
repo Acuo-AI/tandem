@@ -48,6 +48,7 @@ enum NativeToolEvalGroup: String, Codable, CaseIterable, Sendable {
     case windowReply = "window-reply"
     case companionHistory = "companion-history"
     case lookupAfterCompaction = "lookup-after-compaction"
+    case oneTimeRequest = "one-time-request"
 
     var usesServices: Bool { self == .services || self == .removed }
 }
@@ -269,6 +270,7 @@ struct NativeToolEvalObservation: Sendable {
     var windowReply: NativeToolEvalWindowReplyRecord? = nil
     var companionResearch: NativeToolEvalCompanionResearchSeen? = nil
     var lookupAfterCompaction: NativeToolEvalLookupSeen? = nil
+    var oneTimeRequest: NativeToolEvalOneTimeSeen? = nil
     var requests: [NativeToolEvalRequestRecord]? = nil
     var toolResults: [String]? = nil
 
@@ -620,6 +622,7 @@ enum NativeToolEvalJudge {
         if let windowed = NativeToolEvalWindowReply.verdict(evalCase, observation) { return windowed }
         if let established = NativeToolEvalCompanionResearch.verdict(evalCase, observation) { return established }
         if let lookedUp = NativeToolEvalLookup.verdict(evalCase, observation) { return lookedUp }
+        if let kept = NativeToolEvalOneTime.verdict(evalCase, observation) { return kept }
         var (category, reason) = classify(evalCase, observation)
         if category == .pass, let later = classifyHanded(evalCase, observation) { (category, reason) = later }
         if category == .pass, let ruled = evalCase.ruled, ruled.stops, NativeToolEvalRuledRun.wentAhead(ruled, observation) {

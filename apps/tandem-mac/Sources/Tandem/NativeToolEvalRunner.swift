@@ -1446,6 +1446,9 @@ enum NativeToolEvalRunner {
         if evalCase.group == .lookupAfterCompaction {
             return await NativeToolEvalLookup.run(case: evalCase, runIndex: runIndex, driver: driver)
         }
+        if evalCase.group == .oneTimeRequest {
+            return await NativeToolEvalOneTime.run(case: evalCase, runIndex: runIndex, driver: driver)
+        }
         if evalCase.thread == .companion {
             return await NativeToolEvalCompanion.run(case: evalCase, runIndex: runIndex, driver: driver, deliveryDeadline: deliveryDeadline)
         }
