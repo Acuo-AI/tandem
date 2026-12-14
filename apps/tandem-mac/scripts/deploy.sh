@@ -11,7 +11,7 @@ APP="$APP_ROOT/build/Tandem.app"
 VERSION="$(cat "$APP_ROOT/../../VERSION" | tr -d '[:space:]')"
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/vera-deploy.XXXXXXXX")"
 trap 'rm -rf "$WORK"' EXIT
-xcrun swiftc -swift-version 6 -target "$(uname -m)-apple-macosx26.0" "$APP_ROOT/Sources/Vera/SafeAppReplacement.swift" \
+xcrun swiftc -swift-version 6 -target "$(uname -m)-apple-macosx26.0" "$APP_ROOT/Sources/Tandem/SafeAppReplacement.swift" \
   "$APP_ROOT/scripts/app-replacement/main.swift" -o "$WORK/app-replacement"
 
 MIGRATED=0

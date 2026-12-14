@@ -367,7 +367,7 @@ def _fake_repo(root: pathlib.Path, env_example: str) -> None:
     (satellite / "run.sh").write_text('#!/bin/sh\n# ${SH_COMMENT_ONLY_KEY}\nPORT="${SATELLITE_SH_KEY:-1}"\n')
     (satellite / "README.md").write_text("Set FAKE_KEY to anything.\n")
     (satellite / "service.plist.template").write_text("<string>PLIST_ONLY_KEY</string>\n")
-    sources = root / "apps" / "vera-mac" / "Sources" / "Vera"
+    sources = root / "apps" / "tandem-mac" / "Sources" / "Tandem"
     sources.mkdir(parents=True)
     (sources / "Config.swift").write_text(
         'let env = ProcessInfo.processInfo.environment\nlet base = env["APP_KEY"]\n'
@@ -414,9 +414,9 @@ def test_mentions_outside_readers_do_not_count(tmp_path: pathlib.Path) -> None:
 def test_removing_production_readers_reports_the_key(tmp_path: pathlib.Path) -> None:
     _fake_repo(tmp_path, "APP_KEY=\n")
     assert unread_documented(tmp_path, _walk(tmp_path), {}) == []
-    (tmp_path / "apps" / "vera-mac" / "Sources" / "Vera" / "ConfigSelftest.swift").write_text(
+    (tmp_path / "apps" / "tandem-mac" / "Sources" / "Tandem" / "ConfigSelftest.swift").write_text(
         'let base = env["APP_KEY"]\n')
-    (tmp_path / "apps" / "vera-mac" / "Sources" / "Vera" / "Config.swift").write_text("let base = \"\"\n")
+    (tmp_path / "apps" / "tandem-mac" / "Sources" / "Tandem" / "Config.swift").write_text("let base = \"\"\n")
     assert unread_documented(tmp_path, _walk(tmp_path), {}) == ["APP_KEY"]
 
 

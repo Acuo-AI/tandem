@@ -8,7 +8,7 @@ NAME="Tandem"
 DISPLAY_NAME="Tandem"
 BUNDLE_NAME="Tandem"
 BUNDLE_ID="app.tandem.mac"
-LOGO="Sources/Vera/Resources/vera-icon.png"
+LOGO="Sources/Tandem/Resources/vera-icon.png"
 BUILD_DIR="build"
 
 python_supported() { "$1" -c 'import sys; sys.exit(0 if sys.version_info >= (3, 14) else 1)' 2>/dev/null; }
@@ -42,7 +42,7 @@ done
 iconutil -c icns "$ICONSET" -o "$BUILD_DIR/Tandem.icns"
 
 RUNTIME_STAGE="$(mktemp -d "$BUILD_DIR/.runtime.XXXXXX")"
-SEAL="Sources/Vera/VeraPackagedRuntimeSeal.swift"
+SEAL="Sources/Tandem/VeraPackagedRuntimeSeal.swift"
 if [ -e "$SEAL" ]; then echo "A runtime package build is already staged" >&2; rmdir "$RUNTIME_STAGE"; exit 1; fi
 trap 'rm -rf "$RUNTIME_STAGE"; rm -f "$SEAL"' EXIT
 RUNTIME_ARGS=(--destination "$RUNTIME_STAGE/PiRuntime" --cache "${VERA_RUNTIME_CACHE:-$APP_ROOT/build/runtime-cache}" --seal-source "$SEAL")
@@ -91,7 +91,7 @@ PLIST
 
 mkdir -p "$APP/Contents/Helpers"
 xcrun swiftc -swift-version 6 -target "$(uname -m)-apple-macosx26.0" \
-  Sources/Vera/SafeAppReplacement.swift scripts/app-replacement/main.swift \
+  Sources/Tandem/SafeAppReplacement.swift scripts/app-replacement/main.swift \
   -o "$APP/Contents/Helpers/TandemAppReplacement"
 
 "$PYTHON" "$APP_ROOT/scripts/sign.py" "$APP"

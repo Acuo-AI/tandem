@@ -9,7 +9,7 @@ SCRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "words-r
 LOADER = importlib.util.spec_from_file_location("words_ratchet", SCRIPT)
 words_ratchet = importlib.util.module_from_spec(LOADER)
 LOADER.loader.exec_module(words_ratchet)
-SOURCES = os.path.join("apps", "vera-mac", "Sources", "Vera")
+SOURCES = os.path.join("apps", "tandem-mac", "Sources", "Tandem")
 SECOND = os.path.join("prototypes", "assistant-ui", "Sources", "VeraAssistantUI")
 
 
@@ -155,7 +155,7 @@ class WordsRatchetTests(unittest.TestCase):
         first = self.baseline_text()
         self.assertEqual(
             first,
-            "2 apps/vera-mac/Sources/Vera/A.swift\n1 prototypes/assistant-ui/Sources/VeraAssistantUI/B.swift\n",
+            "2 apps/tandem-mac/Sources/Tandem/A.swift\n1 prototypes/assistant-ui/Sources/VeraAssistantUI/B.swift\n",
         )
         self.assertEqual(self.run_script().returncode, 0)
         self.assertEqual(self.run_script("--update").returncode, 0)
@@ -175,12 +175,12 @@ class WordsRatchetTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0)
         self.assertEqual(
             result.stdout.splitlines(),
-            ['apps/vera-mac/Sources/Vera/A.swift:2: "Stop this task"', 'apps/vera-mac/Sources/Vera/A.swift:4: "The engine"'],
+            ['apps/tandem-mac/Sources/Tandem/A.swift:2: "Stop this task"', 'apps/tandem-mac/Sources/Tandem/A.swift:4: "The engine"'],
         )
         self.assertFalse(os.path.exists(self.baseline))
 
     def test_unscanned_local_package_fails(self):
-        manifest = os.path.join(self.root, "apps", "vera-mac", "Package.swift")
+        manifest = os.path.join(self.root, "apps", "tandem-mac", "Package.swift")
         with open(manifest, "w") as handle:
             handle.write('dependencies: [.package(path: "../../prototypes/other")]\n')
         self.write("A.swift", ["let a = 1"])

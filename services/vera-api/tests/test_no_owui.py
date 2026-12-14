@@ -33,7 +33,7 @@ def _relative(path):
     return os.path.relpath(path, REPO_ROOT).replace(os.sep, "/")
 
 
-MAC_APP_ROOT = os.path.join(REPO_ROOT, "apps", "vera-mac")
+MAC_APP_ROOT = os.path.join(REPO_ROOT, "apps", "tandem-mac")
 
 MAC_APP_FORBIDDEN_TERMS = (
     "owui",
@@ -46,8 +46,8 @@ MAC_APP_FORBIDDEN_TERMS = (
 )
 
 MAC_APP_RETIRED_KEYS = {
-    "apps/vera-mac/Sources/Vera/ConfigStore.swift": ("owui_email", "owui_password"),
-    "apps/vera-mac/Sources/Vera/SelfTest.swift": ("owui_email", "owui_password"),
+    "apps/tandem-mac/Sources/Tandem/ConfigStore.swift": ("owui_email", "owui_password"),
+    "apps/tandem-mac/Sources/Tandem/SelfTest.swift": ("owui_email", "owui_password"),
 }
 
 
@@ -109,8 +109,8 @@ def test_mac_app_mentions_no_retired_chat_backend():
 
 def test_guard_covers_the_mac_app():
     covered = {_relative(p) for p in _mac_app_files()}
-    assert "apps/vera-mac/Package.swift" in covered
-    assert "apps/vera-mac/Package.resolved" in covered
-    assert "apps/vera-mac/Sources/Vera/ConfigStore.swift" in covered
-    assert "apps/vera-mac/Sources/Vera/VeraApp.swift" in covered
-    assert "apps/vera-mac/scripts/package.sh" in covered
+    assert "apps/tandem-mac/Package.swift" in covered
+    assert "apps/tandem-mac/Package.resolved" in covered
+    assert "apps/tandem-mac/Sources/Tandem/ConfigStore.swift" in covered
+    assert "apps/tandem-mac/Sources/Tandem/VeraApp.swift" in covered
+    assert "apps/tandem-mac/scripts/package.sh" in covered

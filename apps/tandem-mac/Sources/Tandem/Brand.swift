@@ -7,7 +7,7 @@ import AppKit
 /// on another machine. This probes every real layout and degrades to nil instead of crashing.
 enum VeraResources {
     static let bundle: Bundle? = {
-        let name = "Vera_Vera.bundle"
+        let name = "Tandem_Tandem.bundle"
         let candidates = [
             Bundle.main.resourceURL,                                  // packaged .app (Contents/Resources)
             Bundle.main.executableURL?.deletingLastPathComponent(),   // swift run / .build binaries

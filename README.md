@@ -7,10 +7,10 @@
 [![CI](https://github.com/DisplacedForest/tandem/actions/workflows/ci.yml/badge.svg)](https://github.com/DisplacedForest/tandem/actions/workflows/ci.yml)
 [![Latest release](https://img.shields.io/github/v/release/DisplacedForest/tandem)](https://github.com/DisplacedForest/tandem/releases/latest)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-[![Swift 6](https://img.shields.io/badge/Swift-6-F05138?logo=swift&logoColor=white)](apps/vera-mac)
+[![Swift 6](https://img.shields.io/badge/Swift-6-F05138?logo=swift&logoColor=white)](apps/tandem-mac)
 [![Python 3.12](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)](services/vera-api)
 [![FastAPI](https://img.shields.io/badge/FastAPI-one_container-009688?logo=fastapi&logoColor=white)](services/vera-api)
-[![macOS app](https://img.shields.io/badge/macOS-26%2B-000000?logo=apple&logoColor=white)](apps/vera-mac)
+[![macOS app](https://img.shields.io/badge/macOS-26%2B-000000?logo=apple&logoColor=white)](apps/tandem-mac)
 
 [Setup](docs/SETUP.md) · [Tools](docs/TOOLS.md) · [Contributing](CONTRIBUTING.md)
 
@@ -252,7 +252,7 @@ You need a Mac on macOS 26 or later and an OpenAI-compatible model endpoint: a l
 To build the app from source instead:
 
 ```sh
-cd apps/vera-mac && scripts/deploy.sh   # packages Tandem.app and installs it to /Applications
+cd apps/tandem-mac && scripts/deploy.sh   # packages Tandem.app and installs it to /Applications
 ```
 
 Local source builds can reuse a Keychain-owned signing certificate; see [local signing setup](docs/SETUP.md#stable-signing-for-local-builds).

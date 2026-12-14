@@ -2,9 +2,9 @@
 import PackageDescription
 
 let package = Package(
-    name: "Vera",
+    name: "Tandem",
     platforms: [.macOS(.v26)],
-    products: [.executable(name: "Tandem", targets: ["Vera"])],
+    products: [.executable(name: "Tandem", targets: ["Tandem"])],
     dependencies: [
         .package(url: "https://github.com/apple/swift-log.git", exact: "1.16.1"),
         .package(url: "https://github.com/modelcontextprotocol/swift-sdk.git", exact: "0.12.1"),
@@ -15,7 +15,7 @@ let package = Package(
     ],
     targets: [
         .executableTarget(
-            name: "Vera",
+            name: "Tandem",
             dependencies: [
                 .product(name: "Logging", package: "swift-log"),
                 .product(name: "MCP", package: "swift-sdk"),
@@ -25,7 +25,7 @@ let package = Package(
                 .product(name: "cmark-gfm", package: "swift-cmark"),
                 .product(name: "cmark-gfm-extensions", package: "swift-cmark"),
             ],
-            path: "Sources/Vera",
+            path: "Sources/Tandem",
             resources: [.process("Resources")]
         )
     ]
