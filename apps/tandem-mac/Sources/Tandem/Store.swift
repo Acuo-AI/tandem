@@ -2391,6 +2391,10 @@ final class ChatStore: ObservableObject {
         if profileTool != nil && supportsTools { allowed.insert(NativeCompanionProfileTools.toolID) }
         if companionTalkOffered(turn) && supportsTools { allowed.insert(CompanionTalkTools.toolID) }
         if turn.companionEvent != nil { allowed = [] }
+        if activity.toolID == NativeChatLookBack.toolID {
+            return supportsTools && turn.companionEvent == nil && activity.name == NativeChatLookBack.toolName
+                && lookBackOpen.has(turn.conversationID)
+        }
         guard allowed.contains(activity.toolID) else { return false }
         if activity.toolID == NativeTaskTools.toolID { return activity.name == NativeTaskTools.toolName }
         if activity.toolID == CompanionTalkTools.toolID { return CompanionTalkTools.names.contains(activity.name) }
@@ -3018,7 +3022,7 @@ final class ChatStore: ObservableObject {
                     if let settled = turnExecutions[turn.id]?.settlesTo { conversations[i].messages[replyIndex].text = settled }
                     conversations[i].messages[replyIndex].state = .interrupted
                     conversations[i].messages[replyIndex].failure = error is CancellationError
-                        ? "This answer stopped before another step could run. Check its settings before retrying."
+                        ? ReplyStatus.stoppedBeforeStep(toolTurnedOff: turnExecutions[turn.id]?.toolTurnedOff == true)
                         : ReplyStatus.failed(error)
                     conversations[i].updatedAt = Date()
                     if let userIndex, userIndex >= 0, userIndex < conversations[i].messages.count,

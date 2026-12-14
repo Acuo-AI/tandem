@@ -61,6 +61,12 @@ enum ReplyStatus {
     static let unfinished = "The reply didn't finish."
     static let nothingDone = "Nothing was done. No tool ran for this reply."
     static let interrupted = "The response was interrupted"
+    static let toolTurnedOff = "This answer stopped before another step could run. Check its settings before retrying."
+    static let stepStopped = "This answer stopped before another step could run. Try again."
+
+    static func stoppedBeforeStep(toolTurnedOff turnedOff: Bool) -> String {
+        turnedOff ? toolTurnedOff : stepStopped
+    }
     static let earlier: [String: String] = ["Stopped.": stopped, "Stopped." + afterAction: stoppedAfterAction, NativeToolLoop.unfinishedLead: unfinished]
 
     static func shown(_ saved: String) -> String {
