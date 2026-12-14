@@ -44,7 +44,8 @@ enum NativeTaskRestartCheckSelftest {
     }
 
     static func harness(_ checks: NativeRestartCheckCounter) throws -> Fixture.Harness {
-        try Fixture.harness { user, messages, _ in
+        try Fixture.harness { sent, messages, _ in
+            let user = sent.components(separatedBy: "\n\n").first ?? sent
             if messages.first?.content == NativeRequestAuthorizer.systemPrompt {
                 let body = messages.last?.content ?? ""
                 checks.hit(body)
