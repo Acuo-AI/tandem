@@ -5,6 +5,7 @@ enum TasksPaneSelftest {
     static let require = NativeTaskFixture.require
 
     static func run() throws {
+        try require(TasksPane.headerTop() + 12 == WindowStripMetrics.centre, "The pane and chat controls line up")
         try onlyInCompanion()
         try exclusive()
         try remembered()
