@@ -609,6 +609,25 @@ extension LocalChatRepository {
         }
     }
 
+    func taskDeliveryWaits() throws -> Bool {
+        try database.read { db in
+            let rows = try Row.fetchAll(db, sql: """
+                SELECT o.id, o.conversation_id FROM native_task_outbox o
+                WHERE COALESCE(o.orphaned, 0) = 0 AND o.conversation_id IS NOT NULL
+                AND EXISTS (SELECT 1 FROM conversations c WHERE c.id = o.conversation_id)
+                AND NOT EXISTS (SELECT 1 FROM native_task_deliveries d WHERE d.reference_id = o.id AND d.kind = ?)
+                """, arguments: [NativeDeliveredMessage.library])
+            for row in rows {
+                guard let id = UUID(uuidString: row["id"]), let conversationID: String = row["conversation_id"],
+                      let snapshot = try Self.readTaskProjection(db, id: id)?.snapshot, snapshot.state.isTerminal,
+                      let reference = try Self.readTaskReference(db, id: id),
+                      reference.origin.conversationID == conversationID, snapshot.id == reference.remoteTaskID else { continue }
+                return true
+            }
+            return false
+        }
+    }
+
     func deliverTaskMessages(id: UUID, now: Date = Date()) throws -> [NativeTaskDeliveredPost] {
         let directory = artifactDirectory
         return try database.write { db in

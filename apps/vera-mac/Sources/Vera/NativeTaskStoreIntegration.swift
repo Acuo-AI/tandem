@@ -36,7 +36,7 @@ extension ChatStore {
                 while !Task.isCancelled {
                     await tracker.tick()
                     guard self != nil else { await tracker.stop(); return }
-                    do { try await Task.sleep(for: .milliseconds(250)) } catch { await tracker.stop(); return }
+                    do { try await Task.sleep(for: .milliseconds(1000 / NativeTaskTracker.ticksPerSecond)) } catch { await tracker.stop(); return }
                 }
             }
         }

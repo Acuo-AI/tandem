@@ -1,4 +1,5 @@
 import Foundation
+import GRDB
 
 @MainActor
 enum NativeTaskDisplayFixture {
@@ -204,10 +205,13 @@ enum NativeTaskDisplayFixture {
         try require(await calls.count == 0, "Disconnected history must make zero network requests")
         try require(try repository.messages(conversationID: origin.conversationID).last?.displayBlocks == stored.displayBlocks,
                     "Disconnected history remains readable without network")
+        _ = try repository.deliverTaskMessages(id: reference.id)
+        try require(try !repository.taskDeliveryWaits(), "Finished work already saved to the library leaves nothing waiting")
         let quiet = NativeTaskTracker(repository: repository, client: noNetwork, service: service, configuredBase: { nil })
         for _ in 0..<8 { await quiet.tick() }
         let settledAt = await quiet.fullPasses
         try require(settledAt <= 2, "With nothing changed, saved work is read through at the start and not again on every pass")
+        try require(await quiet.isRetrying == false, "With nothing waiting to be saved, the read through keeps its slow pace")
         try repository.deleteConversation(nextOrigin.conversationID)
         await quiet.tick()
         let wokeAt = await quiet.fullPasses
@@ -220,6 +224,10 @@ enum NativeTaskDisplayFixture {
         try require(waited >= NativeTaskTracker.quietLimit - 1 && waited <= NativeTaskTracker.quietLimit + 2,
                     "With nothing changed it stays quiet, and still reads through again every so often: \(waited)")
         await quiet.stop()
+        try require(ProcessInfo.processInfo.environment["TANDEM_SAVED_WORK_RECHECK_SECONDS"] != nil
+                        || NativeTaskTracker.quietLimit == 60 * NativeTaskTracker.ticksPerSecond,
+                    "Left alone, the read through again comes once a minute: \(NativeTaskTracker.quietLimit)")
+        try await recheckPace()
         let landed = NativeTaskDisplayFixtureCalls()
         let racing = NativeTaskTracker(repository: repository, client: noNetwork, service: service, configuredBase: { nil }, onUpdate: { _ in
             await landed.record()
@@ -250,6 +258,110 @@ enum NativeTaskDisplayFixture {
         try await restoredControls()
         try WorkCardWordsSelftest.run()
         try await WorkCardWordsSelftest.stopBeforeStart()
+    }
+
+    static func recheckPace() async throws {
+        let require = NativeTaskFixture.require
+        let repository = try LocalChatRepository(inMemory: true)
+        let identity = try NativeTaskEngineIdentity(URL(string: "https://saved.test/api")!)
+        let request = try NativeResearchTaskRequest(objective: "Compare quiet reading rooms", deliverables: ["Cited comparison"])
+        func saved(_ state: String) throws -> (origin: NativeTaskOrigin, reference: NativeTaskReference) {
+            let origin = try NativeTaskFixture.origin(repository)
+            let reference = try repository.prepareTaskReference(origin: origin, engine: identity, request: request, profile: nil)
+            let remote = UUID().uuidString
+            _ = try repository.acknowledgeTaskReference(id: reference.id, snapshot: snapshot(reference, id: remote, state: "queued"))
+            var result: [String: Any]?
+            if state == "completed" {
+                result = ["kind": "research_report", "query": request.objective, "report": "Three rooms compared. [1]",
+                          "sources": [["n": 1, "title": "Saved reference", "url": "local"]]]
+            }
+            _ = try repository.projectTask(id: reference.id, snapshot: snapshot(reference, id: remote, state: state, result: result))
+            return (origin, reference)
+        }
+        _ = try saved("running")
+        try require(try !repository.taskDeliveryWaits(), "Work still running is not waiting to be saved")
+        let gone = try saved("completed")
+        try require(try repository.taskDeliveryWaits(), "Finished work not yet in the library is waiting to be saved")
+        try repository.deleteConversation(gone.origin.conversationID)
+        try require(try !repository.taskDeliveryWaits(), "Finished work whose chat was deleted is not waiting to be saved")
+        let waiting = try saved("completed")
+        try require(try repository.taskDeliveryWaits(), "Finished work in an open chat and not yet in the library is waiting to be saved")
+        let calls = NativeTaskDisplayFixtureCalls()
+        let noNetwork = NativeTaskClient { _, _, _, _ in
+            await calls.record()
+            throw NativeTaskFixture.Failure.assertion("Checking saved work must not reach the network")
+        }
+        let service = NativeTaskHandoffService(repository: repository, client: noNetwork, configuredBase: { nil })
+        let tracker = NativeTaskTracker(repository: repository, client: noNetwork, service: service, configuredBase: { nil })
+        let bound = NativeTaskTracker.quietLimit * 3
+        func gap() async -> Int {
+            let before = await tracker.fullPasses
+            var spent = 0
+            while await tracker.fullPasses == before, spent < bound {
+                await tracker.tick()
+                spent += 1
+            }
+            let boundary = await tracker.fullPasses
+            var waited = 0
+            while await tracker.fullPasses == boundary, waited < bound {
+                await tracker.tick()
+                waited += 1
+            }
+            return waited
+        }
+        for _ in 0..<8 { await tracker.tick() }
+        try require(await tracker.isRetrying, "Finished work waiting to be saved puts the read through on its quick pace")
+        let quick = await gap()
+        try require(quick >= NativeTaskTracker.retryLimit - 1 && quick <= NativeTaskTracker.retryLimit + 2,
+                    "While something waits to be saved, saved work is read through again every few seconds: \(quick)")
+        _ = try repository.deliverTaskMessages(id: waiting.reference.id)
+        try require(try !repository.taskDeliveryWaits(), "Saving finished work to the library clears the wait")
+        let passesBefore = await tracker.fullPasses
+        await tracker.tick()
+        try require(await tracker.fullPasses == passesBefore + 1, "Saving to the library makes the very next pass read saved work through")
+        for _ in 0..<8 { await tracker.tick() }
+        try require(await tracker.isRetrying == false, "Once nothing waits, the read through drops back to its slow pace")
+        let slow = await gap()
+        try require(slow >= NativeTaskTracker.quietLimit - 1 && slow <= NativeTaskTracker.quietLimit + 2,
+                    "With nothing waiting, saved work is read through again only every so often: \(slow)")
+        if ProcessInfo.processInfo.environment["TANDEM_SAVED_WORK_RECHECK_SECONDS"] == nil {
+            try require(NativeTaskTracker.retryLimit == 5 * NativeTaskTracker.ticksPerSecond,
+                        "While something waits, the read through comes every five seconds: \(NativeTaskTracker.retryLimit)")
+        }
+        await tracker.deliveryFailed()
+        try require(await tracker.isRetrying, "A message that could not be written puts the read through back on its quick pace")
+        let passesAtFailure = await tracker.fullPasses
+        var untilRetry = 0
+        while await tracker.fullPasses == passesAtFailure, untilRetry < bound {
+            await tracker.tick()
+            untilRetry += 1
+        }
+        try require(untilRetry <= NativeTaskTracker.retryLimit + 2,
+                    "A message that could not be written is tried again within seconds: \(untilRetry)")
+        try require(await tracker.isRetrying == false, "A retry that goes through drops the read through back to its slow pace")
+        let running = try saved("running")
+        let remote = try repository.taskReference(id: running.reference.id)?.remoteTaskID ?? ""
+        let other = UUID().uuidString
+        func swap(_ from: String, _ to: String) throws {
+            try repository.database.write { db in
+                try db.execute(sql: """
+                    UPDATE native_task_projections SET snapshot_json = CAST(replace(CAST(snapshot_json AS TEXT), ?, ?) AS BLOB)
+                    WHERE reference_id = ?
+                    """, arguments: [from, to, running.reference.id.uuidString])
+            }
+        }
+        try swap(remote, other)
+        for _ in 0..<4 { await tracker.tick() }
+        try require(await tracker.isRetrying, "An item that could not be drawn keeps the read through on its quick pace")
+        let stuck = await gap()
+        let stillQuick = await tracker.isRetrying
+        try require(stuck <= NativeTaskTracker.retryLimit + 2 && stillQuick,
+                    "While an item cannot be drawn it is tried again every few seconds: \(stuck)")
+        try swap(other, remote)
+        for _ in 0..<4 { await tracker.tick() }
+        try require(await tracker.isRetrying == false, "Once it draws again the read through drops back to its slow pace")
+        await tracker.stop()
+        try require(await calls.count == 0, "Checking saved work made no network requests")
     }
 
     static func restoredControls() async throws {
