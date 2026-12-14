@@ -114,9 +114,10 @@ enum NativeTurnAuthorityFixture {
         let repository = try LocalChatRepository(inMemory: true)
         let store = ChatStore(veraAPI: VeraAPIClient(base: URL(string: "https://look-back.test")!),
             nativeConfig: NativeSessionFixture.config, nativeTransport: NativeSessionFixtureTransport(), repository: repository,
-            nativeEnabledToolIDs: [], nativeToolRegistry: NativeToolRegistry(definitions: []),
+            nativeEnabledToolIDs: [],
             nativeCapabilityOverrides: [NativeSessionFixture.config.model: ModelCapabilityProfile(
                 acceptsImages: false, supportsTools: true, supportsStreaming: true, maxImagesPerRequest: 0)],
+            nativeToolRegistry: NativeToolRegistry(definitions: []),
             nativeSearchAvailable: { true }, artifactPersistenceEnabled: false)
         store.newConversation()
         store.suspendsTurnScheduling = true

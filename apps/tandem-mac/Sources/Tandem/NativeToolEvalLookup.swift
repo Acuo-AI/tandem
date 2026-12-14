@@ -249,12 +249,12 @@ enum NativeToolEvalLookup {
         var reference = try repository.prepareTaskReference(
             origin: NativeTaskOrigin(conversationID: conversationID, userMessageID: asked.id, assistantMessageID: answered.id),
             engine: NativeTaskLocalEngine.identity, request: request, profile: nil)
-        reference.remoteTaskID = UUID().uuidString
+        if reference.remoteTaskID == nil { reference.remoteTaskID = UUID().uuidString }
         let moment = Date().timeIntervalSince1970
         let queued = try snapshot(reference, state: "queued", result: nil, at: moment - 300)
         _ = try repository.acknowledgeTaskReference(id: reference.id, snapshot: queued)
         _ = try repository.projectTask(id: reference.id, snapshot: queued)
-        let result: [String: Any] = ["kind": "document_report", "query": guideTitle, "report": guideReport, "sources": []]
+        let result: [String: Any] = ["kind": "document_report", "query": guideObjective, "report": guideReport, "sources": []]
         let finished = try snapshot(reference, state: "completed", result: result, at: moment - 240)
         _ = try repository.acknowledgeTaskReference(id: reference.id, snapshot: finished)
         _ = try repository.projectTask(id: reference.id, snapshot: finished)
