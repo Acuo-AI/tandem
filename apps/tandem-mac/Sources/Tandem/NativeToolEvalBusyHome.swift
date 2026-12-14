@@ -54,6 +54,7 @@ enum NativeToolEvalBusyHome {
         }
     }
 
+    @MainActor
     static func connected(_ connection: NativeToolEvalHomeConnection) async -> NativeMCPManager? {
         guard let server = configuration else { return nil }
         let manager = NativeMCPManager(servers: [server], enabled: enabledIDs, factory: { _ in connection })
