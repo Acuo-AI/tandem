@@ -352,6 +352,7 @@ final class ChatStore: ObservableObject {
     var turnExecutions: [UUID: NativeTurnExecution] = [:]
     var pendingDocumentAnswers: [UUID: Task<NativeDocumentQuestionAnswer?, Never>] = [:]
     var documentAnswerWaits = 0
+    var showingCardAnswers: [UUID: Task<NativeShowingCard?, Never>] = [:]
     let ruleOfferSession = RuleOfferSession()
     static let turnProcessIdentity = UUID().uuidString
     var suspendsTurnScheduling = false
@@ -2265,6 +2266,9 @@ final class ChatStore: ObservableObject {
         } catch {
             chatConfigurationError = "The message couldn't save: \(error.localizedDescription)"
             return false
+        }
+        if fromComposer, user.attachments.isEmpty, let nativeConfig, let nativeTransport {
+            answerShowingCard(turn, said: text, authorizer: turnAuthorizer(transport: nativeTransport, model: nativeConfig.model))
         }
         scheduleConversationTurns()
         return true
