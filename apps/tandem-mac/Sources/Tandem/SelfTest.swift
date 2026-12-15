@@ -2420,10 +2420,9 @@ enum SelfTest {
         store.activeWindow = window
         guard let target = store.screenshotTarget(in: window),
               store.screenshotTarget(in: UUID()) == nil,
-              store.screenshotDestination(adding: true).contains("chat.example:8443"),
-              ScreenshotDestination.address(URL(string: "https://account@images.example/v1?private=value")!) == "images.example",
+              store.attachmentRoute(imageCount: 1) == .direct, store.screenshotIssue(adding: true) == nil,
               (try? ScreenshotImage(data: Data())) == nil else {
-            print("SELFTEST ERROR: screenshot target or destination"); exit(1)
+            print("SELFTEST ERROR: screenshot target or direct preview"); exit(1)
         }
         store.draft = "What can you see?"
         store.addPastedImages([png])
@@ -2486,7 +2485,7 @@ enum SelfTest {
         textOnly.draft = "Read this"
         textOnly.addScreenshot(image, to: textTarget)
         textOnly.send()
-        guard textOnly.pendingSendDecision != nil else {
+        guard textOnly.pendingSendDecision != nil, textOnly.screenshotIssue(adding: false) != nil else {
             print("SELFTEST ERROR: screenshot missing text-only decision"); exit(1)
         }
         textOnly.cancelPendingSend()
@@ -2503,14 +2502,15 @@ enum SelfTest {
                                                                         apiKey: nil, model: "image-model"),
                                 visionBridgeTransportFactory: { _ in bridge }, attachmentStore: storage)
         await bridged.connect()
-        let disclosure = bridged.screenshotDestination(adding: true)
-        guard let bridgeTarget = bridged.screenshotTarget(in: nil), disclosure.contains("vision.example"),
-              disclosure.contains("chat.example:8443") else {
-            print("SELFTEST ERROR: screenshot bridge destination"); exit(1)
+        guard let bridgeTarget = bridged.screenshotTarget(in: nil), bridged.attachmentRoute(imageCount: 1) == .bridged,
+              bridged.screenshotIssue(adding: true) == nil else {
+            print("SELFTEST ERROR: screenshot bridge preview"); exit(1)
         }
         bridged.draft = "Describe the screenshot"
         bridged.addScreenshot(image, to: bridgeTarget)
-        guard bridge.histories.isEmpty else { exit(1) }
+        guard bridged.screenshotIssue(adding: false) == nil, modelTransport.histories.isEmpty, bridge.histories.isEmpty else {
+            print("SELFTEST ERROR: screenshot bridge draft"); exit(1)
+        }
         bridged.send()
         await waitForGeneration(bridged)
         guard bridge.histories.count == 1, bridge.histories.first?.first?.images.count == 1,
@@ -2536,12 +2536,12 @@ enum SelfTest {
         let ids = offline.attachments.map(\.id)
         offline.send()
         guard offline.draft == "Compare these images", offline.attachments.map(\.id) == ids, ids.count == 2,
-              offline.conversationTurns.isEmpty, offline.chatConfigurationError != nil else {
+              offline.conversationTurns.isEmpty, offline.chatConfigurationError != nil, offline.screenshotIssue(adding: false) != nil else {
             print("SELFTEST ERROR: screenshot lost before connection"); exit(1)
         }
         offline.adoptNative(config, capabilityOverrides: [config.model: .vision])
         await Task.yield()
-        guard offline.screenshotDestination(adding: false).contains("chat.example:8443"),
+        guard offline.screenshotIssue(adding: false) == nil,
               offline.attachments.map(\.id) == ids, reconnected.histories.isEmpty else {
             print("SELFTEST ERROR: reconnect changed the screenshot draft"); exit(1)
         }

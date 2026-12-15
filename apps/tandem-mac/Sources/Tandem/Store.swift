@@ -2000,9 +2000,24 @@ final class ChatStore: ObservableObject {
         }
     }
 
-    func screenshotDestination(adding: Bool) -> String {
+    func screenshotIssue(adding: Bool) -> String? {
+        guard let nativeConfig, nativeConfig.baseURL.host()?.isEmpty == false else {
+            return "Connect a model in Settings to send this screenshot."
+        }
         let count = attachments.filter { $0.nativeRecord?.isImage == true }.count + (adding ? 1 : 0)
-        return ScreenshotDestination.message(route: attachmentRoute(imageCount: count), chat: nativeConfig, bridge: effectiveBridgeConfig)
+        switch attachmentRoute(imageCount: count) {
+        case .direct:
+            return nil
+        case .bridged:
+            guard effectiveBridgeConfig?.baseURL.host()?.isEmpty == false else {
+                return "Check your image settings before sending."
+            }
+            return nil
+        case nil:
+            return "Choose a model in Settings to send this screenshot."
+        case .needsDecision:
+            return "This model can’t take the current images. Remove an image, switch models or set up a vision bridge in Settings."
+        }
     }
 
     func addCompanionFiles(_ urls: [URL]) {
