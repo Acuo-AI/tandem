@@ -3,6 +3,7 @@ import Foundation
 struct NativeCanvasReply {
     var waiting: String?
     var inChat: Bool?
+    var retainedInline: String?
 
     static let placement = "Write the piece directly in the chat reply because the person explicitly specified that destination, without a separate document or Canvas."
 
@@ -42,6 +43,7 @@ extension ChatStore {
                       askFirst: Bool, answered: Bool, revising: String?, pending: inout NativeCanvasReply) async throws -> String {
         pending.waiting = nil
         let declined = turnExecutions[turn.id]?.declinedDocument == true
+        if declined || answered { pending.retainedInline = nil }
         if declined && snapshot.activities.allSatisfy({ NativeToolActivityText.isDeclined($0) }) {
             return NativeDocumentWorker.declinedMessage
         }
@@ -59,6 +61,12 @@ extension ChatStore {
             try await ensureTurnCurrent(turn)
         }
         if !declined && !answered && !askFirst && pending.inChat != true, case .act = canvasDecision(turn, said: said).decision { return opened }
+        if snapshot.retainsDraft && !declined && !answered && pending.inChat == true {
+            let rules = nativePreferenceStore?.outputRules() ?? NativeOutputRules()
+            let drafts = Artifact.parse(NativeOutputCheck.corrected(opened, rules: rules)).artifacts
+            pending.retainedInline = drafts.filter { NativeCanvasReply.writing($0, revisingDocument: revision) }
+                .map(\.content).joined(separator: "\n\n")
+        }
         pending.waiting = opened
         return ""
     }
@@ -127,6 +135,7 @@ extension ChatStore {
             message.text = status
             message.ask = nil
         } else if !inline.isEmpty {
+            if pending.retainedInline != nil && !parts.clean.isEmpty { inline.append(parts.clean) }
             message.text = inline.joined(separator: "\n\n")
             message.ask = nil
         } else {

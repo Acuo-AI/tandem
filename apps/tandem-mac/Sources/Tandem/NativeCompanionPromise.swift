@@ -81,6 +81,18 @@ struct NativeCompanionPromiseCheck: Sendable {
 
     static func holdsDocument(_ reply: String) -> Bool { !Artifact.parse(reply).artifacts.isEmpty }
 
+    func outstandingWork(_ reply: String, drafts: [Artifact], kept: String?) async throws -> String? {
+        let parts = NativeServiceDisplay.review(Artifact.opened(reply))
+        let prose = parts.prose.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !prose.isEmpty, !parts.kept.isEmpty else { return nil }
+        let written = "The reply includes the written draft: " + drafts.map(\.title).joined(separator: ", ")
+        let facts = (ran + [kept, written].compactMap { $0 }).joined(separator: "\n")
+        switch try await verdict(prose, kept: facts) {
+        case .work, .promise: return parts.kept
+        default: return nil
+        }
+    }
+
     func verdict(_ reply: String, kept: String? = nil) async throws -> Verdict {
         try await placed(reply, kept: kept).verdict
     }

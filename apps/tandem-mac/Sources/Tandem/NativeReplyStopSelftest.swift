@@ -34,6 +34,8 @@ enum NativeReplyStopSelftest {
         try words()
         try await shortReport(carryOn: false)
         try await shortReport(carryOn: true)
+        try await shortReport(carryOn: false, guideFirst: true)
+        try await shortReport(carryOn: true, guideFirst: true)
         try await stopsItsWork()
         try await staysStoppingUntilConfirmed()
         try await onItsOwnKeepsGoing()
@@ -72,20 +74,30 @@ enum NativeReplyStopSelftest {
                     && CompanionCurrentWork.stopping(title: "") == "Stopping", "the companion's line says the work is stopping")
     }
 
-    static func shortReport(carryOn: Bool) async throws {
+    static func shortReport(carryOn: Bool, guideFirst: Bool = false) async throws {
         typealias Chat = CompanionAskedWorkTransport
         let request = "Please start a short research report comparing coir and peat for starting pepper seeds."
             + (carryOn ? " Please let it carry on by itself while I keep talking." : "")
+            + (guideFirst ? " Once you have started the report, also write 1,000 words here in chat about how to prepare a seed tray." : "")
         let answer = "A seed tray is a shallow container for starting seeds."
+        let attempts = CompanionTalkBox(0)
         let transport = Chat { user, messages, tools in
+            if messages.first?.content == NativeCompanionClaim.keptPrompt {
+                return Chat.say(#"{"denies":false,"beyond":"promise"}"#)
+            }
             if NativeRequestAuthorizer.asksClaim(messages) { return Chat.say(NativeRequestAuthorizer.plainClaim(messages)) }
             if Chat.answered(messages) { return nil }
             guard user == request, tools.contains(where: { $0.name == NativeTaskTools.toolName }) else { return Chat.say(answer) }
+            attempts.value += 1
+            if guideFirst && attempts.value == 1 {
+                return Chat.say("I'll start the report.\n\n:::tandem-artifact title=\"Seed trays\" type=\"markdown\"\nFill the tray.\n:::\n\nThe report is on its way.")
+            }
             return Chat.hand([Chat.call(NativeTaskTools.toolName, [
                 "worker_type": .string("research"), "objective": .string("Compare coir and peat for starting pepper seeds"),
                 "title": .string("Coir and peat"), NativeTaskTools.placeKey: .string(NativeTaskTools.inReply)
             ])])
         }
+        transport.scriptJudge()
         let rig = try Rig(origins: 0, transport: transport, research: true)
         let store = rig.store
         store.requestAuthorization = { messages in
@@ -105,6 +117,13 @@ enum NativeReplyStopSelftest {
             }
             try require(ready && store.sendText(request, fromComposer: true), "The short report request follows the seed tray answer")
             try await stopShortReport(rig, transport: transport, carryOn: carryOn)
+            try require(attempts.value == (guideFirst ? 2 : 1), "The request runs once with a correction only for the missing report")
+            if guideFirst {
+                let saved = try rig.repository.messages(conversationID: store.selectedID ?? "").first { $0.interruptionNote == ReplyStatus.stopped }
+                let shown = store.selected?.messages.first { $0.id == saved?.id }
+                try require(saved?.text == "Fill the tray." && shown?.text == saved?.text && saved?.artifacts.isEmpty == true,
+                            "Stop preserves the requested inline guide in the transcript and saved reply: \(saved?.text ?? "missing")")
+            }
         } catch {
             await rig.stop()
             throw error

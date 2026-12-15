@@ -44,6 +44,8 @@ enum CompanionPromiseCarryOnFixture {
         try await retriedAfterWorkStarted()
         try await unclosedBlock()
         try await focusedChat()
+        try await workBesideDraft()
+        try await savedGuide()
         print("  companion promise carry-on OK (starts on second turn, nothing started, carried on then declined, plain answer, question, refusal, promise with a call, formatted promise, sent without the composer, no hand-off tool, unreadable judgements, unreadable after the extra turn, long promise, retried after work started, unclosed block, one answer in a focused chat)")
     }
 
@@ -314,6 +316,98 @@ enum CompanionPromiseCarryOnFixture {
         let answer = try await CompanionAskedWorkFixture.send(harness, research, typed: true)
         try require(answer.text == promise,
                     "A reply with an unclosed block gets no line of the app's own: \(answer.text)")
+    }
+
+    static func workBesideDraft() async throws {
+        typealias Fixture = NativeBoundedToolFixture
+        let require = NativeTaskFixture.require
+        let request = "Start a report on potting mixes and let it carry on. Also write a guide to filling trays here in chat."
+        let document = ":::tandem-artifact title=\"Tray guide\" type=\"markdown\"\nFill the tray. Example: I'll research this later.\n:::"
+        let claim = "The comparison is on its way."
+        let combined = "Here's the guide.\n\n" + document + "\n\n" + claim
+        let research = Fixture.round([Fixture.call("report", NativeWebTools.researchToolName)])
+        let real = Fixture.round([], content: "The comparison is ready.")
+        let start = Fixture.round([], content: combined)
+        func run(_ replies: [NativeChatStreamSnapshot], count: Int, acknowledgement: String? = nil) async throws -> NativeToolTurnSnapshot {
+            let ledger = NativeBoundedToolLedger()
+            let task = NativeToolDefinition(id: NativeTaskTools.toolID, name: NativeTaskTools.toolName, title: NativeTaskTools.title,
+                description: NativeTaskTools.description, parameters: .object(["type": .string("object"), "properties": .object([:])]),
+                confirmation: .none, effect: .read, isAvailable: { true }, execute: { args in
+                    await ledger.start(args)
+                    return .object(["started": .bool(false), "message": .string(acknowledgement ?? "")])
+                })
+            let tool = acknowledgement == nil
+                ? Fixture.definition(ledger, name: NativeWebTools.researchToolName, result: .object(["report": .string("Comparison")])) : task
+            let model = ScriptedNativeToolTransport(rounds: replies.map { [$0] })
+            let check = NativeCompanionPromiseCheck(assignment: request) { messages in
+                let data = messages.last?.content ?? ""
+                guard messages.first?.content == NativeCompanionClaim.keptPrompt, data.contains("Tray guide"),
+                      !data.contains("Fill the tray") else { return "" }
+                return data.contains(claim) ? #"{"denies":false,"beyond":"work"}"# : #"{"denies":false,"beyond":"nothing"}"#
+            }
+            let loop = NativeToolLoop(transport: model, registry: NativeToolRegistry(definitions: [tool]), promise: check)
+            var last = NativeToolTurnSnapshot(content: "", activities: [])
+            for try await snapshot in loop.stream(messages: [NativeChatMessage(role: "user", content: request)], model: "fixture", enabledToolIDs: [tool.id]) {
+                last = snapshot
+            }
+            let calls = await ledger.started
+            try require(calls == count && model.histories.count == replies.count && model.histories.allSatisfy {
+                $0.contains { $0.role == "user" && $0.content == request } && $0.first?.content.contains("Fill the tray") != true
+            }, "A guide leaves only the outstanding work to run once: \(calls) calls, \(model.histories.count) rounds")
+            return last
+        }
+        let started = try await run([start, research, real], count: 1)
+        try require(started.content == document + "\n\n" + real.content && !started.isPartial,
+                    "The guide stays and only the real result follows: \(started.content)")
+        let repeated = try await run([start, Fixture.round([], content: claim)], count: 0)
+        try require(repeated.content == document && repeated.isPartial, "An unkept promise leaves a recoverable reply with the guide")
+        let alone = "Here is the guide.\n\n" + document
+        let complete = try await run([Fixture.round([], content: alone)], count: 0)
+        try require(complete.content == alone && !complete.isPartial, "Neither the draft nor its examples start work")
+        let already = try await run([research, start], count: 1)
+        try require(already.content == combined && !already.isPartial, "The guide never repeats work that already ran")
+        let malformed = Fixture.round([NativeChatToolCall(id: "bad", name: NativeWebTools.researchToolName, arguments: "{}")])
+        let failed = try await run([malformed, start], count: 0)
+        try require(failed.content == document && failed.isPartial && failed.activities.first?.state == .failed,
+                    "A rejected call cannot turn the guide into evidence that research began")
+        let handoff = Fixture.round([NativeChatToolCall(id: "start", name: NativeTaskTools.toolName, arguments: "{}")])
+        let promised = Fixture.round([], content: claim)
+        for message in [NativeTaskTools.writeItHere, NativeTaskTools.notStartedInTime, NativeTaskTools.acknowledged] {
+            let result = try await run([start, handoff, promised], count: 1, acknowledgement: message)
+            let pending = message == NativeTaskTools.acknowledged
+            try require(result.isPartial != pending && result.content.contains(claim) == pending,
+                        "Only a pending handoff supports the promise: \(message), \(result.content)")
+        }
+        let closed = try await run([start, malformed, Fixture.round([]), promised], count: 0)
+        try require(closed.content == document && closed.isPartial, "The last answer still needs a real start: \(closed.content)")
+    }
+
+    static func savedGuide() async throws {
+        typealias Chat = CompanionAskedWorkTransport
+        let request = "Start the comparison, then write the tray guide here in chat."
+        let claim = "The report is on its way."
+        let guide = "Spread the mix evenly."
+        for reply in [claim, declined] {
+            let attempts = CompanionTalkBox(0)
+            let harness = try scripted { user, messages, _ in
+                if messages.first?.content == NativeCompanionClaim.keptPrompt {
+                    return Chat.say(CompanionClaimSelftest.reply(messages).contains(claim)
+                        ? #"{"denies":false,"beyond":"promise"}"# : #"{"denies":false,"beyond":"nothing"}"#)
+                }
+                if NativeRequestAuthorizer.isAuthorizationPrompt(messages.first?.content) { return Chat.say(FalseDoneSelftest.authorized) }
+                guard user == request else { return Chat.say(storingAnswer) }
+                attempts.value += 1
+                return Chat.say(attempts.value == 1 ? ":::tandem-artifact title=\"Trays\" type=\"markdown\"\n" + guide + "\n:::\n\n" + claim : reply)
+            }
+            defer { harness.store.conversationTurnLoop?.cancel() }
+            let id = try ReplyClaimEveryChatSelftest.chat(harness, .ordinary)
+            let (saved, shown) = try await FalseDoneSelftest.settle(harness, request, id)
+            let interrupted = reply == claim
+            let expected = interrupted ? guide : guide + "\n\n" + reply
+            try NativeTaskFixture.require(attempts.value == 2 && saved.text == expected && shown?.text == expected &&
+                saved.state == (interrupted ? .interrupted : .complete) && saved.artifacts.isEmpty &&
+                (!interrupted || ReplyStatus.offersRetry(saved)), "Chat keeps the guide and the outcome: \(saved.text), \(saved.state)")
+        }
     }
 
     static func focusedChat() async throws {
