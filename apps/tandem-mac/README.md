@@ -6,25 +6,22 @@ Library, Scheduled, Plugins (in the rail), memory, projects and work in folders 
 in the app with no other service. vera-api is optional and only adds its own server features.
 
 ## Develop
-```bash
-swift run                       # dev build + launch
-swift build                     # compile check
-.build/debug/Tandem --selftest    # headless: native transport, persistence, importers, stores
-.build/debug/Tandem --shot out.png --view chats   # render a screenshot; other views include scheduled, artifacts, integrations, memory, settings and onboarding
-.build/debug/Tandem --dump-context   # print the assembled per-request system context, section by section
-```
-Config lives in `~/.tandem/config.json`, editable in-app via Settings (⌘,): `model_base`,
-`model_api_key`, `model`, `tandem_api_base`, and `owner_name`. The model base must
-end in `/v1`; its key is optional. `TANDEM_MODEL_BASE`, `TANDEM_MODEL_API_KEY`, and `TANDEM_MODEL`
-override file values. First launch with no native model config opens onboarding. The app is
-standalone: chat, history, memory, and tools need only the model endpoint, and every other
-surface degrades cleanly when its optional service is unset.
 
-Chat history starts fresh on a native install by design; prior Open WebUI conversations are
-not imported. Knowledge collections are the one dataset carried over, migrated server-side
-into the vera-api document store (see `docs/SETUP.md`). The app has no Pulse screen. Pulse
-cards that were continued into a chat earlier stay in that chat as native conversations, with
-their text, citations and provenance saved locally.
+Install Node 24.22.3 or newer for the execution runtime. Start in the repository root.
+
+```sh
+mise run dsh-deps
+cd apps/tandem-mac
+swift build
+.build/debug/Tandem --selftest
+.build/debug/Tandem --shot out.png --view chats
+```
+
+Run `swift run` in `apps/tandem-mac` to launch the app. For other screenshots, replace `chats` with `scheduled`, `artifacts`, `integrations`, `memory`, `settings` or `onboarding`. The diagnostic command `.build/debug/Tandem --dump-context` prints the assembled system context, which can include your personal settings.
+
+Open Settings (⌘,) to configure a model endpoint ending in `/v1`. Tandem saves settings in `~/.tandem/config.json` and endpoint keys in the Mac Keychain. Use `owner_name` for your name and `tandem_api_base` for the optional `vera-api` address. For manually added endpoints, `TANDEM_MODEL_BASE`, `TANDEM_MODEL_API_KEY` and `TANDEM_MODEL` override the saved address, key and model. Servers added through **Find nearby servers** keep their own values. See [Mac settings and data](../../docs/SETUP.md#mac-settings-and-data) for upgrades and older settings.
+
+A fresh install starts with empty chat history. Tandem doesn't import Open WebUI conversations. You can [migrate knowledge collections](../../docs/SETUP.md#migrating-open-webui-knowledge-collections) into the `vera-api` document store. The app has no Pulse screen. Pulse cards you previously continued in a chat keep their text, citations and provenance in that conversation.
 
 Native tools live in Settings, Tools and are disabled by default. Apple Reminders runs
 locally after macOS permission. Web search and research use the SearXNG URL saved in Settings,
@@ -68,15 +65,15 @@ Packaging requires Python 3.14 or later on the build machine. `package.sh` bundl
 
 Runtime inputs are pinned in `runtime/runtime-lock.json` and the Pi and DSH npm locks. Assembly verifies every download and never executes package installation scripts. `TANDEM_RUNTIME_CACHE` chooses the download cache. With `TANDEM_RUNTIME_OFFLINE=1`, all pinned inputs must already be present. The bundle includes dependency notices and a complete inventory whose digest is compiled into the executable. Startup checks this seal and every runtime file before execution. Developer-path overrides remain available only as a complete `--repo`, `--python`, `--node` set; ordinary development builds cannot implicitly load a bundled runtime.
 
-General companion work uses the bundled DSH libraries through app-owned model and tool adapters. The package carries its exact dependency tree and needs no global DSH installation. For a source build, install `services/dsh-runtime` dependencies from the repository root with `npm ci --ignore-scripts --no-audit --no-fund --prefix services/dsh-runtime` and make Node 24.9 or newer available on PATH. The app never installs packages at launch.
+General companion work uses the bundled DSH libraries through app-owned model and tool adapters. The package includes its dependencies and needs no global DSH installation. The app never installs packages at launch.
 
-The packaged headless fixture uses a fresh explicit data directory and injected credentials and model responses:
+In `apps/tandem-mac`, run `scripts/package.sh` to build `build/Tandem.app`. The following fixture uses a fresh data directory and simulated credentials and model responses.
 
 ```sh
 build/Tandem.app/Contents/MacOS/Tandem --pi-candidate-contract --root /tmp/tandem-packaged-fixture
 ```
 
-For checkout-denied cancellation, real process-kill recovery and integrity checks, copy the package outside the checkout and run the portable contract from the repository with the development Python environment:
+To check cancellation, recovery after a forced quit and integrity with checkout access denied, copy the package outside the checkout. Run the portable contract from the repository root with the development Python environment.
 
 ```sh
 python3 scripts/tests/packaged_runtime_contract.py --app /tmp/tandem-portable/Tandem.app --output-dir /tmp/tandem-portable/evidence
@@ -84,21 +81,15 @@ python3 scripts/tests/packaged_runtime_contract.py --app /tmp/tandem-portable/Ta
 
 These are offline fixture checks. Clean-user onboarding, real provider access, signing distribution policy and target-device validation remain separate requirements. User settings, conversations and credentials are never package inputs.
 
-```bash
-scripts/package.sh              # -> build/Tandem.app
-scripts/deploy.sh               # package + install to /Applications (+ a second Mac if configured)
-TANDEM_STUDIO_HOST=user@my-other-mac scripts/deploy.sh
-```
-The version comes from the root `VERSION` file, and the build number is the git short sha. Packaging signs ad-hoc unless a local signing identity is configured, see [stable signing for local builds](../../docs/SETUP.md#stable-signing-for-local-builds). Weather needs a Developer ID build with its WeatherKit profile, see [Apple Weather signing](../../docs/SETUP.md#apple-weather-signing).
+From `apps/tandem-mac`, run `scripts/deploy.sh` to package and install to `/Applications`. Set `TANDEM_STUDIO_HOST` to an SSH destination to install on a second Mac too. For a local install only, leave both `TANDEM_STUDIO_HOST` and `VERA_STUDIO_HOST` unset.
+
+The version comes from the root `VERSION` file. The build number is the short Git commit hash. Packaging uses ad-hoc signing unless you configure a [local signing identity](../../docs/SETUP.md#stable-signing-for-local-builds). Weather requires a Developer ID build with a matching [WeatherKit profile](../../docs/SETUP.md#apple-weather-signing).
 
 ### First launch of an ad-hoc build
-An ad-hoc signed build isn't notarized, so Gatekeeper will block a double-click
-on a downloaded copy. A copy you build and install with `deploy.sh` isn't downloaded, so macOS doesn't quarantine it, and installing keeps whatever attributes the copy had. For a downloaded copy, either right-click → **Open** once, or:
-```bash
-xattr -dr com.apple.quarantine /Applications/Tandem.app
-```
-`spctl --assess` will report it as rejected: expected for ad-hoc; it still runs.
 
+An ad-hoc build isn't notarized. If macOS blocks a downloaded copy, review [Apple's guidance on opening apps from unknown developers](https://support.apple.com/guide/mac-help/open-a-mac-app-from-an-unknown-developer-mh40616/mac). If you've verified the source and trust the app, open **System Settings > Privacy & Security** after trying to launch Tandem and look for **Open Anyway**.
+
+A copy you build with `deploy.sh` is local. The installer preserves the bundle's existing attributes, including quarantine if present.
 
 ## Persistent assistant experiment
 

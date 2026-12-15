@@ -70,8 +70,6 @@ Advanced model controls live in Settings, Model behind a collapsed Advanced sect
 
 Long chats are compacted automatically: old tool results are cleared from what is sent first, and if that isn't enough the earlier part is summarized, with a line in the conversation showing where. The full conversation stays, and `/compact` does it on demand. See [docs/SETUP.md](docs/SETUP.md#long-chats).
 
-Long chats are compacted automatically: old tool results are cleared from what is sent first, and if that isn't enough the earlier part is summarized, with a line in the conversation showing where. The full conversation stays, and `/compact` does it on demand. See [docs/SETUP.md](docs/SETUP.md#long-chats).
-
 Native personal memory is an optional Mac feature. Approved memory is stored only on this Mac. Generating proposals and embeddings sends the current turn and your existing memories to the configured model endpoint, and Settings shows whether that endpoint is on this Mac or remote. Memory starts off, stores approved readable facts beside local chat history, retrieves only relevant approved and unexpired facts within fixed budgets, and places every generated create, update, merge, suppression, expiry, or deletion in a review queue. Approved episodic facts are removed automatically once their expiry date has passed, each removal recorded in the audit trail. The Memory Library organizes items as **You**, **Topics**, **Areas**, and **People**. Approved-memory storage and lexical recall have no server dependencies. With embeddings unset, recall uses local FTS5 search. Memory citations open the existing detail view with saved source evidence and corrections; optional extraction and semantic recall use configured model endpoints. Search past chats, Generate proposals, and Sensitive information are separate settings. Turning one off stops work already in progress, and sensitive text is never remembered unless you choose to have it suggested for review. The persistent-workspace runtime adapter consumes the same approved-memory authority as focused chats. Use **Record from evidence** in Memory to review typed facts, stock changes, and care records from saved messages; counts are calculated from approved evidence. Tandem also suggests these stock and care records from your conversations, quoting your exact words, and you review them like any other memory change. See [Native memory](docs/NATIVE_MEMORY.md).
 
 General delegated companion work runs through a bundled DeepSeek Harness (DSH) runtime. Tandem supplies the selected model and available tools, applies its permissions, records action receipts, and delivers the result. DSH owns the reasoning and tool loop with automatic context compaction. Specialized research and document pipelines and work already started with the previous executor retain their existing execution paths. See the [runtime integration](services/dsh-runtime/README.md) for supported extension points and current limits.
@@ -250,18 +248,18 @@ One Linux server runs vera-api, SearXNG, and an RTX 3090 serving the main model 
 
 You need a Mac on macOS 26 or later and an OpenAI-compatible model endpoint: a local server such as llama.cpp, llama-swap, vLLM or Ollama, or a hosted API. No Docker and no Tandem server.
 
-1. Download `Tandem.app.zip` from the [latest release](https://github.com/DisplacedForest/tandem/releases/latest), unzip it and drag `Tandem.app` to Applications. The app is ad-hoc signed, so the first launch needs right-click, Open. Earlier macOS can run releases up to 0.2.x.
+1. Look for `Tandem.app.zip` on the [latest release](https://github.com/DisplacedForest/tandem/releases/latest). Unzip it and drag `Tandem.app` to Applications. If the Mac download is still called `Vera.app.zip`, that release predates the rename. Use the source build below for Tandem.
 2. Choose **Find nearby servers** to look for a model server sharing its address on your network, or enter its address ending in `/v1`. Add the key if your server needs one. Load the model list, choose a chat model and finish with memory off or turn it on to use details you approve. You can skip setup and return from **Settings** under **Endpoints**.
 3. Send a message. The reply streams from your endpoint and the conversation is saved on the Mac.
 4. To have it work on your files, choose **Add folder…** from the plus menu in the message box and ask about that folder. Tandem can only reach folders you add, and Settings, Rules decides what it may change without asking.
 
-To build the app from source instead:
+To build and install Tandem from source, use the Swift toolchain and Python 3.14 or later. Run this command from the repository root.
 
 ```sh
-cd apps/tandem-mac && scripts/deploy.sh   # packages Tandem.app and installs it to /Applications
+apps/tandem-mac/scripts/deploy.sh
 ```
 
-Local source builds can reuse a Keychain-owned signing certificate; see [local signing setup](docs/SETUP.md#stable-signing-for-local-builds).
+See [Mac setup](docs/SETUP.md#3-the-mac-app) for upgrades and [local signing](docs/SETUP.md#stable-signing-for-local-builds) to reuse a certificate across builds.
 
 **Optional: vera-api.** Only needed for its own server features (Pulse briefings over its API, watch veins, document collections, home actions). It runs on any Docker host:
 
@@ -272,7 +270,7 @@ docker compose up -d
 docker compose logs vera-api | head -60    # the config report: what's wired, what's not
 ```
 
-Each release also ships `vera-api-macos-arm64.zip`, a self-contained binary for running it on an Apple silicon Mac without Docker (see `docs/SETUP.md`).
+Each release also ships `vera-api-macos-arm64.zip` for [running the optional server on an Apple silicon Mac without Docker](docs/SETUP.md#run-the-engine-without-docker-macos-arm64).
 
 The full walkthrough: **[docs/SETUP.md](docs/SETUP.md)**.
 
