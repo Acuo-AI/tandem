@@ -428,7 +428,7 @@ struct VeraSidebar: View {
         let attention = store.companionWantsAttention
         return Button { onSelect(.vera) } label: {
             VStack(spacing: CompanionTileMetrics.gap) {
-                CompanionAvatar(size: CompanionTileMetrics.figure)
+                CompanionAvatar(size: CompanionTileMetrics.figure, reactionHost: .sidebar)
                     .overlay(alignment: .bottomTrailing) {
                         CompanionTileBadge(attention: attention, ring: CompanionTileStyle.fill(selected: selected, hovering: false, pressed: false))
                             .offset(x: -4, y: -4)

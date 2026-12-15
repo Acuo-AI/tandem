@@ -30,6 +30,7 @@ extension ChatStore {
             }
             for post in posts {
                 noteDeliveredConversation(post)
+                companionReactions.delivered(post, thread: veraThreadID)
                 delivered = true
             }
         }

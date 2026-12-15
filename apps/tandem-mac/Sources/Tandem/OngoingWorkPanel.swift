@@ -345,6 +345,7 @@ struct OngoingWorkPanel: View {
             ForEach(items) { item in
                 OngoingWorkCard(item: item, onStop: { store.stopOngoingWork(item) },
                                 stopFailed: store.nativeTaskStopFailures.contains(item.id)) { if let reference = item.reference { onSelect(reference) } }
+                    .companionTarget(item.reference.map { .work($0.id) })
             }
         }
         .padding(.horizontal, 24).padding(.bottom, 8)

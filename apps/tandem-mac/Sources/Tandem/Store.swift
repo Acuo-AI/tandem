@@ -286,6 +286,7 @@ final class ChatStore: ObservableObject {
     @Published var grantConsentTick = 0
     @Published var openWorkDocument: OpenWorkDocument?
     var workDocumentCache: WorkDocumentCache?
+    let companionReactions = CompanionReactionEvents()
     var knownTaskReferences: Set<UUID>?
     var closedWindows: Set<UUID> = []
     var activeWindow: UUID?

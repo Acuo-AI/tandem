@@ -337,6 +337,8 @@ The figure appears wherever the companion does: the sidebar and Settings. Its st
 - Resting: settled low with closed eyes while the app is inactive.
 - Needs you: only while a real question is waiting for your decision. It hops once and then holds the pose until the question is answered.
 
+In the companion conversation, the figure nods when a request is accepted, even if the work is still queued. It perks up when a finished result arrives. If the relevant card or message is in view, the figure glances toward it. Typing or moving the pointer interrupts the gesture.
+
 In the active app window, the companion glances toward the pointer and then toward the message box while you type. Its eyes stay within the selected shape, and the resting cue keeps priority. Pointer position stays in the app and is never recorded or sent to a model.
 
 With Reduce Motion on in System Settings, each state is a still pose. Animation also stops while a view is hidden, so a figure you can't see costs nothing.

@@ -189,7 +189,7 @@ struct CompanionThreadPanel: View {
     private var identity: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .center, spacing: 12) {
-                CompanionAvatar(size: 48)
+                CompanionAvatar(size: 48, reactionHost: .profile)
                 VStack(alignment: .leading, spacing: 3) {
                     CompanionNamedText(template: CompanionSentence.placeholder)
                         .font(.system(size: 18, weight: .semibold)).foregroundStyle(Theme.warmTextPrimary)
