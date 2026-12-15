@@ -100,18 +100,27 @@ enum RecalledMemoryClaimSelftest {
             + [PulseSource(n: 1, title: "A web page", url: "https://example.test/page")]
         var asked = Message(role: .user, text: "Who?")
         asked.sources = NativeMemoryCitation.sources([ranked(["Green"])])
-        try require(NativeCompanionClaim.citedEarlier([asked, cited], records: [dogRecord()]) == ["Memory: Tea", dogLine],
-                    "Earlier memory citations become the cited record's facts, or the citation's title when the record is gone, never a web source or anything on the person's messages")
-        let several = (0..<40).map { index -> Message in
-            var said = Message(role: .assistant, text: "Fact \(index)")
+        var deleted = dogRecord()
+        deleted.status = .deleted
+        try require(NativeCompanionClaim.citedEarlier([asked, cited], records: [dogRecord()]) == [dogLine]
+                    && NativeCompanionClaim.citedEarlier([cited], records: [deleted]).isEmpty,
+                    "Earlier memory citations become the cited record's current facts, and a record that is gone or deleted gives none, never a web source or anything on the person's messages")
+        let facts = (0..<60).map { index -> NativeMemoryRecord in
             var record = dogRecord()
             record.id = "fact\(index)"
+            record.details = ["Fact \(index) " + String(repeating: "z", count: 300)]
+            return record
+        }
+        let several = facts.map { record -> Message in
+            var said = Message(role: .assistant, text: record.id)
             said.sources = NativeMemoryCitation.sources([NativeMemoryRanked(record: record, score: 1)])
             return said
         }
-        let recent = NativeCompanionClaim.citedEarlier(several + [cited], records: [])
-        try require(recent.count == 42 && recent[40] == "Memory: Tea" && recent.last == "Memory: " + dogTitle,
-                    "Every record cited earlier is kept once, in the order last cited: \(recent.count)")
+        let recent = NativeCompanionClaim.citedEarlier(several + [cited], records: facts + [dogRecord()])
+        try require(recent.last == dogLine && recent.count > 1 && recent.count < 61
+                    && recent.reduce(0) { $0 + $1.count } <= NativeCompanionClaim.citedCharacters
+                    && recent.dropLast().last?.contains("Fact 59 ") == true && recent.allSatisfy { $0.count == dogLine.count || $0.hasSuffix("zz") },
+                    "Earlier citations keep the most recent records whole within a fixed size: \(recent.count)")
     }
 
     static func recallStands() async throws {

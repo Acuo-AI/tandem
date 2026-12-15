@@ -88,14 +88,21 @@ enum NativeCompanionClaim {
         selected.map { rememberedLine($0.record) }
     }
 
+    static var citedCharacters: Int { NativeClaimContextLimits.configured.actions * NativeClaimContextLimits.configured.actionCharacters }
+
     static func citedEarlier(_ messages: some Sequence<Message>, records: [NativeMemoryRecord]) -> [String] {
-        let cited = messages.filter { $0.role == .assistant }.flatMap(\.sources)
-            .compactMap { source in NativeMemoryCitation.recordID(source.url).map { (id: $0, title: source.title) } }
+        let cited = messages.filter { $0.role == .assistant }.flatMap(\.sources).compactMap { NativeMemoryCitation.recordID($0.url) }
         var seen: Set<String> = []
-        let lines = cited.reversed().filter { seen.insert($0.id).inserted }.reversed().map { item in
-            records.first { $0.id == item.id && $0.status == .approved }.map(rememberedLine) ?? item.title
+        var left = citedCharacters
+        var kept: [String] = []
+        for id in cited.reversed() where seen.insert(id).inserted {
+            guard let record = records.first(where: { $0.id == id && $0.status == .approved }) else { continue }
+            let line = rememberedLine(record)
+            guard line.count <= left else { break }
+            left -= line.count
+            kept.append(line)
         }
-        return Array(lines)
+        return kept.reversed()
     }
 
     static var saidLimit: Int { NativeClaimContextLimits.configured.messages }
