@@ -1,5 +1,5 @@
 import Foundation
-import VeraAssistantUI
+import TandemAssistantUI
 
 actor NativePiAppOwner {
     let session: NativePiRuntimeSession

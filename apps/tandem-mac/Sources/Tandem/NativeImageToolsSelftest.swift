@@ -188,7 +188,7 @@ extension SelfTest {
             throw NativeToolError.failed("VERA_IMAGE_LIVE_BASE is not a valid http URL")
         }
         let directory = FileManager.default.temporaryDirectory
-            .appendingPathComponent("vera-selftest-live-images-\(UUID().uuidString)", isDirectory: true)
+            .appendingPathComponent("tandem-selftest-live-images-\(UUID().uuidString)", isDirectory: true)
         let attachments = NativeAttachmentStore(directory: directory)
         guard let tool = NativeImageTools.definitions(base: { base }, attachments: attachments).first else {
             throw NativeToolError.failed("No image tool definition")
@@ -217,7 +217,7 @@ extension SelfTest {
 
     static func runNativeImageTools() async {
         let directory = FileManager.default.temporaryDirectory
-            .appendingPathComponent("vera-selftest-images-\(UUID().uuidString)", isDirectory: true)
+            .appendingPathComponent("tandem-selftest-images-\(UUID().uuidString)", isDirectory: true)
         defer { try? FileManager.default.removeItem(at: directory) }
         let attachments = NativeAttachmentStore(directory: directory)
         let transport = SelfTestComfyTransport()
@@ -259,9 +259,9 @@ extension SelfTest {
             }
             guard NativeToolRegistry(definitions: definitions(base: nil)).active(enabledIDs: [NativeImageTools.toolID]).isEmpty,
                   NativeToolRegistry(definitions: tools).active(enabledIDs: [NativeImageTools.toolID]).count == 1,
-                  NativeChatToolCatalog.tools(veraAPIConfigured: false, imageConfigured: false)
+                  NativeChatToolCatalog.tools(tandemAPIConfigured: false, imageConfigured: false)
                       .first(where: { $0.id == NativeImageTools.toolID })?.available == false,
-                  NativeChatToolCatalog.tools(veraAPIConfigured: false, imageConfigured: true)
+                  NativeChatToolCatalog.tools(tandemAPIConfigured: false, imageConfigured: true)
                       .first(where: { $0.id == NativeImageTools.toolID })?.available == true,
                   ChatStore.builtInToolNames.contains(NativeImageTools.toolName) else {
                 print("SELFTEST ERROR: image tool gating"); exit(1)

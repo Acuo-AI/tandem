@@ -88,8 +88,8 @@ extension SelfTest {
         store.askForCompanionNameAtLaunch(settingUp: false)
         try require(store.companionNameAsk == nil && store.companionNamePromptDismissed, "Not now is remembered and the launch question is not repeated")
         askDefaults.removeObject(forKey: CompanionNameAsk.dismissedKey)
-        store.openVeraThread()
-        guard let id = store.veraThreadID else { throw NativeTaskFixture.Failure.assertion("Companion exists") }
+        store.openCompanionThread()
+        guard let id = store.companionThreadID else { throw NativeTaskFixture.Failure.assertion("Companion exists") }
         try require(store.companionNameAsk == .firstOpen && (try repository.messages(conversationID: id)).isEmpty && transport.histories.isEmpty,
                     "Opening an unnamed companion asks for a name before anything is sent to the model")
         store.prepareCompanionThread()
@@ -197,10 +197,10 @@ extension SelfTest {
         store.prepareCompanionRefinement(now: Date().addingTimeInterval(ChatStore.companionRefinementInterval + 10))
         try require(store.conversationTurns.filter { $0.companionEvent?.kind == .refinement }.count == 1, "An unanswered refinement is not repeated after the interval")
         store.resetDot()
-        try require(store.veraThreadID != id, "Reset creates a new persistent conversation")
+        try require(store.companionThreadID != id, "Reset creates a new persistent conversation")
         try await NativeSessionFixture.eventually("Reset introduces again") { store.selected?.messages.first?.state == .complete }
         try require(store.selected?.messages.count == 1 && store.selected?.messages.first?.role == .assistant, "Reset intro has no fake user")
-        try require(store.conversationTurns.first(where: { $0.conversationID == store.veraThreadID })?.companionEvent?.kind == .introduction,
+        try require(store.conversationTurns.first(where: { $0.conversationID == store.companionThreadID })?.companionEvent?.kind == .introduction,
                     "Reset introduces again despite the saved name")
         let ordinaryTransport = NativeCompanionIntroductionTransport()
         let ordinary = ChatStore(nativeConfig: NativeSessionFixture.config, nativeTransport: ordinaryTransport,
@@ -218,7 +218,7 @@ extension SelfTest {
         await pending.connect()
         pending.suspendsTurnScheduling = true
         pending.adoptAssistantName("Moss")
-        pending.openVeraThread()
+        pending.openCompanionThread()
         pending.resetDot()
         let openingID = pending.selected?.messages.first?.id
         try require(openingID != nil, "Opening is durable before model dispatch")
@@ -226,17 +226,17 @@ extension SelfTest {
         let restarted = ChatStore(nativeConfig: NativeSessionFixture.config, nativeTransport: restartedTransport,
                                   repository: try LocalChatRepository(url: pendingURL), nativeAssistantName: "Moss", artifactPersistenceEnabled: false)
         await restarted.connect()
-        restarted.openVeraThread()
+        restarted.openCompanionThread()
         try await NativeSessionFixture.eventually("Pending opening resumes after restart") { restarted.selected?.messages.first?.state == .complete }
         try require(restarted.selected?.messages.count == 1 && restarted.selected?.messages.first?.id == openingID,
                     "Restart uses the same opening message exactly once")
-        try require(restarted.conversationTurns.first(where: { $0.conversationID == restarted.veraThreadID })?.companionEvent?.kind == .introduction,
+        try require(restarted.conversationTurns.first(where: { $0.conversationID == restarted.companionThreadID })?.companionEvent?.kind == .introduction,
                     "Reset before dispatch survives restart with the saved name")
         let failedTransport = NativeScriptedFailureTransport(failures: [NativeChatClient.ClientError.http(400, "The request could not complete.")])
         let failed = ChatStore(nativeConfig: NativeSessionFixture.config, nativeTransport: failedTransport,
                                repository: try LocalChatRepository(inMemory: true), artifactPersistenceEnabled: false)
         await failed.connect()
-        failed.openVeraThread()
+        failed.openCompanionThread()
         try await NativeSessionFixture.eventually("Opening failure remains visible") { failed.selected?.messages.first?.state == .interrupted }
         let failedOpeningID = failed.selected?.messages.first?.id
         failed.retryLastTurn()
@@ -248,7 +248,7 @@ extension SelfTest {
         let renamed = ChatStore(nativeConfig: NativeSessionFixture.config, nativeTransport: transport,
                                 repository: try LocalChatRepository(inMemory: true), nativeAssistantName: "Moss", artifactPersistenceEnabled: false)
         await renamed.connect()
-        renamed.openVeraThread()
+        renamed.openCompanionThread()
         try await NativeSessionFixture.eventually("Name-only existing profile opens") { renamed.selected?.messages.first?.state == .complete }
         try require(renamed.conversationTurns.first(where: { $0.companionEvent != nil })?.companionEvent?.kind == .welcome,
                     "A saved name alone does not restart onboarding")
@@ -257,7 +257,7 @@ extension SelfTest {
                                    repository: configuredRepository, artifactPersistenceEnabled: false)
         await configured.connect()
         configured.saveDotProfile { $0.setupCompleted = true }
-        configured.openVeraThread()
+        configured.openCompanionThread()
         try await NativeSessionFixture.eventually("Saved empty profile opens") { configured.selected?.messages.first?.state == .complete }
         try require(configured.conversationTurns.first(where: { $0.companionEvent != nil })?.companionEvent?.kind == .welcome,
                     "Existing empty profile opens without re-onboarding")

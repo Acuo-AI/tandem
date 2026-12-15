@@ -108,7 +108,7 @@ enum PromptIdentitySelftest {
         let store = ChatStore(nativeConfig: transport == nil ? nil : NativeSessionFixture.config, nativeTransport: transport,
                               repository: try LocalChatRepository(inMemory: true), nativeOwnerName: "Riley",
                               nativeAssistantName: "Test Companion", artifactPersistenceEnabled: false)
-        store.ensureVeraThread()
+        store.ensureCompanionThread()
         if let library = store.promptLibrary {
             let persona = PromptProfile.fresh(name: "Default", scope: .persona, content: "You are " + builtIn + ". Be plain.")
             try library.savePromptProfile(persona)
@@ -184,13 +184,13 @@ enum PromptIdentitySelftest {
                     "Without a folder the full prompt has no folder or command tools and no folder note")
         try require(ungranted.contains(NativeFolderTools.noFolderChat) && !ungranted.contains(NativeFolderTools.noFolderCompanion),
                     "An ordinary chat without a project keeps the no-folder note with both ways")
-        tooled.ensureVeraThread()
+        tooled.ensureCompanionThread()
         let companionUngranted = tooled.fullPromptPreview(companion: true, now: fixed, timeZone: zone).text
         let companionNoFolder = companionUngranted.components(separatedBy: "\n").filter { $0.contains("No folder has been added to this conversation") }
             .map { $0.hasPrefix("- ") ? String($0.dropFirst(2)) : $0 }
         try require(companionNoFolder == [NativeFolderTools.noFolderCompanion] && !NativeFolderTools.noFolderCompanion.lowercased().contains("project"),
                     "The companion's no-folder note says only how to add a folder here, with no project it isn't in: \(companionNoFolder)")
-        tooled.openVeraThread()
+        tooled.openCompanionThread()
         try require(tooled.sendText("Save a list of seeds for me."), "The companion accepts a message")
         try await NativeSessionFixture.eventually("The companion replies") {
             tooled.selected?.messages.last?.role == .assistant && tooled.selected?.messages.last?.state == .complete

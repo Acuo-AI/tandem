@@ -32,7 +32,7 @@ enum NativeChatCompactionSelftest {
 
     static func chat(_ harness: Harness) throws -> String {
         harness.store.newConversation()
-        guard let id = harness.store.selectedID, !harness.store.isVeraThread(id) else {
+        guard let id = harness.store.selectedID, !harness.store.isCompanionThread(id) else {
             throw NativeTaskFixture.Failure.assertion("An ordinary chat is open")
         }
         return id

@@ -21,7 +21,7 @@ enum TasksPaneSelftest {
         let store = CompanionShotFixture.store()
         store.conversations.insert(Conversation(id: TasksShot.chat, title: "Garden plans", messages: [], updatedAt: Date()), at: 0)
         store.nativeTaskReferences = TasksShot.listReferences().all
-        store.openVeraThread()
+        store.openCompanionThread()
         return store
     }
 
@@ -30,9 +30,9 @@ enum TasksPaneSelftest {
                     "Only the companion conversation's bar has the list button")
         let store = CompanionShotFixture.store()
         store.newConversation()
-        let focused = CompanionProfileState.available(section: store.section, companionThread: store.isVeraThread(store.selectedID))
-        store.openVeraThread()
-        let companion = CompanionProfileState.available(section: store.section, companionThread: store.isVeraThread(store.selectedID))
+        let focused = CompanionProfileState.available(section: store.section, companionThread: store.isCompanionThread(store.selectedID))
+        store.openCompanionThread()
+        let companion = CompanionProfileState.available(section: store.section, companionThread: store.isCompanionThread(store.selectedID))
         try require(!focused && companion, "The pane is offered in the companion conversation and not in an ordinary chat")
         var state = CompanionProfileState(launchedAt: Date(timeIntervalSince1970: 1_800_000_000))
         state.openTasks(now: Date())
@@ -111,11 +111,11 @@ enum TasksPaneSelftest {
 
     static func chatTarget(_ store: ChatStore) throws {
         guard let row = store.taskRows().first else { throw NativeTaskFixture.Failure.assertion("The pane has work to open") }
-        try require(TasksPane.chat(row, companionThreadID: store.veraThreadID, conversations: store.conversations) == .openChat,
+        try require(TasksPane.chat(row, companionThreadID: store.companionThreadID, conversations: store.conversations) == .openChat,
                     "Work from an ordinary chat opens that chat")
         try require(TasksPane.chat(row, companionThreadID: row.reference.origin.conversationID, conversations: store.conversations) == .showHere,
                     "Work from the companion conversation is shown in the conversation beside the pane")
-        try require(TasksPane.chat(row, companionThreadID: store.veraThreadID, conversations: []) == nil,
+        try require(TasksPane.chat(row, companionThreadID: store.companionThreadID, conversations: []) == nil,
                     "With its chat gone there is nothing to open")
     }
 }

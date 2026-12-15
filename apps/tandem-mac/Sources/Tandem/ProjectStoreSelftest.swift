@@ -12,7 +12,7 @@ enum ProjectStoreSelftest {
     static func run() async throws {
         let manager = FileManager.default
         let base = manager.temporaryDirectory
-            .appendingPathComponent("vera-project-selftest-\(UUID().uuidString.lowercased())", isDirectory: true)
+            .appendingPathComponent("tandem-project-selftest-\(UUID().uuidString.lowercased())", isDirectory: true)
         let artifacts = base.appendingPathComponent("attachments", isDirectory: true)
         let projects = base.appendingPathComponent("projects", isDirectory: true)
         try manager.createDirectory(at: artifacts, withIntermediateDirectories: true)

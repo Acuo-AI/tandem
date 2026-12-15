@@ -361,17 +361,17 @@ struct NativeChatToolDescriptor: Identifiable, Equatable, Sendable {
 
 enum NativeChatToolCatalog {
     static var tools: [NativeChatToolDescriptor] {
-        tools(veraAPIConfigured: VeraAPIClient.resolvedBase() != nil,
+        tools(tandemAPIConfigured: TandemAPIClient.resolvedBase() != nil,
               imageConfigured: NativeImageTools.resolvedBase() != nil,
               searchConfigured: NativeWebSearch.resolvedBase() != nil)
     }
 
     static func tools(
-        veraAPIConfigured: Bool, imageConfigured: Bool = false, searchConfigured: Bool = false,
+        tandemAPIConfigured: Bool, imageConfigured: Bool = false, searchConfigured: Bool = false,
         declarations: [NativeToolDeclaration] = []
     ) -> [NativeChatToolDescriptor] {
         builtIn(imageConfigured: imageConfigured, searchConfigured: searchConfigured)
-            + NativeCapabilityTools.descriptors(declarations, veraAPIConfigured: veraAPIConfigured)
+            + NativeCapabilityTools.descriptors(declarations, tandemAPIConfigured: tandemAPIConfigured)
     }
 
     private static func builtIn(imageConfigured: Bool, searchConfigured: Bool) -> [NativeChatToolDescriptor] {

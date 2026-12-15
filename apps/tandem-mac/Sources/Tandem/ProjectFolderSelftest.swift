@@ -85,7 +85,7 @@ enum ProjectFolderSelftest {
         let switchedOn = ChatStore(nativeConfig: config, nativeTransport: ArtifactScriptTransport(), repository: try LocalChatRepository(inMemory: true),
                                    nativeEnabledToolIDs: [NativeFolderTools.toolID, NativeCommandTools.toolID],
                                    attachmentStore: NativeAttachmentStore(directory: artifacts), artifactPersistenceEnabled: false)
-        switchedOn.ensureVeraThread()
+        switchedOn.ensureCompanionThread()
         let narrowed = switchedOn.companionWorkerContext()?.localAccessNotes ?? ["missing context"]
         try check(!narrowed.contains(NativeFolderTools.filesOff) && !narrowed.contains(NativeFolderTools.commandsOff),
                   "with both switches on, handed-off work isn't told they're off just because it wasn't given those tools: \(narrowed)")
@@ -107,8 +107,8 @@ enum ProjectFolderSelftest {
             try check(rulesItem(ConversationTopBarModel.companionMenu(name: "Test Companion", profileOpen: false, paused: paused))?.title == "Rules for this chat",
                       "the companion's conversation has Rules for this chat in its menu")
         }
-        store.ensureVeraThread()
-        guard let companion = store.veraThreadID else { throw Failure(description: "Project folders: no companion conversation") }
+        store.ensureCompanionThread()
+        guard let companion = store.companionThreadID else { throw Failure(description: "Project folders: no companion conversation") }
         try check(store.conversations.first { $0.id == companion }?.grants.isEmpty == true,
                   "the companion's conversation has no folder here, and its menu item doesn't depend on one")
         print("  project folders OK (added in a project chat goes to the project, a second chat uses it, nested and repeated folders aren't added twice, a chat outside a project attaches its own, the tools turn on from the chat or the project sheet, every chat's menu has its rules, the companion's included)")

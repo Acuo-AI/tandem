@@ -20,7 +20,7 @@ enum NativeCompanionReachSelftest {
     static func run() throws {
         let require = NativeTaskFixture.require
         let start = tool(NativeTaskTools.toolID, NativeTaskTools.toolName, NativeTaskTools.title)
-        let catalog = NativeChatToolCatalog.tools(veraAPIConfigured: false, imageConfigured: false, searchConfigured: true)
+        let catalog = NativeChatToolCatalog.tools(tandemAPIConfigured: false, imageConfigured: false, searchConfigured: true)
         let shed = [tool("shed.count", "shed_count", "Shed: count"), tool("shed.order", "shed_order", "Shed: order")]
         let house = [tool("house.state", "house_state", "House: state")]
         let web = tool(NativeWebTools.searchToolID, "web_search", "Search the web")

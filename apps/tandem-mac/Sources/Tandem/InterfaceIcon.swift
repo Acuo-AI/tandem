@@ -202,7 +202,7 @@ enum InterfaceIcon: String, CaseIterable, Sendable {
         }
     }
 
-    var url: URL? { VeraResources.url(resource, ext: "svg") }
+    var url: URL? { TandemResources.url(resource, ext: "svg") }
 
     @MainActor var image: NSImage? { InterfaceIconCache.shared.image(resource) }
 
@@ -230,7 +230,7 @@ final class InterfaceIconCache {
 
     func image(_ resource: String) -> NSImage? {
         if let cached = images[resource] { return cached }
-        guard let url = VeraResources.url(resource, ext: "svg"), let image = NSImage(contentsOf: url), image.isValid,
+        guard let url = TandemResources.url(resource, ext: "svg"), let image = NSImage(contentsOf: url), image.isValid,
               image.size.width > 0, image.size.height > 0 else { return nil }
         image.isTemplate = true
         images[resource] = image

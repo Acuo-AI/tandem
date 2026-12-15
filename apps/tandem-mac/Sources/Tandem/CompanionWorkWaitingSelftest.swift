@@ -9,12 +9,12 @@ extension SelfTest {
         let thread = Conversation(id: "waiting-companion", title: "Companion", messages: [
             Message(role: .user, text: "Sort the seed folders."),
             Message(role: .assistant, text: "I'll sort them now."),
-        ], updatedAt: Date(), originType: ChatStore.veraThreadOriginType, originID: ChatStore.veraThreadOriginID)
+        ], updatedAt: Date(), originType: ChatStore.companionThreadOriginType, originID: ChatStore.companionThreadOriginID)
         let ordinary = Conversation(id: "waiting-ordinary", title: "Other", messages: [], updatedAt: Date())
         store.conversations = [thread, ordinary]
-        store.ensureVeraThread()
+        store.ensureCompanionThread()
         store.selectedID = ordinary.id
-        try require(store.veraThreadID == thread.id, "The companion conversation exists")
+        try require(store.companionThreadID == thread.id, "The companion conversation exists")
         let threadID = thread.id
         func messageCount() -> Int { store.conversations.first { $0.id == threadID }?.messages.count ?? -1 }
         let messages = messageCount()
@@ -57,10 +57,10 @@ extension SelfTest {
         store.pendingTaskReveal = nil
         store.revealedCompanionWorkDecisionIDs = []
         store.select(ordinary.id)
-        store.openVeraThread()
+        store.openCompanionThread()
         try require(store.pendingTaskReveal == waiting.id.uuidString, "Opening the companion conversation scrolls to the waiting task")
         store.pendingTaskReveal = nil
-        store.openVeraThread()
+        store.openCompanionThread()
         try require(store.pendingTaskReveal == nil, "Opening the conversation again does not scroll again")
         store.select(threadID)
         try require(store.pendingTaskReveal == nil, "Selecting the conversation again does not scroll again")
@@ -71,7 +71,7 @@ extension SelfTest {
         let next = try saved.reference(state: "needs_decision", conversationID: threadID,
                                        decision: ["id": "next-approval", "prompt": saved.approvalQuestion, "choices": ["decline", "approve"]])
         store.nativeTaskReferences = [next]
-        store.openVeraThread()
+        store.openCompanionThread()
         try require(store.pendingTaskReveal == next.id.uuidString, "A new approval scrolls to its task once")
         store.pendingTaskReveal = nil
         try require(messageCount() == messages, "The scroll calls post no message")
@@ -93,7 +93,7 @@ extension SelfTest {
                     "A waiting chat answer goes first: its message is scrolled to and the task is not")
         store.pendingHighlightMessageID = nil
         store.select(ordinary.id)
-        store.openVeraThread()
+        store.openCompanionThread()
         try require(store.pendingTaskReveal == nil, "Opening the conversation leaves the chat answer's card in view")
         try require(messageCount() == messages, "Waiting work never adds a message")
 
@@ -105,14 +105,14 @@ extension SelfTest {
         let second = try saved.reference(state: "needs_decision", conversationID: threadID,
                                          decision: ["id": "second-approval", "prompt": saved.approvalQuestion, "choices": ["decline", "approve"]])
         store.nativeTaskReferences = [second]
-        store.openVeraThread()
+        store.openCompanionThread()
         try require(store.pendingTaskReveal == second.id.uuidString, "The only waiting task is scrolled to")
         store.nativeTaskReferences = [first, second]
-        store.openVeraThread()
+        store.openCompanionThread()
         try require(store.pendingTaskReveal == first.id.uuidString, "A second task that starts waiting is scrolled to once")
         store.pendingTaskReveal = nil
         store.nativeTaskReferences = [second]
-        store.openVeraThread()
+        store.openCompanionThread()
         store.select(threadID)
         try require(store.pendingTaskReveal == nil, "A task already scrolled to is not scrolled to again after another is answered")
         store.revealCompanionApproval()
@@ -122,13 +122,13 @@ extension SelfTest {
         store.revealedCompanionWorkDecisionIDs = ["first-approval"]
         store.nativeTaskReferences = [first, second]
         store.select(ordinary.id)
-        store.openVeraThread()
+        store.openCompanionThread()
         store.revealCompanionApproval()
         try require(store.pendingTaskReveal == second.id.uuidString,
                     "The banner's button keeps the task the opening just chose, so no task is counted as shown without being shown")
         store.pendingTaskReveal = nil
         store.nativeTaskReferences = [second]
-        store.openVeraThread()
+        store.openCompanionThread()
         try require(store.pendingTaskReveal == nil, "That task was shown, so it is not scrolled to again")
 
         store.nativeTaskReferences = [waiting]

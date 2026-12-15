@@ -109,7 +109,7 @@ enum ScheduledRunChatSelftest {
         let ordinary = Conversation(id: "ordinary", title: "Chat", messages: [asked], updatedAt: Date())
         try require(!TranscriptVisibility.shows(asked, in: ordinary), "A run's prompt stays hidden in any other chat")
         let companion = Conversation(id: "companion", title: "Ada", messages: [asked], updatedAt: Date(),
-                                     originType: ChatStore.veraThreadOriginType, originID: ChatStore.veraThreadOriginID)
+                                     originType: ChatStore.companionThreadOriginType, originID: ChatStore.companionThreadOriginID)
         try require(!TranscriptVisibility.shows(asked, in: companion), "Results that go to the companion don't show the prompt")
         try require(!TranscriptVisibility.shows(prompt("  \n"), in: own), "A run with no saved prompt shows no empty bubble")
         var typed = Message(role: .user, text: "Thanks")

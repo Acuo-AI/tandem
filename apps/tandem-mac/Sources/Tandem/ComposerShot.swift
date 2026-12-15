@@ -13,8 +13,8 @@ enum ComposerShot {
                               attachmentStore: NativeAttachmentStore(directory: directory))
         store.newConversation()
         if view.contains("companion") {
-            store.ensureVeraThread()
-            store.openVeraThread()
+            store.ensureCompanionThread()
+            store.openCompanionThread()
         }
         let seedlings = directory.appendingPathComponent("Seedlings", isDirectory: true)
         let journal = directory.appendingPathComponent("Journal", isDirectory: true)

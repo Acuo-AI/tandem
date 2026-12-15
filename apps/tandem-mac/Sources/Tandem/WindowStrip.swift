@@ -35,11 +35,11 @@ enum WindowStripMetrics {
     }
 
     static func titleClearance(sidebarWide: Bool, fullScreen: Bool) -> CGFloat {
-        sidebarWide ? 0 : dividerLeading(sidebarWide: false, fullScreen: fullScreen) + dividerGap - VeraSidebar.collapsedWidth - 1
+        sidebarWide ? 0 : dividerLeading(sidebarWide: false, fullScreen: fullScreen) + dividerGap - TandemSidebar.collapsedWidth - 1
     }
 
     static func dividerLeading(sidebarWide: Bool, fullScreen: Bool) -> CGFloat {
-        sidebarWide ? VeraSidebar.expandedWidth : glyphLeading(2, fullScreen: fullScreen) + glyphSlot + dividerGap
+        sidebarWide ? TandemSidebar.expandedWidth : glyphLeading(2, fullScreen: fullScreen) + glyphSlot + dividerGap
     }
 }
 

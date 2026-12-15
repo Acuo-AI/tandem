@@ -35,18 +35,18 @@ enum CompanionDelegationSelftest {
         let house = NativeMCPChangesConnection([NativeMCPChangesSelftest.tool("get_state", readOnly: true), NativeMCPChangesSelftest.tool("turn_on")])
         let disk = NativeMCPReportedToolsSelftest.Disk(["native_mcp_servers": [NativeMCPReportedToolsSelftest.row]])
         let (manager, _) = NativeMCPReportedToolsSelftest.make(disk, house)
-        let store = ChatStore(veraAPI: VeraAPIClient(base: NativeTaskLocalEngine.identity.base),
+        let store = ChatStore(tandemAPI: TandemAPIClient(base: NativeTaskLocalEngine.identity.base),
             nativeConfig: NativeSessionFixture.config, nativeTransport: transport, repository: repository,
             nativeAssistantName: "Ada", nativeEnabledToolIDs: Set(tools.map(\.id)), nativeToolRegistry: NativeToolRegistry(definitions: tools),
             nativeMCP: manager,
             nativeTaskClient: engine.client, nativeSearchAvailable: { false }, artifactPersistenceEnabled: false)
         store.loadDotProfile()
         store.skipDotSetup()
-        store.ensureVeraThread()
+        store.ensureCompanionThread()
         relay.attach(store)
         store.stopNativeTaskRecovery()
         try await reachEligibility(store)
-        guard let thread = store.veraThreadID, let projection = store.repository as? any NativeTaskProjectionRepository,
+        guard let thread = store.companionThreadID, let projection = store.repository as? any NativeTaskProjectionRepository,
               let handoff = store.nativeTaskService else { throw NativeTaskFixture.Failure.assertion("The companion is ready") }
         store.nativeTaskTracker = NativeTaskTracker(repository: projection, client: engine.client, service: handoff, transport: engine.transport,
             configuredBase: { NativeTaskLocalEngine.identity.base }, onUpdate: { [weak store] updates in store?.applyNativeTaskUpdates(updates) })
@@ -129,7 +129,7 @@ enum CompanionDelegationSelftest {
         let fixtures = [NativeCompanionReachSelftest.tool(NativeRemindersTools.toolID, "reach_reminders", "Apple Reminders"),
                         NativeCompanionReachSelftest.tool(NativeWeatherTools.toolID, "reach_weather", "Weather")] + excluded
         store.companionWorkerRelay.extraTools = previous + fixtures
-        let catalog = NativeChatToolCatalog.tools(veraAPIConfigured: false)
+        let catalog = NativeChatToolCatalog.tools(tandemAPIConfigured: false)
         let long = String(repeating: "e\u{301}", count: 10_000) + " Show my reminders."
         let cases: [(typed: String, listed: Bool)] = [("Show my reminders.", true), (long, true), ("", false), (" \n", false)]
         for sample in cases {

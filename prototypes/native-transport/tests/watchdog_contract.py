@@ -10,7 +10,7 @@ import time
 def run(binary):
     for mode, phase, count in [('metadata', 'metadataBegin', 0), ('credential', 'keychainBegin', 0), ('models', 'modelsBegin', 0), ('usage', 'usageBegin', 0), ('inference', 'inferenceBegin', 1), ('cancel', 'keychainBegin', 0), ('concurrent', 'inferenceBegin', 2), ('sqlite', None, 0)]:
         for blocked_stderr in [False, True] if mode == 'credential' else [False]:
-            with tempfile.TemporaryDirectory(prefix='vera-watchdog-') as directory:
+            with tempfile.TemporaryDirectory(prefix='tandem-watchdog-') as directory:
                 root = Path(directory).resolve() / 'ledger'
                 descriptors = None
                 if blocked_stderr:

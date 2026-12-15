@@ -14,7 +14,7 @@ enum TasksShot {
     static func render(view: String, to path: String, appearance: String) {
         let scheme: ColorScheme = appearance == "light" ? .light : .dark
         NSApplication.shared.appearance = NSAppearance(named: scheme == .light ? .aqua : .darkAqua)
-        let store = ChatStore(veraAPI: VeraAPIClient(base: OngoingWorkFixture.engineBase), nativeConfig: nil, nativeTransport: nil,
+        let store = ChatStore(tandemAPI: TandemAPIClient(base: OngoingWorkFixture.engineBase), nativeConfig: nil, nativeTransport: nil,
                               repository: try? LocalChatRepository(inMemory: true), nativeTaskClient: .live)
         store.adoptAssistantName("")
         store.conversations.insert(Conversation(id: chat, title: "Garden plans", messages: [], updatedAt: Date()), at: 0)

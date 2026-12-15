@@ -2,7 +2,7 @@ import SwiftUI
 import MarkdownUI
 
 extension CompanionProfileState {
-    static func available(section: AppSection, companionThread: Bool) -> Bool { section == .vera && companionThread }
+    static func available(section: AppSection, companionThread: Bool) -> Bool { section == .companion && companionThread }
 }
 
 enum CompanionProfileMetrics {

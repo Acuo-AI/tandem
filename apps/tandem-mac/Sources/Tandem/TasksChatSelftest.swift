@@ -167,11 +167,11 @@ enum TasksChatSelftest {
         let repository = try Delivery.memoryRepository()
         let thread = UUID().uuidString
         try repository.saveConversation(Conversation(id: thread, title: "Companion", messages: [], updatedAt: Date(),
-                                                     originType: ChatStore.veraThreadOriginType, originID: ChatStore.veraThreadOriginID))
+                                                     originType: ChatStore.companionThreadOriginType, originID: ChatStore.companionThreadOriginID))
         let work = try Delivery.work(repository, workerType: "companion", conversationID: thread)
         let store = makeStore(repository)
-        store.ensureVeraThread()
-        try require(store.isVeraThread(thread), "The fixture's chat is the companion's")
+        store.ensureCompanionThread()
+        try require(store.isCompanionThread(thread), "The fixture's chat is the companion's")
         store.section = .tasks
         store.selectedTaskID = work.reference.id
         let row = try listed(store, work.reference.id)
@@ -221,7 +221,7 @@ enum TasksChatSelftest {
         let repository = try Delivery.memoryRepository()
         let thread = UUID().uuidString
         try repository.saveConversation(Conversation(id: thread, title: "Companion", messages: [], updatedAt: Date(),
-                                                     originType: ChatStore.veraThreadOriginType, originID: ChatStore.veraThreadOriginID))
+                                                     originType: ChatStore.companionThreadOriginType, originID: ChatStore.companionThreadOriginID))
         func failedDelivery(_ conversationID: String, _ title: String) throws -> (Delivery.Work, Message) {
             let work = try Delivery.work(repository, workerType: "document", title: title, conversationID: conversationID)
             _ = try Delivery.save(repository, work, try TasksActionsSelftest.failedDocument(work))
@@ -238,12 +238,12 @@ enum TasksChatSelftest {
         let ordinaryRunning = try OngoingWorkFixture.reference(conversationID: chat, title: "Summer reading plan", workerType: "document",
                                                                state: "running", checkpoint: ["phase": "draft"])
         let store = makeStore(repository)
-        store.ensureVeraThread()
+        store.ensureCompanionThread()
         store.nativeTaskReferences += [companionRunning, ordinaryRunning]
-        try require(store.isVeraThread(thread) && !store.isVeraThread(chat), "One chat is the companion's and one is ordinary")
+        try require(store.isCompanionThread(thread) && !store.isCompanionThread(chat), "One chat is the companion's and one is ordinary")
 
         func link(_ cardID: String, in conversationID: String) -> UUID? {
-            store.tasksCardLink(companionConversation: store.isVeraThread(conversationID)).flatMap { $0.target(cardID) }
+            store.tasksCardLink(companionConversation: store.isCompanionThread(conversationID)).flatMap { $0.target(cardID) }
         }
         let runningCard = TasksList.row(companionRunning, order: 0).card
         try require(NativeDisplayBlocksView.documentCard(runningCard) && NativeTaskDelivery.arrivesAsCard(companionFailed.1),

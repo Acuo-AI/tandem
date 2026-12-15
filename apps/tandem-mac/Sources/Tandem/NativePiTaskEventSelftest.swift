@@ -1,5 +1,5 @@
 import Foundation
-import VeraAssistantUI
+import TandemAssistantUI
 
 private final class PiTaskEventWireState: @unchecked Sendable {
     private let lock = NSLock()

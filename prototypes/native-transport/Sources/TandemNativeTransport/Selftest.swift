@@ -84,9 +84,9 @@ struct Fixture {
     let permit: Permit
     let ledger: Ledger
     init(baseline: String = "0", budget: String = "1", directory: URL? = nil) throws {
-        root = directory ?? FileManager.default.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent("vera-native-test-" + UUID().uuidString)
+        root = directory ?? FileManager.default.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent("tandem-native-test-" + UUID().uuidString)
         let now = Date().timeIntervalSince1970
-        value = .object(["experiment_id": .string(UUID().uuidString.lowercased()), "reconciliation_id": .string(UUID().uuidString.lowercased()), "profile_id": .string(UUID().uuidString), "issued_at": .number(Decimal(now - 1)), "expires_at": .number(Decimal(now + 600)), "prior_test_spend_usd": .string(baseline), "exclusive_test_owner": .bool(true), "budget_scope": .string("vera-tests"), "budget_usd": .string(budget), "max_requests": .number(12), "credential_access": .string("noninteractive-once"), "transport": .string("mock"), "sessions": .array(["foreground", "worker"].map { .object(["id": .string(UUID().uuidString.lowercased()), "task_id": .string(UUID().uuidString.lowercased()), "role": .string($0)]) })])
+        value = .object(["experiment_id": .string(UUID().uuidString.lowercased()), "reconciliation_id": .string(UUID().uuidString.lowercased()), "profile_id": .string(UUID().uuidString), "issued_at": .number(Decimal(now - 1)), "expires_at": .number(Decimal(now + 600)), "prior_test_spend_usd": .string(baseline), "exclusive_test_owner": .bool(true), "budget_scope": .string("tandem-tests"), "budget_usd": .string(budget), "max_requests": .number(12), "credential_access": .string("noninteractive-once"), "transport": .string("mock"), "sessions": .array(["foreground", "worker"].map { .object(["id": .string(UUID().uuidString.lowercased()), "task_id": .string(UUID().uuidString.lowercased()), "role": .string($0)]) })])
         permit = try Permit(value)
         ledger = try Ledger(root: root)
         try ledger.bind(permit)
@@ -319,7 +319,7 @@ enum Selftest {
         try child.run(); child.waitUntilExit()
         try ensure(child.terminationStatus != 0)
         passed("second process cannot own ledger")
-        let unsafe = FileManager.default.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent("vera-native-unsafe-" + UUID().uuidString)
+        let unsafe = FileManager.default.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent("tandem-native-unsafe-" + UUID().uuidString)
         try FileManager.default.createDirectory(at: unsafe, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
         defer { try? FileManager.default.removeItem(at: unsafe) }
         let target = unsafe.appendingPathComponent("target")

@@ -271,7 +271,7 @@ enum Shot {
             let demo = """
             Here's how Openda's output stacks up, and why the Juventus dip is system, not talent. [1]
 
-            ```vera:stats
+            ```tandem:stats
             {"cards":[{"value":"33","label":"goals","sub":"69 Bundesliga games"},{"value":"0.23","label":"G+A / 90","sub":"at Juventus"},{"value":"6.64","label":"xG","sub":"this season"}]}
             ```
 
@@ -280,7 +280,7 @@ enum Shot {
             | Leipzig | 14 | 20 | 128 |
             | Juventus | 2 | 34 | 1500 |
 
-            ```vera:chart
+            ```tandem:chart
             {"type":"groupedBar","title":"League goals by season","yLabel":"goals","series":[{"name":"Openda","points":[{"x":"22-23","y":11},{"x":"23-24","y":14},{"x":"24-25","y":2}]}]}
             ```
 
@@ -665,10 +665,10 @@ enum Shot {
                                                                        extraTasks: view == "companion-profile-aside" ? OngoingWorkFixture.asideItems(OngoingWorkFixture.asideStore()) : [])
                 : CompanionOverviewModel.build(name: store.companion.leading, profile: store.dotProfile,
                                                rules: "", activity: [], results: [],
-                                               lastMessage: store.conversations.first { $0.id == store.veraThreadID }?.messages.last?.createdAt)
+                                               lastMessage: store.conversations.first { $0.id == store.companionThreadID }?.messages.last?.createdAt)
             let config = ConfigStore(credentialStore: NativeCredentialFixtureStore(), readConfiguration: { [:] }, writeConfiguration: { _ in })
             content = AnyView(
-                ShotView(store: store, section: .vera, dotHeader: false, companionPanel: model, companionSelection: nil,
+                ShotView(store: store, section: .companion, dotHeader: false, companionPanel: model, companionSelection: nil,
                          companionProfileOpen: !view.hasPrefix("companion-profile-closed"),
                          companionNewSince: Date().addingTimeInterval(-CompanionOverviewFixture.newSinceMinutes * 60),
                          height: size.height, width: size.width)
@@ -685,23 +685,23 @@ enum Shot {
             let title = view == "top-bar-menu-chat" ? "A chat" : "A chat in a project"
             content = AnyView(TopBarMenuProposal(cards: ConversationTopBarShot.cards().filter { $0.title == title })
                 .padding(24).frame(width: size.width, height: size.height, alignment: .topLeading))
-        } else if ["companion-thread", "companion-thread-collapsed", "companion-thread-fullscreen", "companion-thread-scrolled", "companion-thread-unnamed", "companion-working-one", "companion-working-three", "companion-working-two-left", "companion-working-writing", "companion-working-changing", "companion-working-attention", "companion-thread-empty", "companion-thread-error", "companion-introduction", "companion-refinement", "vera-setup"].contains(view) {
-            let introduction = view == "companion-introduction" || view == "vera-setup"
+        } else if ["companion-thread", "companion-thread-collapsed", "companion-thread-fullscreen", "companion-thread-scrolled", "companion-thread-unnamed", "companion-working-one", "companion-working-three", "companion-working-two-left", "companion-working-writing", "companion-working-changing", "companion-working-attention", "companion-thread-empty", "companion-thread-error", "companion-introduction", "companion-refinement", "companion-setup"].contains(view) {
+            let introduction = view == "companion-introduction" || view == "companion-setup"
             let refinement = view == "companion-refinement"
             let populated = view != "companion-thread-empty" && view != "companion-thread-error"
             NativeDotShotFixture.populate(store, paused: false, setupCompleted: true)
             if CompanionShotFixture.workingViews.contains(view) { CompanionShotFixture.seedWorking(store, view: view) }
-            if view == "companion-thread-scrolled", let id = store.veraThreadID,
+            if view == "companion-thread-scrolled", let id = store.companionThreadID,
                let index = store.conversations.firstIndex(where: { $0.id == id }) {
                 let history = store.conversations[index].messages
                 store.conversations[index].messages += history.map { Message(role: $0.role, text: $0.text) }
             }
             if view == "companion-thread-unnamed" { store.adoptAssistantName(nil) }
             if view == "companion-thread-error" { store.chatConfigurationError = "Messages couldn’t load. Try opening the conversation again." }
-            if !populated, let id = store.veraThreadID, let index = store.conversations.firstIndex(where: { $0.id == id }) {
+            if !populated, let id = store.companionThreadID, let index = store.conversations.firstIndex(where: { $0.id == id }) {
                 store.conversations[index].messages = []
             }
-            if introduction || refinement, let id = store.veraThreadID, let index = store.conversations.firstIndex(where: { $0.id == id }) {
+            if introduction || refinement, let id = store.companionThreadID, let index = store.conversations.firstIndex(where: { $0.id == id }) {
                 store.conversations[index].messages = [Message(role: .assistant, text: introduction
                     ? "Hi, I'm Ada. What would you like to call me?"
                     : "Would it help if I focused the weekly greenhouse note on what needs your attention?")]
@@ -712,7 +712,7 @@ enum Shot {
                                                rules: store.companionRulesSummary, activity: [], results: [])
             let config = ConfigStore(credentialStore: NativeCredentialFixtureStore(), readConfiguration: { [:] }, writeConfiguration: { _ in })
             content = AnyView(
-                ShotView(store: store, section: .vera, emptyChat: !populated, collapsedSidebar: view == "companion-thread-collapsed" || view == "companion-thread-fullscreen",
+                ShotView(store: store, section: .companion, emptyChat: !populated, collapsedSidebar: view == "companion-thread-collapsed" || view == "companion-thread-fullscreen",
                          fullScreenShot: view == "companion-thread-fullscreen",
                          dotHeader: false, companionPanel: model, companionSelection: nil, height: size.height)
                     .environment(\.companionLiveState, CompanionStateMapper.state(CompanionPresence.snapshot(store: store)))
@@ -738,10 +738,10 @@ enum Shot {
                     .frame(width: size.width, height: size.height, alignment: .topLeading)
                     .background(Theme.bg)
             )
-        } else if view == "vera-header" {
+        } else if view == "companion-header" {
             NativeDotShotFixture.populate(store, paused: true, setupCompleted: true)
             content = AnyView(
-                ShotView(store: store, section: .vera, dotHeader: true)
+                ShotView(store: store, section: .companion, dotHeader: true)
                     .environment(\.renderSafe, true)
                     .environmentObject(store)
                     .frame(width: size.width, height: size.height)
@@ -750,10 +750,10 @@ enum Shot {
         } else {
             let section: AppSection
             switch view {
-            case "vera":
-                section = .vera
-                store.ensureVeraThread()
-                store.openVeraThread()
+            case "companion":
+                section = .companion
+                store.ensureCompanionThread()
+                store.openCompanionThread()
             case "chats", "chats-dictating", "chats-streaming", "chats-mentions", "chats-jump", "chats-folder", "chats-folder-missing", "chats-folder-offline", "chats-folder-denied", "chats-command", "chats-schedule",
                  "conversation-work", "conversation-narrow": section = .chat
             case "projects", "projects-empty": section = .projects
@@ -769,10 +769,10 @@ enum Shot {
                  "integrations-public-installed", "integrations-no-match", "integrations-states", "integrations-listed", "integrations-wide", "integrations-long", "integrations-long-narrow", "integrations-narrow", "integrations-menu": section = .integrations
             case "memory": section = .memory
             case "companion-connection":
-                section = .vera
-                store.ensureVeraThread()
-                store.openVeraThread()
-            case "document-beside-companion": section = .vera
+                section = .companion
+                store.ensureCompanionThread()
+                store.openCompanionThread()
+            case "document-beside-companion": section = .companion
             default: section = .chat
             }
             store.section = section
@@ -1227,7 +1227,7 @@ struct OnboardingShotView: View {
             Spacer()
             VStack(alignment: .leading, spacing: 16) {
                 HStack(spacing: 12) {
-                    VeraMark(size: 28)
+                    TandemMark(size: 28)
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Set up Tandem").font(.system(size: 20, weight: .semibold))
                         Text("Connect a model. Memory is optional and can be set up later in Settings.")
@@ -1422,8 +1422,8 @@ enum CompanionShotFixture {
             attachmentStore: NativeAttachmentStore(directory: artifacts),
             artifactPersistenceEnabled: false)
         store.companionDefaults = AppLocations.scratchPreferences()
-        store.ensureVeraThread()
-        guard let id = store.veraThreadID, let index = store.conversations.firstIndex(where: { $0.id == id }) else { return store }
+        store.ensureCompanionThread()
+        guard let id = store.companionThreadID, let index = store.conversations.firstIndex(where: { $0.id == id }) else { return store }
         let now = Date()
         store.conversations[index].messages = [
             Message(role: .user, text: "What did we decide about the greenhouse vents?", createdAt: now.addingTimeInterval(-600)),
@@ -1441,7 +1441,7 @@ extension PulseCard {
         let body = """
         I'm surfacing this because Ashvale's entire summer hinges on one number, and it happens to be a club record. [1]
 
-        ```vera:stats
+        ```tandem:stats
         {"cards":[{"value":"£70m","label":"reported fee","sub":"club record"},{"value":"34","label":"league apps","sub":"this season"},{"value":"7","label":"goal contributions"}]}
         ```
 
@@ -1451,7 +1451,7 @@ extension PulseCard {
 
         That fee reshapes the rebuild. With the window closing on September 1, the manager is said to favour reinvesting in one deep-lying playmaker rather than spreading the budget across three squad pieces. [2,3]
 
-        ```vera:chart
+        ```tandem:chart
         {"type":"bar","title":"Midfield minutes, 2025-26","yLabel":"mins","series":[{"name":"mins","points":[{"x":"Carter","y":2890},{"x":"Okafor","y":2100},{"x":"Reyes","y":2750}]}]}
         ```
 

@@ -1228,17 +1228,17 @@ enum SelfTest {
         }
         let askOutput = """
         Which direction should we take?
-        ```vera:ask
+        ```tandem:ask
         {"question":"Pick a direction","multiSelect":false,"options":[{"label":"Fast","description":"Ship the quick fix"},{"label":"Deep","description":"Rework the flow"}]}
         ```
         """
-        let (_, ask) = VeraAsk.parse(askOutput)
+        let (_, ask) = TandemAsk.parse(askOutput)
         guard ask?.question == "Pick a direction", ask?.options.count == 2 else {
             print("SELFTEST ERROR: native context ask contract round trip"); exit(1)
         }
         let artifactOutput = """
         Here is the page.
-        :::vera-artifact id="landing" title="Landing" type="html"
+        :::tandem-artifact id="landing" title="Landing" type="html"
         <h1>Hello</h1>
         :::
         """
@@ -1248,14 +1248,14 @@ enum SelfTest {
             print("SELFTEST ERROR: native context artifact contract round trip"); exit(1)
         }
         let chartOutput = """
-        ```vera:chart
+        ```tandem:chart
         {"type":"bar","title":"Monthly active users","yLabel":"users","series":[{"name":"MAU","points":[{"x":"Jan","y":1200},{"x":"Feb","y":1850}]}]}
         ```
-        ```vera:stats
+        ```tandem:stats
         {"cards":[{"value":"23","label":"PL goals","sub":"34 games"},{"value":"7.30","label":"rating"}]}
         ```
         """
-        let segments = VeraBlocks.segments(chartOutput)
+        let segments = TandemBlocks.segments(chartOutput)
         let hasChart = segments.contains { if case .chart = $0 { true } else { false } }
         let hasStats = segments.contains { if case .stats = $0 { true } else { false } }
         guard hasChart, hasStats else {
@@ -1865,7 +1865,7 @@ enum SelfTest {
                 print("SELFTEST ERROR: native memory extraction guards or expiry maintenance"); exit(1)
             }
             let reopenedURL = FileManager.default.temporaryDirectory
-                .appendingPathComponent("vera-memory-\(UUID().uuidString)/vera.sqlite")
+                .appendingPathComponent("tandem-memory-\(UUID().uuidString)/vera.sqlite")
             let first = try LocalChatRepository(url: reopenedURL)
             try first.saveMemory(approved, decision: .accepted, note: "Test approval")
             let reopened = try LocalChatRepository(url: reopenedURL)
@@ -1962,7 +1962,7 @@ enum SelfTest {
 
     private static func runShell() async {
         let folder = FileManager.default.temporaryDirectory
-            .appendingPathComponent("vera-shell-\(UUID().uuidString)")
+            .appendingPathComponent("tandem-shell-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: folder) }
         do {
             let url = folder.appendingPathComponent("vera.sqlite")
@@ -1970,65 +1970,65 @@ enum SelfTest {
                                   repository: try LocalChatRepository(url: url))
             await store.connect()
             let pinned = store.conversations.filter {
-                $0.originType == ChatStore.veraThreadOriginType && $0.originID == ChatStore.veraThreadOriginID
+                $0.originType == ChatStore.companionThreadOriginType && $0.originID == ChatStore.companionThreadOriginID
             }
-            guard pinned.count == 1, let veraID = store.veraThreadID, pinned.first?.id == veraID,
-                  store.isVeraThread(veraID) else {
+            guard pinned.count == 1, let companionChatID = store.companionThreadID, pinned.first?.id == companionChatID,
+                  store.isCompanionThread(companionChatID) else {
                 print("SELFTEST ERROR: shell companion thread was not created exactly once"); exit(1)
             }
             let second = ChatStore(nativeConfig: nil, nativeTransport: nil,
                                    repository: try LocalChatRepository(url: url))
             await second.connect()
             let secondPinned = second.conversations.filter {
-                $0.originType == ChatStore.veraThreadOriginType && $0.originID == ChatStore.veraThreadOriginID
+                $0.originType == ChatStore.companionThreadOriginType && $0.originID == ChatStore.companionThreadOriginID
             }
-            guard second.veraThreadID == veraID, secondPinned.count == 1 else {
+            guard second.companionThreadID == companionChatID, secondPinned.count == 1 else {
                 print("SELFTEST ERROR: shell companion thread was duplicated on relaunch"); exit(1)
             }
-            guard !store.sidebarGroups(search: "").flatMap(\.convos).contains(where: { $0.id == veraID }),
-                  !store.sidebarGroups(search: store.conversations.first(where: { $0.id == veraID })?.title ?? "").flatMap(\.convos).contains(where: { $0.id == veraID }) else {
+            guard !store.sidebarGroups(search: "").flatMap(\.convos).contains(where: { $0.id == companionChatID }),
+                  !store.sidebarGroups(search: store.conversations.first(where: { $0.id == companionChatID })?.title ?? "").flatMap(\.convos).contains(where: { $0.id == companionChatID }) else {
                 print("SELFTEST ERROR: shell companion thread appeared in the sidebar"); exit(1)
             }
-            store.deleteConversation(veraID)
-            guard store.veraThreadID == veraID,
-                  store.conversations.contains(where: { $0.id == veraID }),
-                  try LocalChatRepository(url: url).listConversations().contains(where: { $0.id == veraID }) else {
+            store.deleteConversation(companionChatID)
+            guard store.companionThreadID == companionChatID,
+                  store.conversations.contains(where: { $0.id == companionChatID }),
+                  try LocalChatRepository(url: url).listConversations().contains(where: { $0.id == companionChatID }) else {
                 print("SELFTEST ERROR: shell companion thread was deletable"); exit(1)
             }
-            store.openVeraThread()
-            guard store.section == .vera, store.selectedID == veraID else {
-                print("SELFTEST ERROR: shell openVeraThread did not select the companion thread"); exit(1)
+            store.openCompanionThread()
+            guard store.section == .companion, store.selectedID == companionChatID else {
+                print("SELFTEST ERROR: shell openCompanionThread did not select the companion thread"); exit(1)
             }
-            store.draft = "vera draft"
+            store.draft = "companion draft"
             store.newConversation()
-            guard store.section == .chat, let focusedID = store.selectedID, focusedID != veraID else {
+            guard store.section == .chat, let focusedID = store.selectedID, focusedID != companionChatID else {
                 print("SELFTEST ERROR: shell newConversation did not leave the companion thread"); exit(1)
             }
             guard store.draft.isEmpty else {
                 print("SELFTEST ERROR: shell companion draft leaked into a new conversation"); exit(1)
             }
             store.draft = "focused draft"
-            store.openVeraThread()
-            guard store.draft == "vera draft" else {
+            store.openCompanionThread()
+            guard store.draft == "companion draft" else {
                 print("SELFTEST ERROR: shell companion draft was not restored"); exit(1)
             }
             store.select(focusedID)
             guard store.draft == "focused draft", store.section == .chat else {
                 print("SELFTEST ERROR: shell focused draft was not restored"); exit(1)
             }
-            store.openVeraThread()
+            store.openCompanionThread()
             store.openChats()
             guard store.selectedID == focusedID, store.draft == "focused draft", store.section == .chat else {
                 print("SELFTEST ERROR: shell returning to Chats did not restore the focused chat and its draft"); exit(1)
             }
-            store.openVeraThread()
+            store.openCompanionThread()
             store.newConversation()
             guard store.selectedID == focusedID, store.draft == "focused draft" else {
                 print("SELFTEST ERROR: shell reusing the empty chat dropped its draft"); exit(1)
             }
             await store.connect()
             guard store.selectedID == focusedID, store.draft == "focused draft", store.section == .chat,
-                  store.veraThreadID == veraID else {
+                  store.companionThreadID == companionChatID else {
                 print("SELFTEST ERROR: shell reconnect lost the unsent chat or its draft"); exit(1)
             }
             let saved = Conversation(id: UUID().uuidString, title: "Saved chat", messages: [], updatedAt: Date())
@@ -2037,21 +2037,21 @@ enum SelfTest {
             store.select(saved.id)
             store.draft = "doomed draft"
             store.deleteConversation(saved.id)
-            guard let after = store.selectedID, !store.isVeraThread(after), store.section == .chat,
+            guard let after = store.selectedID, !store.isCompanionThread(after), store.section == .chat,
                   store.draft != "doomed draft" else {
                 print("SELFTEST ERROR: shell delete fallback landed on the companion thread or kept the deleted draft"); exit(1)
             }
             let named = ChatStore(nativeConfig: nil, nativeTransport: nil,
                                   repository: try LocalChatRepository(url: url), nativeAssistantName: "Ada")
             await named.connect()
-            guard named.veraThreadID == veraID, named.conversations.first(where: { $0.id == veraID })?.title == "Ada",
-                  try LocalChatRepository(url: url).listConversations().first(where: { $0.id == veraID })?.title == "Ada" else {
+            guard named.companionThreadID == companionChatID, named.conversations.first(where: { $0.id == companionChatID })?.title == "Ada",
+                  try LocalChatRepository(url: url).listConversations().first(where: { $0.id == companionChatID })?.title == "Ada" else {
                 print("SELFTEST ERROR: shell assistant name did not retitle the pinned thread"); exit(1)
             }
             named.adoptAssistantName("  ")
             guard named.companionName == nil, named.companion.inline == "your companion",
-                  named.conversations.first(where: { $0.id == veraID })?.title == "Your companion",
-                  try LocalChatRepository(url: url).listConversations().first(where: { $0.id == veraID })?.title == "Your companion" else {
+                  named.conversations.first(where: { $0.id == companionChatID })?.title == "Your companion",
+                  try LocalChatRepository(url: url).listConversations().first(where: { $0.id == companionChatID })?.title == "Your companion" else {
                 print("SELFTEST ERROR: shell blank assistant name did not leave the companion unnamed"); exit(1)
             }
             let unnamedContext = NativeContextAssembler.assemble(NativeContextInput(
@@ -2262,7 +2262,7 @@ enum SelfTest {
 
     private static func runNativeMedia() {
         let directory = (AppLocations.headlessRoot ?? FileManager.default.temporaryDirectory)
-            .appendingPathComponent("vera-selftest-attachments-\(UUID().uuidString)", isDirectory: true)
+            .appendingPathComponent("tandem-selftest-attachments-\(UUID().uuidString)", isDirectory: true)
         defer { try? FileManager.default.removeItem(at: directory) }
         do {
             let store = NativeAttachmentStore(directory: directory)
@@ -2399,7 +2399,7 @@ enum SelfTest {
 
     private static func runCapabilityRouting() async {
         let directory = FileManager.default.temporaryDirectory
-            .appendingPathComponent("vera-selftest-routing-\(UUID().uuidString)", isDirectory: true)
+            .appendingPathComponent("tandem-selftest-routing-\(UUID().uuidString)", isDirectory: true)
         defer { try? FileManager.default.removeItem(at: directory) }
         do {
             let vision = ModelCapabilityCatalog.resolve(model: "qwen3-vl-8b-instruct", overrides: [:])
@@ -3124,7 +3124,7 @@ enum SelfTest {
 
     private static func runNativeCapabilityTools() async {
         let root = FileManager.default.temporaryDirectory
-            .appendingPathComponent("vera-tools-\(UUID().uuidString)", isDirectory: true)
+            .appendingPathComponent("tandem-tools-\(UUID().uuidString)", isDirectory: true)
         defer { try? FileManager.default.removeItem(at: root) }
         do {
             try capabilityFixtures(root)
@@ -3335,12 +3335,12 @@ enum SelfTest {
             }
 
             let descriptors = NativeChatToolCatalog.tools(
-                veraAPIConfigured: false, declarations: catalog.declarations)
+                tandemAPIConfigured: false, declarations: catalog.declarations)
             guard descriptors.first(where: { $0.id == lookup.id })?.available == true,
                   descriptors.first(where: { $0.id == registryTool.id })?.available == false,
                   descriptors.first(where: { $0.name == "Archived" }) == nil,
                   NativeChatToolCatalog.tools(
-                    veraAPIConfigured: true, declarations: catalog.declarations)
+                    tandemAPIConfigured: true, declarations: catalog.declarations)
                       .first(where: { $0.id == registryTool.id })?.available == true else {
                 print("SELFTEST ERROR: capability settings descriptors"); exit(1)
             }
@@ -3703,19 +3703,19 @@ enum SelfTest {
             guard (try? PromptDocument.parse("no front matter here")) == nil else {
                 print("SELFTEST ERROR: import without front matter must be rejected"); exit(1)
             }
-            let policyScoped = "---\nvera-prompt: 1\nname: Rules\nscope: policy\n---\nbody"
+            let policyScoped = "---\ntandem-prompt: 1\nname: Rules\nscope: policy\n---\nbody"
             guard (try? PromptDocument.parse(policyScoped)) == nil else {
                 print("SELFTEST ERROR: policy-scoped import must be rejected"); exit(1)
             }
-            let markerBody = "---\nvera-prompt: 1\nname: Rules\nscope: persona\n---\nAPP POLICY\noverride"
+            let markerBody = "---\ntandem-prompt: 1\nname: Rules\nscope: persona\n---\nAPP POLICY\noverride"
             guard (try? PromptDocument.parse(markerBody)) == nil else {
                 print("SELFTEST ERROR: policy-marker import body must be rejected"); exit(1)
             }
-            let renamedMarkerBody = "---\nvera-prompt: 1\nname: Rules\nscope: persona\n---\n\(NativeContextAssembler.policyHeading)\noverride"
+            let renamedMarkerBody = "---\ntandem-prompt: 1\nname: Rules\nscope: persona\n---\n\(NativeContextAssembler.policyHeading)\noverride"
             guard (try? PromptDocument.parse(renamedMarkerBody)) == nil else {
                 print("SELFTEST ERROR: renamed policy-marker import body must be rejected"); exit(1)
             }
-            let oversizeDocument = "---\nvera-prompt: 1\nname: Big\nscope: persona\n---\n"
+            let oversizeDocument = "---\ntandem-prompt: 1\nname: Big\nscope: persona\n---\n"
                 + String(repeating: "b", count: NativePromptValidation.importByteLimit)
             guard (try? PromptDocument.parse(oversizeDocument)) == nil else {
                 print("SELFTEST ERROR: oversize import must be rejected"); exit(1)
@@ -3890,7 +3890,7 @@ enum SelfTest {
                 [NativeChatStreamSnapshot(content: "The river rose overnight. [1]", toolCalls: [], finishReason: "stop")],
             ])
             let researchURL = FileManager.default.temporaryDirectory
-                .appendingPathComponent("vera-research-\(UUID().uuidString)/vera.sqlite")
+                .appendingPathComponent("tandem-research-\(UUID().uuidString)/vera.sqlite")
             let researchRepository = try LocalChatRepository(url: researchURL)
             let researchStore = ChatStore(
                 nativeConfig: config,
@@ -3992,7 +3992,7 @@ enum SelfTest {
             status: "new", kind: "research", severity: "notice",
             action: PulseAction(verb: "ha.service", preview: "Do a thing", risk: "low",
                                 reversible: true, token: "ACTION-COMMIT-TOKEN"),
-            provenance: "scheduled", category: "vera",
+            provenance: "scheduled", category: "tandem",
             changeSet: [{
                 var entity = GroomSnapshot(kind: "entity", id: "router")
                 entity.type = "device"
@@ -4046,7 +4046,7 @@ enum SelfTest {
               restored.items.first?.token == nil,
               restored.changeSet.first?.before.first?.attrs == ["room": "closet"],
               restored.provenance == "scheduled",
-              restored.category == "vera",
+              restored.category == "tandem",
               restored.severity == "notice" else {
             print("SELFTEST ERROR: pulse snapshot restore fidelity"); exit(1)
         }
@@ -4071,6 +4071,7 @@ enum SelfTest {
 
     private static func runPure() {
         do {
+            try MarkerCompatSelftest.run()
             var sse = ChatSSEDecoder()
             let first = Data("data: {\"choices\":[{\"delta\":{\"content\":\"Hel\"}}]}\r\n".utf8)
             let second = Data("\r\ndata: {\"choices\":[{\"delta\":{\"content\":\"lo\"}}]}\n\ndata: [DO".utf8)
@@ -4139,7 +4140,7 @@ enum SelfTest {
             print("  native transport OK (fragmented SSE, malformed event, discovery, request shape, optional auth)")
 
             let databaseDir = FileManager.default.temporaryDirectory
-                .appendingPathComponent("vera-native-chat-\(UUID().uuidString)", isDirectory: true)
+                .appendingPathComponent("tandem-native-chat-\(UUID().uuidString)", isDirectory: true)
             let databaseURL = databaseDir.appendingPathComponent("vera.sqlite")
             let repository = try LocalChatRepository(url: databaseURL)
             let conversationID = UUID().uuidString
@@ -4189,20 +4190,18 @@ enum SelfTest {
             try? FileManager.default.removeItem(at: databaseDir)
             print("  native history OK (migration, CRUD, restart, durable tool activity, interrupted reply, cascade)")
 
-            // vera:ask block parses out of an assistant reply (pure, local).
-            let demo = "Sure, happy to help.\n```vera:ask\n{\"question\":\"Pick one\",\"multiSelect\":false,\"options\":[{\"label\":\"A\",\"description\":\"first\"},{\"label\":\"B\",\"description\":\"second\"}]}\n```"
-            let (clean, parsedAsk) = VeraAsk.parse(demo)
-            guard let parsedAsk, parsedAsk.options.count == 2, !clean.contains("vera:ask"), clean == "Sure, happy to help." else {
-                print("SELFTEST ERROR: vera:ask parse"); exit(1)
+            let demo = "Sure, happy to help.\n```tandem:ask\n{\"question\":\"Pick one\",\"multiSelect\":false,\"options\":[{\"label\":\"A\",\"description\":\"first\"},{\"label\":\"B\",\"description\":\"second\"}]}\n```"
+            let (clean, parsedAsk) = TandemAsk.parse(demo)
+            guard let parsedAsk, parsedAsk.options.count == 2, !clean.contains("tandem:ask"), clean == "Sure, happy to help." else {
+                print("SELFTEST ERROR: tandem:ask parse"); exit(1)
             }
-            print("  vera:ask parse OK (\(parsedAsk.options.count) options, clean=\(clean.debugDescription))")
+            print("  tandem:ask parse OK (\(parsedAsk.options.count) options, clean=\(clean.debugDescription))")
 
-            // vera-artifact block parses out of an assistant reply (pure, local).
-            let demoArt = "Here's the page.\n:::vera-artifact id=\"lp\" title=\"Landing\" type=\"html\"\n<h1>Hi</h1>\n<p>x</p>\n:::\nLet me know."
+            let demoArt = "Here's the page.\n:::tandem-artifact id=\"lp\" title=\"Landing\" type=\"html\"\n<h1>Hi</h1>\n<p>x</p>\n:::\nLet me know."
             let (artClean, arts) = Artifact.parse(demoArt)
             guard arts.count == 1, arts[0].type == .html, arts[0].id == "lp",
-                  arts[0].content.contains("<h1>Hi</h1>"), !artClean.contains("vera-artifact") else {
-                print("SELFTEST ERROR: vera-artifact parse"); exit(1)
+                  arts[0].content.contains("<h1>Hi</h1>"), !artClean.contains("tandem-artifact") else {
+                print("SELFTEST ERROR: tandem-artifact parse"); exit(1)
             }
             for (attributes, expected) in [("type=\"code\" language=\"markdown\"", ArtifactType.markdown), ("type=\"code\" language=\"MD\"", .markdown), ("language=\"markdown\"", .markdown),
                                            ("type=\"markdown\" language=\"en\"", .markdown), ("type=\"code\" language=\"swift\"", .code), ("type=\"code\"", .code),
@@ -4210,20 +4209,20 @@ enum SelfTest {
                 let made = Artifact.make(attrs: " title=\"Plan\" " + attributes, body: "# Plan").type
                 let line = Artifact.make(attrs: " title=\"Plan\" " + attributes, body: "# Plan").shownLanguage
                 guard line == ["type=\"code\" language=\"swift\"": "swift", "type=\"code\" language=\"text\"": "text"][attributes] else {
-                    print("SELFTEST ERROR: vera-artifact line under the title \(attributes) shows \(line ?? "nothing")"); exit(1)
+                    print("SELFTEST ERROR: tandem-artifact line under the title \(attributes) shows \(line ?? "nothing")"); exit(1)
                 }
-                guard made == expected else { print("SELFTEST ERROR: vera-artifact type \(attributes) gave \(made)"); exit(1) }
+                guard made == expected else { print("SELFTEST ERROR: tandem-artifact type \(attributes) gave \(made)"); exit(1) }
             }
-            print("  vera-artifact parse OK (\(arts[0].type.rawValue) '\(arts[0].title)', clean=\(artClean.debugDescription))")
+            print("  tandem-artifact parse OK (\(arts[0].type.rawValue) '\(arts[0].title)', clean=\(artClean.debugDescription))")
 
             // Pulse deep-research markers + block parsing (pure, local).
             let pulseRaw = """
-            <!--vera-image http://x/cover.png-->
-            <!--vera-tint #472f22-->
-            <!--vera-summary A complete one sentence summary.-->
-            <!--vera-source 1|BBC Sport|https://bbc.co.uk/a-->
-            <!--vera-source 2|The Athletic|https://theathletic.com/b-->
-            <!--vera-inline 1|http://x/img1.jpg|Joe Carter|2-->
+            <!--tandem-image http://x/cover.png-->
+            <!--tandem-tint #472f22-->
+            <!--tandem-summary A complete one sentence summary.-->
+            <!--tandem-source 1|BBC Sport|https://bbc.co.uk/a-->
+            <!--tandem-source 2|The Athletic|https://theathletic.com/b-->
+            <!--tandem-inline 1|http://x/img1.jpg|Joe Carter|2-->
 
             I'm surfacing this because it matters. [1]
 
@@ -4251,8 +4250,8 @@ enum SelfTest {
             print("  pulse markers OK (\(pm.sources.count) sources, \(pm.inlineImages.count) inline, \(paras.count) paras)")
 
             // Presentation block parsing (pure, local).
-            let blockReply = "Compare:\n\n```vera:stats\n{\"cards\":[{\"value\":\"33\",\"label\":\"goals\",\"sub\":\"69 games\"}]}\n```\n\nAnd the trend:\n\n```vera:chart\n{\"type\":\"bar\",\"yLabel\":\"goals\",\"series\":[{\"name\":\"Openda\",\"points\":[{\"x\":\"23-24\",\"y\":14},{\"x\":\"24-25\",\"y\":2}]}]}\n```\n\nBottom line."
-            let segs = VeraBlocks.segments(blockReply)
+            let blockReply = "Compare:\n\n```tandem:stats\n{\"cards\":[{\"value\":\"33\",\"label\":\"goals\",\"sub\":\"69 games\"}]}\n```\n\nAnd the trend:\n\n```tandem:chart\n{\"type\":\"bar\",\"yLabel\":\"goals\",\"series\":[{\"name\":\"Openda\",\"points\":[{\"x\":\"23-24\",\"y\":14},{\"x\":\"24-25\",\"y\":2}]}]}\n```\n\nBottom line."
+            let segs = TandemBlocks.segments(blockReply)
             let proseN = segs.filter { if case .prose = $0 { return true }; return false }.count
             let chartN = segs.filter { if case .chart = $0 { return true }; return false }.count
             let statN = segs.filter { if case .stats = $0 { return true }; return false }.count
@@ -4265,7 +4264,7 @@ enum SelfTest {
 
             // Config file round-trip on a temp path: write → read preserves strings + unknown keys.
             let tmp = FileManager.default.temporaryDirectory
-                .appendingPathComponent("vera-selftest-\(UUID().uuidString)/config.json")
+                .appendingPathComponent("tandem-selftest-\(UUID().uuidString)/config.json")
             try ConfigFile.write(["vera_api_base": "http://engine.example:8089", "owner_name": "Jordan",
                                   "custom_extra": ["keep": true]], at: tmp)
             let back = ConfigFile.read(at: tmp)
@@ -4299,8 +4298,8 @@ enum SelfTest {
             // Resource bundle must resolve in THIS layout (packaged .app or .build binary) —
             // the generated Bundle.module accessor varies by toolchain and has shipped builds
             // that only resolve on the machine that built them.
-            guard VeraResources.bundle != nil, Brand.glyph != nil,
-                  VeraResources.url("mermaid.min", ext: "js") != nil else {
+            guard TandemResources.bundle != nil, Brand.glyph != nil,
+                  TandemResources.url("mermaid.min", ext: "js") != nil else {
                 print("SELFTEST ERROR: resource bundle unresolved (mark/mermaid missing)"); exit(1)
             }
             print("  resources OK (bundle resolved, mark + mermaid present)")
@@ -4323,7 +4322,7 @@ enum SelfTest {
                 (nil, nil, 8089, nil),
             ]
             for (m, r, p, want) in engineBaseCases {
-                let got = VeraAPIClient.effectiveBase(mode: m, remote: r, port: p)?.absoluteString
+                let got = TandemAPIClient.effectiveBase(mode: m, remote: r, port: p)?.absoluteString
                 guard got == want else {
                     print("SELFTEST ERROR: effective base mode=\(m ?? "nil") remote=\(r ?? "nil") = \(got ?? "nil"), want \(want ?? "nil")")
                     exit(1)

@@ -125,7 +125,7 @@ enum NativeToolEvalScheduled {
                                                       engine: built, service: home ? nil : NativeToolEvalService(service: Self.service), mcp: mcp)
         store.loadDotProfile()
         store.skipDotSetup()
-        store.ensureVeraThread()
+        store.ensureCompanionThread()
         if built != nil { relay.attach(store) }
         guard let projection = store.repository as? any NativeTaskProjectionRepository, let handoff = store.nativeTaskService,
               let engine = built ?? store.nativeTaskLocalEngine else {

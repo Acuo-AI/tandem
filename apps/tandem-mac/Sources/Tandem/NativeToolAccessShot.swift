@@ -11,7 +11,7 @@ enum NativeToolAccessShot {
         guard let state = views[view] else { exit(1) }
         let scheme: ColorScheme = appearance == "light" ? .light : .dark
         let size = NSSize(width: 720, height: 220)
-        let descriptor = NativeChatToolCatalog.tools(veraAPIConfigured: false, imageConfigured: false, searchConfigured: false, declarations: [])
+        let descriptor = NativeChatToolCatalog.tools(tandemAPIConfigured: false, imageConfigured: false, searchConfigured: false, declarations: [])
             .first { $0.id == NativeRemindersTools.toolID }
         let access = NativeToolAccess(subject: "Reminders", settingsPane: nil, state: { state }, request: { false })
         NSApplication.shared.appearance = NSAppearance(named: scheme == .light ? .aqua : .darkAqua)

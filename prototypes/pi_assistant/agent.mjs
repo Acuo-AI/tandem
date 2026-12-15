@@ -19,7 +19,7 @@ function hostCall(type, value) {
 }
 const zeroUsage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } };
 function message(content, usage = zeroUsage) {
-  return { role: 'assistant', content, api: 'vera-transport', provider: 'vera', model: 'explicit-transport', usage, stopReason: content.some(x => x.type === 'toolCall') ? 'toolUse' : 'stop', timestamp: Date.now() };
+  return { role: 'assistant', content, api: 'tandem-transport', provider: 'tandem', model: 'explicit-transport', usage, stopReason: content.some(x => x.type === 'toolCall') ? 'toolUse' : 'stop', timestamp: Date.now() };
 }
 function call(name, args) { return { type: 'toolCall', id: crypto.randomUUID(), name, arguments: args }; }
 async function run(config) {

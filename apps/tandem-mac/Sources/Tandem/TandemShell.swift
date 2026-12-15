@@ -198,7 +198,7 @@ struct SidebarFieldChrome: ViewModifier {
     }
 }
 
-struct VeraSidebar: View {
+struct TandemSidebar: View {
     @EnvironmentObject var store: ChatStore
     @EnvironmentObject var config: ConfigStore
     @Environment(\.renderSafe) private var renderSafe
@@ -264,7 +264,7 @@ struct VeraSidebar: View {
             if collapsed {
                 railButton("New chat", icon: .add) { store.newConversation() }
                 railButton("Search", icon: .search, action: onSearch)
-                railButton(store.companion.leading, icon: .companion) { onSelect(.vera) }
+                railButton(store.companion.leading, icon: .companion) { onSelect(.companion) }
                 if !renderSafe { CompactUpdateBadge { collapsed = false } }
             }
             if renderSafe { railGlyph(.settings, selected: false) }
@@ -398,9 +398,9 @@ struct VeraSidebar: View {
     }
 
     private var companionRow: some View {
-        let selected = store.section == .vera
+        let selected = store.section == .companion
         let attention = store.companionWantsAttention
-        return Button { onSelect(.vera) } label: {
+        return Button { onSelect(.companion) } label: {
             VStack(spacing: CompanionTileMetrics.gap) {
                 CompanionAvatar(size: CompanionTileMetrics.figure, reactionHost: .sidebar)
                     .overlay(alignment: .bottomTrailing) {

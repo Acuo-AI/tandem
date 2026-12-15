@@ -95,7 +95,7 @@ enum SavedRunShotSelftest {
 
         let companion = try SavedRunShot.prepare(SavedRunShot.Request(view: SavedRunShot.companion, stores: [saved.file.path], conversation: nil, pane: true))
         defer { try? FileManager.default.removeItem(at: companion.scratch) }
-        try check(companion.store.veraThreadID == saved.conversationID && companion.store.section == .vera
+        try check(companion.store.companionThreadID == saved.conversationID && companion.store.section == .companion
                   && companion.store.selected?.messages.map(\.id) == saved.messageIDs, "the companion view shows the saved conversation as the companion's")
 
         do {

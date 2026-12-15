@@ -10,7 +10,7 @@ LOADER = importlib.util.spec_from_file_location("words_ratchet", SCRIPT)
 words_ratchet = importlib.util.module_from_spec(LOADER)
 LOADER.loader.exec_module(words_ratchet)
 SOURCES = os.path.join("apps", "tandem-mac", "Sources", "Tandem")
-SECOND = os.path.join("prototypes", "assistant-ui", "Sources", "VeraAssistantUI")
+SECOND = os.path.join("prototypes", "assistant-ui", "Sources", "TandemAssistantUI")
 
 
 class WordsRatchetTests(unittest.TestCase):
@@ -155,7 +155,7 @@ class WordsRatchetTests(unittest.TestCase):
         first = self.baseline_text()
         self.assertEqual(
             first,
-            "2 apps/tandem-mac/Sources/Tandem/A.swift\n1 prototypes/assistant-ui/Sources/VeraAssistantUI/B.swift\n",
+            "2 apps/tandem-mac/Sources/Tandem/A.swift\n1 prototypes/assistant-ui/Sources/TandemAssistantUI/B.swift\n",
         )
         self.assertEqual(self.run_script().returncode, 0)
         self.assertEqual(self.run_script("--update").returncode, 0)
@@ -167,7 +167,7 @@ class WordsRatchetTests(unittest.TestCase):
         self.write("B.swift", ['let b = "Untitled task"'], SECOND)
         result = self.run_script()
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn("VeraAssistantUI/B.swift:1", result.stdout)
+        self.assertIn("TandemAssistantUI/B.swift:1", result.stdout)
 
     def test_list_prints_every_hit_without_touching_the_baseline(self):
         self.write("A.swift", ['let a = "fine"', 'let b = "Stop this task"', 'let c = "worker_type"', 'let d = "The engine"'])

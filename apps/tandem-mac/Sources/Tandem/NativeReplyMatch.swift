@@ -70,7 +70,7 @@ struct NativeReplyMatch: Sendable {
 
     static func added(_ line: String, to reply: String) -> String {
         let appended = reply + "\n\n" + line
-        let shown = VeraAsk.parse(Artifact.parse(appended).clean).clean
+        let shown = TandemAsk.parse(Artifact.parse(appended).clean).clean
         return shown.trimmingCharacters(in: .whitespacesAndNewlines).hasSuffix(line) ? appended : line + "\n\n" + reply
     }
 

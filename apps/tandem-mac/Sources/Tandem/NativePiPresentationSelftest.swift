@@ -3,7 +3,7 @@ import Foundation
 import MarkdownUI
 import Network
 import SwiftUI
-import VeraAssistantUI
+import TandemAssistantUI
 
 @MainActor
 private final class NativePiStartGate {

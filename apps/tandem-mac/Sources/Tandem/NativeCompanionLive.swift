@@ -94,7 +94,7 @@ enum NativeCompanionLive {
                 store.answerNativeTask(reference.id.uuidString, choice: pick)
             }
             if snapshot.state.isTerminal {
-                store.openVeraThread()
+                store.openCompanionThread()
                 for _ in 0..<10 where ((try? repository.artifactIDs(conversationID: reference.origin.conversationID)) ?? []).isEmpty {
                     store.reloadNativeTaskReferences()
                     store.deliverNativeTasks(conversationID: reference.origin.conversationID)

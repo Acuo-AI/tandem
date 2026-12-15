@@ -6,9 +6,9 @@ extension SelfTest {
         let require = NativeTaskFixture.require
         let store = ChatStore(nativeConfig: nil, nativeTransport: nil, repository: nil)
         let thread = Conversation(id: "presence-companion", title: "Companion", messages: [], updatedAt: Date(),
-                                  originType: ChatStore.veraThreadOriginType, originID: ChatStore.veraThreadOriginID)
+                                  originType: ChatStore.companionThreadOriginType, originID: ChatStore.companionThreadOriginID)
         store.conversations = [thread]
-        store.ensureVeraThread()
+        store.ensureCompanionThread()
         store.selectedID = "ordinary"
         func state(_ active: Bool = true) -> CompanionState {
             CompanionStateMapper.state(CompanionPresence.snapshot(store: store, appActive: active))

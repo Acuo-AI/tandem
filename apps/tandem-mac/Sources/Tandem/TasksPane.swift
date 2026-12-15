@@ -57,7 +57,7 @@ enum TasksPane {
 
 extension ChatStore {
     func taskPaneChat(_ row: TasksRow) -> TasksPaneChat? {
-        TasksPane.chat(row, companionThreadID: veraThreadID, conversations: conversations)
+        TasksPane.chat(row, companionThreadID: companionThreadID, conversations: conversations)
     }
 
     func openTaskPaneChat(_ row: TasksRow, from pane: UUID?) {

@@ -653,7 +653,7 @@ enum NativeChatHistoryBuilder {
                         toolCallID: activity.id))
                 }
             }
-            let spoken = VeraAsk.modelText(message.text, ask: message.ask)
+            let spoken = TandemAsk.modelText(message.text, ask: message.ask)
             if !spoken.isEmpty {
                 history.append(NativeChatMessage(role: "assistant", content: spoken))
             }

@@ -36,7 +36,7 @@ struct MessageActionsHost: ViewModifier {
             .background(MessageActionsEventBridge(model: model))
             .background(alignment: .topLeading) { MessageEmojiPickerHost(model: model) }
             .onReceive(store.$conversations) { model.closeIfGone(in: $0) }
-            .onChange(of: store.veraThreadID, initial: true) { store.loadCompanionMarks() }
+            .onChange(of: store.companionThreadID, initial: true) { store.loadCompanionMarks() }
             .onChange(of: model.open) { _, target in
                 if let target { closeUnlessShown(target) }
             }
@@ -294,7 +294,7 @@ struct MessageActionsBubble: ViewModifier {
     private func decorated(_ content: Content, model: MessageActionsModel) -> some View {
         let isOpen = model.open?.messageID == message.id
         let marks = store.reactions(on: message.id)
-        let conversationID = store.veraThreadID
+        let conversationID = store.companionThreadID
         let id = message.id
         return Group {
             if model.selecting == message.id {

@@ -132,7 +132,7 @@ extension ChatStore {
                   snapshot.state == .needsDecision, let decision = snapshot.decision else { continue }
             let key = Self.checkInKey(taskReferenceID: referenceID, decision: decision)
             guard run.checkInKey != key, let schedule = schedules.first(where: { $0.id == run.scheduleID }) else { continue }
-            let conversationID = schedule.isCompanionWork ? (veraThreadID ?? runConversationID) : runConversationID
+            let conversationID = schedule.isCompanionWork ? (companionThreadID ?? runConversationID) : runConversationID
             if !schedule.isCompanionWork, conversationID == reference.origin.conversationID {
                 guard (try? local.claimScheduleCheckIn(runID: run.id, key: key, referenceID: uuid, decisionID: decision.id)) == true else { continue }
                 if let index = conversations.firstIndex(where: { $0.id == conversationID }) {
@@ -329,7 +329,7 @@ extension ChatStore {
 
     func openScheduleChat(_ schedule: NativeSchedule) -> Bool {
         guard schedule.owner != .dot, let repository, let conversationID = scheduleConversation(schedule),
-              !isVeraThread(conversationID) else { return false }
+              !isCompanionThread(conversationID) else { return false }
         let message = Message(role: .user, text: Self.openingText(schedule))
         guard let ordinal = try? repository.messages(conversationID: conversationID).count,
               (try? repository.saveMessage(message, conversationID: conversationID, ordinal: ordinal)) != nil else { return false }
@@ -456,7 +456,7 @@ extension ChatStore {
     }
 
     func scheduleTaskWorking(_ run: NativeScheduleRun) -> Bool {
-        guard run.conversationID != veraThreadID, let value = run.taskReferenceID, let id = UUID(uuidString: value) else { return false }
+        guard run.conversationID != companionThreadID, let value = run.taskReferenceID, let id = UUID(uuidString: value) else { return false }
         if nativeTaskStopPresses.contains(id) { return false }
         guard let reference = nativeTaskReferences.first(where: { $0.id == id }) else { return true }
         if reference.cancelRequested || reference.snapshot?.cancelRequested == true { return false }
@@ -570,7 +570,7 @@ extension ChatStore {
         let profile = nativeTaskEnrollment ?? (try? nativeTaskConfiguration?.enroll(config: nativeConfig))
         if nativeTaskConfiguration != nil && profile == nil { return .failed("The model profile couldn't be prepared.") }
         if schedule.workerType == "research" && !nativeSearchAvailable() { return .failed("Search isn't set up. Add a search URL in Settings.") }
-        if schedule.isCompanionWork { ensureVeraThread() }
+        if schedule.isCompanionWork { ensureCompanionThread() }
         let request: NativeResearchTaskRequest
         do { request = try schedule.taskRequest() } catch { return .failed(error.localizedDescription) }
         guard let conversationID = scheduleConversation(schedule) else {
@@ -587,10 +587,10 @@ extension ChatStore {
         if dotProfile.missedWhilePaused(runsAsCompanion: schedule.runsAsCompanion, scheduledFor: run.scheduledFor) {
             return .skipped("Missed while \(CompanionSavedText.marker) was paused.")
         }
-        if schedule.owner == .dot && !isVeraThread(conversationID) {
+        if schedule.owner == .dot && !isCompanionThread(conversationID) {
             return .skipped("\(CompanionSavedText.marker) started over before this ran.")
         }
-        let opening: [Message] = run.opening && schedule.owner != .dot && !isVeraThread(conversationID)
+        let opening: [Message] = run.opening && schedule.owner != .dot && !isCompanionThread(conversationID)
             ? [Message(role: .user, text: Self.openingText(schedule))] : []
         do {
             var ordinal = try repository.messages(conversationID: conversationID).count
@@ -625,8 +625,8 @@ extension ChatStore {
     func scheduleConversation(_ schedule: NativeSchedule) -> String? {
         guard let repository, let store = nativeScheduleStore else { return nil }
         if schedule.owner == .dot {
-            ensureVeraThread()
-            return veraThreadID
+            ensureCompanionThread()
+            return companionThreadID
         }
         if let existing = schedule.conversationID, conversations.contains(where: { $0.id == existing }) { return existing }
         if let existing = schedule.conversationID,

@@ -18,7 +18,7 @@ from routers.task_store import StepResult, TaskConflict, TaskStore
 
 
 WORKER = 'synthetic_confirmed_invocation'
-FORMAT = 'vera-prepared-invocation-fixture-v1'
+FORMAT = 'tandem-prepared-invocation-fixture-v1'
 FIELDS = frozenset({'hostOriginID', 'operationID', 'assistantID', 'conversationID', 'serverID', 'endpoint', 'tool', 'schemaJSON', 'argumentsJSON', 'permissionRevision', 'authorizationGeneration', 'expiresAtMilliseconds'})
 SCOPE = ('hostOriginID', 'assistantID', 'conversationID')
 POLICY = ('serverID', 'endpoint', 'tool', 'schemaJSON', 'permissionRevision', 'authorizationGeneration')

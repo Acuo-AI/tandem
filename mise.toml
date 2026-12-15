@@ -86,7 +86,7 @@ depends = ["api-test", "provider-test", "native-provider-test", "native-task-tes
 
 [tasks.assistant-ui-test]
 dir = "prototypes/assistant-ui"
-run = "swift build && .build/debug/VeraPrototype --selftest"
+run = "swift build && .build/debug/TandemPrototype --selftest"
 
 [tasks.check]
 depends = ["native-dsh-test", "dsh-test", "lint", "name-ratchet", "name-ratchet-test", "symbol-ratchet", "symbol-ratchet-test", "words-ratchet", "words-ratchet-test", "voice-ratchet", "voice-ratchet-test", "data-folder-check", "test", "mac-build", "assistant-ui-test", "pi-integration-test", "pi-native-transport-test", "pi-native-integration-test", "pi-app-broker-test", "selected-credential-authorization-test", "app-replacement-test", "pi-native-ui-test", "native-memory-evidence-test", "native-memory-gate-test", "native-tool-eval-test", "shared-runtime-memory-test", "domain-state-test", "domain-extraction-test", "native-entry-test", "native-mcp-test", "native-document-test", "native-preferences-test", "native-rule-records-test", "selftest-groups-check"]
@@ -130,7 +130,7 @@ run = "python prototypes/pi_assistant/tests/integration_recovery.py"
 [tasks.pi-native-transport-test]
 dir = "prototypes/native-transport"
 env = { PYTHONDONTWRITEBYTECODE = "1" }
-run = "swift build && .build/debug/VeraNativeTransport --selftest && python3 tests/process_contract.py .build/debug/VeraNativeTransport && python3 tests/watchdog_contract.py .build/debug/VeraNativeTransport"
+run = "swift build && .build/debug/TandemNativeTransport --selftest && python3 tests/process_contract.py .build/debug/TandemNativeTransport && python3 tests/watchdog_contract.py .build/debug/TandemNativeTransport"
 
 [tasks.pi-native-integration-test]
 depends = ["pi-native-transport-test", "pi-prototype-deps"]

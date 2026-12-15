@@ -89,7 +89,7 @@ enum ChatContextSelftest {
 
     static func chats() throws {
         let store = ChatStore(nativeConfig: nil, nativeTransport: nil, repository: nil)
-        store.ensureVeraThread()
+        store.ensureCompanionThread()
         let first = Conversation(id: "first", title: "First", messages: [], updatedAt: Date())
         let second = Conversation(id: "second", title: "Second", messages: [], updatedAt: Date())
         store.conversations += [first, second]
@@ -99,7 +99,7 @@ enum ChatContextSelftest {
         try require(store.contextReading?.usedTokens == made.used / 3 && store.contextReading?.soon == true, "a chat shows its own latest measurement")
         store.selectedID = "second"
         try require(store.contextReading == nil, "switching chats never shows another chat's numbers")
-        if let thread = store.veraThreadID {
+        if let thread = store.companionThreadID {
             store.noteChatBudget(made, conversationID: thread)
             store.selectedID = thread
             try require(store.contextReading == nil && store.chatBudgets[thread] == nil, "the companion conversation gets no ring and no panel")

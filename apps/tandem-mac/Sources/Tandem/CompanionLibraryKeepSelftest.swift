@@ -15,7 +15,7 @@ enum CompanionLibraryKeepFixture {
         let store = ChatStore(nativeConfig: nil, nativeTransport: nil, repository: repository,
                               nativeAssistantName: name, attachmentStore: NativeAttachmentStore(directory: directory),
                               artifactPersistenceEnabled: false)
-        store.ensureVeraThread()
+        store.ensureCompanionThread()
         return Seeded(store: store, repository: repository, directory: directory)
     }
 
@@ -33,14 +33,14 @@ enum CompanionLibraryKeepFixture {
 
     static func shown(_ store: ChatStore, filter: String?) -> [String] {
         ArtifactLibrarySelection(conversationFilter: filter)
-            .visible(store.artifactRecords, companionName: store.companionName, companionThreadID: store.veraThreadID)
+            .visible(store.artifactRecords, companionName: store.companionName, companionThreadID: store.companionThreadID)
             .map(\.title)
     }
 
     static func startOver(_ store: ChatStore, name: String?) {
         store.adoptAssistantName(name)
-        store.ensureVeraThread()
-        guard let thread = store.veraThreadID, let repository = store.artifactRepository else { return }
+        store.ensureCompanionThread()
+        guard let thread = store.companionThreadID, let repository = store.artifactRepository else { return }
         save(store, title: "Frost checklist", conversationID: thread)
         try? saveOldWay(repository, title: "Seed order notes", conversationID: thread, copiedName: name ?? "Your companion")
         store.resetDot()
@@ -88,7 +88,7 @@ extension SelfTest {
         store.nativeSchedulerLoop?.cancel()
         await store.nativeSchedulerLoop?.value
         store.nativeSchedulerLoop = nil
-        store.ensureVeraThread()
+        store.ensureCompanionThread()
         return (store, repository, folder)
     }
 
@@ -128,13 +128,13 @@ extension SelfTest {
         let label = name ?? "Your companion"
         let (store, repository, folder) = try await connectedStore(name: name)
         defer { try? FileManager.default.removeItem(at: folder) }
-        guard let thread = store.veraThreadID else { throw NativeTaskFixture.Failure.assertion("The companion thread exists") }
+        guard let thread = store.companionThreadID else { throw NativeTaskFixture.Failure.assertion("The companion thread exists") }
         let scheduleID = try seedCompanionWork(store, repository, thread: thread, label: label)
         let frostBefore = try stored(store, repository, "Frost checklist")
         let oldBefore = try stored(store, repository, "Old note")
         store.companionArtifactKeeper = { (_: String) throws -> Void in throw KeepFailure() }
         try require(!store.resetDot(), "A failed keep reports that start over did not happen")
-        try require(store.veraThreadID == thread && store.conversations.contains { $0.id == thread },
+        try require(store.companionThreadID == thread && store.conversations.contains { $0.id == thread },
                     "A failed keep leaves the companion's conversation in place for \(label)")
         let frost = try stored(store, repository, "Frost checklist")
         let old = try stored(store, repository, "Old note")
@@ -152,7 +152,7 @@ extension SelfTest {
         store.companionArtifactKeeper = nil
         try require(store.resetDot(), "The retry reports that start over happened")
         try require(store.companionConfigurationError == nil, "After the retry the sheet has no failure to show")
-        guard let fresh = store.veraThreadID, fresh != thread else { throw NativeTaskFixture.Failure.assertion("The retry starts over") }
+        guard let fresh = store.companionThreadID, fresh != thread else { throw NativeTaskFixture.Failure.assertion("The retry starts over") }
         for title in ["Frost checklist", "Old note"] {
             let kept = try stored(store, repository, title)
             try require(kept.conversationID == nil && kept.originTitle == CompanionSavedText.marker, "The retry keeps \(title) as the companion's")
@@ -171,14 +171,14 @@ extension SelfTest {
         let label = name ?? "Your companion"
         let (store, repository, folder) = try await connectedStore(name: name)
         defer { try? FileManager.default.removeItem(at: folder) }
-        guard let thread = store.veraThreadID else { throw NativeTaskFixture.Failure.assertion("The companion thread exists") }
+        guard let thread = store.companionThreadID else { throw NativeTaskFixture.Failure.assertion("The companion thread exists") }
         let scheduleID = try seedCompanionWork(store, repository, thread: thread, label: label)
         let sighting = KeepSighting()
         store.companionArtifactKeeper = { [weak store] (id: String) throws -> Void in
             guard let store else { return }
             sighting.called = true
             sighting.conversation = store.conversations.contains { $0.id == id } && ((try? repository.messages(conversationID: id)) != nil)
-                && store.veraThreadID == id
+                && store.companionThreadID == id
             sighting.schedule = ((try? store.nativeScheduleStore?.all()) ?? []).contains { $0.id == scheduleID }
             sighting.memory = memoryAlive(repository)
             _ = try repository.resolveArtifacts(conversationID: id, choice: .keepAsCompanion)
@@ -186,7 +186,7 @@ extension SelfTest {
         store.resetDot()
         try require(sighting.called && sighting.conversation && sighting.schedule && sighting.memory,
                     "Keeping runs while the conversation, schedule and memory still exist")
-        try require(store.veraThreadID != thread && !store.schedules.contains { $0.id == scheduleID } && !memoryAlive(repository),
+        try require(store.companionThreadID != thread && !store.schedules.contains { $0.id == scheduleID } && !memoryAlive(repository),
                     "Removal follows the keep")
         try require(try stored(store, repository, "Old note").originTitle == CompanionSavedText.marker, "The keep the seam ran marked the items")
     }
@@ -196,7 +196,7 @@ extension SelfTest {
         let label = name ?? "Your companion"
         let (store, repository, folder) = try await connectedStore(name: name)
         defer { try? FileManager.default.removeItem(at: folder) }
-        guard let thread = store.veraThreadID else { throw NativeTaskFixture.Failure.assertion("The companion thread exists") }
+        guard let thread = store.companionThreadID else { throw NativeTaskFixture.Failure.assertion("The companion thread exists") }
         CompanionLibraryKeepFixture.save(store, title: "Frost checklist", conversationID: thread)
         let doomed = Conversation(id: "keep-none-doomed", title: "Seed swap", messages: [], updatedAt: Date())
         try repository.saveConversation(doomed)
@@ -211,15 +211,15 @@ extension SelfTest {
                 """)
         }
         store.resetDot()
-        try require(store.veraThreadID == nil, "The replacement conversation could not be created for \(label)")
+        try require(store.companionThreadID == nil, "The replacement conversation could not be created for \(label)")
         let kept = try stored(store, repository, "Frost checklist")
         let swap = try stored(store, repository, "Swap list")
         try require(kept.conversationID == nil && kept.originTitle == CompanionSavedText.marker
                     && swap.conversationID == nil && swap.originTitle == "Seed swap", "Both unlinked items exist with their stored origins")
         try require(store.companionOverviewModel().outputs.isEmpty, "With no companion conversation the panel lists no outputs")
         try await repository.database.write { db in try db.execute(sql: "DROP TRIGGER keep_fail_companion") }
-        store.ensureVeraThread()
-        guard let fresh = store.veraThreadID else { throw NativeTaskFixture.Failure.assertion("The companion conversation comes back") }
+        store.ensureCompanionThread()
+        guard let fresh = store.companionThreadID else { throw NativeTaskFixture.Failure.assertion("The companion conversation comes back") }
         CompanionLibraryKeepFixture.save(store, title: "Vent schedule", conversationID: fresh)
         store.reloadArtifacts()
         try require(store.companionOverviewModel().outputs.map(\.title) == ["Vent schedule"], "Once it is back the panel lists only the new item")
@@ -261,22 +261,22 @@ extension SelfTest {
         for section in [AppSection.artifacts, .scheduled, .memory, .projects] {
             let (store, _, folder) = try await connectedStore(name: "Ada")
             defer { try? FileManager.default.removeItem(at: folder) }
-            guard let thread = store.veraThreadID else { throw NativeTaskFixture.Failure.assertion("The companion thread exists") }
-            store.openVeraThread()
+            guard let thread = store.companionThreadID else { throw NativeTaskFixture.Failure.assertion("The companion thread exists") }
+            store.openCompanionThread()
             store.openCompanionOutputs()
             if section != .artifacts { store.section = section }
             try require(store.selectedID == thread && store.section == section, "The companion's conversation is selected while \(section) shows")
             try require(store.resetDot(), "Start over from \(section) succeeds")
-            try require(store.section == section && store.veraThreadID != nil && store.veraThreadID != thread,
+            try require(store.section == section && store.companionThreadID != nil && store.companionThreadID != thread,
                         "Start over from \(section) leaves that screen showing: \(store.section)")
         }
         let (store, repository, folder) = try await connectedStore(name: "Ada")
         defer { try? FileManager.default.removeItem(at: folder) }
-        store.openVeraThread()
+        store.openCompanionThread()
         store.openCompanionOutputs()
         try await blockCompanionCreation(repository)
         try require(store.resetDot(), "Start over still completes when the replacement cannot be created")
-        try require(store.section == .artifacts && store.veraThreadID == nil,
+        try require(store.section == .artifacts && store.companionThreadID == nil,
                     "A failed replacement leaves the Library showing: \(store.section)")
     }
 
@@ -285,22 +285,22 @@ extension SelfTest {
         do {
             let (store, _, folder) = try await connectedStore(name: "Ada")
             defer { try? FileManager.default.removeItem(at: folder) }
-            store.openVeraThread()
-            let thread = store.veraThreadID
-            try require(store.section == .vera && store.selectedID == thread, "The companion's screen is showing")
+            store.openCompanionThread()
+            let thread = store.companionThreadID
+            try require(store.section == .companion && store.selectedID == thread, "The companion's screen is showing")
             try require(store.resetDot(), "Start over from the companion's screen succeeds")
-            try require(store.section == .vera && store.veraThreadID != thread && store.selectedID == store.veraThreadID,
+            try require(store.section == .companion && store.companionThreadID != thread && store.selectedID == store.companionThreadID,
                         "Start over from the companion's screen shows the new conversation")
         }
         do {
             let (store, _, folder) = try await connectedStore(name: "Ada")
             defer { try? FileManager.default.removeItem(at: folder) }
-            store.openVeraThread()
-            let thread = store.veraThreadID
+            store.openCompanionThread()
+            let thread = store.companionThreadID
             store.section = .chat
             try require(store.selectedID == thread, "The companion's conversation is selected under Chats")
             try require(store.resetDot(), "Start over from Chats succeeds")
-            try require(store.section == .vera && store.veraThreadID != thread && store.selectedID == store.veraThreadID,
+            try require(store.section == .companion && store.companionThreadID != thread && store.selectedID == store.companionThreadID,
                         "Start over with the companion selected under Chats opens the new companion conversation, as before: \(store.section)")
         }
         do {
@@ -321,7 +321,7 @@ extension SelfTest {
         let require = NativeTaskFixture.require
         let (store, repository, folder) = try await connectedStore(name: "Ada")
         defer { try? FileManager.default.removeItem(at: folder) }
-        guard let old = store.veraThreadID else { throw NativeTaskFixture.Failure.assertion("The companion thread exists") }
+        guard let old = store.companionThreadID else { throw NativeTaskFixture.Failure.assertion("The companion thread exists") }
         CompanionLibraryKeepFixture.save(store, title: "Frost checklist", conversationID: old)
         try CompanionLibraryKeepFixture.saveOldWay(repository, title: "Old note", conversationID: old, copiedName: "Ada")
         let doomed = Conversation(id: "keep-survive-doomed", title: "Seed swap", messages: [], updatedAt: Date())
@@ -330,23 +330,23 @@ extension SelfTest {
         CompanionLibraryKeepFixture.save(store, title: "Swap list", conversationID: doomed.id)
         store.requestDeleteConversation(doomed.id)
         store.confirmDeleteConversation(.keep)
-        store.openVeraThread()
+        store.openCompanionThread()
         store.openCompanionOutputs()
         var state = ArtifactLibrarySelection(conversationFilter: old)
         func titles() -> Set<String> {
-            Set(state.visible(store.artifactRecords, companionName: store.companionName, companionThreadID: store.veraThreadID).map(\.title))
+            Set(state.visible(store.artifactRecords, companionName: store.companionName, companionThreadID: store.companionThreadID).map(\.title))
         }
         try require(titles() == ["Frost checklist", "Old note"], "Before start over the filter shows the companion's items")
         try await blockCompanionCreation(repository)
         try require(store.resetDot(), "Start over completes")
-        try require(store.section == .artifacts && store.veraThreadID == nil, "The Library is still showing with no companion conversation")
-        state.companionThreadChanged(from: old, to: store.veraThreadID)
-        state.reconcile(store.artifactRecords, companionName: store.companionName, companionThreadID: store.veraThreadID)
+        try require(store.section == .artifacts && store.companionThreadID == nil, "The Library is still showing with no companion conversation")
+        state.companionThreadChanged(from: old, to: store.companionThreadID)
+        state.reconcile(store.artifactRecords, companionName: store.companionName, companionThreadID: store.companionThreadID)
         try require(state.conversationFilter == old && state.holdsCompanionFilter, "The selection still holds the companion filter")
         try require(titles() == ["Frost checklist", "Old note"], "Only the kept items show, not the deleted chat's: \(titles())")
         try await allowCompanionCreation(repository)
-        store.ensureVeraThread()
-        guard let fresh = store.veraThreadID else { throw NativeTaskFixture.Failure.assertion("The companion conversation comes back") }
+        store.ensureCompanionThread()
+        guard let fresh = store.companionThreadID else { throw NativeTaskFixture.Failure.assertion("The companion conversation comes back") }
         state.companionThreadChanged(from: nil, to: fresh)
         CompanionLibraryKeepFixture.save(store, title: "Vent schedule", conversationID: fresh)
         store.reloadArtifacts()
@@ -474,7 +474,7 @@ extension SelfTest {
         defer { try? FileManager.default.removeItem(at: seeded.directory) }
         let store = seeded.store
         let repository = seeded.repository
-        guard let first = store.veraThreadID else { throw NativeTaskFixture.Failure.assertion("The companion thread exists") }
+        guard let first = store.companionThreadID else { throw NativeTaskFixture.Failure.assertion("The companion thread exists") }
         let ordinary = Conversation(id: "keep-ordinary", title: "Greenhouse plan", messages: [], updatedAt: Date())
         let impostor = Conversation(id: "keep-impostor", title: marker, messages: [], updatedAt: Date())
         let doomed = Conversation(id: "keep-doomed", title: "Seed swap", messages: [], updatedAt: Date())
@@ -495,7 +495,7 @@ extension SelfTest {
             }
             return stored
         }
-        func companionShown() -> Set<String> { Set(CompanionLibraryKeepFixture.shown(store, filter: store.veraThreadID)) }
+        func companionShown() -> Set<String> { Set(CompanionLibraryKeepFixture.shown(store, filter: store.companionThreadID)) }
         let ordinaryTitles: Set<String> = ["Heating options", "Impostor note", "Swap list"]
         func requireNoOrdinary(_ stage: String) throws {
             try require(companionShown().isDisjoint(with: ordinaryTitles), "No ordinary chat item matches the companion filter \(stage) for \(label)")
@@ -515,7 +515,7 @@ extension SelfTest {
         try requireNoOrdinary("after an ordinary delete")
 
         try require(store.resetDot(), "A normal start over reports success")
-        guard let second = store.veraThreadID, second != first else {
+        guard let second = store.companionThreadID, second != first else {
             throw NativeTaskFixture.Failure.assertion("Start over makes a new companion conversation")
         }
         for title in ["Frost checklist", "Old note"] {
@@ -538,7 +538,7 @@ extension SelfTest {
         try requireNoOrdinary("after a new item")
 
         try require(store.resetDot(), "A second normal start over reports success")
-        guard let third = store.veraThreadID, third != second else {
+        guard let third = store.companionThreadID, third != second else {
             throw NativeTaskFixture.Failure.assertion("A second start over makes another conversation")
         }
         try require(companionShown() == ["Frost checklist", "Old note", "Vent schedule"], "A second start over keeps both generations in the filter for \(label)")

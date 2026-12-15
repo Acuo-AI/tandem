@@ -92,7 +92,7 @@ extension ChatStore {
 
     func turnConsentedToolIDs(conversationID: String, mentions: Set<String>) -> Set<String> {
         let enabled = enabledNativeToolIDs
-        guard isVeraThread(conversationID) else { return enabled.union(mentions) }
+        guard isCompanionThread(conversationID) else { return enabled.union(mentions) }
         var global = enabled
         for server in nativeMCP?.servers ?? [] {
             for tool in server.tools where nativeMCP?.authority.access.allowed(tool, scope: "focused") == true {
@@ -104,13 +104,13 @@ extension ChatStore {
 
     func turnDotContext(_ turn: NativeConversationTurn) -> String? {
         if let stored = turn.dotContext { return NativeDotContext.retired(stored) }
-        guard isVeraThread(turn.conversationID) else { return nil }
+        guard isCompanionThread(turn.conversationID) else { return nil }
         return dotContext(for: turn.conversationID, requestText: typedWords(for: turn).said)
     }
 
-    func memorySourceIsLive(_ source: NativeMemoryTurnSource?, generation: Int, wasVeraThread: Bool) -> Bool {
+    func memorySourceIsLive(_ source: NativeMemoryTurnSource?, generation: Int, wasCompanionThread: Bool) -> Bool {
         guard let source else { return true }
-        if wasVeraThread && generation != dotResetGeneration { return false }
+        if wasCompanionThread && generation != dotResetGeneration { return false }
         return !discardedConversationIDs.contains(source.conversationID)
     }
 
@@ -119,14 +119,14 @@ extension ChatStore {
     }
 
     func dotContext(for conversationID: String, requestText: String) -> String? {
-        guard isVeraThread(conversationID) else { return nil }
+        guard isCompanionThread(conversationID) else { return nil }
         return NativeDotContext.render(resolver: ruleResolver(for: conversationID, requestText: requestText))
     }
 
     func dotRemovalSummary() -> NativeDotRemovalSummary {
         var summary = NativeDotRemovalSummary()
         summary.schedules = ((try? nativeScheduleStore?.all()) ?? schedules).filter(\.runsAsCompanion).count
-        guard let threadID = veraThreadID else { return summary }
+        guard let threadID = companionThreadID else { return summary }
         let conversation = conversations.first { $0.id == threadID }
         summary.folders = !(conversation?.grants.isEmpty ?? true)
         summary.rules = !(conversation?.rules.choices.isEmpty ?? true)
@@ -148,7 +148,7 @@ extension ChatStore {
 
     @discardableResult
     func resetDot() -> Bool {
-        let threadID = veraThreadID
+        let threadID = companionThreadID
         if let threadID {
             do {
                 try keepCompanionArtifacts(threadID: threadID)
@@ -160,7 +160,7 @@ extension ChatStore {
             }
         }
         let viewing = section
-        let wasShowing = threadID != nil && selectedID == threadID && (viewing == .vera || viewing == .chat)
+        let wasShowing = threadID != nil && selectedID == threadID && (viewing == .companion || viewing == .chat)
         dotResetGeneration += 1
         suspendsTurnScheduling = true
         cancelCompanionWork()
@@ -186,7 +186,7 @@ extension ChatStore {
                 }
             }
         }
-        discardVeraThread()
+        discardCompanionThread()
         reloadArtifacts()
         suspendsTurnScheduling = false
         scheduleConversationTurns()
@@ -202,11 +202,11 @@ extension ChatStore {
             dotProfileReady = true
             resolveCompanionConfigurationError(CompanionErrorCopy.loadLead)
         } catch { reportCompanionConfigurationError(CompanionErrorCopy.resetLead, cause: error) }
-        ensureVeraThread()
+        ensureCompanionThread()
         syncRuleSource()
         reloadNativeMemory()
-        if wasShowing || section == .vera {
-            openVeraThread()
+        if wasShowing || section == .companion {
+            openCompanionThread()
         } else if selectedID == nil {
             newConversation()
             section = viewing

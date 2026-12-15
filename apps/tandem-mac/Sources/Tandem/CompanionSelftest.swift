@@ -27,7 +27,7 @@ extension SelfTest {
         let sectionBefore = store.section
         try NativeTaskFixture.require(otherID != nil, "a main conversation is selected")
         store.prepareCompanionThread()
-        try NativeTaskFixture.require(store.veraThreadID != nil, "prepare creates the assistant thread")
+        try NativeTaskFixture.require(store.companionThreadID != nil, "prepare creates the assistant thread")
         try NativeTaskFixture.require(store.selectedID == otherID && store.section == sectionBefore,
                                       "prepare leaves the main selection and section alone")
 
@@ -42,7 +42,7 @@ extension SelfTest {
 
         store.companionDraft = "from the panel"
         try NativeTaskFixture.require(store.sendCompanion(), "sending from the panel succeeds")
-        guard let threadID = store.veraThreadID else { throw NativeTaskFixture.Failure.assertion("thread id after send") }
+        guard let threadID = store.companionThreadID else { throw NativeTaskFixture.Failure.assertion("thread id after send") }
         func thread() -> Conversation? { store.conversations.first { $0.id == threadID } }
         try NativeTaskFixture.require(
             thread()?.messages.last(where: { $0.role == .user })?.text == "from the panel",
@@ -97,7 +97,7 @@ extension SelfTest {
         rebuilt.companionDefaults = defaults
         await rebuilt.connect()
         rebuilt.prepareCompanionThread()
-        try NativeTaskFixture.require(rebuilt.veraThreadID == threadID, "a rebuilt store finds the same assistant thread")
+        try NativeTaskFixture.require(rebuilt.companionThreadID == threadID, "a rebuilt store finds the same assistant thread")
         try NativeTaskFixture.require(rebuilt.companionSeenReplyID == "" && rebuilt.companionUnreadCount == 2,
                                       "a rebuilt store reads the saved marker and the same new count")
 

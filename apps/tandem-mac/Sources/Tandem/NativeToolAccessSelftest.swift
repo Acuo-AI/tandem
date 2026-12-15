@@ -141,7 +141,7 @@ extension SelfTest {
         let companionStore = try store(companion, repository: LocalChatRepository(url: directory.appendingPathComponent("history.sqlite")),
                                        transport: companionTransport)
         await companionStore.connect()
-        companionStore.openVeraThread()
+        companionStore.openCompanionThread()
         try await NativeSessionFixture.eventually("The companion's opening completes") {
             companionStore.selected?.messages.last?.role == .assistant && companionStore.selected?.messages.last?.state == .complete
         }

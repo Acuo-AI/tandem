@@ -6,8 +6,8 @@ enum NativeDotShotFixture {
 
     static func populate(_ store: ChatStore, paused: Bool, setupCompleted: Bool) {
         CompanionNameShot.apply(to: store)
-        store.ensureVeraThread()
-        guard let id = store.veraThreadID, let index = store.conversations.firstIndex(where: { $0.id == id }) else { return }
+        store.ensureCompanionThread()
+        guard let id = store.companionThreadID, let index = store.conversations.firstIndex(where: { $0.id == id }) else { return }
         store.conversations[index].messages = [
             Message(role: .user, text: "What changed in the greenhouse this week?"),
             Message(role: .assistant, text: "Three things stood out:\n\n- The afternoon vent check is now part of the plan.\n- Humidity is logged alongside temperature.\n- The tomato bed needed water twice on the hottest day.\n\nI'll keep the weekly note going every Friday."),
@@ -17,6 +17,6 @@ enum NativeDotShotFixture {
         store.tightenConversationRule(.handOff, for: .commands, conversationID: id)
         store.tightenConversationRule(.ask, for: .fileEdits, conversationID: id)
         store.dotProfile = NativeDotProfile(state: paused ? .paused : .active, setupCompleted: setupCompleted)
-        store.openVeraThread()
+        store.openCompanionThread()
     }
 }

@@ -368,8 +368,8 @@ enum NativeRulePromptSelftest {
                               nativeAssistantName: "Ada", artifactPersistenceEnabled: false)
         store.loadDotProfile()
         store.skipDotSetup()
-        store.ensureVeraThread()
-        store.openVeraThread()
+        store.ensureCompanionThread()
+        store.openCompanionThread()
         try require(store.addRuleRecord(record("Never email my landlord.")) != nil, "a rule saves")
         try NativeTaskFixture.require(store.sendText("Hello", fromComposer: true), "The companion message sends")
         try await NativePreferencesSelftest.eventually("The companion turn settles") {

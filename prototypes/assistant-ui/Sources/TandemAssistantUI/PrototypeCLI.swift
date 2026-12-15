@@ -38,7 +38,7 @@ public enum AssistantPrototypeCLI {
                 exit(1)
             }
         } else {
-            print("Usage: VeraPrototype --data-root <separate-folder> [--endpoint <loopback-url>] [--workspace-root <artifact-folder>]")
+            print("Usage: TandemPrototype --data-root <separate-folder> [--endpoint <loopback-url>] [--workspace-root <artifact-folder>]")
             exit(1)
         }
     }

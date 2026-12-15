@@ -23,7 +23,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 }
 
-struct VeraApp: App {
+struct TandemApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @StateObject private var store: ChatStore
     @StateObject private var config: ConfigStore
@@ -64,7 +64,7 @@ struct VeraApp: App {
             }
         }
         let storeInstance = ChatStore(
-            veraAPI: live ? VeraAPIClient.resolved(model: native?.model ?? "") : nil,
+            tandemAPI: live ? TandemAPIClient.resolved(model: native?.model ?? "") : nil,
             nativeConfig: native,
             nativeTransport: NativeMCPUIFixture.current?.chat ?? native.map { NativeChatClient.foreground(config: $0) },
             repository: repository,

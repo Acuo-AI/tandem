@@ -99,7 +99,7 @@ extension SelfTest {
                 }
             }
         }
-        for tool in NativeChatToolCatalog.tools(veraAPIConfigured: false) {
+        for tool in NativeChatToolCatalog.tools(tandemAPIConfigured: false) {
             for text in [tool.name, tool.summary, tool.setup] {
                 let words = Set(text.lowercased().split(whereSeparator: { !$0.isLetter }).map(String.init))
                 try require(words.isDisjoint(with: ["grant", "granted", "grants", "granting", "composer"]), "Tools settings copy uses plain words: \(text)")

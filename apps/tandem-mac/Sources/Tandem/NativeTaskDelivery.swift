@@ -133,7 +133,7 @@ enum NativeTaskDelivery {
     static func startedInOrdinaryChat(_ db: Database, reference: NativeTaskReference) throws -> Bool {
         guard reference.request.scheduleID == nil else { return false }
         return try Bool.fetchOne(db, sql: "SELECT 1 FROM conversations WHERE id = ? AND origin_type = ? AND origin_id = ?",
-                                 arguments: [reference.origin.conversationID, ChatStore.veraThreadOriginType, ChatStore.veraThreadOriginID]) != true
+                                 arguments: [reference.origin.conversationID, ChatStore.companionThreadOriginType, ChatStore.companionThreadOriginID]) != true
     }
 
     static func shownTitle(_ value: String?) -> String? {
@@ -497,7 +497,7 @@ enum NativeTaskDelivery {
         }
         let companion = try workerType == NativeSchedule.companionWorkerType || Bool.fetchOne(db, sql: """
             SELECT 1 FROM conversations WHERE id = ? AND origin_type = ? AND origin_id = ?
-            """, arguments: [conversationID, ChatStore.veraThreadOriginType, ChatStore.veraThreadOriginID]) == true
+            """, arguments: [conversationID, ChatStore.companionThreadOriginType, ChatStore.companionThreadOriginID]) == true
         let origin = try companion ? CompanionSavedText.marker
             : String.fetchOne(db, sql: "SELECT title FROM conversations WHERE id = ?", arguments: [conversationID]).map(CompanionSavedText.sanitized)
         let messageID = try String.fetchOne(db, sql: "SELECT message_id FROM native_task_deliveries WHERE reference_id = ? AND kind = ?",

@@ -79,7 +79,7 @@ actor NativeMCPOAuthUIFixtureTransport: NativeMCPOAuthTransport {
             let text = String(decoding: request.body ?? Data(), as: UTF8.self)
             if text.contains("grant_type=refresh_token") { refreshes += 1; step = "refresh" }
             else { exchanges += 1; step = "exchange" }
-            object = ["access_token": "vera-synthetic-bearer-proof-7GkN4", "token_type": "Bearer", "expires_in": 3600, "scope": "docs.read", "refresh_token": "synthetic-refresh-\(refreshes)"]
+            object = ["access_token": "tandem-synthetic-bearer-proof-7GkN4", "token_type": "Bearer", "expires_in": 3600, "scope": "docs.read", "refresh_token": "synthetic-refresh-\(refreshes)"]
         } else { throw NativeMCPOAuthError.invalidConsent }
         if held == step {
             waiting = true

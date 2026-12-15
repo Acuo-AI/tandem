@@ -116,7 +116,7 @@ extension SelfTest {
             }
         }
         for configured in [true, false] {
-            let tools: [NativeChatToolDescriptor] = NativeChatToolCatalog.tools(veraAPIConfigured: configured, imageConfigured: configured,
+            let tools: [NativeChatToolDescriptor] = NativeChatToolCatalog.tools(tandemAPIConfigured: configured, imageConfigured: configured,
                                                                                searchConfigured: configured)
             texts += tools.map(\.summary)
             texts += tools.map(\.setup)
@@ -208,7 +208,7 @@ extension SelfTest {
         try require(ask == lead + "\"Ask first\".", "Check text Ask first: \(ask)")
         try require(hand == lead + "\"Not allowed\", which means never do it.", "Check text Not allowed: \(hand)")
 
-        let summary: String = NativeChatToolCatalog.tools(veraAPIConfigured: false).first { $0.id == NativeCommandTools.toolID }?.summary ?? ""
+        let summary: String = NativeChatToolCatalog.tools(tandemAPIConfigured: false).first { $0.id == NativeCommandTools.toolID }?.summary ?? ""
         let wanted = "Runs commands inside a folder you added. Your rules decide whether each one is allowed, asks first, or isn't allowed."
         try require(summary == wanted, "The commands summary: \(summary)")
     }

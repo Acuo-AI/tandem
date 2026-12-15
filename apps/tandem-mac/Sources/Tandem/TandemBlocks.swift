@@ -1,15 +1,5 @@
 import Foundation
 
-/// Inline "presentation tool" blocks Vera can emit when prose isn't enough. She decides
-/// when to use them; most turns use none. Parsed out of a reply and rendered natively, interleaved
-/// with prose, in both chat and Pulse.
-///
-///     ```vera:chart
-///     {"type":"groupedBar","title":"...","series":[{"name":"Openda","points":[{"x":"23-24","y":14}]}]}
-///     ```
-///     ```vera:stats
-///     {"cards":[{"value":"33","label":"goals","sub":"69 games"}]}
-///     ```
 
 struct ChartSpec: Hashable {
     enum Kind: String { case bar, line, groupedBar }
@@ -41,14 +31,11 @@ enum ReplySegment: Identifiable {
     }
 }
 
-enum VeraBlocks {
-    /// Split a reply into ordered prose / chart / stats segments, preserving position. Fenced
-    /// ```vera:chart / ```vera:stats blocks become native views; an incomplete trailing block
-    /// (still streaming) is hidden.
+enum TandemBlocks {
     static func segments(_ text: String) -> [ReplySegment] {
         let ns = text as NSString
         guard let re = try? NSRegularExpression(
-            pattern: "(?m)^```vera:(chart|stats)[^\\n]*\\n([\\s\\S]*?)\\n```[ \\t]*$") else {
+            pattern: "(?m)^```\(ReplyMarker.prefixPattern):(chart|stats)[^\\n]*\\n([\\s\\S]*?)\\n```[ \\t]*$") else {
             return [.prose(id: 0, text: text)]
         }
         var segs: [ReplySegment] = []
@@ -56,8 +43,7 @@ enum VeraBlocks {
         var cursor = 0
         func addProse(_ s: String) {
             var clean = s
-            // Hide an unclosed trailing vera fence (mid-stream).
-            if let openRe = try? NSRegularExpression(pattern: "(?m)^```vera:(chart|stats)[\\s\\S]*$") {
+            if let openRe = try? NSRegularExpression(pattern: "(?m)^```\(ReplyMarker.prefixPattern):(chart|stats)[\\s\\S]*$") {
                 clean = openRe.stringByReplacingMatches(
                     in: clean, range: NSRange(location: 0, length: (clean as NSString).length), withTemplate: "")
             }
@@ -81,7 +67,7 @@ enum VeraBlocks {
 
     /// True if the reply contains any native block (used to decide whether to segment at all).
     static func hasBlocks(_ text: String) -> Bool {
-        text.range(of: "(?m)^```vera:(chart|stats)", options: .regularExpression) != nil
+        text.range(of: "(?m)^```\(ReplyMarker.prefixPattern):(chart|stats)", options: .regularExpression) != nil
     }
 
     static func parseChart(_ json: String) -> ChartSpec? {

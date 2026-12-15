@@ -36,7 +36,7 @@ enum NativeWorkerOrigin {
         if let row = row.flatMap({ $0 }) {
             let type: String? = row["origin_type"]
             let id: String? = row["origin_id"]
-            facts.conversationIsCompanion = type == ChatStore.veraThreadOriginType && id == ChatStore.veraThreadOriginID
+            facts.conversationIsCompanion = type == ChatStore.companionThreadOriginType && id == ChatStore.companionThreadOriginID
             facts.conversationID = row["id"]
         }
         return facts

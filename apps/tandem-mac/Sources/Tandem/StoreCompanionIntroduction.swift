@@ -4,7 +4,7 @@ extension ChatStore {
     static let companionRefinementInterval: TimeInterval = 86400
 
     func prepareCompanionOpening(askForName: Bool = true) {
-        guard dotProfileLoaded, let id = veraThreadID, let repository,
+        guard dotProfileLoaded, let id = companionThreadID, let repository,
               let index = conversations.firstIndex(where: { $0.id == id }) else { return }
         do {
             _ = try nativeDotProfileStore?.load()
@@ -60,7 +60,7 @@ extension ChatStore {
     }
 
     func companionProfileInstruction(conversationID: String) -> String {
-        guard isVeraThread(conversationID) else { return "" }
+        guard isCompanionThread(conversationID) else { return "" }
         let openings = conversationTurns.filter { $0.conversationID == conversationID && $0.companionEvent?.kind == .introduction }
         let introduction = !openings.isEmpty
         let nameDeclined = companionName == nil && openings.contains { $0.companionEvent?.observation == NativeCompanionEvent.nameDeclined }
@@ -77,8 +77,8 @@ extension ChatStore {
     }
 
     func prepareCompanionRefinement(now: Date = Date()) {
-        guard dotProfileLoaded, section == .vera, dotProfile.setupCompleted, !dotProfile.isPaused,
-              let id = veraThreadID, selectedID == id, draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+        guard dotProfileLoaded, section == .companion, dotProfile.setupCompleted, !dotProfile.isPaused,
+              let id = companionThreadID, selectedID == id, draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
               let index = conversations.firstIndex(where: { $0.id == id }),
               !conversations[index].messages.isEmpty,
               !conversationTurns.contains(where: { $0.conversationID == id && ($0.state == .pending || $0.state == .running) }) else { return }

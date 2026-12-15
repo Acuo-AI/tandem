@@ -153,7 +153,7 @@ extension SelfTest {
         try require(live.name == "Ada" && !live.paused && live.activity.isEmpty && live.outputs.isEmpty,
                     "A store with no work builds an honest empty overview")
         store.openCompanionOutputs()
-        try require(store.section == .artifacts && store.pendingLibraryConversationID == store.veraThreadID,
+        try require(store.section == .artifacts && store.pendingLibraryConversationID == store.companionThreadID,
                     "Show more hands the companion's thread to the Library filter")
         let navigation = OngoingWorkFixture.store()
         let originID = navigation.selectedID
@@ -274,11 +274,11 @@ extension SelfTest {
 
         let focused = CompanionShotFixture.store()
         focused.newConversation()
-        try require(!focused.isVeraThread(focused.selectedID) && focused.section == .chat
-                    && !CompanionProfileState.available(section: focused.section, companionThread: focused.isVeraThread(focused.selectedID)),
+        try require(!focused.isCompanionThread(focused.selectedID) && focused.section == .chat
+                    && !CompanionProfileState.available(section: focused.section, companionThread: focused.isCompanionThread(focused.selectedID)),
                     "A focused chat never gets the companion profile")
-        focused.openVeraThread()
-        try require(CompanionProfileState.available(section: focused.section, companionThread: focused.isVeraThread(focused.selectedID))
+        focused.openCompanionThread()
+        try require(CompanionProfileState.available(section: focused.section, companionThread: focused.isCompanionThread(focused.selectedID))
                     && !CompanionProfileState.available(section: .chat, companionThread: true),
                     "Only the companion conversation offers the profile")
         try runCompanionProfile()
@@ -437,7 +437,7 @@ extension SelfTest {
                     "Turning on a one-time schedule whose time has passed says why and leaves it off")
         store.openCompanionSchedules()
         try require(store.section == .scheduled, "The message under a schedule that can't turn on leads to Scheduled")
-        let lastMessage = store.conversations.first { $0.id == store.veraThreadID }?.messages.last?.createdAt
+        let lastMessage = store.conversations.first { $0.id == store.companionThreadID }?.messages.last?.createdAt
         try require(lastMessage != nil && store.companionOverviewModel().lastActive == lastMessage,
                     "The live profile is active as of the last message")
         print("  companion profile OK (closed by default, toggle labels, active line, new dot, previews, upcoming switch)")

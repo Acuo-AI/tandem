@@ -2,14 +2,14 @@
 import PackageDescription
 
 let package = Package(
-    name: "VeraPrototype",
+    name: "TandemPrototype",
     platforms: [.macOS(.v14)],
     products: [
-        .library(name: "VeraAssistantUI", targets: ["VeraAssistantUI"]),
-        .executable(name: "VeraPrototype", targets: ["VeraPrototype"])
+        .library(name: "TandemAssistantUI", targets: ["TandemAssistantUI"]),
+        .executable(name: "TandemPrototype", targets: ["TandemPrototype"])
     ],
     targets: [
-        .target(name: "VeraAssistantUI"),
-        .executableTarget(name: "VeraPrototype", dependencies: ["VeraAssistantUI"])
+        .target(name: "TandemAssistantUI"),
+        .executableTarget(name: "TandemPrototype", dependencies: ["TandemAssistantUI"])
     ]
 )

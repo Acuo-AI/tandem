@@ -69,7 +69,7 @@ class NativeMockTransport:
                 'experiment_id': str(uuid.uuid4()), 'profile_id': str(uuid.uuid4()),
                 'reconciliation_id': str(uuid.uuid4()), 'issued_at': now - 1, 'expires_at': now + 600,
                 'prior_test_spend_usd': '0', 'budget_usd': '1', 'max_requests': 12,
-                'exclusive_test_owner': True, 'budget_scope': 'vera-tests',
+                'exclusive_test_owner': True, 'budget_scope': 'tandem-tests',
                 'credential_access': 'noninteractive-once', 'transport': 'mock',
                 'sessions': [{'id': str(uuid.uuid4()), 'task_id': None, 'role': role}
                              for role in ('foreground', 'foreground', 'worker')],

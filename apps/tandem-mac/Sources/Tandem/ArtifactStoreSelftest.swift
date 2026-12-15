@@ -12,7 +12,7 @@ enum ArtifactStoreSelftest {
 
     static func run() throws {
         let directory = FileManager.default.temporaryDirectory
-            .appendingPathComponent("vera-artifact-selftest-\(UUID().uuidString.lowercased())", isDirectory: true)
+            .appendingPathComponent("tandem-artifact-selftest-\(UUID().uuidString.lowercased())", isDirectory: true)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: directory) }
         let repository = try LocalChatRepository(inMemory: true, artifactDirectory: directory)

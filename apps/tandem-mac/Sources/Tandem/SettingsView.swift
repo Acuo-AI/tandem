@@ -605,7 +605,7 @@ enum SettingsToolsCopy {
     ) -> [NativeChatToolDescriptor] {
         let hidden = Set(declarations.filter { $0.needsAPIBase && !serverConnected }.map(\.id))
         return NativeChatToolCatalog.tools(
-            veraAPIConfigured: serverConnected, imageConfigured: imageConfigured,
+            tandemAPIConfigured: serverConnected, imageConfigured: imageConfigured,
             searchConfigured: searchConfigured, declarations: declarations)
             .filter { !hidden.contains($0.id) }
     }
@@ -618,7 +618,7 @@ struct NativeToolEditor: View {
     private var catalog: [NativeChatToolDescriptor] {
         SettingsToolsCopy.listed(
             declarations: config.capabilityTools.declarations,
-            serverConnected: config.veraAPIBase != nil,
+            serverConnected: config.tandemAPIBase != nil,
             imageConfigured: config.imageBase != nil,
             searchConfigured: config.searchBase != nil)
     }

@@ -109,7 +109,7 @@ struct TasksChatPane: View {
 
     var body: some View {
         Group {
-            if store.isVeraThread(target.conversationID) {
+            if store.isCompanionThread(target.conversationID) {
                 CompanionProfileLayout(state: $profile, onBack: onBack) { transcript }
             } else {
                 transcript.conversationHeader {

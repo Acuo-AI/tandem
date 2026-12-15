@@ -1,6 +1,6 @@
 import MarkdownUI
 import SwiftUI
-import VeraAssistantUI
+import TandemAssistantUI
 
 struct NativePiSessionStatus: View {
     @ObservedObject var assistant: NativePiPresentation

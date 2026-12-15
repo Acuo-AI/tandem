@@ -21,7 +21,7 @@ from pi_assistant.runtime import Runtime
 from routers.task_store import TaskConflict
 
 NODE = shutil.which('node')
-HELPER = Path(__file__).resolve().parents[2] / 'native-transport/.build/debug/VeraNativeTransport'
+HELPER = Path(__file__).resolve().parents[2] / 'native-transport/.build/debug/TandemNativeTransport'
 
 
 def body(text='/task fix the synthetic addition fixture', **changes):

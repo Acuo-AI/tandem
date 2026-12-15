@@ -52,8 +52,8 @@ enum TandemMotionLibrary {
     static let expectedFields = ["time", "lx", "ly", "ls", "rx", "ry", "rs", "angle", "scale"]
 
     static let document: TandemMotionDocument? = {
-        let url = VeraResources.url("motion", ext: "json")
-            ?? VeraResources.bundle?.url(forResource: "motion", withExtension: "json", subdirectory: "brand")
+        let url = TandemResources.url("motion", ext: "json")
+            ?? TandemResources.bundle?.url(forResource: "motion", withExtension: "json", subdirectory: "brand")
         guard let url, let data = try? Data(contentsOf: url) else { return nil }
         return try? decode(data)
     }()

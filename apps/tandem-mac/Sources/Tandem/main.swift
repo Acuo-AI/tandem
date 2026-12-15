@@ -66,7 +66,7 @@ if launchMode == .run(LaunchPlan.weatherLiveMode) {
 } else if arguments.dropFirst().first == "--pi-candidate-mock" {
     do {
         try NativeApplicationEntry.prepare(onTimeout: NativePiNativeContext.cancelBootstrap) { try await NativePiNativeContext.prepareFixture(Array(arguments.dropFirst(2))) }
-        VeraApp.main()
+        TandemApp.main()
     } catch {
         FileHandle.standardError.write(Data("The isolated assistant could not start. Saved work was preserved.\n".utf8))
         exit(1)
@@ -159,7 +159,7 @@ if launchMode == .run(LaunchPlan.weatherLiveMode) {
 } else if arguments.contains("--dump-context") {
     SelfTest.dumpContext()
 } else if launchMode == .app {
-    VeraApp.main()
+    TandemApp.main()
 } else {
     FileHandle.standardError.write(Data((LaunchPlan.refusal(arguments.dropFirst().first ?? "") + "\n").utf8))
     exit(2)

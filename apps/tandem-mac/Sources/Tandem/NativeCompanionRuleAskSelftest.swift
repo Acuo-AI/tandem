@@ -98,7 +98,7 @@ enum NativeCompanionRuleAskFixture {
             return (try JSONSerialization.data(withJSONObject: made), 201)
         }
         let enabled: Set<String> = [NativeWebTools.researchToolID, "apple-reminders"]
-        let store = ChatStore(veraAPI: VeraAPIClient(base: URL(string: "https://example.test")!),
+        let store = ChatStore(tandemAPI: TandemAPIClient(base: URL(string: "https://example.test")!),
             nativeConfig: NativeSessionFixture.config, nativeTransport: transport, repository: repository,
             nativeEnabledToolIDs: enabled,
             nativeTaskClient: client, nativeSearchAvailable: { true }, artifactPersistenceEnabled: false)
@@ -108,8 +108,8 @@ enum NativeCompanionRuleAskFixture {
         store.companionNameWriter = { named.value = $0 }
         store.loadDotProfile()
         store.skipDotSetup()
-        store.ensureVeraThread()
-        guard let threadID = store.veraThreadID else { throw NativeTaskFixture.Failure.assertion("The companion conversation exists") }
+        store.ensureCompanionThread()
+        guard let threadID = store.companionThreadID else { throw NativeTaskFixture.Failure.assertion("The companion conversation exists") }
         return Harness(store: store, repository: repository, transport: transport, check: check, threadID: threadID, posts: posts, named: named)
     }
 

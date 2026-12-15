@@ -426,9 +426,9 @@ enum SavedRunShot {
         } else {
             store.dotProfile = NativeDotProfile(state: .active, setupCompleted: true)
             store.conversations.insert(Conversation(id: saved.id, title: saved.title, messages: saved.messages, updatedAt: saved.updatedAt,
-                                                    originType: ChatStore.veraThreadOriginType, originID: ChatStore.veraThreadOriginID), at: 0)
-            store.ensureVeraThread()
-            store.section = .vera
+                                                    originType: ChatStore.companionThreadOriginType, originID: ChatStore.companionThreadOriginID), at: 0)
+            store.ensureCompanionThread()
+            store.section = .companion
         }
         store.selectedID = saved.id
         if request.stopRefused {
@@ -454,7 +454,7 @@ enum SavedRunShot {
             ? CompanionOverviewModel.build(name: store.companion.leading, profile: store.dotProfile,
                                            rules: store.companionRulesSummary, activity: [], results: [])
             : nil
-        var shot = ShotView(store: store, section: request.view == chat ? .chat : request.view == scheduled ? .scheduled : .vera, companionPanel: panel,
+        var shot = ShotView(store: store, section: request.view == chat ? .chat : request.view == scheduled ? .scheduled : .companion, companionPanel: panel,
                             height: size.height, transcript: saved.messages, width: size.width)
         shot.summaryOpen = request.summaryOpen
         shot.workColumn = request.view == chat && store.shownWorkDocument == nil && store.openWorkDocument == nil && ConversationPresence.showsWorkPanel(

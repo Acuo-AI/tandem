@@ -32,7 +32,7 @@ struct NativeMCPOAuthConsent: Sendable, CustomStringConvertible, CustomDebugStri
         for url in [resource, issuer, protectedResourceMetadataURL, authorizationServerMetadataURL, authorizationEndpoint, tokenEndpoint] {
             guard Self.validURL(url, allowLoopbackFixture: allowLoopbackFixture) else { throw NativeMCPOAuthError.invalidConsent }
         }
-        guard callbackScheme == "vera-oauth" || (allowLoopbackFixture && callbackScheme == "vera-fixture"),
+        guard callbackScheme == "vera-oauth" || (allowLoopbackFixture && callbackScheme == "tandem-fixture"),
               let scheme = redirectURI.scheme, ["https", callbackScheme].contains(scheme),
               redirectURI.baseURL == nil, let callbackHost = redirectURI.host, !callbackHost.isEmpty, redirectURI.user == nil, redirectURI.password == nil,
               redirectURI.query == nil, redirectURI.fragment == nil, redirectURI.absoluteString.utf8.count <= 2048,

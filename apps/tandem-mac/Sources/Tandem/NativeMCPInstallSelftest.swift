@@ -232,7 +232,7 @@ enum NativeMCPInstallSelftest {
         for id in kinds { await manager.connect(id) }
         let reported: (Int) -> Set<String> = { index in Set(manager.servers[index].tools.map(\.id)) }
         try check(manager.servers.allSatisfy(\.connected) && reported(0).count == 78, "the fixture services should connect")
-        store.ensureVeraThread()
+        store.ensureCompanionThread()
         let saved = store.dotProfile
         try check(store.companionWorkerTools()?.enabled.isSuperset(of: reported(0).union(reported(1))) == true, "every connected service should reach the companion's work")
         offered.add(tool("stub_78", readOnly: true))

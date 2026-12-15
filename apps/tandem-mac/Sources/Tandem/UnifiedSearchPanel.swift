@@ -70,7 +70,7 @@ struct UnifiedSearchPanel: View {
         .onReceive(store.$conversations.dropFirst()) { _ in revision &+= 1 }
         .onReceive(store.$projects.dropFirst()) { _ in revision &+= 1 }
         .onReceive(store.$artifactRecords.dropFirst()) { _ in revision &+= 1 }
-        .onReceive(store.$veraThreadID.dropFirst()) { _ in revision &+= 1 }
+        .onReceive(store.$companionThreadID.dropFirst()) { _ in revision &+= 1 }
         .onReceive(store.$scheduleRuns.dropFirst()) { _ in revision &+= 1 }
         .onReceive(store.$scheduleRunStarts.dropFirst()) { _ in revision &+= 1 }
         .task(id: current) {

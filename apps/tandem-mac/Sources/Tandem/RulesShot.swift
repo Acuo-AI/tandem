@@ -24,7 +24,7 @@ enum RulesShot {
                         nativeMCP: IntegrationsShotFixture.store(variant: "integrations-reports").config.nativeMCP)
             : ChatStore()
         store.adoptAssistantName(companion ?? "")
-        store.ensureVeraThread()
+        store.ensureCompanionThread()
         store.prepareRuleRecords()
         if variant == "rules-saved-service" { seedService(store) }
         if variant == "rules-saved-plain" { seedPlain(store) }
@@ -220,7 +220,7 @@ enum RulesShot {
                                             statement: "In this chat, allow sending to workshop@example.com", origin: .confirmCard,
                                             originConversationID: orders.id, remainingUses: 2))
         }
-        if let thread = store.veraThreadID {
+        if let thread = store.companionThreadID {
             records.append(NativeRuleRecord(scope: .conversation(thread), action: .networkSends, toolID: "garden-log", effect: .allow,
                                             statement: "In this chat, allow: Post to the garden log", origin: .confirmCard, originConversationID: thread))
         }
@@ -253,7 +253,7 @@ enum RulesShot {
         var beds = Conversation(id: "rules-shared-beds", title: "Raised beds", messages: [], updatedAt: Date())
         beds.projectID = garden.id
         store.conversations.insert(contentsOf: [greenhouse, orders, receipts, beds], at: 0)
-        if let thread = store.veraThreadID, let index = store.conversations.firstIndex(where: { $0.id == thread }) {
+        if let thread = store.companionThreadID, let index = store.conversations.firstIndex(where: { $0.id == thread }) {
             store.conversations[index].grants = [FolderGrant(path: folder("Journal"))]
         }
     }
@@ -291,7 +291,7 @@ enum RulesShot {
             records.append(NativeRuleRecord(scope: .everywhere, action: .commands, toolID: command, target: echo, effect: .allow,
                                             statement: "Always allow commands that start with echo {name}", origin: .settings))
         }
-        if let thread = store.veraThreadID {
+        if let thread = store.companionThreadID {
             records.append(NativeRuleRecord(scope: .conversation(thread), action: .networkSends, toolID: "garden-log", effect: .allow,
                                             statement: "In this chat, allow: Post to the garden log", origin: .confirmCard, originConversationID: thread))
         }

@@ -127,14 +127,14 @@ extension LocalChatRepository {
 @MainActor
 extension ChatStore {
     func loadCompanionMarks() {
-        guard let veraThreadID, let local = repository as? LocalChatRepository,
-              let loaded = try? local.messageMarks(conversationID: veraThreadID) else { return }
+        guard let companionThreadID, let local = repository as? LocalChatRepository,
+              let loaded = try? local.messageMarks(conversationID: companionThreadID) else { return }
         companionMarks.reactions = loaded.reactions
         companionMarks.replies.merge(loaded.replies) { _, saved in saved }
     }
 
     func loadReplyMarks(_ conversationID: String) {
-        if isVeraThread(conversationID) {
+        if isCompanionThread(conversationID) {
             loadCompanionMarks()
             return
         }
@@ -160,8 +160,8 @@ extension ChatStore {
     }
 
     func companionMessage(_ messageID: UUID) -> Message? {
-        guard let veraThreadID else { return nil }
-        return conversations.first { $0.id == veraThreadID }?.messages.first { $0.id == messageID }
+        guard let companionThreadID else { return nil }
+        return conversations.first { $0.id == companionThreadID }?.messages.first { $0.id == messageID }
     }
 
     func toggleReaction(_ emoji: String, on messageID: UUID) {
@@ -184,8 +184,8 @@ extension ChatStore {
     }
 
     func startReply(to message: Message) {
-        guard let veraThreadID, companionMessage(message.id) != nil else { return }
-        companionMarks.pending[veraThreadID] = PendingReply(messageID: message.id, quote: MessageReplyQuote.source(message))
+        guard let companionThreadID, companionMessage(message.id) != nil else { return }
+        companionMarks.pending[companionThreadID] = PendingReply(messageID: message.id, quote: MessageReplyQuote.source(message))
         focusTick &+= 1
     }
 
@@ -195,7 +195,7 @@ extension ChatStore {
     }
 
     var shownPendingReply: PendingReply? {
-        guard isVeraThread(selectedID), let selectedID else { return nil }
+        guard isCompanionThread(selectedID), let selectedID else { return nil }
         return companionMarks.pending[selectedID]
     }
 
@@ -211,7 +211,7 @@ extension ChatStore {
     func companionRequestMessages(_ messages: [Message], turn: NativeConversationTurn) -> [Message] {
         guard let local = repository as? LocalChatRepository,
               let marks = try? local.messageMarks(conversationID: turn.conversationID) else { return messages }
-        return MessageRequestNotes.apply(messages, reactions: isVeraThread(turn.conversationID) ? marks.reactions : [:], replies: marks.replies)
+        return MessageRequestNotes.apply(messages, reactions: isCompanionThread(turn.conversationID) ? marks.reactions : [:], replies: marks.replies)
     }
 }
 

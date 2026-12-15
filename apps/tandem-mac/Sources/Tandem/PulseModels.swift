@@ -1,18 +1,18 @@
 import Foundation
 
 enum AppSection: String, CaseIterable, Identifiable {
-    case vera, chat, projects, artifacts, scheduled, tasks, integrations, memory
+    case companion, chat, projects, artifacts, scheduled, tasks, integrations, memory
     var id: String { rawValue }
     var title: String {
         switch self {
-        case .vera: "Your companion"; case .chat: "Chats"; case .projects: "Projects"
+        case .companion: "Your companion"; case .chat: "Chats"; case .projects: "Projects"
         case .artifacts: "Library"; case .scheduled: "Scheduled"; case .tasks: "Tasks"; case .integrations: "Plugins"
         case .memory: "Memory"
         }
     }
     var glyph: InterfaceIcon {
         switch self {
-        case .vera: .companion
+        case .companion: .companion
         case .chat: .chat
         case .projects: .projects
         case .artifacts: .library
@@ -80,9 +80,6 @@ struct PulseDigestItem: Identifiable, Hashable {
     var id: String { itemID }
 }
 
-/// One polymorphic snapshot inside a grooming change-set. `kind` selects which fields are
-/// meaningful: a vera-memory `belief` (topic/content/tier), a knowledge-store `entity`
-/// (type/name/attrs), or a codified `type` (schema fields + the entities it now governs).
 struct GroomSnapshot: Hashable {
     var kind: String = "belief"   // belief | entity | type
     let id: String
@@ -128,8 +125,6 @@ struct GroomSnapshot: Hashable {
     }
 }
 
-/// One reversible op Vera applied while grooming. `store` routes Restore/Reject to
-/// the right backend (vera-memory vs the knowledge store).
 struct GroomOp: Identifiable, Hashable {
     let index: Int
     let type: String          // merge | forget | promote | archive | gc | codify
@@ -152,7 +147,7 @@ struct PulseCard: Identifiable, Hashable {
     var sourceList: [PulseSource] = []        // numbered sources (chips + expandable list)
     var inlineImages: [PulseInlineImage] = []  // real photos placed via [[img:n]] tokens
     var body: String = ""         // full markdown body (markers stripped) for the expanded view
-    var status: String? = nil     // vera-api lifecycle: new|seen|bookmarked|promoted
+    var status: String? = nil
     var kind: String = "research" // research feed vs an ambient vein
     var severity: String? = nil   // ambient severity — notice|alert|critical (nil = neutral)
     var action: PulseAction? = nil // a confirm-able action this card proposes

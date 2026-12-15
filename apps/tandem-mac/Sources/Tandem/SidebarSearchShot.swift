@@ -12,8 +12,8 @@ enum SidebarSearchShot {
         let store = ProjectShotFixture.store(variant: "projects").store
         store.section = .chat
         store.conversations.append(Conversation(id: "search-compost", title: "Compost ratios", messages: [Message(role: .user, text: "Ratios?")], updatedAt: Date()))
-        store.ensureVeraThread()
-        if let index = store.conversations.firstIndex(where: { store.isVeraThread($0.id) }) {
+        store.ensureCompanionThread()
+        if let index = store.conversations.firstIndex(where: { store.isCompanionThread($0.id) }) {
             store.conversations[index].messages = [Message(role: .user, text: "When should I turn the compost this week?")]
         }
         store.conversations.append(Conversation(id: "mix", title: "Raised beds",

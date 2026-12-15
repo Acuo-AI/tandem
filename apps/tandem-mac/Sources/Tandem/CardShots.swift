@@ -23,7 +23,7 @@ enum CardShot {
         let store = ChatStore()
         let companion = named ? CompanionAppearance(shape: .fold, color: .periwinkle) : CompanionAppearance.default
         store.adoptAssistantName(named ? NativeDotShotFixture.name : "")
-        store.ensureVeraThread()
+        store.ensureCompanionThread()
         let settings: [String: String] = named
             ? ["assistant_name": NativeDotShotFixture.name, ConfigStore.companionShapeKey: companion.shape.rawValue,
                ConfigStore.companionColorKey: companion.color.rawValue]
@@ -111,7 +111,7 @@ enum CardShot {
             seedServiceTask(store)
             let model = CompanionOverviewModel.build(name: store.companion.leading, profile: store.dotProfile,
                                                      rules: store.companionRulesSummary, activity: [], results: [])
-            content = AnyView(ShotView(store: store, section: .vera, companionPanel: model, height: size.height))
+            content = AnyView(ShotView(store: store, section: .companion, companionPanel: model, height: size.height))
         case "card-offer-service", "card-offer-service-allowed", "card-offer-service-everywhere":
             size = CGSize(width: 760, height: 320)
             let tool = IntegrationsShotFixture.changeDefinition(store)
@@ -132,14 +132,14 @@ enum CardShot {
             }
             let model = CompanionOverviewModel.build(name: store.companion.leading, profile: store.dotProfile,
                                                      rules: store.companionRulesSummary, activity: [], results: [])
-            content = AnyView(ShotView(store: store, section: .vera, companionPanel: model, height: size.height))
+            content = AnyView(ShotView(store: store, section: .companion, companionPanel: model, height: size.height))
         case "card-stop-left", "card-stop-left-earlier", "card-stop-declined", "card-stop-unconfirmed", "card-stop-old",
              "card-room-found", "card-room-list", "card-room-unfinished", "card-nothing-done":
             size = CGSize(width: 1180, height: 1040)
             if variant == "card-nothing-done" { seedNoTool(store) } else { seedStop(variant, store: store) }
             let model = CompanionOverviewModel.build(name: store.companion.leading, profile: store.dotProfile,
                                                      rules: store.companionRulesSummary, activity: [], results: [])
-            content = AnyView(ShotView(store: store, section: .vera, companionPanel: model, height: size.height))
+            content = AnyView(ShotView(store: store, section: .companion, companionPanel: model, height: size.height))
         case "card-rules-popover":
             size = CGSize(width: 420, height: 760)
             let id = seedRules(store)
@@ -256,8 +256,8 @@ enum CardShot {
         let conversationID: String
         if variant.hasSuffix("-companion") && variant != "card-schedule-companion" || variant.hasPrefix("card-schedule-anything") {
             store.dotProfile = NativeDotProfile(state: .active, setupCompleted: true)
-            store.openVeraThread()
-            conversationID = store.veraThreadID ?? conversation.id
+            store.openCompanionThread()
+            conversationID = store.companionThreadID ?? conversation.id
             store.selectedID = conversationID
         } else {
             store.conversations.insert(conversation, at: 0)
@@ -385,8 +385,8 @@ enum CardShot {
 
     static func seedTask(command: Bool, asks: Bool = false, store: ChatStore) {
         store.dotProfile = NativeDotProfile(state: .active, setupCompleted: true)
-        store.openVeraThread()
-        guard let threadID = store.veraThreadID, let index = store.conversations.firstIndex(where: { $0.id == threadID }) else { return }
+        store.openCompanionThread()
+        guard let threadID = store.companionThreadID, let index = store.conversations.firstIndex(where: { $0.id == threadID }) else { return }
         let toolTitle = command ? "Run a command" : "Send a booking request"
         let arguments = command
             ? "{\"command\":\"make pdf\",\"directory\":\"\(folder)\"}"
@@ -420,8 +420,8 @@ enum CardShot {
 
     static func seedServiceTask(_ store: ChatStore) {
         store.dotProfile = NativeDotProfile(state: .active, setupCompleted: true)
-        store.openVeraThread()
-        guard let threadID = store.veraThreadID, let index = store.conversations.firstIndex(where: { $0.id == threadID }) else { return }
+        store.openCompanionThread()
+        guard let threadID = store.companionThreadID, let index = store.conversations.firstIndex(where: { $0.id == threadID }) else { return }
         let definition = IntegrationsShotFixture.changeDefinition(store)
         let subject = NativeCardSubject(action: .serviceChanges, toolID: definition.id, toolTitle: definition.title, service: definition.service)
         let place = NativeCardPlace.task(taskID: "card-handed", conversationID: threadID, scheduleID: nil)
@@ -453,8 +453,8 @@ enum CardShot {
 
     static func seedAskedWork(_ store: ChatStore) {
         store.dotProfile = NativeDotProfile(state: .active, setupCompleted: true)
-        store.openVeraThread()
-        guard let threadID = store.veraThreadID, let index = store.conversations.firstIndex(where: { $0.id == threadID }),
+        store.openCompanionThread()
+        guard let threadID = store.companionThreadID, let index = store.conversations.firstIndex(where: { $0.id == threadID }),
               let reference = try? OngoingWorkFixture.reference(conversationID: threadID, title: askedWork, workerType: "companion", state: "running"),
               let display = try? NativeTaskProjection.display(reference: reference, snapshot: reference.snapshot) else { return }
         store.nativeTaskEngine.set(engineURL)
@@ -511,8 +511,8 @@ enum CardShot {
 
     static func seedStop(_ variant: String, store: ChatStore) {
         store.dotProfile = NativeDotProfile(state: .active, setupCompleted: true)
-        store.openVeraThread()
-        guard let threadID = store.veraThreadID, let index = store.conversations.firstIndex(where: { $0.id == threadID }) else { return }
+        store.openCompanionThread()
+        guard let threadID = store.companionThreadID, let index = store.conversations.firstIndex(where: { $0.id == threadID }) else { return }
         let ask: String
         let title: String
         switch variant {
@@ -544,8 +544,8 @@ enum CardShot {
 
     static func seedNoTool(_ store: ChatStore) {
         store.dotProfile = NativeDotProfile(state: .active, setupCompleted: true)
-        store.openVeraThread()
-        guard let threadID = store.veraThreadID, let index = store.conversations.firstIndex(where: { $0.id == threadID }),
+        store.openCompanionThread()
+        guard let threadID = store.companionThreadID, let index = store.conversations.firstIndex(where: { $0.id == threadID }),
               let references = try? OngoingWorkFixture.noToolReferences(conversationID: threadID) else { return }
         store.nativeTaskEngine.set(engineURL)
         store.nativeTaskReferences = references
@@ -606,7 +606,7 @@ extension CompanionShotFixture {
                                            "companion-working-writing", "companion-working-changing", "companion-working-attention"]
 
     static func seedWorking(_ store: ChatStore, view: String) {
-        guard let threadID = store.veraThreadID else { return }
+        guard let threadID = store.companionThreadID else { return }
         if view == "companion-working-attention" {
             let reference = try? CompanionSavedTextFixture.reference(state: "needs_decision", conversationID: threadID,
                                                                      decision: CompanionSavedTextFixture.approvalDecision())
@@ -630,7 +630,7 @@ extension CompanionShotFixture {
 
     static func seedWaiting(_ store: ChatStore, outer: ChatStore, view: String) {
         if view == "companion-quick-working" { return seedWorking(store, view: "companion-working-three") }
-        guard waitingViews.contains(view), let threadID = store.veraThreadID else { return }
+        guard waitingViews.contains(view), let threadID = store.companionThreadID else { return }
         if view.hasSuffix("-unnamed") {
             store.adoptAssistantName(nil)
             outer.adoptAssistantName(nil)

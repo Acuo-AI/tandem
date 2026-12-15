@@ -44,7 +44,7 @@ enum NativeTaskDisplaySelfTest {
         let unsafeSources = [
             PulseSource(n: 1, title: "Local document", url: "file:///private/document"),
             PulseSource(n: 2, title: "Account link", url: "https://name:secret@example.com/report"),
-            PulseSource(n: 3, title: "Application link", url: "vera://delete/all"),
+            PulseSource(n: 3, title: "Application link", url: "tandem://delete/all"),
             PulseSource(n: 4, title: "Reference", url: "https://reference.example/report"),
         ]
         let safeSources = NativeResearchReportSafety.sources(unsafeSources)
@@ -54,7 +54,7 @@ enum NativeTaskDisplaySelfTest {
                    "Unsafe report sources must not become citation actions or favicon requests")
         try expect(safeSources.last?.url == unsafeSources.last?.url,
                    "Safe report sources must remain usable")
-        for value in ["file:///private/document", "vera://delete/all", "javascript:alert(1)",
+        for value in ["file:///private/document", "tandem://delete/all", "javascript:alert(1)",
                       "https://name@example.com/report", "https://name:secret@example.com/report"] {
             try expect(NativeResearchReportSafety.destination(value) == nil,
                        "Generated Markdown must reject unsafe link actions")

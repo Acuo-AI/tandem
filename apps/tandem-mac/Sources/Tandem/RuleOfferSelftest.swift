@@ -221,7 +221,7 @@ extension SelfTest {
 
     static func runRuleOfferStore() async throws {
         let require = NativeTaskFixture.require
-        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("vera-offer-\(UUID().uuidString)", isDirectory: true)
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("tandem-offer-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }
         let config = NativeChatConfig(baseURL: URL(string: "https://model.example/v1")!, apiKey: nil, model: "local-model", chatTemplateKwargs: nil)
@@ -478,8 +478,8 @@ extension SelfTest {
         store.deleteConversation(here, confirmed: true)
         try require(try offerStore.rows(conversationID: here) == 0 && offerStore.rows(conversationID: elsewhere) == 1,
                     "Deleting a chat removes its offer rows")
-        store.ensureVeraThread()
-        guard let thread = store.veraThreadID else { throw NativeTaskFixture.Failure.assertion("The companion conversation exists") }
+        store.ensureCompanionThread()
+        guard let thread = store.companionThreadID else { throw NativeTaskFixture.Failure.assertion("The companion conversation exists") }
         try offerStore.record(.approved(NativeRuleWhy(kind: .unsaved, action: .commands, handsOff: false, choice: .ask, source: .settings)),
                               conversationID: thread, action: .commands)
         try require(try offerStore.rows(conversationID: thread) == 1, "The companion conversation keeps a count")
@@ -490,7 +490,7 @@ extension SelfTest {
 
     static func runRuleOfferRelaunch() async throws {
         let require = NativeTaskFixture.require
-        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("vera-offer-relaunch-\(UUID().uuidString)", isDirectory: true)
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("tandem-offer-relaunch-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }
         let url = folder.appendingPathComponent("offer.sqlite")
