@@ -269,6 +269,7 @@ final class NativeToolEvalHybridTransport: NativeChatTransport, @unchecked Senda
 
     func withThinkingOff() -> any NativeChatTransport { NativeToolEvalHybridTransport(script: script, wrapUp: wrapUp.withThinkingOff()) }
     func withNoThinkingAsked() -> any NativeChatTransport { NativeToolEvalHybridTransport(script: script, wrapUp: wrapUp.withNoThinkingAsked()) }
+    func withSteadyAnswers() -> any NativeChatTransport { NativeToolEvalHybridTransport(script: script, wrapUp: wrapUp.withSteadyAnswers()) }
     var contextClient: NativeChatClient? { wrapUp.contextClient }
 }
 

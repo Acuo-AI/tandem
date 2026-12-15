@@ -127,8 +127,9 @@ enum NativeDocumentQuestionsSelftest {
         harness.store.conversationTurnLoop = nil
     }
 
-    static func reopen(_ earlier: Harness, _ verdict: Verdict = Verdict(authorized), client given: NativeTaskClient? = nil) throws -> Harness {
-        let transport = CompanionAskedWorkTransport(reply(verdict))
+    static func reopen(_ earlier: Harness, _ verdict: Verdict = Verdict(authorized), client given: NativeTaskClient? = nil,
+                       reply answer: Talk.Reply? = nil) throws -> Harness {
+        let transport = CompanionAskedWorkTransport(answer ?? reply(verdict))
         let store = ChatStore(veraAPI: VeraAPIClient(base: earlier.store.nativeTaskEngine.base ?? base), nativeConfig: NativeSessionFixture.config, nativeTransport: transport,
                               repository: earlier.repository, nativeAssistantName: nil,
                               nativeEnabledToolIDs: [NativeWebTools.researchToolID, CompanionAskedWorkFixture.notesToolID],

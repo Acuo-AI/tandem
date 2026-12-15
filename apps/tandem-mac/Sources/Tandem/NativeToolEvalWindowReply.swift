@@ -52,6 +52,7 @@ final class NativeToolEvalWindowRecorder: NativeChatTransport, @unchecked Sendab
 
     func withThinkingOff() -> any NativeChatTransport { NativeToolEvalWindowRecorder(inner.withThinkingOff(), log: log, counted: counted) }
     func withNoThinkingAsked() -> any NativeChatTransport { NativeToolEvalWindowRecorder(inner.withNoThinkingAsked(), log: log, counted: counted) }
+    func withSteadyAnswers() -> any NativeChatTransport { NativeToolEvalWindowRecorder(inner.withSteadyAnswers(), log: log, counted: counted) }
     func askingUsage() -> any NativeChatTransport { NativeToolEvalWindowRecorder(inner.askingUsage(), log: log, counted: true) }
     var contextClient: NativeChatClient? { inner.contextClient }
 

@@ -278,10 +278,11 @@ extension NativeToolEval {
                     "sent: under the evaluation's wrapper the model's context size is looked up, so results are sized as the app sizes them")
 
         let off = NativeToolEvalSent(template: "{\"enable_thinking\": false}")
-        try require(NativeToolEvalSent.plain.sent(base: base, model: model) == ["thinking left to the server", "saved profile not used"]
+        try require(NativeToolEvalSent.plain.sent(base: base, model: model) == ["thinking left to the server", NativeToolEvalReport.steadyYesLine, "saved profile not used"]
                     && off.sent(base: base, model: model, extra: [effort])
                         == ["reasoning effort high", "chat template enable_thinking false", "thinking off",
-                            "permission questions instead sent with reasoning effort low as the app sends them", "saved profile not used"]
+                            "permission questions instead sent with reasoning effort low as the app sends them", NativeToolEvalReport.steadyYesLine,
+                            "saved profile not used"]
                     && thinking.sent(base: base, model: model, extra: [effort])
                         .contains("permission questions instead sent with reasoning effort low and thinking off as the app sends them")
                     && NativeToolEvalRunner.workConfiguration(off.config(base: base, key: nil, model: model), key: nil, setup: off).savedTemplate() == off.template

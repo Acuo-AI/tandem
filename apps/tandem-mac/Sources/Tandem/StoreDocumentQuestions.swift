@@ -31,6 +31,8 @@ final class NativeDocumentAnswerHeld: @unchecked Sendable {
     func hold(_ answer: NativeDocumentQuestionAnswer?) { lock.withLock { held = answer } }
 
     var ran: [String] { lock.withLock { held.map { [$0.ran] } ?? [] } }
+
+    var answered: Bool { lock.withLock { held != nil } }
 }
 
 enum NativeDocumentQuestionNote {
@@ -38,7 +40,8 @@ enum NativeDocumentQuestionNote {
     static let started = " The app has started it, and the finished document will appear in this conversation when it is ready."
     static let saving = " The work is saving it now, and the document will appear in this conversation when it is ready."
     static let queued = " The app has recorded the yes and will pass it to the work as soon as it can reach it. The document will appear in this conversation once it is saved."
-    static let settled = " Nothing else is waiting on the person for it. Do not start it again or ask them to confirm it again."
+    static let settled = " Nothing else is waiting on the person for it. Do not start it again or ask them to confirm it again." + only
+    static let only = " The yes answers only this question. It does not accept anything else offered earlier in this conversation, so nothing else was started and nothing else starts from this message."
     static let workLead = "Save the document"
 
     static func named(_ title: String) -> String {
