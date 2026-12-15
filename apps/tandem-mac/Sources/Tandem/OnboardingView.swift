@@ -9,13 +9,6 @@ struct OnboardingSheet: View {
 
     static let steps = ["Connection", "Model", "Memory"]
 
-    static func validAddress(_ address: String) -> Bool {
-        let text = address.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let url = URL(string: text), let host = url.host, !host.isEmpty,
-              host.rangeOfCharacter(from: .whitespacesAndNewlines) == nil else { return false }
-        return (url.scheme == "http" || url.scheme == "https") && url.lastPathComponent == "v1"
-    }
-
     private var title: String {
         switch step {
         case 0: "Connect to a model server"
@@ -26,17 +19,13 @@ struct OnboardingSheet: View {
 
     private var detail: String {
         switch step {
-        case 0: "Paste the address ending in /v1 from the app or service that runs your model."
+        case 0: "Find a server on your network or paste the address ending in /v1 from your provider."
         case 1: "Load the list from your server and choose the model you want to chat with."
         default: "You can finish with memory off and turn it on later in Settings."
         }
     }
 
     private let steps = OnboardingSheet.steps
-
-    static func startingStep(saved: Int) -> Int {
-        min(max(saved, 0), steps.count - 1)
-    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
@@ -78,6 +67,7 @@ struct OnboardingSheet: View {
                             Text(ModelSettingsCopy.setupNote)
                                 .font(.system(size: 12)).foregroundStyle(Theme.textSecondary)
                                 .fixedSize(horizontal: false, vertical: true)
+                            NearbyModelPicker()
                             Divider().padding(.vertical, 6)
                             IdentityOnboardingEditor()
                         }
@@ -98,7 +88,14 @@ struct OnboardingSheet: View {
             }
 
             HStack {
-                Button("Skip for now") { config.skipOnboarding() }
+                Button("Skip for now") {
+                    if config.nativeResolved != nil {
+                        finish(skipping: true)
+                    } else {
+                        config.skipOnboarding()
+                        if !config.nativeSettings.hasValidConfiguration { store.disconnectNativeChat() }
+                    }
+                }
                     .buttonStyle(.plain).font(.system(size: 12)).foregroundStyle(Theme.textSecondary)
                 Spacer()
                 if step > 0 { Button("Back") { move(to: step - 1) } }
@@ -107,7 +104,7 @@ struct OnboardingSheet: View {
             }
         }
         .padding(24)
-        .frame(width: 620, height: 460)
+        .frame(width: 620, height: 510)
         .onChange(of: config.activeNativeProfile?.baseURL) { _, _ in
             if step == 0 { error = nil }
         }
@@ -117,8 +114,9 @@ struct OnboardingSheet: View {
         .onAppear {
             guard !loaded else { return }
             loaded = true
-            step = Self.startingStep(saved: config.nativeSettings.onboardingStep)
-            if config.nativeSettings.onboardingState != .inProgress {
+            step = config.nativeSettings.resumeStep()
+            if step == 1 { config.prepareModelSelection() }
+            if config.nativeSettings.onboardingState != .inProgress || config.nativeSettings.onboardingStep != step {
                 config.updateOnboarding(step: step)
             }
         }
@@ -128,12 +126,12 @@ struct OnboardingSheet: View {
         error = nil
         switch step {
         case 0:
-            guard let profile = config.activeNativeProfile, Self.validAddress(profile.baseURL) else {
+            guard NativeChatSettings.validAddress(config.nativeDiscoveryConfiguration.baseURL) else {
                 error = "Enter the full server address, starting with http:// or https:// and ending in /v1."
                 return
             }
         case 1:
-            guard config.activeNativeProfile?.selectedModel.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false else {
+            guard config.nativeResolved != nil else {
                 error = config.activeNativeProfile?.discoveredModels.isEmpty == false
                     ? "Choose a chat model from the list to continue."
                     : "Load the model list first. Go back if you need to change the address or key."
@@ -148,12 +146,13 @@ struct OnboardingSheet: View {
 
     private func move(to value: Int) {
         error = nil
-        config.discardUntouchedEntryProfile()
+        if value == 1 { config.prepareModelSelection() }
+        else { config.discardUntouchedEntryProfile() }
         step = value
         config.updateOnboarding(step: value)
     }
 
-    private func finish() {
+    private func finish(skipping: Bool = false) {
         do { try config.save() } catch let saveError {
             error = "Tandem could not save these settings: \(saveError.localizedDescription)"
             return
@@ -175,7 +174,7 @@ struct OnboardingSheet: View {
             memoryService: config.nativeMemoryService,
             rules: config.nativeSettings.rules,
             capabilityDeclarations: config.capabilityTools.declarations)
-        config.completeOnboarding()
+        if skipping { config.skipOnboarding() } else { config.completeOnboarding() }
     }
 }
 

@@ -12,6 +12,8 @@ struct SettingsView: View {
             }
         }
         .frame(width: 860, height: 640)
+        .onChange(of: config.serverRevision) { _, _ in store.resetChatCheck() }
+        .onChange(of: config.activeNativeProfile?.selectedModel) { _, _ in store.resetChatCheck() }
     }
 
     @ViewBuilder private func page(_ tab: SettingsTab) -> some View {
@@ -65,11 +67,13 @@ extension SettingsTab {
 // MARK: - Tabs
 
 struct ConnectionTab: View {
+    @EnvironmentObject var store: ChatStore
     @EnvironmentObject var config: ConfigStore
     var body: some View {
         Form {
             Section {
                 NativeEndpointEditor()
+                NearbyModelPicker()
             } header: {
                 HStack(spacing: 6) {
                     Text("Saved endpoints")
@@ -77,6 +81,11 @@ struct ConnectionTab: View {
                 }
             }
             Section {
+                if let resolved = config.nativeResolved {
+                    Text(store.chatGuidance(for: resolved))
+                } else if NativeChatSettings.validAddress(config.activeNativeProfile?.baseURL ?? "") {
+                    Button("Choose a chat model") { store.settingsTab = .model }
+                }
                 Button("Resume setup guide") { config.beginOnboarding() }
             } header: {
                 HStack(spacing: 6) {
@@ -213,9 +222,11 @@ struct NativeEndpointEditor: View {
 }
 
 struct NativeModelEditor: View {
+    @EnvironmentObject var store: ChatStore
     var inSetup = false
     @EnvironmentObject var config: ConfigStore
     @State private var discovery: ModelDiscoveryState = .idle
+    @State private var request: Task<Void, Never>?
     @State private var choiceSaveFailure: String?
 
     private var profile: NativeEndpointProfile? { config.activeNativeProfile }
@@ -237,6 +248,9 @@ struct NativeModelEditor: View {
                     .disabled(discovery == .loading)
                     .help(discovery == .idle && !models.isEmpty ? ModelSettingsCopy.savedListHelp : "")
                 discoveryMessage
+                if !inSetup && needsConnection {
+                    Button("Edit connection") { store.settingsTab = .connection }
+                }
                 if !profile.selectedModel.isEmpty {
                     VStack(alignment: .leading, spacing: 3) {
                         Text("Selected model").font(.system(size: 11, weight: .medium)).foregroundStyle(Theme.textSecondary)
@@ -284,7 +298,26 @@ struct NativeModelEditor: View {
             } else {
                 Text(ModelSettingsCopy.endpointFirst)
                     .font(.system(size: 12)).foregroundStyle(Theme.textSecondary)
+                if !inSetup {
+                    Button("Set up a server") { store.settingsTab = .connection }
+                }
             }
+        }
+        .onChange(of: config.serverRevision) { _, _ in
+            request?.cancel()
+            discovery = .idle
+            choiceSaveFailure = nil
+        }
+        .onDisappear {
+            request?.cancel()
+            if discovery == .loading { discovery = .idle }
+        }
+    }
+
+    private var needsConnection: Bool {
+        switch discovery {
+        case .idle, .models, .loading: false
+        default: true
         }
     }
 
@@ -331,16 +364,25 @@ struct NativeModelEditor: View {
     }
 
     private func discover() {
-        guard profile != nil else { return }
+        guard let profile else { return }
+        request?.cancel()
+        let active = config.nativeDiscoveryConfiguration
+        let revision = config.serverRevision
         discovery = .loading
-        Task {
+        request = Task {
             do {
-                let active = config.nativeDiscoveryConfiguration
-                let values = try await ConnectionTest.models(base: active.baseURL, apiKey: active.apiKey)
+                let values = try await ConnectionTest.models(base: active.baseURL, apiKey: active.apiKey, nearby: profile.nearby == true)
+                guard !Task.isCancelled, revision == config.serverRevision else { return }
                 config.cacheDiscoveredModels(values)
                 discovery = values.isEmpty ? .empty : .models(values)
-                try? config.save()
+                do {
+                    try config.save()
+                    choiceSaveFailure = nil
+                } catch {
+                    choiceSaveFailure = ServicesSettingsCopy.saveFailure(error)
+                }
             } catch {
+                guard !Task.isCancelled, revision == config.serverRevision else { return }
                 discovery = ModelDiscoveryState.classify(error)
             }
         }
@@ -684,6 +726,7 @@ struct MemoryEndpointEditor: View {
     @EnvironmentObject var store: ChatStore
     @State private var testing = false
     @State private var testResult: String?
+    @State private var check: Task<Void, Never>?
 
     var body: some View {
         HStack(spacing: 6) {
@@ -707,11 +750,12 @@ struct MemoryEndpointEditor: View {
             }
             Spacer(minLength: 0)
         }
-        Text(statusLine)
-            .font(.system(size: 11))
-            .foregroundStyle(statusColor)
-            .accessibilityLabel("\(MemorySettingsCopy.statusPrefix): \(statusLine)")
-            .task { await store.probeMemoryEndpoint() }
+        .onChange(of: config.memoryServerRevision) { _, _ in clearCheck() }
+        .onDisappear { clearCheck() }
+        if !config.nativeSettings.memoryEndpoint.isConfigured && config.memoryEndpointEnvironmentOverride == nil && testResult == nil {
+            Text("You can search approved memories on this Mac without a memory server.")
+                .font(.system(size: 11)).foregroundStyle(Theme.textSecondary)
+        }
         if let progress = store.memoryIndexingProgress {
             HStack(spacing: 8) {
                 ProgressView(value: Double(progress.completed), total: Double(max(progress.total, 1)))
@@ -721,42 +765,32 @@ struct MemoryEndpointEditor: View {
         }
     }
 
-    private var statusLine: String {
-        if !config.nativeSettings.memoryEndpoint.isConfigured && config.memoryEndpointEnvironmentOverride == nil {
-            return NativeMemoryEndpointStatus.notConfigured.label
-        }
-        return store.memoryEndpointStatus.label
-    }
-
-    private var statusColor: Color {
-        switch store.memoryEndpointStatus {
-        case .unreachable: .orange
-        case .connected: .green
-        default: Theme.textSecondary
-        }
+    private func clearCheck() {
+        check?.cancel()
+        testing = false
+        testResult = nil
     }
 
     private func test() {
+        clearCheck()
+        config.loadMemoryCredentialIfNeeded(retry: true)
+        guard let resolved = config.memoryEndpointResolved else {
+            testResult = MemorySettingsCopy.needsAddress
+            return
+        }
+        let revision = config.memoryServerRevision
         testing = true
-        testResult = nil
-        Task {
-            defer { testing = false }
-            config.loadMemoryCredentialIfNeeded(retry: true)
-            guard let resolved = config.memoryEndpointResolved else {
-                testResult = MemorySettingsCopy.needsAddress
-                return
-            }
+        check = Task {
             do {
                 let models = try await ConnectionTest.models(base: resolved.baseURL.absoluteString, apiKey: resolved.apiKey ?? "")
+                guard !Task.isCancelled, revision == config.memoryServerRevision else { return }
                 config.cacheMemoryModels(models)
-                try config.save()
-                store.updateNativeMemory(settings: config.nativeSettings.memory, service: config.nativeMemoryService)
-                _ = await store.probeMemoryEndpoint()
                 testResult = models.isEmpty ? MemorySettingsCopy.noModels : MemorySettingsCopy.found(models.count)
             } catch {
-                testResult = error.localizedDescription
-                _ = await store.probeMemoryEndpoint()
+                guard !Task.isCancelled, revision == config.memoryServerRevision else { return }
+                testResult = ModelSettingsCopy.discoveryMessage(.classify(error))
             }
+            testing = false
         }
     }
 }
@@ -862,8 +896,9 @@ struct ImageTab: View {
                 ConfigField(label: "ComfyUI URL", key: NativeImageTools.configKey, placeholder: "http://my-comfyui-host:8188",
                             tip: "The ComfyUI server that renders images. Leave it empty to turn image generation off.")
                 InlineTest(title: "Test ComfyUI") {
-                    try await ConnectionTest.http(base: config[NativeImageTools.configKey], path: "system_stats", label: "ComfyUI")
+                    try await SetupReadiness.imageServer(base: config.serviceAddress(NativeImageTools.configKey))
                 }
+                .id(config.serviceAddress(NativeImageTools.configKey))
                 Text("Images render with the Qwen Image 2.1 graph that ships with the app. The server needs that model's diffusion, text encoder and VAE files installed.")
                     .font(.system(size: 12)).foregroundStyle(Theme.textSecondary)
             }
@@ -878,10 +913,11 @@ struct ImageTab: View {
             }
         }
         .formStyle(.grouped)
+        .onChange(of: config.serviceAddress(NativeImageTools.configKey)) { _, _ in status = nil }
     }
 
     private func save() {
-        let configured = NativeImageTools.base(from: config[NativeImageTools.configKey]) != nil
+        let configured = NativeImageTools.base(from: config.serviceAddress(NativeImageTools.configKey)) != nil
         if configured, !config.nativeSettings.enabledToolIDs.contains(NativeImageTools.toolID) {
             config.setNativeTool(NativeImageTools.toolID, enabled: true)
         }
@@ -912,8 +948,9 @@ struct SearchTab: View {
                 ConfigField(label: "SearXNG URL", key: NativeWebSearch.configKey, placeholder: "http://my-search-host:8088",
                             tip: "The SearXNG instance that answers web searches. Leave it empty to turn web search and research off.")
                 InlineTest(title: "Test search") {
-                    try await ConnectionTest.search(base: config[NativeWebSearch.configKey])
+                    try await ConnectionTest.search(base: config.serviceAddress(NativeWebSearch.configKey))
                 }
+                .id(config.serviceAddress(NativeWebSearch.configKey))
                 Text(Self.pagesNote)
                     .font(.system(size: 12)).foregroundStyle(Theme.textSecondary)
             }
@@ -928,10 +965,11 @@ struct SearchTab: View {
             }
         }
         .formStyle(.grouped)
+        .onChange(of: config.serviceAddress(NativeWebSearch.configKey)) { _, _ in status = nil }
     }
 
     private func save() {
-        let configured = NativeWebSearch.base(from: config[NativeWebSearch.configKey]) != nil
+        let configured = NativeWebSearch.base(from: config.serviceAddress(NativeWebSearch.configKey)) != nil
         if configured {
             for id in [NativeWebTools.searchToolID, NativeWebTools.fetchToolID, NativeWebTools.researchToolID]
                 where !config.nativeSettings.enabledToolIDs.contains(id) {
@@ -1311,8 +1349,10 @@ private struct SaveSection: View {
             return
         }
         guard let resolved = config.nativeResolved else {
+            store.disconnectNativeChat()
             store.reloadCapabilityTools(config.capabilityTools.declarations)
-            status = ModelSettingsCopy.savedWithoutModel
+            status = NativeChatSettings.validAddress(config.activeNativeProfile?.baseURL ?? "")
+                ? "Saved. Choose a chat model in Model." : ModelSettingsCopy.savedWithoutModel
             return
         }
         store.adoptNative(

@@ -166,7 +166,23 @@ final class ChatStore: ObservableObject {
     @Published var pendingLibraryConversationID: String?
 
     private var client: VeraAPIClient?
-    private var nativeConfig: NativeChatConfig?
+    @Published private(set) var chatCheck: SetupReadiness.Chat = .unchecked
+    private var chatRevision = UUID()
+    private var nativeConfig: NativeChatConfig? {
+        didSet {
+            if nativeConfig != oldValue { resetChatCheck() }
+        }
+    }
+
+    func resetChatCheck() {
+        chatRevision = UUID()
+        chatCheck = .unchecked
+    }
+
+    func chatGuidance(for config: NativeChatConfig) -> String {
+        guard config == nativeConfig else { return "Save this connection to use it in chat." }
+        return chatCheck.guidance
+    }
 
     func prepareModelContext() async {
         await NativeModelContext.shared.prepare(nativeConfig, transport: nativeTransport)
@@ -602,6 +618,13 @@ final class ChatStore: ObservableObject {
         toolConfirmationContinuation = nil
         pendingToolConfirmation = nil
         continuation.resume(returning: approved)
+    }
+
+    func disconnectNativeChat() {
+        nativeConfig = nil
+        nativeTransport = nil
+        client = nil
+        if nativeTaskLocalEngine == nil { nativeTaskEngine.set(nil) }
     }
 
     func adoptNative(
@@ -2730,6 +2753,7 @@ final class ChatStore: ObservableObject {
         lastRequestTrace = NativeRequestTrace.make(
             model: nativeConfig.model, streaming: nativeConfig.streaming,
             options: nativeConfig.options, timestamp: Date())
+        let checkRevision = chatRevision
         turnExecutions[turn.id]?.task = Task {
             let revisionKey = turn.userMessageID.uuidString
             let revisionTarget = artifactRevisionTarget(messageID: revisionKey)
@@ -2992,6 +3016,9 @@ final class ChatStore: ObservableObject {
                     try await finishTurnOffMain(turn, state: partialAnswer ? .interrupted : .complete,
                         message: finalMessage, ordinal: location.reply, updatedAt: completedAt)
                     guard let settled = turnLocation(turn) else { throw CancellationError() }
+                    if checkRevision == chatRevision, nativeConfig == self.nativeConfig, turn.companionEvent == nil {
+                        chatCheck = .outcome(streamed: streamedAny, text: finalMessage.text, partial: partialAnswer)
+                    }
                     let i = settled.conversation
                     let replyIndex = settled.reply
                     recordCanvasArtifacts(conversations[i].messages[replyIndex].artifacts, conversationID: id,
@@ -3020,6 +3047,10 @@ final class ChatStore: ObservableObject {
             } catch {
                 guard await turnCurrency(turn) == .current else { return }
                 setTurnStatus(nil, turn: turn)
+                if checkRevision == chatRevision, nativeConfig == self.nativeConfig, turn.companionEvent == nil,
+                   !Task.isCancelled, let result = SetupReadiness.Chat.failure(error) {
+                    chatCheck = result
+                }
                 if let rejection = ModelParameterRejectionClassifier.classify(
                     error: error, options: nativeConfig.options) {
                     parameterRejection = NativeParameterRejectionPrompt(
