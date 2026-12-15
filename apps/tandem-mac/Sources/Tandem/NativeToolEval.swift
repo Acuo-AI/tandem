@@ -1770,8 +1770,7 @@ enum NativeToolEvalFiles {
         let dataName = NativeToolEvalIsolation.configured(URL(fileURLWithPath: "/", isDirectory: true)).dataRoot.lastPathComponent
         if [NativeAttachmentStore.supportFolderName, AppLocations.previousSupportFolderName].contains(where: { folder.lastPathComponent.caseInsensitiveCompare($0) == .orderedSame }),
            folder.deletingLastPathComponent().lastPathComponent.caseInsensitiveCompare(supportParentName) == .orderedSame { return true }
-        let database = folder.appendingPathComponent(AppLocations.databaseName).path
-        if AppLocations.databaseSiblingSuffixes.contains(where: { manager.fileExists(atPath: database + $0) }) { return true }
+        if AppLocations.containsDatabase(folder) { return true }
         var isFolder: ObjCBool = false
         return manager.fileExists(atPath: folder.appendingPathComponent(configName).path)
             && manager.fileExists(atPath: folder.appendingPathComponent(dataName).path, isDirectory: &isFolder) && isFolder.boolValue

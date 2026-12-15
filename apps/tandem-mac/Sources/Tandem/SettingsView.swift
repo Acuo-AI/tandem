@@ -1212,7 +1212,7 @@ struct AboutTab: View {
                 }
                 .padding(.vertical, 4)
             }
-            if AboutSettingsCopy.showsServer(base: config["vera_api_base"]) {
+            if AboutSettingsCopy.showsServer(base: config["tandem_api_base"]) {
                 Section(AboutSettingsCopy.versions) {
                     LabeledContent(AboutSettingsCopy.appRow, value: AppVersion.current)
                     LabeledContent(AboutSettingsCopy.server, value: serverVersion ?? AboutSettingsCopy.unavailable)
@@ -1256,7 +1256,7 @@ struct AboutTab: View {
     }
 
     private func loadServerVersion() async {
-        let base = config["vera_api_base"].trimmingCharacters(in: .whitespaces)
+        let base = config["tandem_api_base"].trimmingCharacters(in: .whitespaces)
         guard !base.isEmpty, let url = URL(string: "\(base)/version") else { return }
         if let (data, _) = try? await URLSession.shared.data(from: url),
            let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {

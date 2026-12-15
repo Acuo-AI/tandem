@@ -43,7 +43,7 @@ enum IntegrationsShotFixture {
                    "protected_resource_metadata_url": "https://reference.example/.well-known/oauth-protected-resource/mcp",
                    "authorization_server_metadata_url": "https://login.reference.example/.well-known/oauth-authorization-server",
                    "authorization_endpoint": "https://login.reference.example/authorize", "token_endpoint": "https://login.reference.example/token",
-                   "client_id": "preregistered-public-client", "redirect_uri": "vera-oauth://callback", "scopes": ["reference.read"]]]
+                   "client_id": "preregistered-public-client", "redirect_uri": "tandem-oauth://callback", "scopes": ["reference.read"]]]
     }
 
     static var docsRow: [String: Any] {

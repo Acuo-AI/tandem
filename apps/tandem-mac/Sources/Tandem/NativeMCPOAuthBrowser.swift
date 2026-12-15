@@ -19,7 +19,7 @@ final class NativeMCPOAuthSystemBrowser: NSObject, NativeMCPOAuthBrowser {
     init(window: @escaping @MainActor () -> NSWindow? = { NSApplication.shared.keyWindow }) { self.window = window }
 
     func authenticate(url: URL, callback: URL) async throws -> URL {
-        guard session == nil, continuation == nil, url.scheme == "https", callback.scheme == "vera-oauth", let anchor = window() else { throw NativeMCPOAuthError.invalidState }
+        guard session == nil, continuation == nil, url.scheme == "https", let scheme = callback.scheme, NativeMCPOAuthConfiguration.callbackSchemes.contains(scheme), let anchor = window() else { throw NativeMCPOAuthError.invalidState }
         try Task.checkCancellation()
         self.presentation = NativeMCPOAuthPresentationAnchor(anchor)
         let generation = UUID()
@@ -28,7 +28,7 @@ final class NativeMCPOAuthSystemBrowser: NSObject, NativeMCPOAuthBrowser {
             try await withCheckedThrowingContinuation { continuation in
                 self.continuation = continuation
                 if Task.isCancelled { finish(.failure(NativeMCPOAuthError.cancelled)); return }
-                let candidate = ASWebAuthenticationSession(url: url, callback: .customScheme("vera-oauth")) { [weak self] callback, error in
+                let candidate = ASWebAuthenticationSession(url: url, callback: .customScheme(scheme)) { [weak self] callback, error in
                     Task { @MainActor in
                         guard let self, self.generation == generation else { return }
                         if error == nil, let callback { self.finish(.success(callback)) }

@@ -77,11 +77,11 @@ enum LegacyScreensSelftest {
                                  readConfiguration: { ConfigFile.read(at: configURL) },
                                  cleansRetiredKeys: true,
                                  writeConfiguration: { raw in writes += 1; try ConfigFile.write(raw, at: configURL) })
-        try require(config["vera_api_base"] == address && config["engine_mode"] == "local" && config["engine_port"] == "8090",
+        try require(config["tandem_api_base"] == address && config["engine_mode"] == "local" && config["engine_port"] == "8090",
                     "The old keys still load")
         try require(config.nativeSettings.onboardingStep == 2, "The saved onboarding step loads")
         try require(LaunchPlan.mode([], isolatedModes: []) == .app, "The launch plan is a plain start")
-        let base = TandemAPIClient.effectiveBase(mode: config["engine_mode"], remote: config["vera_api_base"], port: Int(config["engine_port"]) ?? 8089)
+        let base = TandemAPIClient.effectiveBase(mode: config["engine_mode"], remote: config["tandem_api_base"], port: Int(config["engine_port"]) ?? 8089)
         try require(base?.absoluteString == "http://127.0.0.1:8090", "The saved server keys still resolve the same address")
         try require(NativeChatSettings.startingStep(saved: config.nativeSettings.onboardingStep) == 2, "The saved step still opens Memory")
 

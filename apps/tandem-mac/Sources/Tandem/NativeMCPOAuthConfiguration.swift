@@ -2,6 +2,9 @@ import Foundation
 import Synchronization
 
 struct NativeMCPOAuthConfiguration: Equatable, Sendable {
+    static let callbackScheme = "tandem-oauth"
+    static let callbackSchemes = [callbackScheme, "vera-oauth"]
+
     let resource: URL
     let issuer: URL
     let protectedResourceMetadataURL: URL
@@ -14,7 +17,7 @@ struct NativeMCPOAuthConfiguration: Equatable, Sendable {
     private let allowLoopbackFixture: Bool
 
     init(resource: URL, issuer: URL, protectedResourceMetadataURL: URL, authorizationServerMetadataURL: URL, authorizationEndpoint: URL, tokenEndpoint: URL, clientID: String, redirectURI: URL, scopes: Set<String>, allowLoopbackFixture: Bool = false) throws {
-        guard redirectURI.scheme == "vera-oauth" else { throw NativeMCPOAuthError.invalidConsent }
+        guard let scheme = redirectURI.scheme, Self.callbackSchemes.contains(scheme) else { throw NativeMCPOAuthError.invalidConsent }
         _ = try NativeMCPOAuthConsent(serverID: "validation", resource: resource, issuer: issuer, protectedResourceMetadataURL: protectedResourceMetadataURL, authorizationServerMetadataURL: authorizationServerMetadataURL, authorizationEndpoint: authorizationEndpoint, tokenEndpoint: tokenEndpoint, clientID: clientID, redirectURI: redirectURI, scopes: scopes, generation: UUID(), expiresAt: Date().addingTimeInterval(60), allowLoopbackFixture: allowLoopbackFixture)
         self.resource = resource
         self.issuer = issuer

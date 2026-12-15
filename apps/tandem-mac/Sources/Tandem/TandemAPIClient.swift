@@ -22,7 +22,7 @@ struct TandemAPIClient: Sendable {
 
     static func resolvedBase() -> URL? {
         let file = ConfigFile.read()
-        let remote = environmentRemote(ProcessInfo.processInfo.environment) ?? file["vera_api_base"] as? String
+        let remote = environmentRemote(ProcessInfo.processInfo.environment) ?? file["tandem_api_base"] as? String
         let port = (file["engine_port"] as? Int)
             ?? Int((file["engine_port"] as? String)?.trimmingCharacters(in: .whitespaces) ?? "")
             ?? 8089

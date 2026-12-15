@@ -15,7 +15,7 @@ extension SelfTest {
         let require = NativeTaskFixture.require
         let folder = parent.appendingPathComponent("tandem-dot-\(UUID().uuidString)", isDirectory: true)
         defer { try? FileManager.default.removeItem(at: folder) }
-        let url = folder.appendingPathComponent("vera.sqlite")
+        let url = folder.appendingPathComponent("tandem.sqlite")
         let artifacts = folder.appendingPathComponent("artifacts", isDirectory: true)
         let repository = try LocalChatRepository(url: url, artifactDirectory: artifacts,
                                                  projectsDirectory: folder.appendingPathComponent("projects", isDirectory: true))

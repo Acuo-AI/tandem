@@ -291,7 +291,7 @@ extension SelfTest {
     private static func catchUpPausedCompanion(_ require: (Bool, String) throws -> Void, zone: TimeZone, at: (Int, Int, Int, Int) -> Date) async throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("catch-up-paused-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: folder) }
-        let repository = try LocalChatRepository(url: folder.appendingPathComponent("vera.sqlite"))
+        let repository = try LocalChatRepository(url: folder.appendingPathComponent("tandem.sqlite"))
         let live = ChatStore(nativeConfig: nil, nativeTransport: nil, repository: repository, nativeAssistantName: "Ada",
                              artifactPersistenceEnabled: false)
         await live.connect()

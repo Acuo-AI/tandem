@@ -217,7 +217,7 @@ enum NativeRuleRecordsSelftest {
     private static func migrationOnV34(_ require: (Bool, String) throws -> Void) throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("rule-records-" + UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
-        let url = directory.appendingPathComponent("vera.sqlite")
+        let url = directory.appendingPathComponent("tandem.sqlite")
         do {
             let repository = try LocalChatRepository(url: url, artifactDirectory: directory.appendingPathComponent("artifacts"),
                                                      projectsDirectory: directory.appendingPathComponent("projects"))

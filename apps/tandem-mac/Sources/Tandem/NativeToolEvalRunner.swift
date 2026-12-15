@@ -504,7 +504,7 @@ enum NativeToolEvalSavedProfile {
               let raw = try? JSONSerialization.jsonObject(with: data) as? [String: Any], raw["native_chat"] != nil else { return nil }
         let settings = NativeChatSettings.load(from: raw)
         let template = (raw["chat_template_kwargs"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
-        let library = file.deletingLastPathComponent().appendingPathComponent(AppLocations.databaseName)
+        let library = AppLocations.databaseFile(in: file.deletingLastPathComponent())
         guard let prompts = prompts(library) else { return nil }
         let waiting = (try? FileManager.default.attributesOfItem(atPath: library.path + "-wal")[.size] as? NSNumber)?.intValue ?? 0
         return NativeToolEvalSent(template: template?.isEmpty == false ? template : nil, systemPrompt: settings.systemPrompt,
@@ -1227,7 +1227,7 @@ enum NativeToolEvalIsolation {
         let locations = configured(folder)
         let manager = FileManager.default
         if manager.fileExists(atPath: locations.configFile.path) { return true }
-        if AppLocations.databaseSiblingSuffixes.contains(where: { manager.fileExists(atPath: locations.database.path + $0) }) { return true }
+        if AppLocations.containsDatabase(locations.configDirectory) { return true }
         let contents = (try? manager.contentsOfDirectory(atPath: locations.dataRoot.path)) ?? []
         return !contents.isEmpty
     }

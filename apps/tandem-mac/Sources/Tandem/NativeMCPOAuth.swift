@@ -23,7 +23,7 @@ struct NativeMCPOAuthConsent: Sendable, CustomStringConvertible, CustomDebugStri
     fileprivate let deadline: ContinuousClock.Instant
     fileprivate let allowLoopbackFixture: Bool
 
-    init(serverID: String, resource: URL, issuer: URL, protectedResourceMetadataURL: URL, authorizationServerMetadataURL: URL, authorizationEndpoint: URL, tokenEndpoint: URL, clientID: String, redirectURI: URL, scopes: Set<String>, generation: UUID, expiresAt: Date, allowLoopbackFixture: Bool = false, callbackScheme: String = "vera-oauth") throws {
+    init(serverID: String, resource: URL, issuer: URL, protectedResourceMetadataURL: URL, authorizationServerMetadataURL: URL, authorizationEndpoint: URL, tokenEndpoint: URL, clientID: String, redirectURI: URL, scopes: Set<String>, generation: UUID, expiresAt: Date, allowLoopbackFixture: Bool = false, callbackScheme: String? = nil) throws {
         let duration = expiresAt.timeIntervalSinceNow
         guard !serverID.isEmpty, serverID.utf8.count <= 256,
               !clientID.isEmpty, clientID.utf8.count <= 1024, clientID.unicodeScalars.allSatisfy({ $0.value >= 33 && $0.value <= 126 }),
@@ -32,8 +32,10 @@ struct NativeMCPOAuthConsent: Sendable, CustomStringConvertible, CustomDebugStri
         for url in [resource, issuer, protectedResourceMetadataURL, authorizationServerMetadataURL, authorizationEndpoint, tokenEndpoint] {
             guard Self.validURL(url, allowLoopbackFixture: allowLoopbackFixture) else { throw NativeMCPOAuthError.invalidConsent }
         }
-        guard callbackScheme == "vera-oauth" || (allowLoopbackFixture && callbackScheme == "tandem-fixture"),
-              let scheme = redirectURI.scheme, ["https", callbackScheme].contains(scheme),
+        let schemes = NativeMCPOAuthConfiguration.callbackSchemes
+        let allowed = callbackScheme.map { schemes.contains($0) || (allowLoopbackFixture && $0 == "tandem-fixture") } ?? true
+        guard allowed, let scheme = redirectURI.scheme,
+              scheme == "https" || (callbackScheme.map { $0 == scheme } ?? schemes.contains(scheme)),
               redirectURI.baseURL == nil, let callbackHost = redirectURI.host, !callbackHost.isEmpty, redirectURI.user == nil, redirectURI.password == nil,
               redirectURI.query == nil, redirectURI.fragment == nil, redirectURI.absoluteString.utf8.count <= 2048,
               URLComponents(url: redirectURI, resolvingAgainstBaseURL: false)?.url?.absoluteString == redirectURI.absoluteString else { throw NativeMCPOAuthError.invalidConsent }

@@ -77,6 +77,11 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>CFBundleExecutable</key><string>$NAME</string>
   <key>CFBundleIconFile</key><string>Tandem</string>
   <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleURLTypes</key>
+  <array><dict>
+    <key>CFBundleURLName</key><string>$BUNDLE_ID.oauth</string>
+    <key>CFBundleURLSchemes</key><array><string>tandem-oauth</string><string>vera-oauth</string></array>
+  </dict></array>
   <key>CFBundleShortVersionString</key><string>$VERSION</string>
   <key>CFBundleVersion</key><string>$BUILD_NUM</string>
   <key>LSMinimumSystemVersion</key><string>26.0</string>

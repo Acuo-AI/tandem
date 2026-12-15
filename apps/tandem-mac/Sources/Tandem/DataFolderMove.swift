@@ -10,10 +10,10 @@ struct DataPlaces: Equatable, Sendable {
     static let markerName = ".move-complete"
     static let stampName = ".move-staging"
     static let stagingSuffix = "-moving"
-    static let engineLockName = AppLocations.databaseName + NativeTaskEngineLock.suffix
+    static let engineLockName = AppLocations.previousDatabaseName + NativeTaskEngineLock.suffix
     static let folderItems: Set<String> = ["backups", "tools.d"]
-    static let fileNames = Set(["config.json"] + ["", "-journal", "-wal", "-shm"].map { AppLocations.databaseName + $0 })
-    static let backupPrefixes = ["config.json.bak.", AppLocations.databaseName + ".bak."]
+    static let fileNames = Set(["config.json"] + ["", "-journal", "-wal", "-shm"].map { AppLocations.previousDatabaseName + $0 })
+    static let backupPrefixes = ["config.json.bak.", AppLocations.previousDatabaseName + ".bak."]
 
     var previousConfig: URL { AppLocations.previousConfigFolder(home: home) }
     var config: URL { AppLocations.configFolder(home: home) }
@@ -181,6 +181,9 @@ enum DataFolderMove {
                         claim: { claim(places, otherCopies: otherCopies()) })
         plan.othersRunning = { !otherCopies().isEmpty }
         notice = notice(for: run(plan))
+        if !places.runsFromPrevious, otherCopies().isEmpty, DatabaseNameMove.run(in: places.config) == .failed {
+            notice = "Tandem is using your original chat history and will try moving it again next time you open the app."
+        }
     }
 
     static func notice(for outcome: Outcome) -> String? { outcome == .failed ? line : nil }
@@ -194,6 +197,10 @@ enum DataFolderMove {
 
     static func claim(_ places: DataPlaces, otherCopies: [pid_t]) -> (() -> Void)? {
         guard otherCopies.isEmpty else { return nil }
+        return claim(locks: [(places.engineLock, true), (places.brokerLock, false)])
+    }
+
+    static func claim(locks: [(URL, Bool)]) -> (() -> Void)? {
         var held: [Int32] = []
         func release() {
             for handle in held {
@@ -201,7 +208,7 @@ enum DataFolderMove {
                 close(handle)
             }
         }
-        for (lock, creates) in [(places.engineLock, true), (places.brokerLock, false)] {
+        for (lock, creates) in locks {
             let parentExists = AppLocations.fileType(lock.deletingLastPathComponent().path) == S_IFDIR
             if !parentExists { continue }
             let handle = open(lock.path, O_RDWR | O_CLOEXEC | O_NOFOLLOW | (creates ? O_CREAT : 0), 0o600)
@@ -262,8 +269,8 @@ enum DataFolderMove {
             }
             if movesData { try sameTree(places.previousData, places.dataStaging) }
             try plan.after(.sized)
-            if items.contains(AppLocations.databaseName) {
-                try plan.checkDatabase(places.configStaging.appendingPathComponent(AppLocations.databaseName))
+            if items.contains(AppLocations.previousDatabaseName) {
+                try plan.checkDatabase(places.configStaging.appendingPathComponent(AppLocations.previousDatabaseName))
             }
             try plan.after(.databaseChecked)
             let (copied, kept) = try copyCredentials(plan, written: &written)
@@ -346,7 +353,7 @@ enum DataFolderMove {
     }
 
     static func lockSource(_ places: DataPlaces) throws -> SourceLock {
-        let database = places.previousConfig.appendingPathComponent(AppLocations.databaseName)
+        let database = places.previousConfig.appendingPathComponent(AppLocations.previousDatabaseName)
         switch AppLocations.fileType(database.path) {
         case nil:
             return SourceLock(queue: nil, held: true)
@@ -402,7 +409,7 @@ enum DataFolderMove {
         for item in items {
             let from = places.previousConfig.appendingPathComponent(item)
             let to = places.configStaging.appendingPathComponent(item)
-            if item == AppLocations.databaseName {
+            if item == AppLocations.previousDatabaseName {
                 guard clonefile(from.path, to.path, 0) == 0 else { throw Failure(description: "The database couldn't be copied") }
             } else {
                 try manager.copyItem(at: from, to: to)

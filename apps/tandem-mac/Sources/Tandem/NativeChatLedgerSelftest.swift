@@ -189,7 +189,7 @@ extension SelfTest {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        let url = directory.appendingPathComponent("vera.sqlite")
+        let url = directory.appendingPathComponent("tandem.sqlite")
         let digest = "previous-schema-digest"
         do {
             let queue = try DatabaseQueue(path: url.path)
@@ -815,7 +815,7 @@ extension SelfTest {
         let done = NativeChatStreamSnapshot(content: "Posted.", toolCalls: [], finishReason: "stop")
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("chat-ledger-relaunch-" + UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
-        let url = directory.appendingPathComponent("vera.sqlite")
+        let url = directory.appendingPathComponent("tandem.sqlite")
         let repository = try LocalChatRepository(url: url)
         let log = NativeChatLedgerLog()
         let gate = NativeEffectBarrier()
@@ -849,7 +849,7 @@ extension SelfTest {
 
         let beforeDirectory = FileManager.default.temporaryDirectory.appendingPathComponent("chat-ledger-before-" + UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: beforeDirectory) }
-        let beforeURL = beforeDirectory.appendingPathComponent("vera.sqlite")
+        let beforeURL = beforeDirectory.appendingPathComponent("tandem.sqlite")
         let beforeRepository = try LocalChatRepository(url: beforeURL)
         let beforeLog = NativeChatLedgerLog()
         let waiting = await chatLedgerStore(beforeRepository, rounds: [[call], [done]], log: beforeLog)

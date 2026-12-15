@@ -504,7 +504,7 @@ extension SelfTest {
 
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("saved-text-fire-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: folder) }
-        let repository = try LocalChatRepository(url: folder.appendingPathComponent("vera.sqlite"))
+        let repository = try LocalChatRepository(url: folder.appendingPathComponent("tandem.sqlite"))
         let live = ChatStore(nativeConfig: nil, nativeTransport: nil, repository: repository, nativeAssistantName: "Ada",
                              artifactPersistenceEnabled: false)
         await live.connect()
