@@ -31,6 +31,9 @@ enum CompanionClaimSelftest {
                         verdicts: @escaping @Sendable (String) -> String) throws -> Harness {
         let harness = try CompanionAskedWorkFixture.harness { user, messages, _ in
             if messages.first?.content == NativeReplyMatch.claimPrompt { return Talk.say(NativeRequestAuthorizer.plainClaim(messages)) }
+            if messages.first?.content == NativeRequestAuthorizer.confirmPrompt, user.contains(NativeCanvasReply.placement) {
+                return Talk.say(NativeDocumentQuestionsSelftest.notAuthorized)
+            }
             if judged(messages) { return Talk.say(verdicts(reply(messages))) }
             return answers(user, messages)
         }

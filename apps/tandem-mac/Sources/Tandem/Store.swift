@@ -2954,19 +2954,29 @@ final class ChatStore: ObservableObject {
                 turnExecutions[turn.id]?.corrects = !outputRules.isEmpty
                 var transientRetries = 0
                 var streamedAny = false
+                var pendingCanvas = NativeCanvasReply()
                 while true {
+                    if documentAnswer?.canvasSaveFailed == true {
+                        try await ensureTurnCurrent(turn)
+                        guard let location = turnLocation(turn) else { throw CancellationError() }
+                        conversations[location.conversation].messages[location.reply].text = "You approved the document, but it couldn't be saved."
+                        break
+                    }
                     do {
                         for try await snapshot in ruledLoop.stream(
                             messages: history, model: nativeConfig.model, enabledToolIDs: answerToolIDs
                         ) {
                             if !snapshot.content.isEmpty || !snapshot.activities.isEmpty { streamedAny = true }
                             try await ensureTurnCurrent(turn)
+                            let settled = turnExecutions[turn.id]?.settlesTo
+                            let content = settled == nil
+                                ? try await canvasStream(snapshot, turn: turn, said: typed.said, authorizer: authorizer, askFirst: askFirst.isSet,
+                                                         answered: documentHeld.answered, revising: revisionTarget, pending: &pendingCanvas)
+                                : (snapshot.content == settled ? snapshot.content : "")
                             guard let location = turnLocation(turn) else { throw CancellationError() }
                             let i = location.conversation
                             let replyIndex = location.reply
                             partialAnswer = snapshot.isPartial
-                            let settled = turnExecutions[turn.id]?.settlesTo
-                            let content = settled == nil || snapshot.content == settled ? Artifact.opened(snapshot.content) : ""
                             turnExecutions[turn.id]?.written = settled == nil ? content : nil
                             let shown = settled == nil ? NativeOutputCheck.corrected(content, rules: outputRules, final: false) : content
                             let (afterArt, arts) = Artifact.parse(shown)
@@ -3022,6 +3032,10 @@ final class ChatStore: ObservableObject {
                 }
                 try Task.checkCancellation()
                 try await ensureTurnCurrent(turn)
+                if !partialAnswer, turnExecutions[turn.id]?.settlesTo == nil {
+                    try await finishCanvas(pendingCanvas, turn: turn, said: typed.said, askFirst: askFirst.isSet,
+                                           answered: documentHeld.answered, revising: revisionTarget)
+                }
                 setTurnStatus(nil, turn: turn)
                 if let location = turnLocation(turn) {
                     settleWritten(&conversations[location.conversation].messages[location.reply], turn: turn)

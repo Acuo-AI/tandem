@@ -46,6 +46,7 @@ final class NativeTurnExecution {
     var deferredChoices: [String: (decision: NativeCardChoiceKind, request: NativeToolConfirmationRequest, free: [String]?)] = [:]
     var sentActions: Set<String> = []
     var toolTurnedOff = false
+    var declinedDocument = false
 
     init(_ record: NativeConversationTurn) { self.record = record }
 }
@@ -209,6 +210,10 @@ extension ChatStore {
                         return current
                     }
                     var value = stored
+                    if let current = live[stored.id], current.state == .complete, stored.state == .complete,
+                       current.text == stored.text, !current.artifacts.isEmpty, value.artifacts.isEmpty {
+                        value.artifacts = current.artifacts
+                    }
                     if live[stored.id]?.answered == true {
                         value.answered = true
                         value.answerText = live[stored.id]?.answerText
@@ -761,6 +766,10 @@ extension ChatStore {
         }
         if let request {
             execution.answers[request.id] = NativeCardAnswer(kind: decision.approves && !owned ? .decline : decision, byPerson: byPerson)
+        }
+        if let request, Self.asksAboutDocument(request), !decision.approves {
+            execution.declinedDocument = byPerson
+            if !byPerson, waitingDocumentHold(messageID)?.start?.canvas != nil { forgetDocumentQuestion(messageID) }
         }
         if byPerson { settleDocumentQuestion(request, messageID: messageID, decision: decision, owned: owned, by: typed ? .typed : .card) }
         continuation.resume(returning: decision.approves && owned)

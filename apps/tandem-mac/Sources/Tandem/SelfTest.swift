@@ -405,7 +405,11 @@ enum SelfTest {
             exit(0)
         }
         if ProcessInfo.processInfo.environment["TANDEM_RULE_ASK_SELFTEST"] == "1" {
-            do { try await runNativeCompanionRuleAsk(); print("COMPANION RULE ASK SELFTEST OK") }
+            do {
+                try await runNativeCompanionRuleAsk()
+                try await NativeDocumentQuestionsSelftest.run()
+                print("COMPANION RULE ASK SELFTEST OK")
+            }
             catch { print("COMPANION RULE ASK SELFTEST FAILED: \(error)"); exit(1) }
             exit(0)
         }

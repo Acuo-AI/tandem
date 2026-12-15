@@ -409,6 +409,8 @@ Use the Up and Down arrows to select a result and press Return to open it. A mes
 
 ### Library
 
+If you ask Tandem to check before writing documents, that includes documents in Canvas. A proposed Canvas stays with the approval card until you answer, even if you quit and reopen the app. **Allow** or a clear yes in that chat opens the document and saves it once. **Decline** discards it. If you ask for the text here in chat, it stays in the reply.
+
 The **Library** destination in the rail lists everything the app produces: documents, research reports, generated images, file changes made in your folders (created, edited, moved and trashed files, but not folder creation) and canvas pieces. Opening one shows it natively, and Revise sends your change request back into the conversation it came from. A reply that produces the same kind of artifact becomes the next version, and every version stays viewable and savable. If you change a document yourself while a revision you asked for is still being written, your version stays the current one and the revision is kept one version back. A background document that's stopped, or can't be finished, after some of it was written is kept there too, with the text written so far.
 
 All artifacts live in one store in the app's local database next to the conversations. The store also remembers when you last opened each one, which the Last opened sort uses; an item you've never opened sorts by when it last changed. File bytes, such as images and document files, are kept in the app's attachments directory under Application Support, so artifacts survive a relaunch. The app does not remove files from the attachments directory when it starts.
