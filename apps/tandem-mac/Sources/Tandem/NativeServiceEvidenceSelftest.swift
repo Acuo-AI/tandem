@@ -346,27 +346,36 @@ enum NativeServiceEvidenceSelftest {
     }
 
     static func declined() async throws {
-        let (manager, connection) = try await Calls.connected()
-        let mark = NativeAskFirstMark()
-        mark.set()
-        let transport = ScriptedNativeToolTransport(rounds: [Calls.step([("decline", "HassTurnOff", #"{"name":"Gallery"}"#)]), Calls.say("Nothing changed.")])
+        let names = ["HassTurnOff", "intent__HassTurnOff"]
+        let tools = names.map { Fixture.tool($0, "Turn off a device", Fixture.schema(Fixture.target), read: false) }
+        let connection = NativeToolEvalHomeConnection(tools: tools)
+        let server = try NativeMCPServerConfiguration(id: Fixture.serverID, name: Fixture.name, endpoint: Fixture.endpoint,
+                                                       readTools: [], actTools: Set(names), scopes: ["focused"])
+        let manager = NativeMCPManager(servers: [server], enabled: Set(names.map(server.toolID)), factory: { _ in connection })
+        await manager.connect(server.id)
         let definitions = manager.authority.definitions(scope: "focused")
-        let loop = NativeToolLoop(transport: transport, registry: NativeToolRegistry(definitions: definitions), confirm: { _ in false }).askingFirst(mark)
-        var last: NativeToolTurnSnapshot?
-        for try await update in loop.stream(messages: [NativeChatMessage(role: "user", content: "Turn off Gallery")],
-                                            model: "fixture", enabledToolIDs: Set(definitions.map(\.id))) { last = update }
-        let row = ReplyWorkModel.rows(last?.activities ?? []).first
-        try require(row?.line == "Turn off \"Gallery\"" && row?.problem == "You declined this." && connection.count("HassTurnOff") == 0,
-                    "A declined change has a plain label and makes no service call: \(String(describing: row))")
-        guard let declined = last?.activities.first else { throw NativeTaskFixture.Failure.assertion("The declined activity is recorded") }
-        let namespaced = NativeToolActivity(id: declined.id, toolID: Fixture.id("intent__HassTurnOff"), name: "home_assistant__intent_HassTurnOff",
-                                            title: "Home Assistant: intent__HassTurnOff", round: declined.round, request: declined.request,
-                                            result: declined.result, state: declined.state, confirmationRequired: declined.confirmationRequired)
-        let detail = ReplyWorkModel.rows([namespaced]).first
-        try require(detail?.line == row?.line && detail?.problem == row?.problem && detail?.step.service == row?.step.service
-                    && detail?.step.tool == namespaced.toolID,
-                    "A namespaced action shows the same action, target and decline as the short form")
-        try require(NativeServiceDisplay.action("room__HarvestSeeds", service: "Home Assistant") == "Harvest seeds",
+        let questions = NativeMCPChangesLog()
+        for name in names {
+            let mark = NativeAskFirstMark()
+            mark.set()
+            let offered = NativeToolNames.offered(service: Fixture.name, tool: name)
+            let transport = ScriptedNativeToolTransport(rounds: [Calls.step([("decline", offered, #"{"name":"Gallery"}"#)]), Calls.say("Nothing changed.")])
+            let loop = NativeToolLoop(transport: transport, registry: NativeToolRegistry(definitions: definitions), confirm: {
+                questions.add($0.toolID)
+                return false
+            }).askingFirst(mark)
+            var last: NativeToolTurnSnapshot?
+            for try await update in loop.stream(messages: [NativeChatMessage(role: "user", content: "Turn off Gallery")],
+                                                model: "fixture", enabledToolIDs: Set(definitions.map(\.id))) { last = update }
+            let rows = ReplyWorkModel.rows(last?.activities ?? [])
+            let row = rows.first
+            try require(questions.count(server.toolID(name)) == 1 && rows.count == 1 && row?.step.tool == server.toolID(name)
+                        && row?.step.service == Fixture.name && row?.line == "Turn off \"Gallery\"" && row?.problem == "You declined this."
+                        && names.allSatisfy { connection.count($0) == 0 },
+                        "A declined change asks once, keeps its identity, has a plain label and makes no service call: \(String(describing: row))")
+        }
+        try require(NativeServiceDisplay.action("room__HarvestSeeds", service: Fixture.name) == "Harvest seeds"
+                    && NativeServiceDisplay.action("room__HasUpdates", service: Fixture.name) == "Has updates",
                     "An unrelated action keeps its first word")
     }
 }
