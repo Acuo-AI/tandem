@@ -6,6 +6,7 @@ final class NativeOutputStubTransport: NativeChatTransport, @unchecked Sendable 
     private var count = 0
     private let answer: String
     var between: (@Sendable () async -> Void)?
+    var opening: String?
     var breaks = false
     var waits = false
 
@@ -28,12 +29,17 @@ final class NativeOutputStubTransport: NativeChatTransport, @unchecked Sendable 
         lock.withLock { count += 1 }
         let answer = answer
         let between = between
+        let opening = opening
         let breaks = breaks
         let waits = waits
         return AsyncThrowingStream { continuation in
             Task {
-                for end in answer.indices.dropFirst() {
-                    continuation.yield(NativeChatStreamSnapshot(content: String(answer[..<end]), toolCalls: [], finishReason: nil))
+                if let opening {
+                    continuation.yield(NativeChatStreamSnapshot(content: opening, toolCalls: [], finishReason: nil))
+                } else {
+                    for end in answer.indices.dropFirst() {
+                        continuation.yield(NativeChatStreamSnapshot(content: String(answer[..<end]), toolCalls: [], finishReason: nil))
+                    }
                 }
                 await between?()
                 if breaks || waits { continuation.yield(NativeChatStreamSnapshot(content: answer, toolCalls: [], finishReason: nil)) }

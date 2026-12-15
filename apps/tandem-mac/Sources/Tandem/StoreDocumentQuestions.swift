@@ -23,9 +23,14 @@ struct NativeDocumentQuestionAnswer: Codable, Equatable, Sendable {
     let note: String
     let askedIn: UUID
     let ran: String
+    var canvasSaveFailed: Bool? = nil
 
-    static func canvas(_ title: String, messageID: UUID) -> Self {
+    static func canvas(_ title: String, messageID: UUID, saved: Bool = true) -> Self {
         let named = NativeDocumentQuestionNote.named(title)
+        if !saved {
+            return Self(note: NativeDocumentQuestionNote.lead + named + " It could not be saved." + NativeDocumentQuestionNote.only,
+                        askedIn: messageID, ran: "The person approved " + named + " It was not saved.", canvasSaveFailed: true)
+        }
         return Self(note: NativeDocumentQuestionNote.lead + named + " It is already in the earlier reply." + NativeDocumentQuestionNote.settled,
                     askedIn: messageID, ran: "The person's yes saved " + named)
     }
@@ -169,7 +174,7 @@ extension ChatStore {
     }
 
     func settleLiveDocumentQuestion(_ turn: NativeConversationTurn) {
-        guard let hold = owedDocumentHold(turn.assistantMessageID) else { return }
+        guard let hold = owedDocumentHold(turn.assistantMessageID), hold.start?.canvas == nil else { return }
         if let origin = heldDocumentOrigin(hold, messageID: turn.assistantMessageID),
            let found = try? nativeTaskService?.recorded(origin) {
             _ = try? documentHoldStore?.started(id: hold.id, taskID: found.id.uuidString)
@@ -414,9 +419,16 @@ extension ChatStore {
 
     func showingCardOutcome(_ turn: NativeConversationTurn) async -> NativeDocumentQuestionAnswer? {
         guard let showing = showingCardAnswers.removeValue(forKey: turn.id), let card = await showing.value else { return nil }
-        guard showingCardRan(card, conversationID: turn.conversationID) else { return nil }
-        try? (repository as? LocalChatRepository)?.noteDocumentAnswer(turn.id, answer: card.answer)
-        return card.answer
+        let answer: NativeDocumentQuestionAnswer
+        if showingCardRan(card, conversationID: turn.conversationID) {
+            answer = card.answer
+        } else if let canvas = card.canvas {
+            answer = .canvas(canvas.title, messageID: card.reply, saved: false)
+        } else {
+            return nil
+        }
+        try? (repository as? LocalChatRepository)?.noteDocumentAnswer(turn.id, answer: answer)
+        return answer
     }
 
     func recalledDocumentAnswer(turn: NativeConversationTurn, typedHere: Bool, said: String,
@@ -455,8 +467,9 @@ extension ChatStore {
         case .hold(let hold, let messageID):
             guard (try? documentHoldStore?.answer(id: hold.id, allow: true, by: .typed, owes: true)) == true else { return nil }
             if restoredDocumentQuestions[messageID] != nil { restoredDocumentQuestions[messageID] = nil }
-            guard await startHeldDocument(hold, messageID: messageID) else { return nil }
-            if hold.start?.canvas != nil { return .canvas(hold.title, messageID: messageID) }
+            let started = await startHeldDocument(hold, messageID: messageID)
+            if hold.start?.canvas != nil { return .canvas(hold.title, messageID: messageID, saved: started) }
+            guard started else { return nil }
             return NativeDocumentQuestionAnswer(note: NativeDocumentQuestionNote.allowed(hold.title), askedIn: messageID,
                                                 ran: NativeDocumentQuestionNote.ranLine(hold.title))
         case .work(let id, let decisionID):

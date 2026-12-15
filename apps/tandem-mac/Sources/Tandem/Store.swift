@@ -2956,6 +2956,12 @@ final class ChatStore: ObservableObject {
                 var streamedAny = false
                 var pendingCanvas = NativeCanvasReply()
                 while true {
+                    if documentAnswer?.canvasSaveFailed == true {
+                        try await ensureTurnCurrent(turn)
+                        guard let location = turnLocation(turn) else { throw CancellationError() }
+                        conversations[location.conversation].messages[location.reply].text = "You approved the document, but it couldn't be saved."
+                        break
+                    }
                     do {
                         for try await snapshot in ruledLoop.stream(
                             messages: history, model: nativeConfig.model, enabledToolIDs: answerToolIDs

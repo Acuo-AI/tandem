@@ -267,14 +267,16 @@ struct NativeDocumentHoldStore: Sendable {
 
     @discardableResult
     func settle(id: String) throws -> Bool {
-        try database.write { db in
-            try db.execute(sql: """
-                UPDATE native_document_holds SET owed = 0,
-                    start = CASE WHEN json_valid(start) AND json_type(start, '$.canvas') = 'object' THEN NULL ELSE start END
-                WHERE id = ? AND owed = 1
-                """, arguments: [id])
-            return db.changesCount == 1
-        }
+        try database.write { db in try Self.settle(id: id, db: db) }
+    }
+
+    static func settle(id: String, db: Database) throws -> Bool {
+        try db.execute(sql: """
+            UPDATE native_document_holds SET owed = 0,
+                start = CASE WHEN json_valid(start) AND json_type(start, '$.canvas') = 'object' THEN NULL ELSE start END
+            WHERE id = ? AND owed = 1
+            """, arguments: [id])
+        return db.changesCount == 1
     }
 
     @discardableResult
