@@ -3,8 +3,9 @@ import SwiftUI
 struct ContentView: View {
     @EnvironmentObject var store: ChatStore
     @EnvironmentObject var config: ConfigStore
-    @State private var search = ""
-    @State private var searchRequest = 0
+    @State private var showingSearch = false
+    @State private var searchProject: ProjectRecord?
+    @State private var searchDocumentID: String?
     @State private var showingShortcuts = false
     @Environment(\.openWindow) private var openWindow
     @AppStorage("sidebarCollapsed", store: AppLocations.preferences) private var sidebarCollapsed = false
@@ -31,9 +32,7 @@ struct ContentView: View {
         switch command {
         case .newChat: store.newConversation()
         case .newWindow: openWindow(id: "main")
-        case .search:
-            sidebarCollapsed = false
-            searchRequest &+= 1
+        case .search: showingSearch = true
         case .sidebar: sidebarCollapsed.toggle()
         case .back: step(forward: false)
         case .forward: step(forward: true)
@@ -74,7 +73,7 @@ struct ContentView: View {
         let paneWidth = documentWidth
         let documentFills = document != nil && paneWidth == nil
         return HStack(spacing: 0) {
-            VeraSidebar(collapsed: $sidebarCollapsed, search: $search, onSelect: select, searchRequest: searchRequest)
+            VeraSidebar(collapsed: $sidebarCollapsed, onSelect: select, onSearch: { showingSearch = true })
             Rectangle().fill(Theme.hairline).frame(width: 1).padding(.top, WindowStripMetrics.height)
             HStack(spacing: 0) {
                 Group {
@@ -87,7 +86,7 @@ struct ContentView: View {
                     case .memory: MemoryView()
                     case .scheduled: ScheduledMain()
                     case .tasks: TasksMain()
-                    case .artifacts: ArtifactsView()
+                    case .artifacts: ArtifactsView(searchDocumentID: $searchDocumentID)
                     case .projects: ProjectsView()
                     case .integrations: IntegrationsView()
                     }
@@ -127,6 +126,15 @@ struct ContentView: View {
         .focusedSceneValue(\.macWindowActions, MacWindowActions(collapsed: sidebarCollapsed, canGoBack: history.canGoBack,
                                                                canGoForward: history.canGoForward, perform: perform))
         .sheet(isPresented: $showingShortcuts) { MacShortcutList(quickAsk: config.companionActiveShortcut) }
+        .sheet(isPresented: $showingSearch) {
+            UnifiedSearchPanel { result in
+                if store.openSearchResult(result, from: revealPane, document: { searchDocumentID = $0 }) {
+                    showingSearch = false
+                    if case .project(let id) = result { searchProject = store.project(id) }
+                }
+            }
+        }
+        .sheet(item: $searchProject) { ProjectEditor(project: $0) }
         .onAppear {
             store.closedWindows.remove(revealPane)
             if activeState == .key || store.activeWindow == nil { store.activeWindow = revealPane }
@@ -1497,7 +1505,7 @@ struct ArtifactChip: View {
     let artifact: Artifact
     var detail: String? = nil
 
-    static func displayTitle(_ artifact: Artifact) -> String {
+    nonisolated static func displayTitle(_ artifact: Artifact) -> String {
         let title = artifact.title.trimmingCharacters(in: .whitespacesAndNewlines)
         if !title.isEmpty { return title }
         switch artifact.type {

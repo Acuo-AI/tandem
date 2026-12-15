@@ -100,6 +100,10 @@ The **Ongoing work** panel on the right lists the work running on its own in the
 
 In ordinary chats the message box says **Message Tandem**. The companion conversation uses its saved name. The message box is one rounded field: a plus menu (files, folders and saved prompts), the message field, and the send button.
 
+### Search
+
+Open **Search** in the sidebar or press **⌘K**. Search looks on this Mac for project names, chat titles, messages in chats and your companion conversation, and document titles. Choose **Chats**, **Companion** or **Documents** to narrow the results. Use the arrow keys and Return to open a result, or Escape to go back.
+
 ### Library
 
 Library collects what Tandem produces across all your conversations: documents (background documents and cited research reports), images from image generation, every file created, edited, moved or trashed inside one of your folders, and the markdown, code, HTML, SVG and diagram pieces a reply can put on the canvas. It opens as a grid of cards, each with a preview, the title and a date, and the columns drop as the window narrows. The list view shows an icon, the title and when you last opened or changed each item. The header holds search, a filter menu for the kind of item, a sort menu (last opened, name or date made) and the grid and list switch. Each item's menu holds the same actions its full view offers. An empty Library says so in one line. A generated image is titled with a short name for what it shows, or the first words of its description, and older images named after their description and size show those words as a plain title. Search finds an item by either name.

@@ -357,7 +357,7 @@ struct ShotView: View {
 
     private var shellChrome: some View {
         HStack(spacing: 0) {
-            VeraSidebar(collapsed: .constant(collapsedSidebar), search: .constant(""), onSelect: { _ in })
+            VeraSidebar(collapsed: .constant(collapsedSidebar), onSelect: { _ in }, onSearch: {})
                 .environmentObject(store)
                 .environment(\.renderSafe, true)
             Rectangle().fill(Theme.hairline).frame(width: 1).padding(.top, WindowStripMetrics.height)

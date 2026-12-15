@@ -236,11 +236,13 @@ struct ArtifactsView: View {
     @State private var revising: ArtifactRecord?
     @State private var copies = CopyFeedback()
     private let shotLayout: LibraryLayout?
+    @Binding private var searchDocumentID: String?
 
     init(initialSelection: String? = nil, conversationFilter: String? = nil,
          initialFilter: ArtifactKindFilter = .all, initialSearch: String = "",
          initialExportNotice: ArtifactExportNotice? = nil, initialSort: LibrarySort = .lastOpened,
-         initialLayout: LibraryLayout? = nil) {
+         initialLayout: LibraryLayout? = nil, searchDocumentID: Binding<String?> = .constant(nil)) {
+        _searchDocumentID = searchDocumentID
         _state = State(initialValue: ArtifactLibrarySelection(
             selectedID: initialSelection, search: initialSearch, filter: initialFilter,
             conversationFilter: conversationFilter, openedID: initialSelection, sort: initialSort))
@@ -304,6 +306,11 @@ struct ArtifactsView: View {
             if !renderSafe { store.reloadArtifacts() }
             consumeRequests()
             settle(store.artifactRecords)
+        }
+        .onChange(of: searchDocumentID, initial: true) { _, id in
+            guard let id else { return }
+            openItem(id)
+            searchDocumentID = nil
         }
         .onChange(of: store.requestedArtifactID) { _, _ in consumeRequests() }
         .onChange(of: store.pendingLibraryConversationID) { _, _ in consumeRequests() }

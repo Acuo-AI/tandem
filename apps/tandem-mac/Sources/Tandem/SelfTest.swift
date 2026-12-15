@@ -635,6 +635,7 @@ enum SelfTest {
         do { try await NativeStoppedWorkHistorySelftest.run() } catch { print("SELFTEST ERROR: stopped work told as stopped \(error)"); exit(1) }
         do { try await NativeTaskRestartCheckSelftest.run() } catch { print("SELFTEST ERROR: stopped work restart check \(error)"); exit(1) }
         do { try MacCommandsSelftest.run() } catch { print("SELFTEST ERROR: Mac shortcuts \(error)"); exit(1) }
+        do { try await UnifiedSearchSelftest.run() } catch { print("SELFTEST ERROR: unified search \(error)"); exit(1) }
         do { try SidebarSearchSelftest.run() } catch { print("SELFTEST ERROR: sidebar search \(error)"); exit(1) }
         do { try SettingsIconsSelftest.run() } catch { print("SELFTEST ERROR: settings icons \(error)"); exit(1) }
         do { try CompanionUnreadCopySelftest.run() } catch { print("SELFTEST ERROR: quick ask new replies \(error)"); exit(1) }

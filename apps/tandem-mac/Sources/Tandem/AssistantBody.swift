@@ -38,7 +38,7 @@ struct AssistantBody: View {
         showsActionRow(companionThread: companionThread) && state != .streaming
     }
 
-    static func writtenText(_ message: Message) -> String { NativeTaskDelivery.showsOnlyDocument(message) ? "" : message.text }
+    nonisolated static func writtenText(_ message: Message) -> String { NativeTaskDelivery.showsOnlyDocument(message) ? "" : message.text }
 
     private var parsed: (clean: String, calls: [ToolCall]) { ToolCallParser.parse(Self.writtenText(message)) }
 
@@ -50,7 +50,7 @@ struct AssistantBody: View {
 
     private func replyCitations(_ clean: String) -> ReplyCitations? { Self.replyCitations(clean, of: message, whole: whole) }
 
-    private static func replyCitations(_ clean: String, of message: Message, whole: Message? = nil) -> ReplyCitations? {
+    private nonisolated static func replyCitations(_ clean: String, of message: Message, whole: Message? = nil) -> ReplyCitations? {
         if message.delivery != nil { return nil }
         if !message.sources.isEmpty {
             let arriving = message.state == .streaming
@@ -85,7 +85,7 @@ struct AssistantBody: View {
         replyCitations(ToolCallParser.parse(writtenText(message)).clean, of: message)?.listed ?? []
     }
 
-    static func shownText(_ message: Message, whole: Message? = nil) -> String {
+    nonisolated static func shownText(_ message: Message, whole: Message? = nil) -> String {
         let clean = ToolCallParser.parse(writtenText(message)).clean
         return replyCitations(clean, of: message, whole: whole)?.body ?? clean
     }
