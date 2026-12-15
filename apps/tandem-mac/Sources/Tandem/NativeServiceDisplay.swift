@@ -60,17 +60,37 @@ struct NativeServiceDisplay {
             guard let service = ReplyWorkModel.service(activity) else { continue }
             display.remember(activity.name, raw: service.tool, service: service.name, arguments: activity.request)
         }
-        return display.names.isEmpty ? text : Self.clean(text, names: display.names)
+        return display.names.isEmpty ? text : Self.clean(text, names: display.names, held: Self.literals(text))
     }
 
     private static let host = #"\[[a-f0-9:%]+\]|[a-f0-9]*:[a-f0-9:]*:[a-f0-9:]+|[\w-]+(?:\.[\w-]+)*"#
     private static let tokens = try! NSRegularExpression(
         pattern: #"(?i)https?://(\#(host))(?::\d+)?(?:/[^\s)\]\x60>]*)?|(\#(host))(?::\d+)?"#)
+    private static let blocks = try! NSRegularExpression(
+        pattern: #"(?m)^:::\#(ReplyMarker.artifactName)\b[\s\S]*?(?:\n:::[ \t]*$|\z)|^(?: {4}|\t)(?![ \t]*[-*+] |[ \t]*\d+[.)] ).*$"#)
 
-    private static func clean(_ text: String, names: [String: String]) -> String {
+    private static func literals(_ text: String) -> IndexSet {
+        let source = text as NSString
+        var held = IndexSet()
+        if text.contains(ReplyMarker.artifactName) || text.contains("    ") || text.contains("\t") {
+            for match in blocks.matches(in: text, range: NSRange(location: 0, length: source.length)) {
+                held.insert(integersIn: match.range.location..<NSMaxRange(match.range))
+            }
+        }
+        if text.contains("`") || text.contains("~~~") {
+            for range in NativeTaskDelivery.protectedRanges(source) {
+                let opening = source.substring(with: range).first
+                if opening != "[" && opening != "!" { held.insert(integersIn: range.location..<NSMaxRange(range)) }
+            }
+        }
+        return held
+    }
+
+    private static func clean(_ text: String, names: [String: String], held: IndexSet = []) -> String {
         let source = text as NSString
         var result = text
         for match in tokens.matches(in: text, range: NSRange(location: 0, length: source.length)).reversed() {
+            if held.contains(match.range.location) { continue }
             let url = match.range(at: 1).location != NSNotFound
             let token = source.substring(with: match.range(at: url ? 1 : 2))
             let replacement: String

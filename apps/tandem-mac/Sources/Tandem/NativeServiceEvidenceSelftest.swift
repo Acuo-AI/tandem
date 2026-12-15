@@ -139,6 +139,17 @@ enum NativeServiceEvidenceSelftest {
                     && last.activities.isEmpty && connection.count(bulk) == 0
                     && transport.histories.first?.first(where: { $0.toolCallID == "before" })?.content == prior,
                     "Recap display names stay separate from current observations and the original history: \(last.content)")
+        let config = "entity_id: light.first\nendpoint: http://\(address)/states"
+        let artifact = ":::\(ReplyMarker.artifactName) id=setup type=code language=yaml title=Setup\n\(config)\n:::"
+        let markdown = "```yaml\n\(config)\n```"
+        let reply = "Use light.first and the identifier `light.first`.\n\n\(artifact)\n\n\(markdown)\n\n    entity_id: light.first\n\nlight.third is separate."
+        let (document, _) = try await runLoop(manager, question: "Write a configuration document.", rounds: [Calls.say(reply)], history: history) { _ in "no" }
+        let parsed = Artifact.parse(document.content)
+        try require(parsed.artifacts.count == 1 && parsed.artifacts.first?.content == config && parsed.artifacts.first?.type == .code,
+                    "A saved configuration retains its exact identifiers and address after a service read")
+        try require(parsed.clean.contains("Use Corner lamp and the identifier `light.first`.") && parsed.clean.contains(markdown)
+                    && parsed.clean.contains("    entity_id: light.first") && parsed.clean.contains("Desk is separate."),
+                    "Only the prose around marked code uses device names")
     }
 
     static func members() async throws {
