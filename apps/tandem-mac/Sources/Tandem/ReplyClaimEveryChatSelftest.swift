@@ -168,8 +168,12 @@ enum ReplyClaimEveryChatSelftest {
             try require(answer.text.hasPrefix("Here's your letter, ready to open.") && !answer.text.contains("tandem-artifact") && saved == answer.text
                         && harness.store.activeArtifact?.content == letterBody && harness.store.activeArtifact?.type == .markdown,
                         "In \(name), a document written in the reply with \(open) is kept and opened: \(answer.text)")
-            try require(asked.value == 1 && judged.value == 0 && (try CompanionClaimSelftest.references(harness)).isEmpty,
-                        "In \(name), it isn't checked, asked for again or started as work: \(asked.value) \(judged.value)")
+            let checks = harness.transport.records.filter { CompanionClaimSelftest.judged($0.messages) }
+            try require(asked.value == 1 && judged.value == (place == nil ? 0 : 1) && checks.allSatisfy {
+                $0.messages.first?.content == NativeCompanionClaim.keptPrompt &&
+                    CompanionClaimSelftest.reply($0.messages).contains("emailed") && !$0.user.contains("We meet at nine")
+            } && (try CompanionClaimSelftest.references(harness)).isEmpty,
+                        "In \(name), only surrounding claims can be checked and the document is never repeated or started as work")
         }
     }
 
@@ -222,7 +226,7 @@ enum ReplyClaimEveryChatSelftest {
             let id = try chat(harness, place)
             let answer = try await CompanionAskedWorkFixture.send(harness, "Write a story as a document.", conversationID: id, typed: true)
             let shown = answer.text.components(separatedBy: "\n").filter { !$0.isEmpty }
-            try require(shown == ["Here it is."] + (tool ? ["Anything else?"] : []) && harness.store.activeArtifact?.content == letterBody && judged.value == 0,
+            try require(shown == ["Here it is."] + (tool ? ["Anything else?"] : []) && harness.store.activeArtifact?.content == letterBody && judged.value == (tool ? 0 : 1),
                         "In \(place.rawValue), a document the model never closed with \(open) is shown\(tool ? " beside a tool call" : ""): \(shown)")
         }
     }

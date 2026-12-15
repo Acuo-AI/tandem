@@ -3055,14 +3055,15 @@ final class ChatStore: ObservableObject {
                             let i = location.conversation
                             let replyIndex = location.reply
                             partialAnswer = snapshot.isPartial
-                            turnExecutions[turn.id]?.written = settled == nil ? content : nil
+                            let retained = settled == nil ? pendingCanvas.retainedInline : nil
+                            turnExecutions[turn.id]?.written = settled == nil && retained == nil ? content : nil
                             let shown = settled == nil ? NativeOutputCheck.corrected(content, rules: outputRules, final: false) : content
                             let (afterArt, arts) = Artifact.parse(shown)
                             let (clean, ask) = TandemAsk.parse(afterArt)
                             conversations[i].messages[replyIndex].toolActivities = ReplyWorkModel.stamped(
                                 snapshot.activities, earlier: conversations[i].messages[replyIndex].toolActivities,
                                 before: conversations[i].messages[replyIndex].text, text: clean, now: Date())
-                            conversations[i].messages[replyIndex].text = clean
+                            conversations[i].messages[replyIndex].text = retained ?? clean
                             conversations[i].messages[replyIndex].ask = ask
                             markAnsweredAsk(conversation: i, reply: replyIndex)
                             conversations[i].messages[replyIndex].artifacts = arts
