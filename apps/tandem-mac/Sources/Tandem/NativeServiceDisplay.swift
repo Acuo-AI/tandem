@@ -1,0 +1,119 @@
+import Foundation
+
+struct NativeServiceDisplay {
+    private var names: [String: String] = [:]
+
+    static func identifier(_ value: String) -> Bool {
+        value.range(of: #"^[A-Za-z_][A-Za-z0-9_]*\.[A-Za-z0-9_]+$"#, options: .regularExpression) != nil
+    }
+
+    static func action(_ raw: String, service: String) -> String {
+        let words = service.lowercased().split { !$0.isLetter && !$0.isNumber }
+        let prefix = raw.prefix(1) + raw.dropFirst().prefix(while: \.isLowercase)
+        if words.count > 1, let last = words.last,
+           let next = raw.dropFirst(prefix.count).first, next.isUppercase || next.isWhitespace || next == "_" {
+            let initials = String(words.dropLast().compactMap(\.first))
+            let token = prefix.lowercased()
+            if token.hasPrefix(initials), token.count > initials.count, last.hasPrefix(token.dropFirst(initials.count)) {
+                let action = raw.dropFirst(prefix.count).drop { $0.isWhitespace || $0 == "_" }
+                if !action.isEmpty { return RuleRows.toolName(raw: String(action), service: service) }
+            }
+        }
+        return RuleRows.toolName(raw: raw, service: service)
+    }
+
+    static func label(_ id: String) -> String {
+        String(id.split(separator: ".").last ?? "").replacingOccurrences(of: "_", with: " ").capitalized
+    }
+
+    mutating func observe(_ row: NativeServiceEvidence.Entity) {
+        for member in row.members where Self.identifier(member) && names[member] == nil { names[member] = Self.label(member) }
+        guard Self.identifier(row.id) else { return }
+        let name = NativeToolRepair.plain(row.name ?? "")
+        let safe = !name.isEmpty && name.allSatisfy { $0.isLetter || $0.isNumber || " '-".contains($0) }
+        names[row.id] = safe ? name : Self.label(row.id)
+    }
+
+    static func subject(_ value: String?) -> String? {
+        guard let value else { return nil }
+        if identifier(value), !NativeMCPAddress.isLocal(value) { return label(value) }
+        return clean(value, names: [:])
+    }
+
+    mutating func remember(_ name: String, raw: String, service: String, arguments: String) {
+        let title = Self.action(raw, service: service)
+        names[name] = title
+        if title != raw { names[raw] = title }
+        let fields = NativeToolActivityText.fields(arguments) ?? [:]
+        for field in ["entity_id", "entity_ids"] {
+            guard let value = fields[field] else { continue }
+            for id in (value.piArray ?? [value]).compactMap(\.piString) where Self.identifier(id) && names[id] == nil {
+                names[id] = Self.label(id)
+            }
+        }
+    }
+
+    func shown(_ text: String, activities: [NativeToolActivity]) -> String {
+        guard !text.isEmpty else { return text }
+        var display = self
+        for activity in activities where NativeMCPServerConfiguration.isServiceTool(activity.toolID) {
+            guard let service = ReplyWorkModel.service(activity) else { continue }
+            display.remember(activity.name, raw: service.tool, service: service.name, arguments: activity.request)
+        }
+        return display.names.isEmpty ? text : Self.clean(text, names: display.names, marked: Self.literals(text))
+    }
+
+    private static let host = #"\[[a-f0-9:%]+\]|[a-f0-9]*:[a-f0-9:]*:[a-f0-9:]+|[\w-]+(?:\.[\w-]+)*"#
+    private static let tokens = try! NSRegularExpression(
+        pattern: #"(?i)https?://(\#(host))(?::\d+)?(?:/[^\s)\]\x60>]*(?<![.,!?;:]))?|(\#(host))(?::\d+)?"#)
+    private static let blocks = try! NSRegularExpression(
+        pattern: #"(?m)^:::\#(ReplyMarker.artifactName)\b[\s\S]*?(?:\n:::[ \t]*$|\z)|^(?: {4}|\t)(?![ \t]*[-*+] |[ \t]*\d+[.)] ).*$"#)
+
+    private struct Literals {
+        var held = IndexSet()
+        var labels: [NSRange: NSRange] = [:]
+    }
+
+    private static func literals(_ text: String) -> Literals {
+        let source = text as NSString
+        var marked = Literals()
+        if text.contains(ReplyMarker.artifactName) || text.contains("    ") || text.contains("\t") {
+            for match in blocks.matches(in: text, range: NSRange(location: 0, length: source.length)) {
+                marked.held.insert(integersIn: match.range.location..<NSMaxRange(match.range))
+            }
+        }
+        if text.contains("`") || text.contains("~~~") {
+            for range in NativeTaskDelivery.protectedRanges(source) {
+                let span = source.substring(with: range)
+                if span.hasPrefix("[") || span.hasPrefix("!") { continue }
+                let ticks = span.prefix { $0 == "`" }.count
+                if (1...2).contains(ticks), !span.contains("\n") {
+                    let inner = NSRange(location: range.location + ticks, length: range.length - 2 * ticks)
+                    if tokens.firstMatch(in: text, range: inner)?.range == inner {
+                        marked.labels[inner] = range
+                        continue
+                    }
+                }
+                marked.held.insert(integersIn: range.location..<NSMaxRange(range))
+            }
+        }
+        return marked
+    }
+
+    private static func clean(_ text: String, names: [String: String], marked: Literals = Literals()) -> String {
+        let source = text as NSString
+        var result = text
+        for match in tokens.matches(in: text, range: NSRange(location: 0, length: source.length)).reversed() {
+            if marked.held.contains(match.range.location) { continue }
+            let url = match.range(at: 1).location != NSNotFound
+            let token = source.substring(with: match.range(at: url ? 1 : 2))
+            let replacement: String
+            if !url, let name = names[token] { replacement = name }
+            else if (url || token.contains(".") || token.contains(":") || token == "localhost"),
+                    NativeMCPAddress.isLocal(token) { replacement = "local device" }
+            else { continue }
+            if let range = Range(marked.labels[match.range] ?? match.range, in: result) { result.replaceSubrange(range, with: replacement) }
+        }
+        return result
+    }
+}

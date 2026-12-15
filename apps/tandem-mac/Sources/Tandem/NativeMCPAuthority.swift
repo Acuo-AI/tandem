@@ -531,6 +531,7 @@ actor NativeMCPAuthority: NativeRuntimeToolServing {
                 service: change ? serviceTool(record) : nil,
                 outputSchema: record.outputSchema, checksOwnResult: true)
             definition.serviceName = NativeToolRepair.plain(record.server.name)
+            if scope == "focused" { definition.serviceID = record.server.id }
             if change {
                 definition.connectionPermission = {
                     self.access.allowed(record, scope: scope, revision: revision) && record.server.permissions.allows(record.remoteName)
