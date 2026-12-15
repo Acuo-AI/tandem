@@ -32,6 +32,8 @@ enum NativeReplyStopSelftest {
 
     static func run() async throws {
         try words()
+        try await shortReport(carryOn: false)
+        try await shortReport(carryOn: true)
         try await stopsItsWork()
         try await staysStoppingUntilConfirmed()
         try await onItsOwnKeepsGoing()
@@ -68,6 +70,99 @@ enum NativeReplyStopSelftest {
                     "only a plain yes from the check counts as on its own")
         try require(CompanionCurrentWork.stopping(title: " Winter reading plan ") == "Stopping Winter reading plan"
                     && CompanionCurrentWork.stopping(title: "") == "Stopping", "the companion's line says the work is stopping")
+    }
+
+    static func shortReport(carryOn: Bool) async throws {
+        typealias Chat = CompanionAskedWorkTransport
+        let request = "Please start a short research report comparing coir and peat for starting pepper seeds."
+            + (carryOn ? " Please let it carry on by itself while I keep talking." : "")
+        let answer = "A seed tray is a shallow container for starting seeds."
+        let transport = Chat { user, messages, tools in
+            if NativeRequestAuthorizer.asksClaim(messages) { return Chat.say(NativeRequestAuthorizer.plainClaim(messages)) }
+            if Chat.answered(messages) { return nil }
+            guard user == request, tools.contains(where: { $0.name == NativeTaskTools.toolName }) else { return Chat.say(answer) }
+            return Chat.hand([Chat.call(NativeTaskTools.toolName, [
+                "worker_type": .string("research"), "objective": .string("Compare coir and peat for starting pepper seeds"),
+                "title": .string("Coir and peat"), NativeTaskTools.placeKey: .string(NativeTaskTools.inReply)
+            ])])
+        }
+        let rig = try Rig(origins: 0, transport: transport, research: true)
+        let store = rig.store
+        store.requestAuthorization = { messages in
+            if NativeRequestAuthorizer.asksRestrictions(messages) { return NativeRequestAuthorizer.noRestrictions }
+            if NativeOnItsOwn.asks(messages) {
+                return carryOn ? #"{"on_its_own":true,"words":"let it carry on by itself while I keep talking"}"# : #"{"on_its_own":false}"#
+            }
+            return #"{"decision":"authorized"}"#
+        }
+        try await rig.start()
+        defer { store.conversationTurnLoop?.cancel() }
+        do {
+            store.newConversation()
+            try require(store.sendText("What is a seed tray? One sentence please.", fromComposer: true), "The opening question sends")
+            let ready = try await rig.harness.wait(seconds: 10) {
+                store.turnExecutions.isEmpty && store.selected?.messages.last?.state == .complete && store.selected?.messages.last?.text == answer
+            }
+            try require(ready && store.sendText(request, fromComposer: true), "The short report request follows the seed tray answer")
+            try await stopShortReport(rig, transport: transport, carryOn: carryOn)
+        } catch {
+            await rig.stop()
+            throw error
+        }
+        await rig.stop()
+    }
+
+    static func stopShortReport(_ rig: Rig, transport: CompanionAskedWorkTransport, carryOn: Bool) async throws {
+        typealias Delivery = NativeTaskDeliverySelftest
+        let store = rig.store
+        guard let id = store.selectedID else { throw NativeTaskFixture.Failure.assertion("The chat stays selected") }
+        let started = try await rig.harness.wait(seconds: 15) {
+            guard transport.holding, let reference = try rig.repository.taskReferences(conversationID: id).first else { return false }
+            return try rig.engineState(reference) == "running" && Delivery.card(Delivery.shownReply(store, reference.origin))?.status == .working
+        }
+        let starts = try rig.repository.taskReferences(conversationID: id)
+        guard started, starts.count == 1, let reference = starts.first,
+              let reply = store.selected.flatMap({ store.stoppableAnswer(in: $0.id) }), reply == reference.origin.assistantMessageID,
+              let turn = try rig.repository.conversationTurns().first(where: { $0.assistantMessageID == reply && $0.state == .running }) else {
+            throw NativeTaskFixture.Failure.assertion("Stop answer targets the reply that started the short report. Starts \(starts.count), held \(transport.holding), states \(try rig.engineStates())")
+        }
+        func card() -> NativeTaskCardPresentation? { Delivery.card(Delivery.shownReply(store, reference.origin)) }
+        try require(store.turnExecutions[turn.id] != nil && Delivery.shownReply(store, reference.origin)?.state == .streaming,
+                    "The reply is still being written when Stop answer is pressed")
+        try require(card()?.statusTitle == "Researching" && (reference.origin.onItsOwn == true) == carryOn,
+                    "The running report records whether it can carry on")
+        rig.gate[NativeWorkStopSelftest.down] = !carryOn
+        store.stopAnswer(reply, by: .person)
+        let stopped = try saved(rig, turn)
+        try require(stopped?.state == .stopped && stopped?.stoppedByPerson == true && store.stoppableAnswer(in: id) == nil && store.turnExecutions[turn.id] == nil
+                    && (try rig.saved(reference))?.cancelRequested == !carryOn,
+                    "Stopping the reply records a stop for the report only without permission to carry on")
+        guard let shown = Delivery.shownReply(store, reference.origin), shown.interruptionNote == ReplyStatus.stopped, ReplyStatus.offersRetry(shown) else {
+            throw NativeTaskFixture.Failure.assertion("The reply shows that it stopped and offers Retry")
+        }
+        if carryOn {
+            try require(card()?.status == .working, "The independent report keeps running")
+            rig.gate[NativeWorkStopSelftest.release] = true
+        } else {
+            let stopping = try await rig.harness.wait(seconds: 5) { card()?.statusTitle == "Stopping research" }
+            try require(stopping && (try rig.engineState(reference)) == "running", "The card waits for confirmation before saying the research stopped")
+            rig.gate[NativeWorkStopSelftest.down] = false
+        }
+        let ended = try await rig.harness.wait(seconds: 20) {
+            if carryOn {
+                return try rig.engineState(reference) == "completed" && store.selected?.messages.last?.contentType == .deliveredResult
+            }
+            return try rig.engineState(reference) == "canceled" && card()?.statusTitle == "Research stopped"
+        }
+        let results = try rig.repository.messages(conversationID: id).filter { $0.contentType == .deliveredResult }
+        let visible = store.selected?.messages.filter { $0.contentType == .deliveredResult } ?? []
+        let cancellations = try rig.eventKinds(reference).filter { $0 == "canceled" }
+        try require(ended && cancellations.count == (carryOn ? 0 : 1) && results.count == (carryOn ? 1 : 0) && visible.map(\.id) == results.map(\.id),
+                    "The report ends once as requested. Carry on \(carryOn), cancellations \(cancellations.count), results \(results.count)")
+        if carryOn {
+            try require(results.first?.delivery?.finished == true && results.first?.text.contains("](https://fictional.test/") == true,
+                        "The independent report arrives with a source link")
+        }
     }
 
     static func stopsItsWork() async throws {

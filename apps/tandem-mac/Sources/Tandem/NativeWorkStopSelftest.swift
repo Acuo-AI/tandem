@@ -42,7 +42,8 @@ enum NativeWorkStopSelftest {
         private var loops: [Task<Void, Never>] = []
         private var tracking: Task<Void, Never>?
 
-        init(origins count: Int = 1, saved url: URL? = nil, reopening earlier: Rig? = nil, transport: (any NativeChatTransport)? = nil) throws {
+        init(origins count: Int = 1, saved url: URL? = nil, reopening earlier: Rig? = nil,
+             transport: (any NativeChatTransport)? = nil, research: Bool = false) throws {
             let repository = try url.map { try LocalChatRepository(url: $0, artifactDirectory: Delivery.scratch) } ?? Delivery.memoryRepository()
             self.repository = repository
             conversationID = earlier?.conversationID ?? UUID().uuidString
@@ -82,8 +83,11 @@ enum NativeWorkStopSelftest {
             let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
             store = ChatStore(nativeConfig: transport == nil ? nil : NativeSessionFixture.config, nativeTransport: transport, repository: repository,
+                              nativeEnabledToolIDs: research ? [NativeWebTools.researchToolID] : [],
                               attachmentStore: NativeAttachmentStore(directory: directory),
-                              nativeTaskClient: client, artifactPersistenceEnabled: false)
+                              nativeTaskClient: client, nativeTaskEnrollment: research ? harness.profile : nil,
+                              nativeSearchAvailable: { research || NativeWebSearch.resolvedBase() != nil }, artifactPersistenceEnabled: false)
+            if research { store.nativeTaskEngine.set(NativeTaskLocalEngine.identity.base) }
             store.conversations = (try? repository.listConversations()) ?? []
             store.nativeTaskTracker = tracker
             store.nativeTaskStopPresses = harness.presses
