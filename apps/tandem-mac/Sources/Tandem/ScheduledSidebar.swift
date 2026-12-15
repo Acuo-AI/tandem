@@ -67,10 +67,7 @@ struct ScheduledMain: View {
     @ViewBuilder private var content: some View {
         switch Self.shown(store) {
         case .chat(let chat):
-            VStack(spacing: 0) {
-                ConversationTopBar(conversation: chat)
-                ChatPane(companion: false)
-            }
+            ChatPane(companion: false).conversationHeader { ConversationTopBar(conversation: chat) }
         case .titleOnly(let title):
             VStack(spacing: 0) {
                 ScheduledTitleBar(title: title)
@@ -87,6 +84,10 @@ struct ScheduledMain: View {
 
 struct ScheduledTitleBar: View {
     @Environment(\.conversationSidebar) private var sidebar
+    @EnvironmentObject private var store: ChatStore
+    @Environment(\.renderSafe) private var renderSafe
+    @State private var editing: ScheduleEditorTarget?
+    @State private var confirmingDelete: NativeSchedule?
     let title: String
 
     private var leadingClearance: CGFloat {
@@ -96,18 +97,34 @@ struct ScheduledTitleBar: View {
 
     var body: some View {
         HStack(spacing: ConversationTopBarMetrics.gap) {
-            Color.clear.frame(width: max(0, leadingClearance - ConversationTopBarMetrics.edge), height: ConversationTopBarMetrics.height)
-            Text(title).font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.warmTextPrimary)
-                .lineLimit(1).truncationMode(.tail)
-                .frame(height: ConversationTopBarMetrics.height)
-                .accessibilityAddTraits(.isHeader)
-            Spacer(minLength: 0)
+            if let schedule = store.selectedSchedule {
+                ConversationTitleMenu(title: title) { actions(schedule) }
+                Spacer(minLength: 0)
+                if renderSafe {
+                    more
+                } else {
+                    Menu { actions(schedule) } label: { more }
+                        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+                        .help(ConversationTopBarModel.moreTitle).accessibilityLabel(ConversationTopBarModel.moreTitle)
+                }
+            }
         }
-        .padding(.horizontal, ConversationTopBarMetrics.edge)
-        .padding(.top, ConversationTopBarMetrics.top)
-        .padding(.bottom, 8)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.conversationBackground)
+        .padding(.leading, max(ConversationTopBarMetrics.edge, leadingClearance))
+        .padding(.trailing, ConversationTopBarMetrics.edge)
+        .frame(height: WindowStripMetrics.height)
+        .modifier(ScheduleActionPresentation(editing: $editing, confirmingDelete: $confirmingDelete))
+    }
+
+    private func actions(_ schedule: NativeSchedule) -> some View {
+        ScheduleActions(schedule: schedule, editing: $editing, confirmingDelete: $confirmingDelete)
+    }
+
+    private var more: some View {
+        InterfaceIconView(icon: .more, size: WindowStripMetrics.glyphSize)
+            .foregroundStyle(Theme.textSecondary)
+            .frame(width: ConversationTopBarMetrics.height, height: ConversationTopBarMetrics.height)
+            .contentShape(Rectangle())
+            .accessibilityHidden(false)
     }
 }
 

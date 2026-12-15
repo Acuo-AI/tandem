@@ -685,12 +685,17 @@ enum Shot {
             let title = view == "top-bar-menu-chat" ? "A chat" : "A chat in a project"
             content = AnyView(TopBarMenuProposal(cards: ConversationTopBarShot.cards().filter { $0.title == title })
                 .padding(24).frame(width: size.width, height: size.height, alignment: .topLeading))
-        } else if ["companion-thread", "companion-thread-collapsed", "companion-thread-unnamed", "companion-working-one", "companion-working-three", "companion-working-two-left", "companion-working-writing", "companion-working-changing", "companion-working-attention", "companion-thread-empty", "companion-thread-error", "companion-introduction", "companion-refinement", "vera-setup"].contains(view) {
+        } else if ["companion-thread", "companion-thread-collapsed", "companion-thread-fullscreen", "companion-thread-scrolled", "companion-thread-unnamed", "companion-working-one", "companion-working-three", "companion-working-two-left", "companion-working-writing", "companion-working-changing", "companion-working-attention", "companion-thread-empty", "companion-thread-error", "companion-introduction", "companion-refinement", "vera-setup"].contains(view) {
             let introduction = view == "companion-introduction" || view == "vera-setup"
             let refinement = view == "companion-refinement"
             let populated = view != "companion-thread-empty" && view != "companion-thread-error"
             NativeDotShotFixture.populate(store, paused: false, setupCompleted: true)
             if CompanionShotFixture.workingViews.contains(view) { CompanionShotFixture.seedWorking(store, view: view) }
+            if view == "companion-thread-scrolled", let id = store.veraThreadID,
+               let index = store.conversations.firstIndex(where: { $0.id == id }) {
+                let history = store.conversations[index].messages
+                store.conversations[index].messages += history.map { Message(role: $0.role, text: $0.text) }
+            }
             if view == "companion-thread-unnamed" { store.adoptAssistantName(nil) }
             if view == "companion-thread-error" { store.chatConfigurationError = "Messages couldn’t load. Try opening the conversation again." }
             if !populated, let id = store.veraThreadID, let index = store.conversations.firstIndex(where: { $0.id == id }) {
@@ -707,7 +712,8 @@ enum Shot {
                                                rules: store.companionRulesSummary, activity: [], results: [])
             let config = ConfigStore(credentialStore: NativeCredentialFixtureStore(), readConfiguration: { [:] }, writeConfiguration: { _ in })
             content = AnyView(
-                ShotView(store: store, section: .vera, emptyChat: !populated, collapsedSidebar: view == "companion-thread-collapsed",
+                ShotView(store: store, section: .vera, emptyChat: !populated, collapsedSidebar: view == "companion-thread-collapsed" || view == "companion-thread-fullscreen",
+                         fullScreenShot: view == "companion-thread-fullscreen",
                          dotHeader: false, companionPanel: model, companionSelection: nil, height: size.height)
                     .environment(\.companionLiveState, CompanionStateMapper.state(CompanionPresence.snapshot(store: store)))
                     .environment(\.renderSafe, true)
@@ -758,7 +764,7 @@ enum Shot {
                  "artifacts-grid", "artifacts-list", "artifacts-grid-narrow", "artifacts-list-narrow", "artifacts-sort-name",
                  "artifacts-edited", "artifacts-focus", "artifacts-list-focus": section = .artifacts
             case "scheduled", "scheduled-paused", "scheduled-caught-up", "scheduled-anything", "scheduled-narrow", "scheduled-menu",
-                 "scheduled-empty", "scheduled-focus": section = .scheduled
+                 "scheduled-empty", "scheduled-focus", "scheduled-header", "scheduled-header-chat": section = .scheduled
             case "integrations", "integrations-public", "integrations-empty", "integrations-changes", "integrations-reports", "integrations-reconnecting", "integrations-failed", "integrations-signed-in", "integrations-locked",
                  "integrations-public-installed", "integrations-no-match", "integrations-states", "integrations-listed", "integrations-wide", "integrations-long", "integrations-long-narrow", "integrations-narrow", "integrations-menu": section = .integrations
             case "memory": section = .memory
@@ -771,6 +777,24 @@ enum Shot {
             }
             store.section = section
             if ConversationTopBarShot.titledViews.contains(view) { ConversationTopBarShot.seedTitledChat(store) }
+            if view == "chat-long-title" {
+                var chat = ConversationTopBarShot.titledChat()
+                chat.title = String(repeating: "Planning the spring garden beds, soil amendments and planting dates ", count: 4)
+                store.conversations.insert(chat, at: 0)
+                store.selectedID = chat.id
+            }
+            if view == "scheduled-header" || view == "scheduled-header-chat" {
+                NativeScheduleShotFixture.populate(store)
+                if let index = store.schedules.firstIndex(where: { $0.id == "shot-digest" }) {
+                    if view == "scheduled-header-chat" {
+                        var chat = ConversationTopBarShot.titledChat()
+                        chat.title = store.schedules[index].title
+                        store.conversations.insert(chat, at: 0)
+                        store.schedules[index].conversationID = chat.id
+                    }
+                    store.openSchedule(store.schedules[index].id)
+                }
+            }
             if ["scheduled", "scheduled-paused", "scheduled-caught-up", "scheduled-anything", "scheduled-narrow", "scheduled-menu", "scheduled-focus"].contains(view) {
                 NativeScheduleShotFixture.populate(store, assistantPaused: view == "scheduled-paused", caughtUp: view == "scheduled-caught-up",
                                                    anythingElse: view == "scheduled-anything",
@@ -787,7 +811,7 @@ enum Shot {
                              : view == "chats-folder-denied" ? .denied : .usable,
                          command: view == "chats-command",
                          schedule: view == "chats-schedule",
-                         collapsedSidebar: view == "sidebar-collapsed" || view == "chat-collapsed" || view == "artifacts-collapsed" || view == "chat-fullscreen",
+                         collapsedSidebar: view == "sidebar-collapsed" || view == "chat-collapsed" || view == "artifacts-collapsed" || view == "chat-fullscreen" || view == "chat-long-title",
                          fullScreenShot: view == "chat-fullscreen",
                          mentions: view == "chats-mentions",
                          jumpToLatest: view == "chats-jump",

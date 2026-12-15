@@ -60,8 +60,8 @@ extension SelfTest {
         try require(installed.companionName == CompanionNameShot.sampleName, "A shot never shows the installed companion name: it uses the sample name by default")
         CompanionNameShot.apply(to: installed, environment: [CompanionNameShot.variable: "none"])
         try require(installed.companionName == nil, "A shot can render an unnamed companion")
-        CompanionNameShot.apply(to: installed, environment: [CompanionNameShot.variable: "Wren"])
-        try require(installed.companionName == "Wren", "A shot can render a chosen sample name")
+        CompanionNameShot.apply(to: installed, environment: [CompanionNameShot.variable: "Test Companion"])
+        try require(installed.companionName == "Test Companion", "A shot can render a chosen sample name")
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("companion-opening-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: directory) }
         let url = directory.appendingPathComponent("history.sqlite")

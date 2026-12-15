@@ -73,10 +73,7 @@ struct ShotView: View {
                 case .memory: memory
                 case .scheduled:
                     if let chat = store.shownScheduleChat {
-                        VStack(spacing: 0) {
-                            ConversationTopBar(conversation: chat)
-                            conversationColumn
-                        }
+                        conversationColumn.conversationHeader { ConversationTopBar(conversation: chat) }
                     } else {
                         ScheduledMain()
                     }
@@ -94,7 +91,7 @@ struct ShotView: View {
                         WorkDocumentPane(document: document, fills: true, onClose: {}, editing: documentEditing(document),
                                          edits: documentEdits ?? .shared)
                     } else if emptyChat, companionPanel == nil, section != .vera {
-                        VStack(spacing: 0) { ConversationTopBar(); emptyChatShot }
+                        emptyChatShot.conversationHeader { ConversationTopBar() }
                     } else {
                         HStack(alignment: .top, spacing: 0) {
                             if let companionPanel {
@@ -102,13 +99,14 @@ struct ShotView: View {
                                                        selectedID: companionSelection, tasksPicked: companionTasksPicked,
                                                        tasksNow: shotNow) { conversationColumn }
                             } else {
-                                VStack(spacing: 0) {
-                                    if section == .vera, store.openWorkDocument != nil {
+                                if section == .vera {
+                                    conversationColumn.conversationHeader(companion: true) {
                                         ConversationTopBar(profile: .constant(shotProfileState))
-                                    } else {
+                                    }
+                                } else {
+                                    conversationColumn.conversationHeader {
                                         ConversationTopBar(conversation: emptyChat ? nil : store.selected)
                                     }
-                                    conversationColumn
                                 }
                             }
                             if workColumn {
@@ -130,6 +128,10 @@ struct ShotView: View {
         }
         .modifier(WindowStripChrome(sidebarWide: !collapsedSidebar, collapsed: collapsedSidebar, fullScreen: fullScreenShot, standIns: true,
                                     canGoBack: true, canGoForward: false, back: {}, forward: {}) {})
+    }
+
+    private var headerInset: CGFloat {
+        ConversationTopBarMetrics.inset(companion: section == .vera)
     }
 
     private var conversationColumn: some View {
@@ -373,7 +375,7 @@ struct ShotView: View {
     private var chat: some View {
         VStack(spacing: 0) {
             if !shotMessages.isEmpty, !store.isVeraThread(store.selectedID), let error = store.focusedChatConfigurationError {
-                ChatNotice(text: error).padding(.top, ConversationTopBarMetrics.clearance)
+                ChatNotice(text: error).padding(.top, headerInset + ConversationTopBarMetrics.clearance)
             }
             VStack(alignment: .leading, spacing: 22) {
                 ForEach(shotMessages) { message in
@@ -390,7 +392,7 @@ struct ShotView: View {
                     }
                 }
             }
-            .padding(.horizontal, 28).padding(.top, ConversationTopBarMetrics.transcriptTop).padding(.bottom, 26)
+            .padding(.horizontal, 28).padding(.top, headerInset + ConversationTopBarMetrics.transcriptTop).padding(.bottom, 26)
             .frame(maxWidth: ConversationMetrics.columnWidth, alignment: .leading)
             .frame(maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .bottom)
             .clipped()
