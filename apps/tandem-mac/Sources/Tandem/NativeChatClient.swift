@@ -26,8 +26,10 @@ struct NativeChatConfig: Sendable, Equatable {
     static func load() -> NativeChatConfig? {
         let env = SettingsEnvironment()
         let file = ConfigFile.read()
+        let nearby = NativeChatSettings.load(from: file).activeProfile?.nearby == true
         func value(_ envKey: String, _ fileKey: String) -> String? {
-            if let raw = env[envKey]?.value.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty {
+            if (!nearby || envKey == "TANDEM_CHAT_TEMPLATE_KWARGS"),
+               let raw = env[envKey]?.value.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty {
                 return raw
             }
             if let raw = (file[fileKey] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty {

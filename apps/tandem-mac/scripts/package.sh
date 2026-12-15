@@ -84,6 +84,16 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>LSApplicationCategoryType</key><string>public.app-category.productivity</string>
   <key>NSLocationWhenInUseUsageDescription</key><string>Tandem uses your location when you ask for local weather.</string>
   <key>NSLocationUsageDescription</key><string>Tandem uses your location when you ask for local weather.</string>
+  <key>NSLocalNetworkUsageDescription</key><string>Tandem looks for model servers you can connect to on your network.</string>
+  <key>NSBonjourServices</key>
+  <array>
+    <string>_estia._tcp</string>
+    <string>_openai._tcp</string>
+    <string>_ollama._tcp</string>
+    <string>_llamacpp._tcp</string>
+    <string>_lmstudio._tcp</string>
+    <string>_llm-api._tcp</string>
+  </array>
   <key>NSRemindersFullAccessUsageDescription</key><string>Tandem reads and writes your Reminders lists.</string>
 </dict>
 </plist>

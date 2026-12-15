@@ -10,11 +10,17 @@ final class EndpointEditorFixtureDisk {
 @MainActor
 extension SelfTest {
     static func runEndpointEditor() throws {
+        try checkSetupDiscovery()
         let require = NativeTaskFixture.require
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("endpoint-editor-" + UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
         let chat = ChatStore(nativeConfig: nil, nativeTransport: nil, repository: nil,
                              attachmentStore: NativeAttachmentStore(directory: directory))
+
+        let live = ChatStore(nativeConfig: NativeSessionFixture.config, nativeTransport: nil, repository: nil,
+                             attachmentStore: NativeAttachmentStore(directory: directory))
+        live.disconnectNativeChat()
+        try require(live.currentNativeConfig == nil, "A removed server cannot handle the next message")
 
         func makeConfig(_ disk: EndpointEditorFixtureDisk) -> ConfigStore {
             ConfigStore(credentialStore: NativeCredentialFixtureStore(), readConfiguration: { disk.contents },
@@ -41,10 +47,10 @@ extension SelfTest {
         }
 
         for address in ["", "https:///v1", "https://   /v1", "file:///v1", "https://models.example", "server/v1"] {
-            try require(!OnboardingSheet.validAddress(address), "Setup asks for a complete server address")
+            try require(!NativeChatSettings.validAddress(address), "Setup asks for a complete server address")
         }
         for address in [" https://models.example/api/v1 ", "http://localhost:8000/v1/"] {
-            try require(OnboardingSheet.validAddress(address), "Setup accepts local and hosted addresses")
+            try require(NativeChatSettings.validAddress(address), "Setup accepts local and hosted addresses")
         }
 
         let memoryDisk = EndpointEditorFixtureDisk()

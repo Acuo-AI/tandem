@@ -83,7 +83,7 @@ enum LegacyScreensSelftest {
         try require(LaunchPlan.mode([], isolatedModes: []) == .app, "The launch plan is a plain start")
         let base = VeraAPIClient.effectiveBase(mode: config["engine_mode"], remote: config["vera_api_base"], port: Int(config["engine_port"]) ?? 8089)
         try require(base?.absoluteString == "http://127.0.0.1:8090", "The saved server keys still resolve the same address")
-        try require(OnboardingSheet.startingStep(saved: config.nativeSettings.onboardingStep) == 2, "The saved step still opens Memory")
+        try require(NativeChatSettings.startingStep(saved: config.nativeSettings.onboardingStep) == 2, "The saved step still opens Memory")
 
         try require(writes == 0, "Loading a config with the old keys writes nothing")
         try require(try Data(contentsOf: configURL) == configBefore, "The config file is byte for byte unchanged")
@@ -93,7 +93,7 @@ enum LegacyScreensSelftest {
     static func checkOnboardingSteps() throws {
         let require = NativeTaskFixture.require
         try require(OnboardingSheet.steps == ["Connection", "Model", "Memory"], "Onboarding has Connection, Model and Memory")
-        let mapped = [-1, 0, 1, 2, 3, 9].map { OnboardingSheet.startingStep(saved: $0) }
+        let mapped = [-1, 0, 1, 2, 3, 9].map { NativeChatSettings.startingStep(saved: $0) }
         try require(mapped == [0, 0, 1, 2, 2, 2], "Every saved step opens a valid step, and the old Pulse step opens Memory: \(mapped)")
     }
 

@@ -15,7 +15,15 @@ enum LegacyScreensShot {
                               attachmentStore: NativeAttachmentStore(directory: directory))
         var seed: [String: Any] = [:]
         if view.hasPrefix("onboarding-step-"), let step = Int(view.dropFirst("onboarding-step-".count)) {
-            seed["native_chat"] = ["onboardingState": "inProgress", "onboardingStep": step]
+            var settings = NativeChatSettings.fresh
+            settings.onboardingState = .inProgress
+            settings.onboardingStep = step
+            if step > 0 {
+                settings.addProfile()
+                settings.updateActiveProfile { $0.baseURL = "https://models.example/v1" }
+                if step >= 2 { settings.cacheModels(["Chat"]) }
+            }
+            seed = settings.merging(into: seed)
         }
         let config = ConfigStore(credentialStore: NativeCredentialFixtureStore(), readConfiguration: { seed }, writeConfiguration: { _ in })
         let updates = UpdateChecker()
