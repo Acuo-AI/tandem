@@ -358,5 +358,15 @@ enum NativeServiceEvidenceSelftest {
         let row = ReplyWorkModel.rows(last?.activities ?? []).first
         try require(row?.line == "Turn off \"Gallery\"" && row?.problem == "You declined this." && connection.count("HassTurnOff") == 0,
                     "A declined change has a plain label and makes no service call: \(String(describing: row))")
+        guard let declined = last?.activities.first else { throw NativeTaskFixture.Failure.assertion("The declined activity is recorded") }
+        let namespaced = NativeToolActivity(id: declined.id, toolID: Fixture.id("intent__HassTurnOff"), name: "home_assistant__intent_HassTurnOff",
+                                            title: "Home Assistant: intent__HassTurnOff", round: declined.round, request: declined.request,
+                                            result: declined.result, state: declined.state, confirmationRequired: declined.confirmationRequired)
+        let detail = ReplyWorkModel.rows([namespaced]).first
+        try require(detail?.line == row?.line && detail?.problem == row?.problem && detail?.step.service == row?.step.service
+                    && detail?.step.tool == namespaced.toolID,
+                    "A namespaced action shows the same action, target and decline as the short form")
+        try require(NativeServiceDisplay.action("room__HarvestSeeds", service: "Home Assistant") == "Harvest seeds",
+                    "An unrelated action keeps its first word")
     }
 }

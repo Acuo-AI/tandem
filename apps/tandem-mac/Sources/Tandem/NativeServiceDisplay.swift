@@ -7,7 +7,8 @@ struct NativeServiceDisplay {
         value.range(of: #"^[A-Za-z_][A-Za-z0-9_]*\.[A-Za-z0-9_]+$"#, options: .regularExpression) != nil
     }
 
-    static func action(_ raw: String, service: String) -> String {
+    static func action(_ qualified: String, service: String) -> String {
+        let raw = qualified.components(separatedBy: "__").last ?? qualified
         let words = service.lowercased().split { !$0.isLetter && !$0.isNumber }
         let prefix = raw.prefix(1) + raw.dropFirst().prefix(while: \.isLowercase)
         if words.count > 1, let last = words.last,
