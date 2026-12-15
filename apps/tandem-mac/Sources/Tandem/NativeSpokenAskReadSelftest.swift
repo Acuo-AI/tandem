@@ -158,6 +158,9 @@ enum NativeSpokenAskReadSelftest {
         try require(!(store.selected?.messages.last(where: { $0.role == .user })?.text ?? "").contains(note)
                     && !(store.selected?.messages.last?.text ?? "").contains(note), "The note is never saved into the conversation")
         try require(store.activePreferenceStatements().isEmpty, "An ask first message saves no preference")
+        let steady = transport.steadyRequests
+        try require(steady.count == 1 && steady.allSatisfy { $0.contains(NativeSpokenAskCheck.action(.commands)) && $0.contains(said) },
+                    "Only the check before saving a spoken rule asks for steady answers: \(steady.count)")
         try await send(store, said)
         try require(spokenRecords(store).count == 1, "A second identical message saves nothing more")
         try require((transport.systemPrompts.last ?? "").contains(note), "The second reply is still told the rule stands")

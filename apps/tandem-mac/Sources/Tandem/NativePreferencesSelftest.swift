@@ -17,6 +17,14 @@ final class NativePreferenceStubTransport: NativeChatTransport, @unchecked Senda
         self.classifierReply = classifierReply
     }
 
+    private var steadyBodies: [String] = []
+
+    var steadyRequests: [String] { lock.withLock { steadyBodies } }
+
+    func noteSteady(_ messages: [NativeChatMessage]) { lock.withLock { steadyBodies.append(messages.last?.content ?? "") } }
+
+    func withSteadyAnswers() -> any NativeChatTransport { NativePreferenceSteadyStub(inner: self) }
+
     var classifierRequests: Int { lock.withLock { classifierCount } }
     var checkRequests: Int { lock.withLock { checkCount } }
     var checkedBodies: [String] { lock.withLock { checkBodies } }
@@ -1900,4 +1908,17 @@ enum NativePreferencesSelftest {
         try require(try NativePreferenceStore(database: stopRepository.database).active().isEmpty && captures == 0 && stopTransport.systemPrompts.isEmpty,
                     "A turn stopped during classification saves nothing")
     }
+}
+
+struct NativePreferenceSteadyStub: NativeChatTransport {
+    let inner: NativePreferenceStubTransport
+
+    func discoverModels() async throws -> [String] { try await inner.discoverModels() }
+
+    func stream(messages: [NativeChatMessage], model: String, tools: [NativeToolSchema]) -> AsyncThrowingStream<NativeChatStreamSnapshot, Error> {
+        inner.noteSteady(messages)
+        return inner.stream(messages: messages, model: model, tools: tools)
+    }
+
+    func withSteadyAnswers() -> any NativeChatTransport { self }
 }

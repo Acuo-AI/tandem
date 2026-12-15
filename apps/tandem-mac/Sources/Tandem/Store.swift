@@ -2549,7 +2549,7 @@ final class ChatStore: ObservableObject {
         return (turnRegistry, profileTool)
     }
 
-    func turnAuthorizer(transport: any NativeChatTransport, model: String, answer: UUID? = nil) -> NativeRequestAuthorizer {
+    func turnAuthorizer(transport: any NativeChatTransport, model: String, answer: UUID? = nil, steady: Bool = false) -> NativeRequestAuthorizer {
         let observe: NativeRequestAuthorizer.Observer = { [weak self] source in
             await self?.notePermissionCheck(source)
             if source == .failed(.tooLong), let answer { await self?.noteMessageNotRead(answer) }
@@ -2566,7 +2566,8 @@ final class ChatStore: ObservableObject {
         }
         return NativeRequestAuthorizer(transport: requestAuthorization ?? NativeRequestAuthorizer.quiet(transport: transport, model: model),
                                        listTransport: requestAuthorization ?? NativeRequestAuthorizer.quiet(transport: transport, model: model),
-                                       thinkingTransport: requestAuthorization ?? NativeRequestAuthorizer.chat(transport: transport, model: model),
+                                       thinkingTransport: requestAuthorization
+                                           ?? NativeRequestAuthorizer.chat(transport: steady ? transport.withSteadyAnswers() : transport, model: model),
                                        deadline: instructionCheckTimeout, observe: observe, record: record, room: room)
     }
 
@@ -2799,8 +2800,9 @@ final class ChatStore: ObservableObject {
                     turn.history, current: turn.userMessageID, messages: turnMessages, directlyAfter: .some(directlyBefore))
                 var preferenceOutcome = await capturePreference(for: turn, text: text, transport: nativeTransport, model: nativeConfig.model)
                 if typedHere, capturesPreferences, isVeraThread(turn.conversationID) {
+                    let steady = turnAuthorizer(transport: nativeTransport, model: nativeConfig.model, answer: turn.assistantMessageID, steady: true)
                     preferenceOutcome = try await NativeSpokenAskCheck.confirmed(preferenceOutcome, said: typed.said,
-                                                                                 earlier: companionTalkEarlier(turn), authorizer: authorizer)
+                                                                                 earlier: companionTalkEarlier(turn), authorizer: steady)
                 }
                 let spokenAskNote = settleSpokenAsk(preferenceOutcome, turn: turn, text: text, typedHere: typedHere, unread: askFirst, held: spokenHeld)
                 let documentAnswer = await recalledDocumentAnswer(turn: turn, typedHere: CompanionTalkTools.typed(turn, typed, captured: firstTyped),
