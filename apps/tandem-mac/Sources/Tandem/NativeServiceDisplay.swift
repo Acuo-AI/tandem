@@ -7,14 +7,14 @@ struct NativeServiceDisplay {
         value.range(of: #"^[A-Za-z_][A-Za-z0-9_]*\.[A-Za-z0-9_]+$"#, options: .regularExpression) != nil
     }
 
-    static func action(_ raw: String, service: String) -> String {
+    static func action(_ qualified: String, service: String) -> String {
+        let raw = qualified.components(separatedBy: NativeToolNames.separator).last ?? qualified
         let words = service.lowercased().split { !$0.isLetter && !$0.isNumber }
         let prefix = raw.prefix(1) + raw.dropFirst().prefix(while: \.isLowercase)
         if words.count > 1, let last = words.last,
            let next = raw.dropFirst(prefix.count).first, next.isUppercase || next.isWhitespace || next == "_" {
-            let initials = String(words.dropLast().compactMap(\.first))
-            let token = prefix.lowercased()
-            if token.hasPrefix(initials), token.count > initials.count, last.hasPrefix(token.dropFirst(initials.count)) {
+            let abbreviation = String(words.dropLast().compactMap(\.first)) + last.prefix(3)
+            if prefix.lowercased() == abbreviation {
                 let action = raw.dropFirst(prefix.count).drop { $0.isWhitespace || $0 == "_" }
                 if !action.isEmpty { return RuleRows.toolName(raw: String(action), service: service) }
             }
