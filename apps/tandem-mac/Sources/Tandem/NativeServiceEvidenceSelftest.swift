@@ -36,12 +36,29 @@ enum NativeServiceEvidenceSelftest {
         {"entity_id":"switch.side_audio","friendly_name":"Side audio","state":"unavailable"}]}}
         """#
 
-    static func service(_ response: String, bulkResponse: String = mixed, failed: Bool = false) async throws -> (NativeMCPManager, NativeToolEvalHomeConnection) {
+    static func service(_ response: String, bulkResponse: String = mixed, failed: Bool = false,
+                        updates: Bool = false) async throws -> (NativeMCPManager, NativeToolEvalHomeConnection) {
         let field = NativeJSONValue.object(["anyOf": .array([Fixture.string, Fixture.strings])])
-        let tools = [Fixture.tool(search, "Find by name", Fixture.schema([:]), read: true),
+        let filters = ["domain_filter": Fixture.string, "state_filter": Fixture.string, "query": Fixture.string,
+                       "limit": .object(["type": .string("integer")])]
+        var tools = [Fixture.tool(search, "Find by name", Fixture.schema(updates ? filters : [:]), read: true),
                      Fixture.tool(time, "Read time", Fixture.schema([:]), read: true),
                      Fixture.tool(bulk, "Read current states", Fixture.schema(["entity_id": field], required: ["entity_id"]), read: true)]
+        if updates { tools.append(Fixture.tool(NativeToolEvalBusyHome.appsName, "Installed add-ons", Fixture.schema([:]), read: true)) }
         let connection = NativeToolEvalHomeConnection(tools: tools) { name, fields in
+            if updates && name == "find_entities" {
+                let state = fields["state_filter"]?.piString ?? "off"
+                let id = state == "unavailable" ? "update.unknown" : "update.extension"
+                let title = state == "unavailable" ? "Other update" : "Example plug-in"
+                let subset = fields["query"]?.piString ?? ""
+                return Fixture.text("""
+                    {"content":[],"structuredContent":{"success":true,"query":"\(subset)","entities":[
+                    {"entity_id":"\(id)","friendly_name":"\(title)","domain":"update","state":"\(state)","score":1}],
+                    "entity_total_matches":1,"config_total_matches":0,"partial":false,"errors":[],"entity_has_more":false,
+                    "entity_next_offset":null,"offset":0,"limit":50,"count":1,"domain_filter":"update","has_more":false,"next_offset":null},"isError":false}
+                    """)
+            }
+            if name == NativeToolEvalBusyHome.appsName { return Fixture.text(#"{"structuredContent":{"apps":[{"name":"Other add-on","update_available":false}]}}"#) }
             if name == "find_entities" { return Fixture.text(response, failed: failed) }
             if name == "get_time" { return Fixture.text(#"{"time":"12:00"}"#) }
             guard fields["entity_id"]?.piArray?.compactMap(\.piString) == ["light.first", "light.second", "light.third", "light.fourth"] else {
@@ -50,7 +67,7 @@ enum NativeServiceEvidenceSelftest {
             return Fixture.text(bulkResponse)
         }
         let server = try NativeMCPServerConfiguration(id: Fixture.serverID, name: "Device Studio", endpoint: Fixture.endpoint,
-                                                       readTools: [search, bulk, time], actTools: [], scopes: ["focused"])
+                                                       readTools: Set(tools.map(\.name)), actTools: [], scopes: ["focused"])
         let manager = NativeMCPManager(servers: [server], enabled: Set(tools.map { server.toolID($0.name) }), factory: { _ in connection })
         await manager.connect(server.id)
         try require(manager.authority.definitions(scope: "focused").count == tools.count, "All fixture reads are enabled")
@@ -73,12 +90,73 @@ enum NativeServiceEvidenceSelftest {
     }
 
     static func run() async throws {
+        try await updateAnswers()
         try await closedChecks()
         try await followUps()
         try await members()
         try await status()
         try await limits()
         try await declined()
+    }
+
+    static func updateAnswers() async throws {
+        let (manager, connection) = try await service("", updates: true)
+        let on = #"{"domain_filter":"update","limit":50,"query":"","state_filter":"on"}"#
+        let unavailable = #"{"domain_filter":"update","limit":50,"query":"","state_filter":"unavailable"}"#
+        let off = #"{"domain_filter":"update","limit":50,"query":"","state_filter":"off"}"#
+        let all = #"{"domain_filter":"update","limit":50,"query":""}"#
+        let apps = NativeToolEvalBusyHome.appsName
+        let ask = "Any updates or other issues?"
+        let inconsistent = "No pending updates.\nExample plug-in has an update. The add-ons are current."
+        let correct = "Example plug-in has an update. The add-ons are current. I couldn't check Other update."
+        let checks = [("a", search, on), ("b", search, unavailable), ("c", apps, "{}"), ("d", search, on)]
+        for rounds in [[Calls.step(checks)], checks.map { Calls.step([$0]) }, [Calls.step(checks + (1...4).map { ("time-\($0)", time, "{}") })]] {
+            let (result, model) = try await runLoop(manager, question: ask, rounds: rounds + [Calls.say(inconsistent), Calls.say(correct)]) { messages in
+                let data = messages.last?.content ?? ""
+                return data.contains(#""available_count":1"#) && data.contains(#""unresolved_count":1"#) && data.contains("Example plug-in")
+                    && data.contains("No pending updates") && messages.first?.content.contains("heading") == true ? "yes" : "no"
+            }
+            try require(result.content == correct && result.activities.count == rounds.flatMap { $0.flatMap(\.toolCalls) }.count,
+                        "An update and a current subset stay consistent at ordinary and closed limits: \(result.content)")
+            let instruction = model.histories.last?.first?.content ?? ""
+            try require(instruction.contains("1 available") && instruction.contains("1 unresolved") && !instruction.contains("Example plug-in"),
+                        "The answer receives counts but no service-provided text in the opening instruction")
+            if rounds.count == 4 || result.activities.count == 8 {
+                try require(model.schemas.suffix(2).allSatisfy(\.isEmpty), "Closed answers use no extra tools")
+            }
+        }
+        try require(connection.count(search) == 9 && connection.count(apps) == 3, "Corrections do not repeat a lookup")
+        let unknown = #"{"domain_filter":"update","query":"","state_filter":"unknown"}"#
+        let named = #"{"domain_filter":"update","query":"Example"}"#
+        for (arguments, summary, reply) in [(all, "complete list", "Every checked update is current."),
+                                             (named, "subset", "Example plug-in is current."),
+                                             (off, "subset", "The matching item is current."),
+                                             (unknown, "1 unresolved", "The plug-in status is unknown."),
+                                             (unavailable, "1 unresolved", "I couldn't check Other update.")] {
+            let (result, model) = try await runLoop(manager, question: ask, rounds: [
+                Calls.step([("current", search, arguments)]), Calls.say(reply)
+            ]) { _ in "no" }
+            try require(result.content == reply && model.histories.last?.first?.content.contains(summary) == true,
+                        "A complete list, a filtered list and an unavailable check remain distinct")
+        }
+        let (refreshed, model) = try await runLoop(manager, question: ask, rounds: [
+            Calls.step([("original", search, on)]), Calls.step([("again", search, all)]), Calls.say("The plug-in is now current.")
+        ]) { _ in "no" }
+        let latest = model.histories.last?.first?.content ?? ""
+        try require(refreshed.content == "The plug-in is now current." && latest.contains("0 available") && !latest.contains("1 available"),
+                    "A later reading replaces the earlier state and its count")
+        let history = Array((model.histories.last ?? []).dropFirst()) + [NativeChatMessage(role: "assistant", content: refreshed.content)]
+        let fresh = "Example plug-in has an update. The add-ons are current."
+        let (again, retried) = try await runLoop(manager, question: ask, rounds: [
+            Calls.say(refreshed.content), Calls.step([("new", search, on), ("apps", apps, "{}")]), Calls.say(inconsistent), Calls.say(fresh)
+        ], history: history) { messages in
+            let data = messages.last?.content ?? ""
+            return data.contains(#""available_count":1"#) && data.contains(#""current_count":0"#) && data.contains("No pending updates") ? "yes" : "no"
+        }
+        try require(again.content == fresh && again.activities.count == 2 && retried.histories.count == 4
+                    && retried.histories[1].first?.content.contains(NativeServiceEvidence.refresh) == true
+                    && retried.histories.last?.first?.content.contains("1 available") == true,
+                    "A repeat checks again and verifies the heading against the fresh result alone")
     }
 
     static func closedChecks() async throws {

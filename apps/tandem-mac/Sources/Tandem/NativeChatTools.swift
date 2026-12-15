@@ -972,8 +972,12 @@ struct NativeToolLoop: Sendable {
                                 }
                             }
                             let standing = beside?() ?? []
-                            let fit = try fitRoom(NativePreferenceBeside.attached(history, preferences: standing), schemas: schemas, rules: refreshed.rules, window: served)
+                            let opening = history.prefix(1).filter { $0.role == "system" }
+                            let guidance = evidence.updateGuidance
+                            let guided = guidance.map { NativeRequestShape.withOpeningInstruction(history, $0) } ?? history
+                            let fit = try fitRoom(NativePreferenceBeside.attached(guided, preferences: standing), schemas: schemas, rules: refreshed.rules, window: served)
                             history = NativePreferenceBeside.detached(fit.history, preferences: standing)
+                            if guidance != nil { history.replaceSubrange(0..<1, with: opening) }
                             measured?(fit.budget)
                             let used = systemBase
                             last = NativeChatStreamSnapshot(content: "", toolCalls: [], finishReason: nil)
@@ -1530,7 +1534,7 @@ struct NativeToolLoop: Sendable {
                                 repairs.settled(repairKey)
                                 result = try NativeToolResultBudget.serialized(value, maximumBytes: resultBudget)
                                 state = Self.resultFailed(value, toolName: call.name) ? .failed : .succeeded
-                                if state == .succeeded { evidence.observe(definition, value: value) }
+                                if state == .succeeded { evidence.observe(definition, value: value, arguments: arguments) }
                                 if state == .failed, CompanionTalkTools.names.contains(call.name), !CompanionTalkTools.already(value) { refused = true }
                                 if let askedKey, unconfirmedWrites.contains(askedKey) {
                                     turnRecord.unsure(call.id, NativeToolTurnRecord.shown(definition, arguments))
@@ -1800,6 +1804,7 @@ struct NativeToolLoop: Sendable {
         let received = NativeReceivedText()
         var check = evidence
         var instruction = Self.wrapUpInstruction + neverRan
+        if let guidance = evidence.updateGuidance { instruction += "\n\n" + guidance }
         var refreshes = 0
         var askedAgain = plainOnly
         var firstText = ""
