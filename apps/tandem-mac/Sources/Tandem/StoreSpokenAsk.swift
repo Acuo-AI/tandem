@@ -19,15 +19,14 @@ final class NativeSpokenAskHeld: @unchecked Sendable {
 }
 
 enum NativeSpokenAskCheck {
-    static let lead = "Save a permission rule everywhere from now on: set "
+    static let lead = "From now on, ask the person first before "
 
     static func asks(_ messages: [NativeChatMessage]) -> Bool {
         messages.first?.content == NativeRequestAuthorizer.confirmPrompt && (messages.last?.content ?? "").contains(lead)
     }
 
     static func action(_ kind: NativeActionClass) -> String {
-        lead + CompanionTalkTools.quoted(kind.title)
-            + " to " + CompanionTalkTools.quoted(NativeRuleChoice.ask.title) + "."
+        lead + RuleRows.doing(kind) + "."
     }
 
     static func confirmed(_ outcome: NativePreferenceCaptureOutcome, said: String, earlier: String?,

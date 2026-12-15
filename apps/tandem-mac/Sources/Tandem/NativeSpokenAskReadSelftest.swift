@@ -165,8 +165,8 @@ enum NativeSpokenAskReadSelftest {
 
     static func confirmedBeforeSaving(_ require: Require) async throws {
         let action = NativeSpokenAskCheck.action(.commands)
-        try require(action.contains(NativeActionClass.commands.title) && action.contains(NativeRuleChoice.ask.title) && action.contains("everywhere"),
-                    "The second check names the kind, the choice and that the rule holds everywhere")
+        try require(action == "From now on, ask the person first before running commands." && !action.contains("everywhere") && !action.contains("rule"),
+                    "The second check asks only what the person would be asking for, with no scope or rule of the app's own")
         let answers: [(String, String)] = [("not authorized", #"{"decision": "not_authorized"}"#), ("unclear", #"{"decision": "unclear"}"#),
                                            ("unreadable", "the reply"), ("authorized", #"{"decision": "authorized"}"#)]
         for (label, answer) in answers {
