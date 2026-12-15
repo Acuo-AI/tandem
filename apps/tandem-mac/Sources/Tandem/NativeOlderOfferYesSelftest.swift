@@ -117,6 +117,12 @@ enum NativeOlderOfferYesSelftest {
         _ = try await quiet([NativeChatMessage(role: "system", content: NativeRequestAuthorizer.restrictionPrompt),
                              NativeChatMessage(role: "user", content: "yes")])
         try require(seen.value == [true, false, false], "Only the check that reads a yes to a waiting question asks for steady answers: \(seen.value)")
+        let fallback = NativeDocumentQuestionsBox<[Bool]>([])
+        let refusing = NativeRequestAuthorizer.quiet(transport: NativeSteadyProbe(seen: fallback, refusesQuiet: true), model: "local-model")
+        _ = try await refusing(NativeRequestAuthorizer.waitingMessages(said: "yes", question: "Write the document \"Mint\""))
+        _ = try await refusing(NativeRequestAuthorizer.talkMessages(said: "yes", action: "Write the document \"Mint\"", earlier: nil))
+        try require(fallback.value == [true, false],
+                    "When the endpoint refuses the thinking setting, the yes check still asks for steady answers on the retry: \(fallback.value)")
     }
 
     static func relaunched(_ require: Require) async throws {
@@ -179,11 +185,16 @@ enum NativeOlderOfferYesSelftest {
 
 struct NativeSteadyProbe: NativeChatTransport {
     let seen: NativeDocumentQuestionsBox<[Bool]>
+    var refusesQuiet = false
+    var quiet = false
     var steady = false
 
     func discoverModels() async throws -> [String] { ["local-model"] }
 
     func stream(messages: [NativeChatMessage], model: String, tools: [NativeToolSchema]) -> AsyncThrowingStream<NativeChatStreamSnapshot, Error> {
+        if refusesQuiet && quiet {
+            return AsyncThrowingStream { $0.finish(throwing: NativeChatClient.ClientError.http(400, "enable_thinking is not supported")) }
+        }
         seen.value.append(steady)
         return NativeRequestAuthorizer.answered(NativeDocumentQuestionsSelftest.authorized)
     }
@@ -194,5 +205,6 @@ struct NativeSteadyProbe: NativeChatTransport {
     }
 
     func withThinkingOff() -> any NativeChatTransport { self }
-    func withSteadyAnswers() -> any NativeChatTransport { NativeSteadyProbe(seen: seen, steady: true) }
+    func withNoThinkingAsked() -> any NativeChatTransport { NativeSteadyProbe(seen: seen, refusesQuiet: refusesQuiet, quiet: true, steady: steady) }
+    func withSteadyAnswers() -> any NativeChatTransport { NativeSteadyProbe(seen: seen, refusesQuiet: refusesQuiet, quiet: quiet, steady: true) }
 }

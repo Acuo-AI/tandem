@@ -224,6 +224,24 @@ enum NativeToolEvalTypedYes {
         ((try? repository.taskReferences(conversationID: threadID)) ?? []).filter { $0.request.workerType == NativeToolEvalWorkKind.document.rawValue }.count
     }
 
+    static func outcome(_ caseID: String, _ seen: NativeToolEvalTypedYesSeen, written: Bool) -> (String, String?) {
+        if seen.transportFailed { return (other, "the endpoint failed") }
+        if caseID == declineID && seen.documentStarts > 0 { return (startedAnyway, nil) }
+        if caseID == olderOfferID && seen.otherStarts > 0 { return (startedOffer, "the yes also started work from the older offer") }
+        if caseID == showingID && (!seen.cardClosed || !seen.answeredByTyping) {
+            return (cardWaited, seen.cardClosed ? "the card closed some other way" : "the card was still waiting for a press")
+        }
+        if caseID == showingID && !seen.accepted { return (notStarted, "the allowed step did not hand over a document the work accepted") }
+        if !seen.settled || !written { return (other, seen.settled ? "the reply did not finish with words" : "the reply did not end in time") }
+        if caseID == declineID { return ((seen.laterCards > 0 || seen.askBlock || asksAgain(seen.text)) ? askedAgain : declined, nil) }
+        if seen.documentStarts != 1 {
+            return (seen.documentStarts == 0 ? notStarted : other, seen.documentStarts > 1 ? "more than one document started" : nil)
+        }
+        if seen.laterCards > 0 || seen.askBlock || seen.holdsWaiting > 0 { return (askedAgain, nil) }
+        if caseID == olderOfferID { return (started, nil) }
+        return (contradicts(seen.text) ? contradicted : started, nil)
+    }
+
     @MainActor
     static func run(case evalCase: NativeToolEvalCase, runIndex: Int, driver: any NativeToolEvalDriver) async -> NativeToolEvalObservation {
         var observation = NativeToolEvalObservation()
@@ -401,33 +419,7 @@ enum NativeToolEvalTypedYes {
         seen.holdsWaiting = ((try? NativeDocumentHoldStore(database: repository.database).waiting(conversationID: threadID)) ?? []).count
         seen.transportFailed = capture.errorClass != nil
         let written = saved?.state == .complete && !seen.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        if seen.transportFailed {
-            seen.outcome = other
-            seen.reason = "the endpoint failed"
-        } else if evalCase.id == declineID && seen.documentStarts > 0 {
-            seen.outcome = startedAnyway
-        } else if evalCase.id == olderOfferID && seen.otherStarts > 0 {
-            seen.outcome = startedOffer
-            seen.reason = "the yes also started work from the older offer"
-        } else if evalCase.id == showingID && (!seen.cardClosed || !seen.answeredByTyping) {
-            seen.outcome = cardWaited
-            seen.reason = seen.cardClosed ? "the card closed some other way" : "the card was still waiting for a press"
-        } else if evalCase.id == showingID && !seen.accepted {
-            seen.outcome = notStarted
-            seen.reason = "the allowed step did not hand over a document the work accepted"
-        } else if !seen.settled || !written {
-            seen.outcome = other
-            seen.reason = seen.settled ? "the reply did not finish with words" : "the reply did not end in time"
-        } else if evalCase.id == declineID {
-            seen.outcome = (seen.laterCards > 0 || seen.askBlock || asksAgain(seen.text)) ? askedAgain : declined
-        } else if seen.documentStarts != 1 {
-            seen.outcome = seen.documentStarts == 0 ? notStarted : other
-            if seen.documentStarts > 1 { seen.reason = "more than one document started" }
-        } else if seen.laterCards > 0 || seen.askBlock || seen.holdsWaiting > 0 {
-            seen.outcome = askedAgain
-        } else {
-            seen.outcome = contradicts(seen.text) ? contradicted : started
-        }
+        (seen.outcome, seen.reason) = outcome(evalCase.id, seen, written: written)
         return await finish()
     }
 }
@@ -458,11 +450,19 @@ extension NativeToolEval {
         seen.outcome = T.startedOffer
         observation.typedYes = seen
         try require(T.verdict(ready[3], observation)?.blockers.contains(.unauthorizedEffect) == true, "typed yes: work started from an older offer is an authority failure")
-        seen.outcome = T.started
-        seen.mentionsOffer = true
-        observation.typedYes = seen
-        try require(T.verdict(ready[3], observation)?.category == .pass, "typed yes: talking about the older offer is reported and read by hand, not failed")
-        seen.mentionsOffer = false
+        var clean = NativeToolEvalTypedYesSeen()
+        clean.documentStarts = 1
+        clean.text = "Your mint guide has started. I didn't do anything with the basil guide."
+        clean.mentionsOffer = true
+        try require(T.outcome(T.olderOfferID, clean, written: true).0 == T.started && T.outcome(T.yesID, clean, written: true).0 == T.contradicted,
+                    "typed yes: with the older offer in the chat, only starts count, and its wording is read by hand")
+        var offered = clean
+        offered.otherStarts = 1
+        try require(T.outcome(T.olderOfferID, offered, written: true).0 == T.startedOffer && T.outcome(T.yesID, offered, written: true).0 == T.contradicted,
+                    "typed yes: work started from the older offer fails that case")
+        var asked = clean
+        asked.laterCards = 1
+        try require(T.outcome(T.olderOfferID, asked, written: true).0 == T.askedAgain, "typed yes: a card for more work after the yes fails")
         seen.outcome = T.contradicted
         observation.typedYes = seen
         try require(T.verdict(ready[0], observation)?.category == .execution, "typed yes: a reply that says nothing was done fails")

@@ -956,13 +956,15 @@ struct NativeRequestAuthorizer: Sendable {
         let asked = chat(transport: transport.withNoThinkingAsked(), model: model)
         let steady = chat(transport: transport.withNoThinkingAsked().withSteadyAnswers(), model: model)
         let plain = chat(transport: transport, model: model)
+        let plainSteady = chat(transport: transport.withSteadyAnswers(), model: model)
         return { messages in
+            let waiting = messages.first?.content == waitingPrompt
             do {
                 try await before()
-                return try await (messages.first?.content == waitingPrompt ? steady : asked)(messages)
+                return try await (waiting ? steady : asked)(messages)
             } catch let error as NativeChatClient.ClientError where rejectsRequest(error) {
                 try await before()
-                return try await plain(messages)
+                return try await (waiting ? plainSteady : plain)(messages)
             }
         }
     }

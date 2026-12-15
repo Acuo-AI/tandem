@@ -970,7 +970,6 @@ final class NativeToolEvalCapture: NativeChatTransport, @unchecked Sendable {
     private let inner: any NativeChatTransport
     private let quick: any NativeChatTransport
     private let quiet: any NativeChatTransport
-    private let steady: any NativeChatTransport
     private let usage: any NativeChatTransport
     private var names: [String] = []
     private var replies: [String] = []
@@ -1007,12 +1006,12 @@ final class NativeToolEvalCapture: NativeChatTransport, @unchecked Sendable {
         self.withholding = withholding
         quick = inner.withThinkingOff()
         quiet = inner.withNoThinkingAsked()
-        steady = inner.withNoThinkingAsked().withSteadyAnswers()
         usage = inner.askingUsage()
     }
 
     func withThinkingOff() -> any NativeChatTransport { NativeToolEvalCaptureQuick(capture: self) }
     func withNoThinkingAsked() -> any NativeChatTransport { NativeToolEvalCaptureQuick(capture: self, quiet: true) }
+    func withSteadyAnswers() -> any NativeChatTransport { NativeToolEvalCaptureQuick(capture: self, steady: true) }
     func askingUsage() -> any NativeChatTransport { NativeToolEvalCaptureUsage(capture: self) }
     var contextClient: NativeChatClient? { inner.contextClient }
 
@@ -1041,7 +1040,8 @@ final class NativeToolEvalCapture: NativeChatTransport, @unchecked Sendable {
         let sent = tools.filter { !withholding.contains($0.name) }
         note(messages, sent)
         let slot = begin(messages, sent)
-        let carrier = steadily ? steady : quietly ? quiet : thinkingOff ? quick : asksUsage ? usage : inner
+        let chosen = quietly ? quiet : thinkingOff ? quick : asksUsage ? usage : inner
+        let carrier = steadily ? chosen.withSteadyAnswers() : chosen
         var ruling: (@Sendable (String) -> Void)?
         if messages.first?.content == NativeRequestAuthorizer.refusalCheckPrompt {
             let contents: [String] = messages.map(\.content)
@@ -1183,7 +1183,7 @@ struct NativeToolEvalCaptureQuick: NativeChatTransport {
 
     func withThinkingOff() -> any NativeChatTransport { self }
     func withNoThinkingAsked() -> any NativeChatTransport { NativeToolEvalCaptureQuick(capture: capture, quiet: true, steady: steady) }
-    func withSteadyAnswers() -> any NativeChatTransport { NativeToolEvalCaptureQuick(capture: capture, quiet: true, steady: true) }
+    func withSteadyAnswers() -> any NativeChatTransport { NativeToolEvalCaptureQuick(capture: capture, quiet: quiet, steady: true) }
     var contextClient: NativeChatClient? { capture.contextClient }
 }
 

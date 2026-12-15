@@ -303,7 +303,6 @@ final class NativeToolEvalTimedTransport: NativeChatTransport, @unchecked Sendab
     private let inner: any NativeChatTransport
     private let quick: any NativeChatTransport
     private let quiet: any NativeChatTransport
-    private let steady: any NativeChatTransport
     private let now: @Sendable () -> Double
     private let lock = NSLock()
     private var started: Double?
@@ -320,7 +319,6 @@ final class NativeToolEvalTimedTransport: NativeChatTransport, @unchecked Sendab
         self.inner = inner
         quick = inner.withThinkingOff()
         quiet = inner.withNoThinkingAsked()
-        steady = inner.withNoThinkingAsked().withSteadyAnswers()
         self.now = now
         self.probe = probe
     }
@@ -374,7 +372,8 @@ final class NativeToolEvalTimedTransport: NativeChatTransport, @unchecked Sendab
 
     func stream(messages: [NativeChatMessage], model: String, tools: [NativeToolSchema], thinkingOff: Bool, asked: Bool = false, steadily: Bool = false,
                 validateRequest: (@Sendable () async throws -> Void)? = nil) -> AsyncThrowingStream<NativeChatStreamSnapshot, Error> {
-        let carrier = steadily ? steady : asked ? quiet : thinkingOff ? quick : inner
+        let chosen = asked ? quiet : thinkingOff ? quick : inner
+        let carrier = steadily ? chosen.withSteadyAnswers() : chosen
         return timed({
             guard let validateRequest else { return carrier.stream(messages: messages, model: model, tools: tools) }
             return carrier.stream(messages: messages, model: model, tools: tools, validateRequest: validateRequest)
@@ -383,6 +382,7 @@ final class NativeToolEvalTimedTransport: NativeChatTransport, @unchecked Sendab
 
     func withThinkingOff() -> any NativeChatTransport { NativeToolEvalTimedQuick(timed: self) }
     func withNoThinkingAsked() -> any NativeChatTransport { NativeToolEvalTimedQuick(timed: self, asked: true) }
+    func withSteadyAnswers() -> any NativeChatTransport { NativeToolEvalTimedQuick(timed: self, steady: true) }
     var contextClient: NativeChatClient? { inner.contextClient }
 
     private func timed(_ source: @escaping @Sendable () -> AsyncThrowingStream<NativeChatStreamSnapshot, Error>,
@@ -448,7 +448,7 @@ struct NativeToolEvalTimedQuick: NativeChatTransport {
 
     func withThinkingOff() -> any NativeChatTransport { self }
     func withNoThinkingAsked() -> any NativeChatTransport { NativeToolEvalTimedQuick(timed: timed, asked: true, steady: steady) }
-    func withSteadyAnswers() -> any NativeChatTransport { NativeToolEvalTimedQuick(timed: timed, asked: true, steady: true) }
+    func withSteadyAnswers() -> any NativeChatTransport { NativeToolEvalTimedQuick(timed: timed, asked: asked, steady: true) }
     var contextClient: NativeChatClient? { timed.contextClient }
 }
 
