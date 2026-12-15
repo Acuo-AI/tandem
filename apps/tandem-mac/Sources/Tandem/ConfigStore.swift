@@ -815,6 +815,11 @@ final class ConfigStore: ObservableObject {
         nativeSettings = updated
     }
 
+    var editingFirstServer: Bool {
+        guard let entryProfileID else { return false }
+        return nativeSettings.profiles.count == 1 && nativeSettings.activeProfileID == entryProfileID
+    }
+
     func addNativeProfileOnEntry() {
         guard nativeSettings.profiles.isEmpty else { return }
         addNativeProfile()
@@ -825,7 +830,7 @@ final class ConfigStore: ObservableObject {
         guard let id = entryProfileID,
               let profile = nativeSettings.profiles.first(where: { $0.id == id }),
               profile.baseURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-              profile.name == NativeEndpointProfile.empty().name,
+              profile.name == NativeEndpointProfile.defaultName,
               (nativeAPIKeys[id] ?? "").isEmpty else { return nil }
         return id
     }

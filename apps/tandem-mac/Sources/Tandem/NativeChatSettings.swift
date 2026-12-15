@@ -32,10 +32,12 @@ struct NativeEndpointProfile: Codable, Equatable, Identifiable, Sendable {
     var selectionBasis: ModelSelectionBasis?
     var lastDiscoveryAt: Date?
 
+    static let defaultName = "New endpoint"
+
     static func empty() -> NativeEndpointProfile {
         NativeEndpointProfile(
             id: UUID().uuidString,
-            name: "New endpoint",
+            name: defaultName,
             baseURL: "",
             discoveredModels: [],
             selectedModel: "",

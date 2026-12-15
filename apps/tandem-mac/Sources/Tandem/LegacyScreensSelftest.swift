@@ -92,7 +92,7 @@ enum LegacyScreensSelftest {
 
     static func checkOnboardingSteps() throws {
         let require = NativeTaskFixture.require
-        try require(OnboardingSheet.steps == ["Endpoint", "Model", "Memory"], "Onboarding has Endpoint, Model and Memory")
+        try require(OnboardingSheet.steps == ["Connection", "Model", "Memory"], "Onboarding has Connection, Model and Memory")
         let mapped = [-1, 0, 1, 2, 3, 9].map { OnboardingSheet.startingStep(saved: $0) }
         try require(mapped == [0, 0, 1, 2, 2, 2], "Every saved step opens a valid step, and the old Pulse step opens Memory: \(mapped)")
     }
