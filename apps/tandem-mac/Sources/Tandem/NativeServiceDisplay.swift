@@ -100,6 +100,24 @@ struct NativeServiceDisplay {
         return marked
     }
 
+    static func review(_ text: String) -> (prose: String, kept: String) {
+        let source = text as NSString
+        var prose = text
+        var ranges = [NSRange]()
+        for span in literals(text).held.rangeView {
+            let range = NSRange(span)
+            if let last = ranges.last, source.substring(with: NSRange(NSMaxRange(last)..<range.location)).allSatisfy(\.isWhitespace) {
+                ranges[ranges.count - 1] = NSUnionRange(last, range)
+            } else {
+                ranges.append(range)
+            }
+        }
+        for range in ranges.reversed() {
+            if let indices = Range(range, in: prose) { prose.removeSubrange(indices) }
+        }
+        return (prose, ranges.map { source.substring(with: $0) }.joined(separator: "\n\n"))
+    }
+
     private static func clean(_ text: String, names: [String: String], marked: Literals = Literals()) -> String {
         let source = text as NSString
         var result = text
