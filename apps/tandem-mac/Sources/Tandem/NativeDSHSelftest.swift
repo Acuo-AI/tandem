@@ -67,6 +67,61 @@ enum NativeDSHSelftest {
         throw NativeTaskFixture.Failure.assertion("The scripted work finishes")
     }
 
+    static func interruptedPair(observe: Bool, earlierQuestion: Bool = false) async throws {
+        let seen = NativeDSHStartCapture()
+        let harness = try NativeCompanionHarness(rules: [.networkSends: .act], withReconcile: observe) { messages in
+            let ids = messages.filter { $0.role == "tool" }.compactMap(\.toolCallID)
+            if ids.isEmpty {
+                return NativeTaskGenerationCompletion(content: "", toolCalls: [
+                    .init(id: "north", name: "water_bed", arguments: #"{"bed":"north"}"#),
+                    .init(id: "south", name: "water_bed", arguments: #"{"bed":"south"}"#)], finishReason: "tool_calls")
+            }
+            seen.set(Data(ids.joined(separator: ",").utf8))
+            return .text("Watered the north and south beds.")
+        }
+        let id = try harness.create("Water the north and south beds")
+        _ = try await step(harness)
+        _ = try await step(harness, commit: false)
+        let records = try harness.effects(id)
+        guard records.count == 2, records.allSatisfy({ $0.state == .completed }),
+              let south = records.first(where: { $0.proposal.argumentsJSON.contains("south") }) else {
+            throw NativeTaskFixture.Failure.assertion("Two writes ran before the interruption")
+        }
+        let digest = south.digest
+        try await harness.repository.database.write { db in
+            try db.execute(sql: "UPDATE native_effect_ledger SET state = 'admitted', receipt_json = NULL WHERE digest = ?", arguments: [digest])
+        }
+        _ = try harness.store.recover()
+        _ = try harness.ledger.recoverAtBringUp()
+        var record = try await settle(harness)
+        if !observe {
+            try require(record.state == .needsDecision && (try harness.decision(record)["choices"] as? [String])?.contains("it_happened") == true,
+                        "Only the interrupted second action needs confirmation")
+            if earlierQuestion {
+                var old = try NativeDSHWorker.restored(record.checkpoint)
+                old.transcript.removeAll { $0.toolCallID == "north" }
+                let wire = String(decoding: try old.encoded(), as: UTF8.self)
+                try await harness.repository.database.write { db in
+                    try db.execute(sql: "UPDATE native_engine_tasks SET checkpoint = ? WHERE id = ?", arguments: [wire, id])
+                }
+            }
+            try harness.reply(record, "it_happened")
+            let durable = try await step(harness, driver: { _, _ in throw NativeDSHFailure(code: "exited") })
+            let checkpoint = try NativeDSHWorker.restored(durable.checkpoint)
+            try require(durable.state == .queued && checkpoint.pending == nil &&
+                        checkpoint.transcript.compactMap(\.toolCallID) == ["north", "south"],
+                        "Both receipts and the answer to an earlier question are durable before calling the runtime")
+            let lost = try await step(harness, driver: { _, _ in throw NativeDSHFailure(code: "exited") })
+            try require(lost.state == .needsDecision && NativeDSHWorker.restored(lost.checkpoint).pending?.kind == "retry",
+                        "An exit after confirmation keeps the answer and offers a retry")
+            try harness.reply(lost, "retry")
+            record = try await settle(harness)
+        }
+        try require(record.state == .completed && seen.value == Data("north,south".utf8), "Recovery preserves both results in the original order")
+        try require(harness.service.count("water_bed") == 2 && harness.service.appliedCount == 2 &&
+                    harness.service.count("reconcile") == (observe ? 1 : 0), "Neither action is repeated on restart")
+    }
+
     nonisolated static func garden(_ messages: [NativeTaskGenerationMessage]) -> NativeTaskGenerationCompletion {
         let replies = messages.filter { $0.role == "tool" }
         if replies.isEmpty { return NativeCompanionScriptedModel.call("garden_status", "{}", id: "lookup") }
@@ -76,12 +131,42 @@ enum NativeDSHSelftest {
         return .text("The lookup and requested decision are recorded.")
     }
 
+    static func damagedApproval() async throws {
+        let rig = try NativeCompanionHarness(rules: [.networkSends: .ask], withReconcile: true, script: garden)
+        let id = try rig.create()
+        let approval = try await settle(rig)
+        let digest = try rig.decision(approval)["digest"] as? String
+        guard let key = try NativeDSHWorker.restored(approval.checkpoint).dshRevision else { throw NativeTaskStoreError.notFound }
+        let original = try await rig.repository.database.write { db -> Data in
+            guard let data = try Data.fetchOne(db, sql: "SELECT manifest FROM native_dsh_segments WHERE task_id = ? AND revision = ?",
+                                              arguments: [id, key]) else { throw NativeTaskStoreError.notFound }
+            try db.execute(sql: "UPDATE native_dsh_segments SET manifest = X'00' WHERE task_id = ? AND revision = ?", arguments: [id, key])
+            return data
+        }
+        try rig.reply(approval, "approve", digest: digest)
+        let paused = try await step(rig)
+        try require(paused.state == .needsDecision && rig.service.count("water_bed") == 0 &&
+                    NativeDSHWorker.restored(paused.checkpoint).pending?.digest == digest, "Check saved progress before acting on approval")
+        try await rig.repository.database.write { db in
+            try db.execute(sql: "UPDATE native_dsh_segments SET manifest = ? WHERE task_id = ? AND revision = ?", arguments: [original, id, key])
+        }
+        try rig.reply(paused, "retry")
+        let asked = try await settle(rig)
+        try require(asked.state == .needsDecision && rig.service.count("water_bed") == 0 &&
+                    rig.decision(asked)["digest"] as? String == digest, "Retry cannot approve the saved action")
+        try rig.reply(asked, "approve", digest: digest)
+        let result = try await settle(rig)
+        try require(result.state == .completed && rig.service.count("water_bed") == 1, "Restored progress applies a confirmed action once")
+    }
+
     static func run() async throws {
+        try await damagedApproval()
         try await NativeCompanionPromiseFixture.scheduledRuntimeReport()
         try NativeCompanionReachSelftest.run()
         try await CompanionDelegationSelftest.run()
         try NativeDSHRuntimePathsSelftest.run()
         try await NativeCompanionRelaunchSelftest.run()
+        try NativeDSHHistorySelftest.run()
         try await NativeSlipsInARowSelftest.run()
         try require(NativeDSHWorker.defaultOutputTokens(contextTokens: 32768) == 16384, "Small contexts retain input capacity")
         try require(NativeDSHWorker.defaultOutputTokens(contextTokens: 262144) == 65536, "Large contexts retain the full output allowance")
@@ -443,6 +528,41 @@ enum NativeDSHSelftest {
         let silentScript = silentDirectory.appendingPathComponent("silent.mjs")
         try Data("process.stdin.resume()\n".utf8).write(to: silentScript)
         let bundledPaths = try NativeDSHRuntimePaths.resolve()
+        try await interruptedPair(observe: true)
+        try await interruptedPair(observe: false)
+        try await interruptedPair(observe: false, earlierQuestion: true)
+        let interrupted = try NativeCompanionHarness(rules: [:], withReconcile: true, script: garden)
+        _ = try interrupted.create()
+        let beforeExit = try await step(interrupted)
+        let crash = silentDirectory.appendingPathComponent("interrupted.mjs")
+        try Data("process.stdin.once('data', () => process.exit(2))\n".utf8).write(to: crash)
+        _ = try await step(interrupted)
+        let afterExit = try await step(interrupted, driver: { input, model in
+            try await NativeDSHProcess().run(input, executable: bundledPaths.executable, script: crash, model: model)
+        })
+        try require(afterExit.state == .needsDecision && NativeDSHWorker.restored(afterExit.checkpoint).dshRevision ==
+                    NativeDSHWorker.restored(beforeExit.checkpoint).dshRevision, "An interrupted runtime keeps the saved point")
+        try interrupted.reply(afterExit, "retry")
+        let afterLoss = try await settle(interrupted)
+        try require(interrupted.service.count("garden_status") == 1 && afterLoss.state == .needsDecision,
+                    "Restart continues from the saved receipt and keeps the next approval")
+        let transfer = try NativeCompanionHarness(rules: [:], withReconcile: true, script: garden)
+        _ = try transfer.create()
+        _ = try await step(transfer)
+        let beforeTransfer = try await step(transfer)
+        let interruptedTransfer = try await step(transfer, driver: { input, model in
+            var start = try NativeTaskStore.object(input)
+            start["systemPrompt"] = String(repeating: "word ", count: 500_000)
+            let large = try JSONSerialization.data(withJSONObject: start)
+            return try await NativeDSHProcess().run(large, executable: bundledPaths.executable, script: crash, model: model)
+        })
+        try require(interruptedTransfer.state == .needsDecision &&
+                    NativeDSHWorker.restored(interruptedTransfer.checkpoint).dshRevision == NativeDSHWorker.restored(beforeTransfer.checkpoint).dshRevision,
+                    "A runtime exit before a large write finishes preserves the last checkpoint")
+        try transfer.reply(interruptedTransfer, "retry")
+        let retriedTransfer = try await settle(transfer)
+        try require(transfer.service.count("garden_status") == 1 && retriedTransfer.state == .needsDecision,
+                    "Retry after a broken pipe keeps settled results")
         let silent = Task {
             try await NativeDSHProcess().run(Data("{}".utf8), executable: bundledPaths.executable, script: silentScript) { _ in Data() }
         }

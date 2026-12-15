@@ -3,6 +3,7 @@ import CryptoKit
 
 struct NativeDSHStart: Encodable, Sendable {
     let type = "start"
+    let checkpointVersion = NativeDSHHistory.format
     let snapshot: NativeTaskPlainJSON?
     let toolResults: [NativeTaskGenerationMessage]
     let systemPrompt: String
@@ -68,6 +69,12 @@ enum NativeDSHWorker {
         return text.hasPrefix("<tool_call>") || text.hasPrefix("<tool_calls>")
     }
 
+    static func recover(_ previous: NativeCompanionCheckpoint) throws -> NativeTaskStepResult {
+        var paused = previous
+        if paused.pending == nil { paused.pending = NativeCompanionPending(kind: "retry") }
+        return try NativeCompanionWorker.decide(paused, "Saved progress couldn’t be verified. Retry from the last saved step?", ["retry"])
+    }
+
     static func failed(_ checkpoint: inout NativeCompanionCheckpoint, _ failure: NativeDSHFailure) throws -> NativeTaskStepResult {
         if AppLocations.isHeadless { print("DSH diagnostic: \(failure.code)") }
         let reason = failureReasons[failure.code] ?? "execution_failed"
@@ -103,11 +110,17 @@ enum NativeDSHWorker {
 
     static func answerOutstanding(_ run: NativeCompanionRun, _ checkpoint: inout NativeCompanionCheckpoint) async throws -> NativeTaskStepResult? {
         for call in checkpoint.outstandingCalls {
+            if run.heldProbe() { return try run.progress(checkpoint) }
+            let key = NativeCompanionWorker.idempotencyKey(task: run.task.id, attempt: checkpoint.attempt, round: checkpoint.rounds, call: call.id)
+            if let record = try run.environment.ledger.record(taskID: run.task.id, idempotencyKey: key), record.state == .uncertain {
+                let definition = run.context.tools.first { $0.name == call.name }
+                if let stopped = try await run.reconcile(record, call: call, definition: definition, &checkpoint) { return stopped }
+                continue
+            }
             if checkpoint.finishing == true {
                 checkpoint.answer(call, NativeCompanionWorker.message(NativeCompanionWorker.finishingNotRun))
                 continue
             }
-            if run.heldProbe() { return try run.progress(checkpoint) }
             if let paused = try await run.execute(call, &checkpoint) { return paused }
         }
         return nil
@@ -221,6 +234,14 @@ enum NativeDSHWorker {
         }
         let run = NativeCompanionRun(task: task, dot: dot, context: context, environment: environment, model: wrappedModel, needsReport: checkpoint.needsReport == true)
         let prior = checkpoint
+        let states = NativeDSHStateStore(database: environment.tasks.database)
+        let snapshot: NativeTaskPlainJSON?
+        do {
+            snapshot = try checkpoint.dshRevision.map { try JSONDecoder().decode(NativeTaskPlainJSON.self, from: states.load($0, taskID: task.id)) }
+            if let snapshot { try NativeDSHHistory.validateResume(snapshot, transcript: checkpoint.transcript) }
+        } catch {
+            return try recover(prior)
+        }
         do {
             if let pending = checkpoint.pending {
                 checkpoint.pending = nil
@@ -229,15 +250,16 @@ enum NativeDSHWorker {
                     return checkpoint.finishing == true ? try unfinished(result) : result
                 }
             }
-            if let result = try await run.reconcileUncertain(&checkpoint) { return result }
+            await run.readTyped()
             if !checkpoint.outstandingCalls.isEmpty {
                 if let result = try await answerOutstanding(run, &checkpoint) { return result }
                 return try run.progress(checkpoint)
             }
+            if prior.pending?.kind == "reconcile" || prior.pending?.kind == "approval" {
+                return try run.progress(checkpoint)
+            }
             if checkpoint.finishing == true, prior.finishing != true { return try run.progress(checkpoint) }
             let closing = checkpoint.finishing == true
-            let states = NativeDSHStateStore(database: environment.tasks.database)
-            let snapshot = try checkpoint.dshRevision.map { try JSONDecoder().decode(NativeTaskPlainJSON.self, from: states.load($0, taskID: task.id)) }
             let contextTokens = payload.nativeBinding?.contextTokens ?? assumedContextTokens
             let outputTokens = payload.nativeBinding?.outputTokens ?? defaultOutputTokens(contextTokens: contextTokens)
             guard outputTokens < contextTokens else { throw NativeDSHFailure(code: "output_limit") }
@@ -296,7 +318,11 @@ enum NativeDSHWorker {
             checkpoint.automaticRetryRound = nil
             let reply = calls.isEmpty ? NativeOutputCheck.corrected(boundary.content ?? "", rules: environment.outputRules()) : ""
             if boundary.type == "final", let result = try await run.scheduledProgress(&checkpoint, text: reply) { return result }
-            checkpoint.dshRevision = try states.save(nativeTaskEncoded(boundary.snapshot), task: task)
+            do {
+                checkpoint.dshRevision = try states.append(boundary.snapshot, task: task, previous: checkpoint.dshRevision,
+                                                           calls: calls, results: start.toolResults)
+            } catch is CancellationError { throw CancellationError() }
+            catch { return try recover(prior) }
             checkpoint.dshOpening = opening
             checkpoint.transcript = calls.isEmpty ? [] : [.init(role: "assistant", content: "", toolCalls: calls)]
             if let content = boundary.content, !content.isEmpty {
@@ -343,6 +369,9 @@ enum NativeDSHWorker {
             checkpoint.pending = NativeCompanionPending(kind: "retry")
             return try NativeCompanionWorker.decide(checkpoint, NativeTaskWorkerFailures.retryPrompt(NativeTaskWorkerFailures.pauseMessage(failure.code)), ["retry"])
         } catch let failure as NativeDSHFailure {
+            if ["invalid_snapshot", "unsupported_checkpoint", "result_mismatch", "frame_too_large", "frame_limit", "exited"].contains(failure.code) {
+                return try recover(prior)
+            }
             if checkpoint.finishing == true, !["unavailable", "report_limit", "output_limit"].contains(failure.code) {
                 return try await close(run, &checkpoint, text: "")
             }

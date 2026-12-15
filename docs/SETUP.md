@@ -892,6 +892,8 @@ Packaged Mac builds include the pinned DSH runtime and Node executable. No globa
 
 The runtime uses the model profile selected in Tandem. Delegated generations send an output limit only when the profile sets Max output tokens. Without one, the runtime still plans its context around a reserve of 65,536 tokens, or half the context window for smaller models, and that number is never sent to the model. The endpoint must support the configured context size and any output limit you set. Reasoning settings are passed through without adding a separate thinking-token limit. Credentials and tool execution stay in the app. Missing or damaged runtime files stop the work with a recoverable installation error.
 
+When you reopen Tandem, delegated work resumes from the last saved step. Earlier results stay with the task even after its conversation has been summarized. If a step was interrupted, confirm what happened when asked. If Tandem can't verify saved progress, retry after restoring access to the saved data or freeing disk space. Retry doesn't approve an action.
+
 For the host protocol, plugin composition and current text-only boundary, see [DSH integration](../services/dsh-runtime/README.md).
 
 ### Local files and commands

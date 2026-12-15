@@ -306,6 +306,7 @@ final class LocalChatRepository: ChatRepository, NativeMemoryRepository, NativeP
         migrator.registerMigration(TasksMarksStore.migration) { db in try TasksMarksStore.migrate(db) }
         migrator.registerMigration(TasksSuggestionsStore.migration) { db in try TasksSuggestionsStore.migrate(db) }
         migrator.registerMigration("savedNamesV60") { _ in }
+        migrator.registerMigration("incrementalDSHHistory") { db in try NativeDSHHistory.migrate(db) }
         return migrator
     }
 

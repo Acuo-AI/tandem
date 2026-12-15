@@ -37,6 +37,75 @@ function clone(value) {
   return JSON.parse(JSON.stringify(value))
 }
 
+export const checkpointVersion = 2
+
+function restoreSeed(snapshot) {
+  const { events, pending, position } = snapshot
+  requireValue(Number.isSafeInteger(position) && position > 0 && Array.isArray(events) && events.length > 0 &&
+    Array.isArray(pending?.calls), 'invalid_snapshot')
+  const local = new Map()
+  const seed = events.map((event, seq) => {
+    requireValue(plainObject(event) && Number.isSafeInteger(event.seq) && event.seq >= 0 && event.seq < position &&
+      !local.has(event.seq), 'invalid_snapshot')
+    local.set(event.seq, seq)
+    const copy = { ...event, seq }
+    if (copy.surfaceOp) {
+      copy.surfaceOp = 'append'
+      if (event.type === 'tool/result' && event.sourceEventSeqs) {
+        copy.sourceEventSeqs = event.sourceEventSeqs.map(index => local.get(index))
+        requireValue(copy.sourceEventSeqs.every(Number.isSafeInteger), 'invalid_snapshot')
+      } else delete copy.sourceEventSeqs
+    }
+    return copy
+  })
+  const calls = pending.calls.map(call => {
+    requireValue(plainObject(call) && local.has(call.seq), 'invalid_snapshot')
+    return { ...call, seq: local.get(call.seq) }
+  })
+  return { ...snapshot, events: seed, pending: { ...pending, calls } }
+}
+
+function checkpoint(session, previous, events, pending) {
+  const count = previous?.events.length ?? 0
+  const offset = previous?.version === checkpointVersion ? previous.position : count
+  const absolute = seq => seq < count ? previous.events[seq].seq : offset + seq - count
+  const appended = events.slice(count).map(event => {
+    const item = { ...event, seq: absolute(event.seq) }
+    if (event.sourceEventSeqs) item.sourceEventSeqs = event.sourceEventSeqs.map(absolute)
+    if (event.surfaceOp?.op === 'replace') {
+      const { startSeq, endSeq } = event.surfaceOp
+      item.surfaceOp = { op: 'replace', startSeq: absolute(startSeq), endSeq: absolute(endSeq) }
+    }
+    if (event.type === 'compaction/summary') {
+      const { shadowedRange, shadowedSeqs } = event.data
+      item.data = { ...event.data, shadowedRange: { start: absolute(shadowedRange.start), end: absolute(shadowedRange.end) },
+        shadowedSeqs: shadowedSeqs.map(absolute) }
+    }
+    return item
+  })
+  const nodes = session.surface.nodes
+  const turns = new Set(nodes.filter(seq => events[seq].type === 'assistant/message').map(seq => events[seq].data.turn))
+  const active = new Set(nodes)
+  for (const type of ['request/header', 'request/context']) {
+    const event = events.findLast(entry => entry.type === type)
+    if (event) active.add(event.seq)
+  }
+  for (const event of events) {
+    if (turns.has(event.data.turn) && ['turn/start', 'turn/end', 'step/start', 'step/end', 'tool/call'].includes(event.type)) {
+      active.add(event.seq)
+    }
+  }
+  const retained = events.filter(event => active.has(event.seq) && event.surfaceOp?.op !== 'replace').map(event => event.seq)
+  for (let i = nodes.length - 1; i >= 0; i--) {
+    if (events[nodes[i]].surfaceOp?.op !== 'replace') continue
+    const at = i + 1 < nodes.length ? retained.indexOf(nodes[i + 1]) : retained.length
+    retained.splice(at, 0, nodes[i])
+  }
+  const waiting = pending && { ...pending, calls: pending.calls.map(call => ({ ...call, seq: absolute(call.seq) })) }
+  return { version: checkpointVersion, sessionId: session.id, position: offset + appended.length,
+    events: appended, active: retained.map(absolute), pending: waiting }
+}
+
 function normalizeStart(start) {
   requireValue(plainObject(start) && start.type === 'start')
   requireValue(text(start.systemPrompt) && text(start.prompt))
@@ -49,11 +118,15 @@ function normalizeStart(start) {
     requireValue(!names.has(tool.name) && text(tool.description) && plainObject(tool.parameters))
     names.add(tool.name)
   }
-  const snapshot = start.snapshot ?? null
+  requireValue(start.checkpointVersion === undefined || start.checkpointVersion === checkpointVersion, 'unsupported_checkpoint')
+  const saved = start.snapshot ?? null
+  const incremental = saved?.version === checkpointVersion
+  requireValue(!incremental || start.checkpointVersion === checkpointVersion, 'unsupported_checkpoint')
+  const snapshot = incremental ? restoreSeed(saved) : saved
   const results = start.toolResults ?? []
   requireValue(Array.isArray(results))
   if (snapshot !== null) {
-    requireValue(plainObject(snapshot) && snapshot.version === protocolVersion && text(snapshot.sessionId), 'invalid_snapshot')
+    requireValue(plainObject(snapshot) && (incremental || snapshot.version === protocolVersion) && text(snapshot.sessionId), 'invalid_snapshot')
     requireValue(Array.isArray(snapshot.events) && snapshot.events.length > 0 && plainObject(snapshot.pending), 'invalid_snapshot')
     requireValue(Array.isArray(snapshot.pending.calls) && snapshot.pending.calls.length > 0 && plainObject(snapshot.pending.log), 'invalid_snapshot')
     requireValue(results.length === snapshot.pending.calls.length, 'result_mismatch')
@@ -158,7 +231,9 @@ export async function advance(input, model, signal = new AbortController().signa
   const abort = () => {
     if (agent) agent.cancel({ kind: 'parent' })
   }
-  const snapshot = pending => ({ version: protocolVersion, sessionId, events: clone(events), pending })
+  const snapshot = pending => start.checkpointVersion === checkpointVersion
+    ? checkpoint(agent.session, input.snapshot, events, pending)
+    : { version: protocolVersion, sessionId, events: clone(events), pending }
   try {
     await ctx.plugin(SessionProjections)
     const capture = await ctx.sessionProjections.register({
