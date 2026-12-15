@@ -1055,7 +1055,7 @@ struct NativeToolLoop: Sendable {
                             let unfinished = empty || (last.finishReason != nil && last.finishReason != "stop")
                             if empty, !companion, activities.contains(where: { $0.result != nil }), unsettledChange() == nil {
                                 let answer = try await synthesize(history: history, base: systemBase, model: model, activities: activities, record: turnRecord,
-                                                                  neverRan: neverRan.line, plainOnly: true)
+                                                                  evidence: evidence, neverRan: neverRan.line, plainOnly: true)
                                 try Task.checkCancellation()
                                 continuation.yield(NativeToolTurnSnapshot(content: evidence.shown(Self.join(content, answer.text), activities: activities), activities: activities, isPartial: answer.isPartial))
                                 if let failure = answer.failure { throw failure }
@@ -1073,12 +1073,22 @@ struct NativeToolLoop: Sendable {
                             } else if let settled = unsettledChange() {
                                 content = settled
                             } else if !companion {
-                                if !empty, !unfinished, round < Self.maximumRounds,
-                                   let note = try await evidence.correction(last.content, activities: activities, promise: promise) {
+                                if !empty, !unfinished,
+                                   let note = try await evidence.correction(last.content, activities: activities, promise: promise, canRead: round < Self.maximumRounds) {
                                     try Task.checkCancellation()
                                     history = NativeRequestShape.withOpeningInstruction(history, note)
                                     content = earlier
                                     continuation.yield(working(content, activities))
+                                    if round >= Self.maximumRounds {
+                                        let answer = try await synthesize(history: history, base: systemBase, model: model, activities: activities, record: turnRecord,
+                                                                          evidence: evidence, neverRan: neverRan.line, plainOnly: true)
+                                        try Task.checkCancellation()
+                                        let shown = evidence.shown(Self.join(content, answer.text), activities: activities)
+                                        continuation.yield(NativeToolTurnSnapshot(content: shown, activities: activities, isPartial: answer.isPartial))
+                                        if let failure = answer.failure { throw failure }
+                                        continuation.finish()
+                                        return
+                                    }
                                     continue
                                 }
                                 if !claimRetried, !empty, !unfinished, round < Self.maximumRounds, let promise,
@@ -1206,7 +1216,7 @@ struct NativeToolLoop: Sendable {
                                 continuation.finish()
                                 return
                             }
-                            let answer = try await synthesize(history: history, base: systemBase, model: model, activities: activities, record: turnRecord, neverRan: neverRan.line)
+                            let answer = try await synthesize(history: history, base: systemBase, model: model, activities: activities, record: turnRecord, evidence: evidence, neverRan: neverRan.line)
                             try Task.checkCancellation()
                             let final = Self.join(content, answer.text)
                             if !companion {
@@ -1594,7 +1604,7 @@ struct NativeToolLoop: Sendable {
                                 continuation.finish()
                                 return
                             }
-                            let answer = try await synthesize(history: history, base: systemBase, model: model, activities: activities, record: turnRecord, neverRan: neverRan.line)
+                            let answer = try await synthesize(history: history, base: systemBase, model: model, activities: activities, record: turnRecord, evidence: evidence, neverRan: neverRan.line)
                             try Task.checkCancellation()
                             let final = Self.join(content, answer.text)
                             if !companion {
@@ -1785,9 +1795,11 @@ struct NativeToolLoop: Sendable {
     }
 
     private func synthesize(history: [NativeChatMessage], base: String?, model: String, activities: [NativeToolActivity],
-                            record: NativeToolTurnRecord, neverRan: String = "", plainOnly: Bool = false) async throws -> (text: String, isPartial: Bool, failure: Error?) {
+                            record: NativeToolTurnRecord, evidence: NativeServiceEvidence, neverRan: String = "", plainOnly: Bool = false) async throws -> (text: String, isPartial: Bool, failure: Error?) {
         let served = await window()
         let received = NativeReceivedText()
+        var check = evidence
+        var instruction = Self.wrapUpInstruction + neverRan
         var refreshes = 0
         var askedAgain = plainOnly
         var firstText = ""
@@ -1798,7 +1810,7 @@ struct NativeToolLoop: Sendable {
             let fitted = NativeToolResultBudget.fitted(refreshed.history, budget: budget(refreshed.history, schemas: [], rules: refreshed.rules, window: served))
             let carried = NativePreferenceBeside.attached(fitted, preferences: beside?() ?? [])
             let asked = askedAgain ? carried + [NativeChatMessage(role: "user", content: Self.plainAnswerInstruction)] : carried
-            let fit = try fitRoom(NativeRequestShape.withOpeningInstruction(asked, Self.wrapUpInstruction + neverRan),
+            let fit = try fitRoom(NativeRequestShape.withOpeningInstruction(asked, instruction),
                                   schemas: [], rules: refreshed.rules, window: served)
             let finalHistory = fit.history
             measured?(fit.budget)
@@ -1827,6 +1839,14 @@ struct NativeToolLoop: Sendable {
             let answer = Artifact.closed(final.content)
             if let promise, !NativeCompanionPromiseCheck.holdsDocument(answer), try await promise.verdict(answer) == .promise {
                 throw NativeToolError.failed(Self.incompleteAnswerMessage)
+            }
+            if !companion, !NativeCompanionPromiseCheck.holdsDocument(answer),
+               let note = try await check.correction(answer, activities: activities, promise: promise, canRead: false) {
+                try Task.checkCancellation()
+                instruction += "\n\n" + note
+                askedAgain = true
+                received.set("")
+                continue
             }
             return (answer, false, nil)
         } catch is NativeRulePromptChanged where refreshes < NativeRulePrompt.maximumRefreshes {

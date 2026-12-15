@@ -40,38 +40,42 @@ struct NativeServiceDisplay {
         return clean(value, names: [:])
     }
 
-    func shown(_ text: String, activities: [NativeToolActivity]) -> String {
-        guard !text.isEmpty else { return text }
-        var labels = names
-        var connected = false
-        for activity in activities where NativeMCPServerConfiguration.isServiceTool(activity.toolID) {
-            guard let service = ReplyWorkModel.service(activity) else { continue }
-            connected = true
-            let title = Self.action(service.tool, service: service.name)
-            labels[activity.name] = title
-            if title != service.tool { labels[service.tool] = title }
-            let fields = ReplyWorkModel.arguments(activity)
-            for field in ["entity_id", "entity_ids"] {
-                guard let value = fields[field] else { continue }
-                for id in (value.piArray ?? [value]).compactMap(\.piString) where Self.identifier(id) && labels[id] == nil {
-                    labels[id] = Self.label(id)
-                }
+    mutating func remember(_ name: String, raw: String, service: String, arguments: String) {
+        let title = Self.action(raw, service: service)
+        names[name] = title
+        if title != raw { names[raw] = title }
+        let fields = NativeToolActivityText.fields(arguments) ?? [:]
+        for field in ["entity_id", "entity_ids"] {
+            guard let value = fields[field] else { continue }
+            for id in (value.piArray ?? [value]).compactMap(\.piString) where Self.identifier(id) && names[id] == nil {
+                names[id] = Self.label(id)
             }
         }
-        return connected ? Self.clean(text, names: labels) : text
     }
 
+    func shown(_ text: String, activities: [NativeToolActivity]) -> String {
+        guard !text.isEmpty else { return text }
+        var display = self
+        for activity in activities where NativeMCPServerConfiguration.isServiceTool(activity.toolID) {
+            guard let service = ReplyWorkModel.service(activity) else { continue }
+            display.remember(activity.name, raw: service.tool, service: service.name, arguments: activity.request)
+        }
+        return display.names.isEmpty ? text : Self.clean(text, names: display.names)
+    }
+
+    private static let host = #"\[[a-f0-9:%]+\]|[a-f0-9]*:[a-f0-9:]*:[a-f0-9:]+|[\w-]+(?:\.[\w-]+)*"#
     private static let tokens = try! NSRegularExpression(
-        pattern: #"(?i)(?:https?://)?(\[[a-f0-9:%]+\]|[a-f0-9]*:[a-f0-9:]*:[a-f0-9:]+|[\w-]+(?:\.[\w-]+)*)(?::\d+)?(?:/[^\s)\]\x60>]*)?"#)
+        pattern: #"(?i)https?://(\#(host))(?::\d+)?(?:/[^\s)\]\x60>]*)?|(\#(host))(?::\d+)?"#)
 
     private static func clean(_ text: String, names: [String: String]) -> String {
         let source = text as NSString
         var result = text
         for match in tokens.matches(in: text, range: NSRange(location: 0, length: source.length)).reversed() {
-            let token = source.substring(with: match.range(at: 1))
+            let url = match.range(at: 1).location != NSNotFound
+            let token = source.substring(with: match.range(at: url ? 1 : 2))
             let replacement: String
-            if let name = names[token] { replacement = name }
-            else if (token.contains(".") || token.contains(":") || match.range.location != match.range(at: 1).location || token == "localhost"),
+            if !url, let name = names[token] { replacement = name }
+            else if (url || token.contains(".") || token.contains(":") || token == "localhost"),
                     NativeMCPAddress.isLocal(token) { replacement = "local device" }
             else { continue }
             if let range = Range(match.range, in: result) { result.replaceSubrange(range, with: replacement) }
