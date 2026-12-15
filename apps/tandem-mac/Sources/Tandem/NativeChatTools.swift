@@ -1535,7 +1535,7 @@ struct NativeToolLoop: Sendable {
                                 repairs.settled(repairKey)
                                 result = try NativeToolResultBudget.serialized(value, maximumBytes: resultBudget)
                                 state = Self.resultFailed(value, toolName: call.name) ? .failed : .succeeded
-                                if state == .succeeded { evidence.observe(definition, value: value, arguments: arguments) }
+                                if state == .succeeded { evidence.observe(definition, value: value, arguments: arguments, result: result) }
                                 if state == .failed, CompanionTalkTools.names.contains(call.name), !CompanionTalkTools.already(value) { refused = true }
                                 if let askedKey, unconfirmedWrites.contains(askedKey) {
                                     turnRecord.unsure(call.id, NativeToolTurnRecord.shown(definition, arguments))
