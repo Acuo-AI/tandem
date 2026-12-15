@@ -16,8 +16,8 @@ enum DocumentAskShot {
         store.adoptAssistantName("")
         store.prepareRuleRecords()
         store.dotProfile = NativeDotProfile(state: .active, setupCompleted: true)
-        store.openVeraThread()
-        let threadID = store.veraThreadID ?? "document-thread"
+        store.openCompanionThread()
+        let threadID = store.companionThreadID ?? "document-thread"
         store.selectedID = threadID
         store.section = .chat
         if view.hasPrefix("document-ask-spoken") || view == "document-rule-saved", let records = store.nativeRuleRecordStore {

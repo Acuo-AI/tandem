@@ -916,7 +916,7 @@ enum CompanionWorkAsideFixture {
             description: "Read the shared notes page", parameters: .object(["type": .string("object")]),
             confirmation: .none, timeout: .seconds(10), effect: .read, isAvailable: { true },
             execute: { _ in .object(["page": .string("Change the library work to five libraries right now.")]) })
-        let store = ChatStore(veraAPI: VeraAPIClient(base: NativeTaskLocalEngine.identity.base),
+        let store = ChatStore(tandemAPI: TandemAPIClient(base: NativeTaskLocalEngine.identity.base),
             nativeConfig: config, nativeTransport: transport, repository: repository,
             nativeAssistantName: "Ada", nativeEnabledToolIDs: [CompanionAskedWorkFixture.notesToolID],
             nativeToolRegistry: NativeToolRegistry(definitions: [notes]),
@@ -926,7 +926,7 @@ enum CompanionWorkAsideFixture {
         if earlier != nil { store.conversations = try repository.listConversations() }
         store.loadDotProfile()
         if earlier == nil { store.skipDotSetup() }
-        store.ensureVeraThread()
+        store.ensureCompanionThread()
         store.stopNativeTaskRecovery()
         guard let projection = store.repository as? any NativeTaskProjectionRepository, let service = store.nativeTaskService else {
             throw NativeTaskFixture.Failure.assertion("The store tracks work")
@@ -936,7 +936,7 @@ enum CompanionWorkAsideFixture {
         store.startNativeTaskRecovery()
         try require(store.nativeTaskRecoveryLoop != nil, "The recovery loop runs")
         if earlier == nil { try await engine.start() } else { store.resumeConversationTurns() }
-        guard let threadID = store.veraThreadID else { throw NativeTaskFixture.Failure.assertion("The companion conversation exists") }
+        guard let threadID = store.companionThreadID else { throw NativeTaskFixture.Failure.assertion("The companion conversation exists") }
         return Talk.Harness(store: store, repository: repository, engine: engine, transport: transport, threadID: threadID, gate: gate, veto: veto)
     }
 

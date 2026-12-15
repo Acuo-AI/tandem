@@ -21,7 +21,7 @@ struct PrototypeView: View {
                 .accessibilityIdentifier("new-chat")
                 Label("Assistant", systemImage: "sparkle").foregroundStyle(.primary)
                     .tag(Destination.assistant)
-                    .accessibilityIdentifier("vera-destination")
+                    .accessibilityIdentifier("companion-destination")
                 if !store.saved.conversations.isEmpty {
                     Section("Chats") {
                         ForEach(store.saved.conversations) { chat in

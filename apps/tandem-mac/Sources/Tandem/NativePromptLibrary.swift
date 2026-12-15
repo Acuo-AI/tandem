@@ -141,7 +141,7 @@ enum PromptDocumentError: Error, Equatable, LocalizedError {
     var errorDescription: String? {
         switch self {
         case .oversize(let limit): return "The file is larger than \(limit / 1_024) KB."
-        case .missingFrontMatter: return "The file has no vera-prompt front matter header."
+        case .missingFrontMatter: return "The file is missing the tandem-prompt header."
         case .missingField(let field): return "The front matter is missing the \(field) field."
         case .unknownScope(let scope): return "Unknown scope \"\(scope)\". Use persona, user, or reusable."
         case .invalid(let error): return error.errorDescription
@@ -171,7 +171,7 @@ struct PromptDocument: Equatable, Sendable {
     var exported: String {
         """
         ---
-        vera-prompt: 1
+        tandem-prompt: 1
         name: \(name)
         scope: \(kind.rawValue)
         ---
@@ -200,7 +200,7 @@ struct PromptDocument: Equatable, Sendable {
             let value = String(line[line.index(after: colon)...]).trimmingCharacters(in: .whitespaces)
             fields[key] = value
         }
-        guard let bodyStart, fields["vera-prompt"] != nil else {
+        guard let bodyStart, fields["tandem-prompt"] != nil || fields["vera-prompt"] != nil else {
             throw PromptDocumentError.missingFrontMatter
         }
         guard let name = fields["name"], !name.isEmpty else {

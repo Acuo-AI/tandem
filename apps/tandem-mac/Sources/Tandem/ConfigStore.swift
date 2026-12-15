@@ -1,9 +1,5 @@
 import SwiftUI
 
-/// Reads and writes `~/.vera/config.json` — the single on-disk config the app and its clients
-/// share. Values are flat string keys; unknown keys in the file are preserved on save.
-/// Environment variables always win over file values at resolve time (the file is the editable
-/// layer underneath).
 enum ConfigFile {
     static var defaultURL: URL { AppLocations.current.configFile }
 
@@ -1201,8 +1197,8 @@ final class ConfigStore: ObservableObject {
         try? save()
     }
 
-    var veraAPIBase: URL? {
-        VeraAPIClient.resolvedBase()
+    var tandemAPIBase: URL? {
+        TandemAPIClient.resolvedBase()
     }
 
     var imageBase: URL? {

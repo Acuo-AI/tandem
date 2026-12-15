@@ -6,7 +6,7 @@ enum TasksPaneShot {
     static let views: Set<String> = ["companion-work-pane", "companion-work-pane-detail", "companion-work-pane-empty", "companion-work-pane-narrowest"]
 
     static func store(empty: Bool) -> (store: ChatStore, working: UUID?) {
-        let store = ChatStore(veraAPI: VeraAPIClient(base: OngoingWorkFixture.engineBase), nativeConfig: nil, nativeTransport: nil,
+        let store = ChatStore(tandemAPI: TandemAPIClient(base: OngoingWorkFixture.engineBase), nativeConfig: nil, nativeTransport: nil,
                               repository: try? LocalChatRepository(inMemory: true), nativeTaskClient: .live)
         store.companionDefaults = AppLocations.scratchPreferences()
         store.conversations.insert(Conversation(id: TasksShot.chat, title: "Garden plans", messages: [], updatedAt: Date()), at: 0)
@@ -29,7 +29,7 @@ enum TasksPaneShot {
         let picked = view == "companion-work-pane-detail" ? seeded.working : nil
         let size = CGSize(width: view == "companion-work-pane-narrowest" ? 920 : 1180, height: 760)
         let config = ConfigStore(credentialStore: NativeCredentialFixtureStore(), readConfiguration: { [:] }, writeConfiguration: { _ in })
-        let hosting = NSHostingView(rootView: ShotView(store: store, section: .vera, dotHeader: false,
+        let hosting = NSHostingView(rootView: ShotView(store: store, section: .companion, dotHeader: false,
                                                        companionPanel: CompanionOverviewFixture.model(name: store.companion.leading),
                                                        companionTasksOpen: true, companionTasksPicked: picked,
                                                        height: size.height, width: size.width)

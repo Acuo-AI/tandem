@@ -70,8 +70,8 @@ enum MessageActionsSelftest {
     static func thumbRules() throws {
         let store = ChatStore(nativeConfig: nil, nativeTransport: nil, repository: try LocalChatRepository(inMemory: true),
                               artifactPersistenceEnabled: false)
-        store.ensureVeraThread()
-        guard let threadID = store.veraThreadID, let index = store.conversations.firstIndex(where: { $0.id == threadID }) else {
+        store.ensureCompanionThread()
+        guard let threadID = store.companionThreadID, let index = store.conversations.firstIndex(where: { $0.id == threadID }) else {
             throw NativeBoundedToolFixture.Failure.assertion("The companion conversation exists")
         }
         let first = Message(role: .assistant, text: "One")

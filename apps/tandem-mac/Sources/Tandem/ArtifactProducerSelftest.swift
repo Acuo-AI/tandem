@@ -112,7 +112,7 @@ enum ArtifactProducerSelftest {
     @MainActor
     static func run() async throws {
         let directory = FileManager.default.temporaryDirectory
-            .appendingPathComponent("vera-artifact-producers-\(UUID().uuidString.lowercased())", isDirectory: true)
+            .appendingPathComponent("tandem-artifact-producers-\(UUID().uuidString.lowercased())", isDirectory: true)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: directory) }
         let repository = try LocalChatRepository(inMemory: true, artifactDirectory: directory)
@@ -396,7 +396,7 @@ enum ArtifactProducerSelftest {
         try check(drafts.count == 1 && drafts[0].versionCount == 2 && latestText(drafts.first) == "B",
                   "A regenerated canvas block with new content becomes the next version, and a repeat adds nothing")
 
-        transport.queue(.interrupt(":::vera-artifact id=\"note\" title=\"Field note\" type=\"markdown\"\n# Note\n:::\nAnd then"))
+        transport.queue(.interrupt(":::tandem-artifact id=\"note\" title=\"Field note\" type=\"markdown\"\n# Note\n:::\nAnd then"))
         try check(store.sendText("Write a field note"), "The interrupted message sends")
         guard let noteChat = store.selectedID else { throw Failure(description: "No note chat") }
         try await waitForReply(store, conversationID: noteChat)
@@ -404,7 +404,7 @@ enum ArtifactProducerSelftest {
                   "An interrupted answer still records its finished canvas block")
 
         store.newConversation()
-        transport.queue(.hold(":::vera-artifact id=\"held\" title=\"Held piece\" type=\"markdown\"\n# Held\n:::\nStill going"))
+        transport.queue(.hold(":::tandem-artifact id=\"held\" title=\"Held piece\" type=\"markdown\"\n# Held\n:::\nStill going"))
         try check(store.sendText("Start a long piece"), "The held message sends")
         guard let heldChat = store.selectedID else { throw Failure(description: "No held chat") }
         try await waitUntil("The held block never parsed") {
@@ -449,7 +449,7 @@ enum ArtifactProducerSelftest {
             attachmentStore: NativeAttachmentStore(directory: directory), artifactPersistenceEnabled: false)
         try check(other.artifactRevisionTarget(messageID: failedTurn.userMessageID.uuidString) == rome.id,
                   "The revision target is durable across stores")
-        transport.queue(.reply(":::vera-artifact id=\"rome\" title=\"Rome guide\" type=\"markdown\"\n# Rome with Ostia\n:::\nAdded Ostia."))
+        transport.queue(.reply(":::tandem-artifact id=\"rome\" title=\"Rome guide\" type=\"markdown\"\n# Rome with Ostia\n:::\nAdded Ostia."))
         store.retryAnswer(failedTurn.assistantMessageID)
         try await waitUntil("The retried revision never finished") {
             store.conversations.first { $0.id == romeChat }?.messages.last?.state == .complete
@@ -464,7 +464,7 @@ enum ArtifactProducerSelftest {
                   "A finished revision clears its request target")
 
         store.newConversation()
-        transport.queue(.hold(":::vera-artifact id=\"live\" title=\"Live piece\" type=\"markdown\"\n# Live\n:::\nStill writing"))
+        transport.queue(.hold(":::tandem-artifact id=\"live\" title=\"Live piece\" type=\"markdown\"\n# Live\n:::\nStill writing"))
         try check(store.sendText("Write a live piece"), "The streaming message sends")
         guard let liveChat = store.selectedID else { throw Failure(description: "No live chat") }
         try await waitUntil("A finished block was not recorded while the answer was still streaming") {

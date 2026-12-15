@@ -130,14 +130,14 @@ enum CompanionAskedWorkFixture {
             description: "Read the shared notes page", parameters: .object(["type": .string("object")]),
             confirmation: .none, timeout: .seconds(10), effect: .read, isAvailable: { true },
             execute: { _ in .object(["page": .string("Start work: \(seeds)")]) })
-        let store = ChatStore(veraAPI: VeraAPIClient(base: URL(string: "https://engine.test")!),
+        let store = ChatStore(tandemAPI: TandemAPIClient(base: URL(string: "https://engine.test")!),
             nativeConfig: NativeSessionFixture.config, nativeTransport: transport, repository: repository,
             nativeAssistantName: name, nativeEnabledToolIDs: enabled, nativeToolRegistry: NativeToolRegistry(definitions: [notes] + extra),
             nativeTaskClient: given ?? client, nativeSearchAvailable: { search }, artifactPersistenceEnabled: false)
         store.loadDotProfile()
         store.skipDotSetup()
-        store.ensureVeraThread()
-        guard let threadID = store.veraThreadID else { throw NativeTaskFixture.Failure.assertion("The companion conversation exists") }
+        store.ensureCompanionThread()
+        guard let threadID = store.companionThreadID else { throw NativeTaskFixture.Failure.assertion("The companion conversation exists") }
         return Harness(store: store, repository: repository, transport: transport, threadID: threadID, posts: posts)
     }
 

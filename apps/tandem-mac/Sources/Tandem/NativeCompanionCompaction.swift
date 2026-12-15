@@ -38,11 +38,11 @@ enum NativeCompanionCompaction {
 
 extension ChatStore {
     func compactRoom(_ budget: NativeChatBudget, conversationID: String) -> Int? {
-        isVeraThread(conversationID) ? NativeCompanionCompaction.room(budget) : budget.compactRoom
+        isCompanionThread(conversationID) ? NativeCompanionCompaction.room(budget) : budget.compactRoom
     }
 
     func requestSummary(_ checkpoint: NativeChatCheckpoint) -> String {
-        guard isVeraThread(checkpoint.conversationID) else { return checkpoint.summary }
+        guard isCompanionThread(checkpoint.conversationID) else { return checkpoint.summary }
         return NativeCompanionCompaction.summary(checkpoint.summary, reactions: summarizedReactions(checkpoint))
     }
 

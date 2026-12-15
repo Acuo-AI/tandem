@@ -720,7 +720,7 @@ struct IntegrationsEntryIcon: View {
     @MainActor private static func image(_ name: String) -> NSImage? {
         if let hit = cache[name] { return hit }
         let file = name as NSString
-        guard let url = VeraResources.url(file.deletingPathExtension, ext: file.pathExtension), let image = NSImage(contentsOf: url) else { return nil }
+        guard let url = TandemResources.url(file.deletingPathExtension, ext: file.pathExtension), let image = NSImage(contentsOf: url) else { return nil }
         if file.pathExtension == "svg" {
             image.isTemplate = true
             image.size = NSSize(width: 144, height: 144)

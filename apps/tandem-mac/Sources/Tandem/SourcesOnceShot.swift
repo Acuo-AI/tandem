@@ -38,12 +38,12 @@ enum SourcesOnceShot {
         let size = CGSize(width: 1180, height: 760)
         let store = ChatStore()
         store.adoptAssistantName(NativeDotShotFixture.name)
-        store.ensureVeraThread()
+        store.ensureCompanionThread()
         var reply = Message(role: .assistant, text: text)
         reply.sources = sources()
         let transcript = [Message(role: .user, text: "Which library card should I get, city or county?"), reply]
         let id: String
-        if view == "sources-once-companion", let thread = store.veraThreadID, let index = store.conversations.firstIndex(where: { $0.id == thread }) {
+        if view == "sources-once-companion", let thread = store.companionThreadID, let index = store.conversations.firstIndex(where: { $0.id == thread }) {
             store.conversations[index].messages = transcript
             id = thread
         } else {

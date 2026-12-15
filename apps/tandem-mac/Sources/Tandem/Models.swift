@@ -20,7 +20,7 @@ struct Message: Identifiable, Hashable {
     var state: MessageState = .complete
     var failure: String? = nil
     var modelID: String? = nil
-    var ask: VeraAsk? = nil        // a structured question parsed out of an assistant reply
+    var ask: TandemAsk? = nil
     var answered: Bool = false     // set once the user taps an answer
     var answerText: String? = nil  // the recorded selection (for recap display)
     var artifacts: [Artifact] = [] // Canvas artifacts parsed out of an assistant reply
@@ -45,10 +45,9 @@ struct Message: Identifiable, Hashable {
         return note == ReplyStatus.unfinished && text.contains(NativeToolLoop.unfinishedLead) ? nil : note
     }
 
-    /// Build an assistant message from raw reply text, splitting out artifacts then any `vera:ask` block.
     static func assistant(from raw: String, sources: [PulseSource] = []) -> Message {
         let (afterArtifacts, artifacts) = Artifact.parse(raw)
-        let (clean, ask) = VeraAsk.parse(afterArtifacts)
+        let (clean, ask) = TandemAsk.parse(afterArtifacts)
         return Message(role: .assistant, text: clean, ask: ask, artifacts: artifacts, sources: sources)
     }
 }

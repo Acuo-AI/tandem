@@ -19,7 +19,7 @@ let package = Package(
             dependencies: [
                 .product(name: "Logging", package: "swift-log"),
                 .product(name: "MCP", package: "swift-sdk"),
-                .product(name: "VeraAssistantUI", package: "assistant-ui"),
+                .product(name: "TandemAssistantUI", package: "assistant-ui"),
                 .product(name: "GRDB", package: "GRDB.swift"),
                 .product(name: "MarkdownUI", package: "swift-markdown-ui"),
                 .product(name: "cmark-gfm", package: "swift-cmark"),

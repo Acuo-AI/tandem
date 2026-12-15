@@ -17,7 +17,7 @@ struct NativeTurnHistoryMessage: Codable, Sendable {
     let attachments: [MessageAttachment]
     var routeNote: MessageRouteNote?
     let activities: [NativeToolActivity]
-    var ask: VeraAsk?
+    var ask: TandemAsk?
     var interrupted: NativeInterruptedEnd?
     var checkIn: NativeCheckInRecord?
 

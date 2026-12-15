@@ -68,8 +68,8 @@ extension SelfTest {
             }
             let store = await oneListStore(repository, enabled: enabled)
             defer { store.stopNativeTaskRecovery() }
-            store.ensureVeraThread()
-            guard let threadID = store.veraThreadID else { throw NativeTaskFixture.Failure.assertion("The companion thread exists") }
+            store.ensureCompanionThread()
+            guard let threadID = store.companionThreadID else { throw NativeTaskFixture.Failure.assertion("The companion thread exists") }
             try require(store.dotProfileReady, "An old profile is ready to use")
             let companion = store.turnConsentedToolIDs(conversationID: threadID, mentions: [])
             store.newConversation()
@@ -94,8 +94,8 @@ extension SelfTest {
         }
         let store = await oneListStore(repository, enabled: enabled)
         defer { store.stopNativeTaskRecovery() }
-        store.ensureVeraThread()
-        guard let threadID = store.veraThreadID else { throw NativeTaskFixture.Failure.assertion("The companion thread exists") }
+        store.ensureCompanionThread()
+        guard let threadID = store.companionThreadID else { throw NativeTaskFixture.Failure.assertion("The companion thread exists") }
         try require(!store.dotProfileReady && store.isDotPaused, "An unreadable profile shows as paused")
         try require(store.companionOverviewModel().paused, "The profile panel offers Resume too, so its button can't save a real pause")
         store.prepareCompanionOpening()

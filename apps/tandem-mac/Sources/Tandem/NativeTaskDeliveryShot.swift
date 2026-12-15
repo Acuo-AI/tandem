@@ -102,10 +102,10 @@ enum NativeTaskDeliveryShot {
             store.selectedID = id
         } else {
             NativeDotShotFixture.populate(store, paused: false, setupCompleted: true)
-            id = store.veraThreadID ?? ""
+            id = store.companionThreadID ?? ""
         }
         guard let index = store.conversations.firstIndex(where: { $0.id == id }), let reference = failedWork(conversationID: id),
-              let snapshot = reference.snapshot else { return chat ? .chat : .vera }
+              let snapshot = reference.snapshot else { return chat ? .chat : .companion }
         let start = Date(timeIntervalSince1970: 1_762_950_000)
         let ask = Message(id: reference.origin.userMessageID, role: .user, text: request, createdAt: start)
         var answer = Message(id: reference.origin.assistantMessageID, role: .assistant, text: reply, createdAt: start.addingTimeInterval(4))
@@ -119,7 +119,7 @@ enum NativeTaskDeliveryShot {
         store.nativeTaskEngine.set(OngoingWorkFixture.engineBase)
         store.nativeTaskReferences = [reference]
         if let result { store.nativeTaskResultDeliveries[reference.id] = result.id }
-        store.section = chat ? .chat : .vera
+        store.section = chat ? .chat : .companion
         return store.section
     }
 
@@ -175,10 +175,10 @@ enum NativeTaskDeliveryShot {
             return .chat
         }
         NativeDotShotFixture.populate(store, paused: false, setupCompleted: true)
-        if let id = store.veraThreadID, let index = store.conversations.firstIndex(where: { $0.id == id }) {
+        if let id = store.companionThreadID, let index = store.conversations.firstIndex(where: { $0.id == id }) {
             store.conversations[index].messages = messages(view: view, conversationID: id)
         }
-        store.section = .vera
-        return .vera
+        store.section = .companion
+        return .companion
     }
 }

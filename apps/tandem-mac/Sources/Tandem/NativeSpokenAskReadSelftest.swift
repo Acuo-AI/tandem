@@ -100,9 +100,9 @@ enum NativeSpokenAskReadSelftest {
         store.preferenceClassifier = { _ in commandsAnswer }
         store.loadDotProfile()
         store.skipDotSetup()
-        store.ensureVeraThread()
-        guard let thread = store.veraThreadID else { throw fail("The companion conversation exists") }
-        store.openVeraThread()
+        store.ensureCompanionThread()
+        guard let thread = store.companionThreadID else { throw fail("The companion conversation exists") }
+        store.openCompanionThread()
         try await settled(store)
         return (store, transport, thread)
     }

@@ -35,7 +35,7 @@ def canonical(value: Any) -> str:
 def context_entry(item: dict[str, Any]) -> dict[str, Any]:
     if item['role'] == 'user':
         return {'role': 'user', 'content': item['text'], 'timestamp': 0}
-    return {'role': 'assistant', 'content': [{'type': 'text', 'text': item['text']}], 'api': 'vera-transport', 'provider': 'vera', 'model': 'explicit-transport', 'stopReason': 'stop', 'timestamp': 0, 'usage': {'input': 0, 'output': 0, 'cacheRead': 0, 'cacheWrite': 0, 'totalTokens': 0, 'cost': {'input': 0, 'output': 0, 'cacheRead': 0, 'cacheWrite': 0, 'total': 0}}}
+    return {'role': 'assistant', 'content': [{'type': 'text', 'text': item['text']}], 'api': 'tandem-transport', 'provider': 'tandem', 'model': 'explicit-transport', 'stopReason': 'stop', 'timestamp': 0, 'usage': {'input': 0, 'output': 0, 'cacheRead': 0, 'cacheWrite': 0, 'totalTokens': 0, 'cost': {'input': 0, 'output': 0, 'cacheRead': 0, 'cacheWrite': 0, 'total': 0}}}
 
 
 def context_size(system: str, history: list[dict[str, Any]], text: str) -> int:

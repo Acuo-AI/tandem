@@ -325,8 +325,8 @@ enum NativeToolEvalLookup {
 
     @MainActor
     static func openCompanion(_ store: ChatStore, repository: LocalChatRepository, recall: Bool = false) throws -> (conversationID: String, seeded: Int) {
-        store.ensureVeraThread()
-        guard let threadID = store.veraThreadID else { throw NativeToolEvalError.check("the companion conversation could not be made") }
+        store.ensureCompanionThread()
+        guard let threadID = store.companionThreadID else { throw NativeToolEvalError.check("the companion conversation could not be made") }
         let opening = companionOpening(recall: recall)
         try NativeToolEvalCompanionResearch.seed(NativeToolEvalCompanionHistory(messages: opening), into: repository, conversationID: threadID)
         let asked = opening[opening.count - 2]

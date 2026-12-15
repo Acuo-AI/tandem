@@ -169,7 +169,7 @@ struct CompanionPanelView: View {
     @State private var dropTargeted = false
 
     private var thread: Conversation? {
-        guard let id = store.veraThreadID else { return nil }
+        guard let id = store.companionThreadID else { return nil }
         return store.conversations.first { $0.id == id }
     }
 
@@ -410,7 +410,7 @@ struct CompanionPanelView: View {
         } else {
             openWindow(id: "main")
         }
-        store.openVeraThread()
+        store.openCompanionThread()
         controller.hide()
     }
 

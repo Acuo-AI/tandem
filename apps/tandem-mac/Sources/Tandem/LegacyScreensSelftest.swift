@@ -17,7 +17,7 @@ enum LegacyScreensSelftest {
         let sources = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
         let own = URL(fileURLWithPath: #filePath).lastPathComponent
         let files = try FileManager.default.contentsOfDirectory(at: sources, includingPropertiesForKeys: nil).filter { $0.pathExtension == "swift" }
-        let launchFiles = ["VeraApp.swift", "main.swift", "ContentView.swift", "Store.swift", "LaunchPlan.swift", "NativeApplicationEntry.swift"]
+        let launchFiles = ["TandemApp.swift", "main.swift", "ContentView.swift", "Store.swift", "LaunchPlan.swift", "NativeApplicationEntry.swift"]
         for name in launchFiles {
             let text = try String(contentsOf: sources.appendingPathComponent(name), encoding: .utf8)
             try require(!text.contains("EngineManager") && !text.contains("reconcileOnLaunch") && !text.contains("installAndStart"),
@@ -81,7 +81,7 @@ enum LegacyScreensSelftest {
                     "The old keys still load")
         try require(config.nativeSettings.onboardingStep == 2, "The saved onboarding step loads")
         try require(LaunchPlan.mode([], isolatedModes: []) == .app, "The launch plan is a plain start")
-        let base = VeraAPIClient.effectiveBase(mode: config["engine_mode"], remote: config["vera_api_base"], port: Int(config["engine_port"]) ?? 8089)
+        let base = TandemAPIClient.effectiveBase(mode: config["engine_mode"], remote: config["vera_api_base"], port: Int(config["engine_port"]) ?? 8089)
         try require(base?.absoluteString == "http://127.0.0.1:8090", "The saved server keys still resolve the same address")
         try require(NativeChatSettings.startingStep(saved: config.nativeSettings.onboardingStep) == 2, "The saved step still opens Memory")
 

@@ -40,7 +40,7 @@ actor UnifiedSearch {
 
         @MainActor init(_ store: ChatStore) {
             conversations = store.conversations
-            companionID = store.veraThreadID
+            companionID = store.companionThreadID
             companionTitle = store.companion.threadTitle
             projects = store.projects
             documents = store.artifactRecords
@@ -114,8 +114,8 @@ actor UnifiedSearch {
                 fields.append(document.title)
             } else {
                 let shown = AssistantBody.shownText(message)
-                if VeraBlocks.hasBlocks(shown) {
-                    for block in VeraBlocks.segments(shown) {
+                if TandemBlocks.hasBlocks(shown) {
+                    for block in TandemBlocks.segments(shown) {
                         switch block {
                         case .prose(_, let text): fields.append(prose(text))
                         case .chart(_, let spec): fields += chart(spec)

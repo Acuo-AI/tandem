@@ -1,6 +1,6 @@
 import Foundation
 
-struct VeraAPIClient: Sendable {
+struct TandemAPIClient: Sendable {
     let base: URL
     var model: String = ""
 
@@ -29,7 +29,7 @@ struct VeraAPIClient: Sendable {
         return effectiveBase(mode: file["engine_mode"] as? String, remote: remote, port: port)
     }
 
-    static func resolved(model: String = "") -> VeraAPIClient? {
-        resolvedBase().map { VeraAPIClient(base: $0, model: model) }
+    static func resolved(model: String = "") -> TandemAPIClient? {
+        resolvedBase().map { TandemAPIClient(base: $0, model: model) }
     }
 }

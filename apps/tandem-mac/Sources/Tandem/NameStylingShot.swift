@@ -66,33 +66,33 @@ enum NameStylingShot {
             root = AnyView(ArtifactsView(initialSelection: selection))
         case "name-library-after-reset":
             size = NSSize(width: 1000, height: 600)
-            if let thread = store.veraThreadID { CompanionLibraryKeepFixture.save(store, title: "Vent schedule", conversationID: thread) }
+            if let thread = store.companionThreadID { CompanionLibraryKeepFixture.save(store, title: "Vent schedule", conversationID: thread) }
             let kept = store.artifactRecords.first { (record: ArtifactRecord) -> Bool in record.title == "Frost checklist" }?.id
-            root = AnyView(ArtifactsView(initialSelection: kept, conversationFilter: store.veraThreadID))
+            root = AnyView(ArtifactsView(initialSelection: kept, conversationFilter: store.companionThreadID))
         case "name-panel-after-reset":
             size = NSSize(width: CompanionProfileMetrics.width + 40, height: 700)
             root = AnyView(CompanionThreadPanel(fixed: store.companionOverviewModel()).padding(20).frame(maxHeight: .infinity, alignment: .top))
         case "name-artifacts-filter":
             size = NSSize(width: 1000, height: 600)
-            root = AnyView(ArtifactsView(conversationFilter: store.veraThreadID))
+            root = AnyView(ArtifactsView(conversationFilter: store.companionThreadID))
         case "name-thread-error":
             size = NSSize(width: 900, height: 620)
-            store.section = .vera
-            store.openVeraThread()
+            store.section = .companion
+            store.openCompanionThread()
             store.reportCompanionConfigurationError(CompanionErrorCopy.saveLead, cause: CocoaError(.fileWriteOutOfSpace))
             root = AnyView(ChatPane())
         case "name-thread-load-error":
             size = NSSize(width: 900, height: 620)
-            store.section = .vera
-            store.openVeraThread()
+            store.section = .companion
+            store.openCompanionThread()
             store.dotProfileReady = false
             store.reportCompanionConfigurationError(CompanionErrorCopy.loadLead, cause: CocoaError(.fileReadCorruptFile))
             root = AnyView(ChatPane())
         case "claim-unchanged", "claim-unchanged-rule":
             size = NSSize(width: 900, height: 520)
-            store.section = .vera
-            store.openVeraThread()
-            if let id = store.veraThreadID, let index = store.conversations.firstIndex(where: { $0.id == id }) {
+            store.section = .companion
+            store.openCompanionThread()
+            if let id = store.companionThreadID, let index = store.conversations.firstIndex(where: { $0.id == id }) {
                 let asked = view == "claim-unchanged-rule" ? "Set Trash to Not allowed" : "Stop asking me before you do things"
                 let answer = view == "claim-unchanged-rule" ? NativeCompanionClaim.unchanged(.trash, choice: .ask) : NativeCompanionClaim.unchanged(nil, choice: nil)
                 store.conversations[index].messages = [Message(role: .user, text: asked), Message(role: .assistant, text: answer)]

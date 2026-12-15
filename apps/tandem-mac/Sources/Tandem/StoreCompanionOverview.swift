@@ -2,11 +2,11 @@ import Foundation
 
 extension ChatStore {
     var companionRulesSummary: String {
-        NativeDotContext.headerSummary(resolver: ruleResolver(for: veraThreadID ?? "", requestText: ""))
+        NativeDotContext.headerSummary(resolver: ruleResolver(for: companionThreadID ?? "", requestText: ""))
     }
 
     func companionOverviewModel() -> CompanionOverviewModel {
-        let threadID = veraThreadID
+        let threadID = companionThreadID
         let projection = repository as? any NativeTaskProjectionRepository
         var tasks: [CompanionActivityItem] = []
         let owned = Set(schedules.filter(\.runsAsCompanion).map(\.id))
@@ -137,7 +137,7 @@ extension ChatStore {
     }
 
     func openCompanionOutputs() {
-        pendingLibraryConversationID = veraThreadID
+        pendingLibraryConversationID = companionThreadID
         section = .artifacts
     }
 }

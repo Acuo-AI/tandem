@@ -3,8 +3,8 @@ import Synchronization
 
 enum NativeMCPAuthorizationSelftest {
     enum Failure: Error { case assertion(String) }
-    private static let token = "vera-synthetic-bearer-proof-7GkN4"
-    private static let replacement = "vera-synthetic-bearer-replacement-3FhP8"
+    private static let token = "tandem-synthetic-bearer-proof-7GkN4"
+    private static let replacement = "tandem-synthetic-bearer-replacement-3FhP8"
 
     static func run(port: String, counterFile: URL) async throws {
         func url(_ path: String) -> URL { URL(string: "http://127.0.0.1:\(port)/\(path)")! }

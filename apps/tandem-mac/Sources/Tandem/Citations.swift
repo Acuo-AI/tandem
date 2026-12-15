@@ -16,8 +16,6 @@ extension EnvironmentValues {
 /// of prose and rendered as tappable favicon+host capsule chips beneath the paragraph that
 /// cited them. Pulse detail and chat replies both consume these — never a second implementation.
 
-/// Pull EVERY `[n]` / `[n,m]` citation group from a paragraph (Vera cites mid-sentence, not just at
-/// the end) → (clean text with refs removed + spacing tidied, aggregated source numbers).
 func extractRefs(_ text: String) -> (String, [Int]) {
     // Match a bracket group that starts with a digit (so it never eats an [[img:N]] token).
     guard let re = try? NSRegularExpression(pattern: "\\s*\\[[0-9][0-9,\\s]*\\]") else { return (text, []) }

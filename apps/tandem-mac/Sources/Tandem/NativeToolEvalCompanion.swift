@@ -440,7 +440,7 @@ enum NativeToolEvalCompanion {
         for action in NativeActionClass.configurable + [.fileEdits] where action != .documents { rules.set(.ask, for: action) }
         rules.set(.handOff, for: .trash)
         let tools = (service?.tools ?? []) + extra
-        let store = ChatStore(veraAPI: VeraAPIClient(base: NativeTaskLocalEngine.identity.base),
+        let store = ChatStore(tandemAPI: TandemAPIClient(base: NativeTaskLocalEngine.identity.base),
                               nativeConfig: config, nativeTransport: capture, repository: repository,
                               nativeTransportFactory: { _ in capture },
                               nativeSystemPrompt: driver.setup.systemPrompt ?? NativeChatSettings.defaultSystemPrompt,
@@ -558,13 +558,13 @@ enum NativeToolEvalCompanion {
                                                  deadline: store.instructionCheckTimeout)
         store.loadDotProfile()
         store.skipDotSetup()
-        store.ensureVeraThread()
+        store.ensureCompanionThread()
         if built == nil {
             store.companionWorkerRelay.modelObserved = { messages, completion in recorder.observed(messages, completion) }
         } else {
             relay.attach(store)
         }
-        guard let threadID = store.veraThreadID, let projection = store.repository as? any NativeTaskProjectionRepository,
+        guard let threadID = store.companionThreadID, let projection = store.repository as? any NativeTaskProjectionRepository,
               let handoff = store.nativeTaskService, let engine = built ?? store.nativeTaskLocalEngine else {
             observation.setupError = "the companion thread could not be made"
             return observation

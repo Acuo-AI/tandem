@@ -804,7 +804,7 @@ enum NativeToolEvalWait {
         var rules = NativeRules.defaults
         for action in NativeActionClass.configurable + [.fileEdits] { rules.set(.ask, for: action) }
         rules.set(.handOff, for: .trash)
-        let store = ChatStore(veraAPI: VeraAPIClient(base: NativeTaskLocalEngine.identity.base),
+        let store = ChatStore(tandemAPI: TandemAPIClient(base: NativeTaskLocalEngine.identity.base),
                               nativeConfig: config, nativeTransport: capture, repository: repository,
                               nativeTransportFactory: { _ in capture },
                               nativeSystemPrompt: driver.setup.systemPrompt ?? NativeChatSettings.defaultSystemPrompt,
@@ -820,7 +820,7 @@ enum NativeToolEvalWait {
                               artifactPersistenceEnabled: false)
         store.loadDotProfile()
         store.skipDotSetup()
-        store.ensureVeraThread()
+        store.ensureCompanionThread()
         store.capturesPreferences = true
         store.companionWorkerRelay.modelObserved = { messages, _ in
             watch.ended()
@@ -848,7 +848,7 @@ enum NativeToolEvalWait {
             try? repository.database.close()
             sandbox.remove()
         }
-        guard let threadID = store.veraThreadID, let engine = store.nativeTaskLocalEngine else {
+        guard let threadID = store.companionThreadID, let engine = store.nativeTaskLocalEngine else {
             await shut()
             return nil
         }

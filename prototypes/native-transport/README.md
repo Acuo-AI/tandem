@@ -1,14 +1,14 @@
 # Isolated native transport prototype
 
-This standalone macOS helper tests a credential boundary for the Pi assistant prototype. It is separate from Vera.app, the installed engine, and their task databases. It has no app installation step, listening port, credential export, signing command, or Keychain mutation. Pi can select the helper through an explicit mock-only host adapter. Its live path remains unselected and unapproved.
+This standalone macOS helper tests a credential boundary for the Pi assistant prototype. It is separate from Tandem.app, the installed engine, and their task databases. It has no app installation step, listening port, credential export, signing command, or Keychain mutation. Pi can select the helper through an explicit mock-only host adapter. Its live path remains unselected and unapproved.
 
 Run `mise run pi-native-transport-test` from the repository root. It builds the helper, runs injected credential and URLProtocol tests, then exercises private pipes with real child processes, EOF, cancellation, SIGKILL recovery, and blocked output. These tests use synthetic credentials and injected HTTP only. They neither inspect saved settings nor contact OpenRouter.
 
 ## Protocol
 
-The trusted host starts `VeraNativeTransport --mock-stdio`, the scripted Pi fixture mode `--mock-pi-stdio`, or, after separate approval, `--live`, followed by exactly four options: `--permit FILE`, `--request-permits DIRECTORY`, `--ledger-root DIRECTORY`, and `--approved-sha256 HASH`. The hash must match the executable bytes. It records which reviewed build the operator selected; it is not a signature or an authentication mechanism. The host owns the private pipe and authorization files. Workers receive neither the permit directory nor unrestricted filesystem tools. A malicious process with the host's user identity is outside this prototype's threat model.
+The trusted host starts `TandemNativeTransport --mock-stdio`, the scripted Pi fixture mode `--mock-pi-stdio`, or, after separate approval, `--live`, followed by exactly four options: `--permit FILE`, `--request-permits DIRECTORY`, `--ledger-root DIRECTORY`, and `--approved-sha256 HASH`. The hash must match the executable bytes. It records which reviewed build the operator selected; it is not a signature or an authentication mechanism. The host owns the private pipe and authorization files. Workers receive neither the permit directory nor unrestricted filesystem tools. A malicious process with the host's user identity is outside this prototype's threat model.
 
-Launch and request permits are nonsecret JSON, regular files owned by the current user with mode 0600 in directories with mode 0700. Use fresh isolated directories. The ledger rejects the live Vera data directory, symlink or hardlinked database files, unsafe sidecars, foreign ownership, and concurrent owners. Preserve the same ledger across experiments. Do not create a fresh ledger to work around an uncertain reservation.
+Launch and request permits are nonsecret JSON, regular files owned by the current user with mode 0600 in directories with mode 0700. Keep these directories outside the app’s data folders. The ledger rejects symlinked or hardlinked database files, unsafe sidecars, foreign ownership, and concurrent owners. Preserve the same ledger across experiments. Do not create a fresh ledger to work around an uncertain reservation.
 
 The launch permit contains:
 
@@ -18,10 +18,10 @@ The launch permit contains:
 | `experiment_id`, `reconciliation_id` | Fresh lowercase UUIDs |
 | `profile_id` | Exact saved profile UUID spelling |
 | `issued_at`, `expires_at` | Unix seconds, issued within five minutes, expires within one hour |
-| `prior_test_spend_usd` | Reconciled cumulative Vera test spend as a decimal string |
+| `prior_test_spend_usd` | Reconciled cumulative Tandem test spend as a decimal string |
 | `budget_usd`, `max_requests` | At most `"1"` USD and 12 calls |
 | `exclusive_test_owner` | `true`, after coordination with every other test owner |
-| `budget_scope`, `credential_access` | `vera-tests`, `noninteractive-once` |
+| `budget_scope`, `credential_access` | `tandem-tests`, `noninteractive-once` |
 | `sessions` | At most two foreground identities and one worker identity, each with `id`, `task_id`, and `role`. For mock permits only, explicit `task_id:null` authorizes one durable first-use binding after request validation |
 
 Each newline-delimited completion is an object with `op: "complete"`, lowercase UUID `request_id`, matching `session_id`, `task_id`, `role`, required `mode` (`assistant` or `focused`), and `messages`. The host separately creates `REQUEST_UUID.json` with `request_id`, `experiment_id`, and `input_sha256`, the SHA-256 of sorted-key UTF-8 request JSON with no extra whitespace or escaped slashes. The helper verifies the full request against this permit before credential access. Task identity and mode bind atomically on first use and cannot change across races or restart. Focused foreground requests cannot send or receive delegation calls. Callers should restrict envelope numbers to integers and use plain text messages to keep canonicalization unambiguous.
@@ -44,7 +44,7 @@ The credential-attempt allowance is also durable. The first valid request consum
 
 ## Live access boundary
 
-No live access is part of the test command. Before the first `--live` launch, review the exact executable SHA-256 and signing metadata, reconcile all Vera testing against the shared cap, coordinate exclusive spend ownership, and confirm that existing authorization covers the bounded noninteractive access attempt to the selected saved OpenRouter profile. The saved profile must already select the fixed model and exact endpoint. Do not change installed settings to satisfy this prototype.
+No live access is part of the test command. Before the first `--live` launch, review the exact executable SHA-256 and signing metadata, reconcile all Tandem testing against the shared cap, coordinate exclusive spend ownership, and confirm that existing authorization covers the bounded noninteractive access attempt to the selected saved OpenRouter profile. The saved profile must already select the fixed model and exact endpoint. Do not change installed settings to satisfy this prototype.
 
 Selected-profile validation reads only the existing settings file and uses its active profile ID, endpoint and model. Its separate bounded reader accepts an owner-owned directory readable by others, but rejects group or world writes, symlinks and nonregular or multiply linked files. The settings file must remain owner-owned and private. Permit and ledger directory checks still require private directories. Validation does not change files or permissions, copy unrelated settings, or emit configuration data.
 
@@ -69,6 +69,6 @@ An additive `phases` table in the isolated format2 ledger records only fixed sta
 Financial records and consumed allowances remain unchanged. Interrupted reserved inference becomes uncertain on reopen. Missing financial records are not a provider cost receipt or proof of no charge; interrupted results require reconciliation. Tests stall synthetic metadata, credential, models, account-usage and inference operations, block stderr, cancel a stuck operation and interrupt two concurrent reservations. The host rejects partial replies without their final newline. No real credential or provider is contacted by these cases.
 
 
-An additive `credential_failures` table retains at most one failure per request UUID, with the signed numeric OSStatus and a fixed category. It records only failures after the item query returns, including OSStatus zero with `invalid_data` when returned data is unusable. Missing items, disallowed or required interaction, missing entitlements and authentication or authorization failures have separate categories; unknown codes remain numeric with `os_error`. No value, label, profile ID, OS error description or other item metadata is retained. The ordinary response remains `credential_unavailable`. Diagnostics are written before that response, under the existing watchdog; a recording failure stops the request. No retry, refund or access change follows a category. The table is isolated prototype state and does not migrate Vera's task database.
+An additive `credential_failures` table retains at most one failure per request UUID, with the signed numeric OSStatus and a fixed category. It records only failures after the item query returns, including OSStatus zero with `invalid_data` when returned data is unusable. Missing items, disallowed or required interaction, missing entitlements and authentication or authorization failures have separate categories; unknown codes remain numeric with `os_error`. No value, label, profile ID, OS error description or other item metadata is retained. The ordinary response remains `credential_unavailable`. Diagnostics are written before that response, under the existing watchdog; a recording failure stops the request. No retry, refund or access change follows a category. The table is isolated prototype state and does not migrate Tandem's task database.
 
 The previous bounded refusal did not retain the final OSStatus, so this change cannot recover it. Existing legacy security logs may expose an internal error category without proving which final status the API returned. The new categories are mock-tested and do not authorize another live attempt or a different credential route.

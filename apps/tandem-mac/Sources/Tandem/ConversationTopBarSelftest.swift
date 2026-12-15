@@ -241,10 +241,10 @@ extension SelfTest {
                     && NativeTaskCardPresentation.Status.working.icon(document: false) == .research, "Work status icons follow their meaning")
         try require(ComposerMentionCatalog.filesItem.icon == .attach && ComposerMentionCatalog.folderItem.icon == .folder,
                     "Adding files and working in a folder keep their own icons")
-        try require(VeraAskCard.optionIcon(on: true, multiSelect: true) == .checkboxOn && VeraAskCard.optionIcon(on: false, multiSelect: false) == .radioOff,
+        try require(TandemAskCard.optionIcon(on: true, multiSelect: true) == .checkboxOn && TandemAskCard.optionIcon(on: false, multiSelect: false) == .radioOff,
                     "Question options show a box for several answers and a circle for one")
         try require(MessageReaction.addIcon == .addReaction, "Adding a reaction shows its own icon")
-        try require(VeraResources.url("interface-icons-NOTICE", ext: "txt") != nil, "The icon notice ships inside the app")
+        try require(TandemResources.url("interface-icons-NOTICE", ext: "txt") != nil, "The icon notice ships inside the app")
 
         let bar = ConversationTopBarMetrics.self
         try require(bar.figure > bar.height && bar.overlap > 0 && bar.overlap < bar.pillHeight,
@@ -272,14 +272,14 @@ extension SelfTest {
         try require((0..<3).map { strip.glyphLeading($0, fullScreen: false) + strip.glyphSlot / 2 } == [99, 131, 164]
                     && strip.glyphLeading(0, fullScreen: false) >= strip.buttonsTrailing() + 8,
                     "Back, forward and the toggle sit at the reference's centres and clear the window buttons")
-        try require(strip.dividerLeading(sidebarWide: true, fullScreen: false) == VeraSidebar.expandedWidth,
+        try require(strip.dividerLeading(sidebarWide: true, fullScreen: false) == TandemSidebar.expandedWidth,
                     "With the sidebar shown the strip's short divider sits where the sidebar ends")
         try require(strip.dividerLeading(sidebarWide: false, fullScreen: false) > strip.glyphLeading(2, fullScreen: false) + strip.glyphSlot
-                    && strip.dividerLeading(sidebarWide: false, fullScreen: false) > VeraSidebar.collapsedWidth,
+                    && strip.dividerLeading(sidebarWide: false, fullScreen: false) > TandemSidebar.collapsedWidth,
                     "With the sidebar hidden the divider comes after the toggle")
         try require(strip.glyphLeading(0, fullScreen: true) == strip.fullScreenLeading && strip.fullScreenLeading < strip.buttonsTrailing(),
                     "In full screen the glyphs take the window buttons' place and leave no gap")
-        try require(VeraSidebar.topInset == strip.height && VeraSidebar.railGap > 0,
+        try require(TandemSidebar.topInset == strip.height && TandemSidebar.railGap > 0,
                     "The rail's first button and the sidebar start below the strip")
         try require(strip.control == SidebarRoundButtonStyle.size && abs(strip.controlTop + strip.control / 2 - strip.centre) < 0.5
                     && ConversationTopBarMetrics.top == strip.controlTop,
@@ -294,7 +294,7 @@ extension SelfTest {
         let all: (WindowHistory.Stop) -> Bool = { _ in true }
         try require(!history.canGoBack && !history.canGoForward && history.step(forward: false, exists: all) == nil,
                     "With nothing visited there's nowhere to go")
-        let home = WindowHistory.Stop(section: .vera, conversationID: "companion")
+        let home = WindowHistory.Stop(section: .companion, conversationID: "companion")
         let chatA = WindowHistory.Stop(section: .chat, conversationID: "a")
         let chatB = WindowHistory.Stop(section: .chat, conversationID: "b")
         let chatC = WindowHistory.Stop(section: .chat, conversationID: "c")
@@ -338,7 +338,7 @@ extension SelfTest {
         try require(capped.stops.count == WindowHistory.cap && capped.current?.conversationID == "c\(WindowHistory.cap + 9)",
                     "The list is capped and keeps the newest")
         try require(strip.titleClearance(sidebarWide: true, fullScreen: false) == 0
-                    && strip.titleClearance(sidebarWide: false, fullScreen: false) + VeraSidebar.collapsedWidth + 1
+                    && strip.titleClearance(sidebarWide: false, fullScreen: false) + TandemSidebar.collapsedWidth + 1
                         > strip.dividerLeading(sidebarWide: false, fullScreen: false),
                     "With the sidebar hidden the conversation's title keeps clear of the strip's glyphs and divider")
         try require(ConversationTopBarModel.sidebarTitle(collapsed: false) == "Hide sidebar"

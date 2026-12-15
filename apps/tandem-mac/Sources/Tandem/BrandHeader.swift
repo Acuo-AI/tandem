@@ -150,7 +150,7 @@ struct SidebarBrandHeader: View {
     }
 
     private var context: BrandContext {
-        BrandContext(selected: store.selectedID, companionSelected: store.isVeraThread(store.selectedID),
+        BrandContext(selected: store.selectedID, companionSelected: store.isCompanionThread(store.selectedID),
                      chatShown: store.section == .chat, visible: visible)
     }
 

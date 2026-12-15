@@ -35,13 +35,13 @@ extension SelfTest {
         let store = ChatStore(nativeConfig: NativeSessionFixture.config, nativeTransport: NativeSessionFixtureTransport(),
             repository: repository, artifactPersistenceEnabled: false)
         store.newConversation()
-        try require(!store.isVeraThread(store.selectedID), "A new chat is a standard chat by default")
-        try require(ConversationPresence.replyFigure(companionThread: store.isVeraThread(store.selectedID)) == .none,
+        try require(!store.isCompanionThread(store.selectedID), "A new chat is a standard chat by default")
+        try require(ConversationPresence.replyFigure(companionThread: store.isCompanionThread(store.selectedID)) == .none,
                     "The default treatment for a conversation is the standard one")
-        store.ensureVeraThread()
-        store.openVeraThread()
-        try require(store.isVeraThread(store.selectedID), "Opening the companion thread selects it")
-        try require(ConversationPresence.replyFigure(companionThread: store.isVeraThread(store.selectedID)) == .companion,
+        store.ensureCompanionThread()
+        store.openCompanionThread()
+        try require(store.isCompanionThread(store.selectedID), "Opening the companion thread selects it")
+        try require(ConversationPresence.replyFigure(companionThread: store.isCompanionThread(store.selectedID)) == .companion,
                     "The companion thread is the one place the companion figure appears")
         try conversationRows()
         try plainCompanionRows()

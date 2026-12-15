@@ -9,18 +9,18 @@ enum UnifiedSearchSelftest {
                     && !pending.sameSearch(as: .init(query: "tables", scope: .all, revision: 1))
                     && !pending.sameSearch(as: .init(query: "chairs", scope: .chats, revision: 1)),
                     "Return waits through data updates but never opens a different search")
-        var question = Message(role: .assistant, text: "", ask: VeraAsk(question: "Where should we meet?",
-                               options: [VeraAskOption(label: "Footbridge", description: "Beside the river")]))
+        var question = Message(role: .assistant, text: "", ask: TandemAsk(question: "Where should we meet?",
+                               options: [TandemAskOption(label: "Footbridge", description: "Beside the river")]))
         try require(UnifiedSearch.visibleText(question) == "Where should we meet?\nFootbridge\nBeside the river",
                     "A question with no prose includes its visible options")
         question.answered = true
         question.answerText = "West gate"
         try require(UnifiedSearch.visibleText(question) == "Where should we meet?\nWest gate", "A completed question shows only its answer")
         let summary = Message(role: .assistant, text: """
-        ```vera:stats
+        ```tandem:stats
         {"cards":[{"label":"Tables","value":"Three","hidden":"unlisted"}]}
         ```
-        ```vera:chart
+        ```tandem:chart
         {"type":"bar","title":"Visitors","series":[{"name":"unlisted","points":[{"x":"Monday","y":24}]}]}
         ```
         """)
@@ -32,8 +32,8 @@ enum UnifiedSearchSelftest {
                     "An assistant link shows only the name displayed in chat and the person's text stays literal")
         let store = ChatStore()
         guard let repository = store.repository else { throw NativeTaskFixture.Failure.assertion("Local history unavailable") }
-        store.ensureVeraThread()
-        guard let thread = store.veraThreadID else { throw NativeTaskFixture.Failure.assertion("Missing companion conversation") }
+        store.ensureCompanionThread()
+        guard let thread = store.companionThreadID else { throw NativeTaskFixture.Failure.assertion("Missing companion conversation") }
         let project = ProjectRecord(id: "summer", name: "Summer concert", instructions: "private rehearsal", grants: [], files: [],
                                     createdAt: Date(), updatedAt: Date())
         store.projects = [project]
@@ -94,7 +94,7 @@ enum UnifiedSearchSelftest {
                     && store.selectedID == chat.id && store.pendingHighlightMessageID == old.id && store.revealPane == pane,
                     "An older result loads the right conversation and targets its original message in the requesting window")
         try require(open(.message(thread, note.id))
-                    && store.section == .vera && store.pendingHighlightMessageID == note.id, "Open the companion at the matching message")
+                    && store.section == .companion && store.pendingHighlightMessageID == note.id, "Open the companion at the matching message")
         store.select("other")
         try require(store.draft == "Keep these words", "Opening results preserves a draft")
         try require(open(.document(doc.id)) && requestedDocument == doc.id && store.requestedArtifactID == nil && store.section == .artifacts,

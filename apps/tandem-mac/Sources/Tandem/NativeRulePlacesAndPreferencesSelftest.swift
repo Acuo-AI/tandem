@@ -206,8 +206,8 @@ extension NativeRulePromptSelftest {
                               nativeAssistantName: "Ada", artifactPersistenceEnabled: false)
         store.loadDotProfile()
         store.skipDotSetup()
-        store.ensureVeraThread()
-        guard let thread = store.veraThreadID else { throw NativeTaskFixture.Failure.assertion("Rules in requests: the companion's conversation exists") }
+        store.ensureCompanionThread()
+        guard let thread = store.companionThreadID else { throw NativeTaskFixture.Failure.assertion("Rules in requests: the companion's conversation exists") }
         let direct = RefusalCopy.forModel(why(.conversation(thread)), places: store.chatRulePlaces(for: thread))
         try require(direct.contains("'s thread") && !direct.contains(RuleRows.thisChat),
                     "a turn in the companion's conversation reads its rule with the thread wording, never in this chat: \(direct)")
@@ -216,7 +216,7 @@ extension NativeRulePromptSelftest {
                 RefusalCopy.forModel(why(.conversation(turn.conversationID)), places: store.chatRulePlaces(for: turn.conversationID))
             }
         }
-        store.openVeraThread()
+        store.openCompanionThread()
         try NativeTaskFixture.require(store.sendText("Hello", fromComposer: true), "The companion message sends")
         try await NativePreferencesSelftest.eventually("The companion turn settles") {
             store.turnExecutions.isEmpty && store.conversations.first { $0.id == thread }?.messages.last?.role == .assistant

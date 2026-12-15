@@ -36,7 +36,7 @@ struct NativeImageGraph: Sendable {
     let template: Data
 
     static func bundled() throws -> NativeImageGraph {
-        guard let url = VeraResources.url(resourceName, ext: "json") else {
+        guard let url = TandemResources.url(resourceName, ext: "json") else {
             throw NativeToolError.failed("The image graph resource is missing from this build")
         }
         return try load(Data(contentsOf: url))

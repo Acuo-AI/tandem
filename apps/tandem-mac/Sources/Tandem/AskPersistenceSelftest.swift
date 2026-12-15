@@ -5,13 +5,13 @@ final class AskPersistenceTransport: NativeChatTransport, @unchecked Sendable {
     static let opener = "Fair enough, here's one that actually shapes how I work."
     static let asking = "Help me plan the week."
     static let block = """
-        ```vera:ask
+        ```tandem:ask
         {"question":"How should I plan with you?","multiSelect":true,"options":[{"label":"Short lists","description":"A few items per day."},{"label":"Time blocks","description":"Hours set aside for each item."},{"label":"Loose themes","description":"One focus per day, no times."}]}
         ```
         """
     private let lock = NSLock()
     static let otherBlock = """
-        ```vera:ask
+        ```tandem:ask
         {"question":"Which day first?","multiSelect":false,"options":[{"label":"Monday","description":"Start the week."},{"label":"Friday","description":"End the week."}]}
         ```
         """
@@ -37,7 +37,7 @@ final class AskPersistenceTransport: NativeChatTransport, @unchecked Sendable {
         lock.withLock { captured.append(messages) }
         let query = messages.last(where: { $0.role == "user" })?.content ?? ""
         let full = Self.opener + "\n\n" + (nextAsk ?? Self.block)
-        let partial = Self.opener + "\n\n```vera:ask\n{\"question\":\"How should"
+        let partial = Self.opener + "\n\n```tandem:ask\n{\"question\":\"How should"
         return AsyncThrowingStream { continuation in
             guard query == Self.asking else {
                 continuation.yield(NativeChatStreamSnapshot(content: "Noted.", toolCalls: [], finishReason: "stop"))
@@ -62,10 +62,10 @@ final class AskPersistenceTransport: NativeChatTransport, @unchecked Sendable {
 
 @MainActor
 enum AskPersistenceSelftest {
-    static let expected = VeraAsk(question: "How should I plan with you?", multiSelect: true, options: [
-        VeraAskOption(label: "Short lists", description: "A few items per day."),
-        VeraAskOption(label: "Time blocks", description: "Hours set aside for each item."),
-        VeraAskOption(label: "Loose themes", description: "One focus per day, no times."),
+    static let expected = TandemAsk(question: "How should I plan with you?", multiSelect: true, options: [
+        TandemAskOption(label: "Short lists", description: "A few items per day."),
+        TandemAskOption(label: "Time blocks", description: "Hours set aside for each item."),
+        TandemAskOption(label: "Loose themes", description: "One focus per day, no times."),
     ])
 
     static func run() async throws {
@@ -155,7 +155,7 @@ enum AskPersistenceSelftest {
         let kept = try fresh.messages(conversationID: conversationID).first { $0.id == turn.assistantMessageID }
         try require(kept?.answered == true && kept?.answerText == "Short lists" && kept?.ask == expected && kept?.state == .complete,
                     "Checkpoints saved before and after the answer in any order lose nothing on a fresh load")
-        let changedAsk = VeraAsk(question: "Which day first?", options: [VeraAskOption(label: "Monday"), VeraAskOption(label: "Friday")])
+        let changedAsk = TandemAsk(question: "Which day first?", options: [TandemAskOption(label: "Monday"), TandemAskOption(label: "Friday")])
         var changed = finished
         changed.ask = changedAsk
         try repository.saveMessage(changed, conversationID: conversationID, ordinal: 1)
@@ -292,11 +292,11 @@ enum AskPersistenceSelftest {
         let reply = Message(role: .user, text: "Short lists")
         let built = NativeChatHistoryBuilder.build(messages: [user, asked, reply], systemPrompt: "")
         let assistant = built.first { $0.role == "assistant" }?.content ?? ""
-        try require(assistant.hasPrefix(AskPersistenceTransport.opener + "\n\n```vera:ask\n") && assistant.hasSuffix("\n```"),
+        try require(assistant.hasPrefix(AskPersistenceTransport.opener + "\n\n```tandem:ask\n") && assistant.hasSuffix("\n```"),
                     "The model sees its earlier question as the fenced block it was taught")
-        try require(expected.fencedBlock.hasPrefix("```vera:ask\n{\"question\":\"How should I plan with you?\",\"multiSelect\":true,\"options\":[{\"label\":\"Short lists\""),
+        try require(expected.fencedBlock.hasPrefix("```tandem:ask\n{\"question\":\"How should I plan with you?\",\"multiSelect\":true,\"options\":[{\"label\":\"Short lists\""),
                     "The block uses the field order the presentation contract teaches")
-        let reparsed = VeraAsk.parse(assistant)
+        let reparsed = TandemAsk.parse(assistant)
         try require(reparsed.ask == expected && reparsed.clean == AskPersistenceTransport.opener,
                     "The block sent back to the model parses to the same question")
         let snapshot = NativeTurnHistoryMessage.snapshot([user, asked], current: reply)
@@ -304,7 +304,7 @@ enum AskPersistenceSelftest {
         let onlyAsk = NativeChatHistoryBuilder.build(messages: [user, Message(role: .assistant, text: "", ask: expected), reply], systemPrompt: "")
         try require(onlyAsk.first { $0.role == "assistant" }?.content == expected.fencedBlock,
                     "A question with no other text still reaches the model")
-        try require(asked.text == AskPersistenceTransport.opener && !asked.text.contains("vera:ask"),
+        try require(asked.text == AskPersistenceTransport.opener && !asked.text.contains("tandem:ask"),
                     "The shown and copied text never carries the block")
     }
 
@@ -344,7 +344,7 @@ enum AskPersistenceSelftest {
             throw NativeTaskFixture.Failure.assertion("The answer is sent to the model")
         }
         let earlier = next.filter { $0.role == "assistant" }.map(\.content).joined(separator: "\n")
-        try require(earlier.contains("```vera:ask\n") && earlier.contains("How should I plan with you?")
+        try require(earlier.contains("```tandem:ask\n") && earlier.contains("How should I plan with you?")
                     && expected.options.allSatisfy { earlier.contains($0.label) },
                     "The next turn shows the model its earlier question and options")
         let answered = try repository.messages(conversationID: conversationID).first { $0.id == reply.id }

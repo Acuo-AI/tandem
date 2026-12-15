@@ -144,7 +144,7 @@ enum NativeCompanionProfileTools {
 
 extension ChatStore {
     func companionProfileTool(for turn: NativeConversationTurn, gate: NativeCompanionProfileGate? = nil) -> NativeToolDefinition? {
-        guard isVeraThread(turn.conversationID), turn.mode == .chat, turn.companionEvent == nil else { return nil }
+        guard isCompanionThread(turn.conversationID), turn.mode == .chat, turn.companionEvent == nil else { return nil }
         let profile = dotProfile
         let rules = conversationRules(for: turn.conversationID)
         let global = nativeRules

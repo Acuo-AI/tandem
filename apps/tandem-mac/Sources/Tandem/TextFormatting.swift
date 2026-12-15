@@ -25,7 +25,6 @@ extension String {
     }
 }
 
-/// Parses the `<!--vera-*-->` markers the Pulse pipeline stamps on a card.
 enum PulseMarkers {
     static func parse(_ raw: String) -> (image: String?, tint: String?, summary: String?,
                                          sources: [PulseSource], inlineImages: [PulseInlineImage], body: String) {
@@ -44,29 +43,26 @@ enum PulseMarkers {
                 }
             }
         }
-        let image = cap("<!--vera-image (.+?)-->")
-        let tint = cap("<!--vera-tint (.+?)-->")
-        let summary = cap("<!--vera-summary (.+?)-->")
-        // <!--vera-source N|title|url-->
-        let sources: [PulseSource] = all("<!--vera-source (\\d+)\\|(.*?)\\|(.*?)-->").compactMap { g in
+        let image = cap("<!--\(ReplyMarker.prefixPattern)-image (.+?)-->")
+        let tint = cap("<!--\(ReplyMarker.prefixPattern)-tint (.+?)-->")
+        let summary = cap("<!--\(ReplyMarker.prefixPattern)-summary (.+?)-->")
+        let sources: [PulseSource] = all("<!--\(ReplyMarker.prefixPattern)-source (\\d+)\\|(.*?)\\|(.*?)-->").compactMap { g in
             guard g.count >= 4, let n = Int(g[1]) else { return nil }
             return PulseSource(n: n, title: g[2].trimmingCharacters(in: .whitespaces), url: g[3].trimmingCharacters(in: .whitespaces))
         }.sorted { $0.n < $1.n }
-        // <!--vera-inline N|url|caption|srcN-->
-        let inlineImages: [PulseInlineImage] = all("<!--vera-inline (\\d+)\\|(.*?)\\|(.*?)\\|(.*?)-->").compactMap { g in
+        let inlineImages: [PulseInlineImage] = all("<!--\(ReplyMarker.prefixPattern)-inline (\\d+)\\|(.*?)\\|(.*?)\\|(.*?)-->").compactMap { g in
             guard g.count >= 5, let n = Int(g[1]) else { return nil }
             let srcN = Int(g[4]); return PulseInlineImage(n: n, url: g[2].trimmingCharacters(in: .whitespaces),
                                                           caption: g[3].trimmingCharacters(in: .whitespaces),
                                                           sourceN: (srcN == 0 ? nil : srcN))
         }.sorted { $0.n < $1.n }
         var body = raw
-        if let re = try? NSRegularExpression(pattern: "<!--vera-[a-z]+ .*?-->\\n?") {
+        if let re = try? NSRegularExpression(pattern: "<!--\(ReplyMarker.prefixPattern)-[a-z]+ .*?-->\\n?") {
             body = re.stringByReplacingMatches(in: body, range: NSRange(location: 0, length: (body as NSString).length), withTemplate: "")
         }
         return (image, tint, summary, sources, inlineImages, body.trimmingCharacters(in: .whitespacesAndNewlines))
     }
 
-    /// Strip vera markers (and inline-image tokens) from content — for a clean Pulse chat view.
     static func strip(_ raw: String) -> String {
         var body = parse(raw).body
         if let re = try? NSRegularExpression(pattern: "\\[\\[img:\\d+\\]\\]\\n?") {

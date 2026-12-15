@@ -73,13 +73,13 @@ General companion work uses the bundled DSH libraries through app-owned model an
 The packaged headless fixture uses a fresh explicit data directory and injected credentials and model responses:
 
 ```sh
-build/Tandem.app/Contents/MacOS/Tandem --pi-candidate-contract --root /tmp/vera-packaged-fixture
+build/Tandem.app/Contents/MacOS/Tandem --pi-candidate-contract --root /tmp/tandem-packaged-fixture
 ```
 
 For checkout-denied cancellation, real process-kill recovery and integrity checks, copy the package outside the checkout and run the portable contract from the repository with the development Python environment:
 
 ```sh
-python3 scripts/tests/packaged_runtime_contract.py --app /tmp/vera-portable/Tandem.app --output-dir /tmp/vera-portable/evidence
+python3 scripts/tests/packaged_runtime_contract.py --app /tmp/tandem-portable/Tandem.app --output-dir /tmp/tandem-portable/evidence
 ```
 
 These are offline fixture checks. Clean-user onboarding, real provider access, signing distribution policy and target-device validation remain separate requirements. User settings, conversations and credentials are never package inputs.
@@ -108,6 +108,6 @@ Normal launch preserves the existing configuration and shows the assistant as di
 
 `--pi-native-contract` exercises the native presentation adapter headlessly with the app-owned mock provider. Supply the same explicit `--root`, `--repo`, `--python`, `--node` and `--port` arguments as the Pi candidate contract. `--pi-native-reopen-contract` verifies the saved session after that process exits. These contracts make no real credential or model calls.
 
-The explicitly requested `--pi-candidate-mock` visual fixture now enters through `VeraApp` and `ContentView`. It requires `CFFIXED_USER_HOME` to point to a separate disposable home, and both `--root` and any `TANDEM_CONFIG_DIR` or `VERA_CONFIG_DIR` override must stay inside that home. Its focused chats have separate local history and no model connection. Native assistant attachments and ratings remain unavailable; classic chat retains its existing controls. Output buttons reveal validated workspace files in Finder.
+The explicitly requested `--pi-candidate-mock` visual fixture now enters through `TandemApp` and `ContentView`. It requires `CFFIXED_USER_HOME` to point to a separate disposable home, and both `--root` and any `TANDEM_CONFIG_DIR` or `VERA_CONFIG_DIR` override must stay inside that home. Its focused chats have separate local history and no model connection. Native assistant attachments and ratings remain unavailable; classic chat retains its existing controls. Output buttons reveal validated workspace files in Finder.
 
 Task approval uses the exact decision displayed. Recovery first refreshes the original reply and tasks; Continue without reply archives that request without resending or stopping its work. A changed draft is preserved. No visual acceptance or live cloud-model result is implied by the headless contracts.

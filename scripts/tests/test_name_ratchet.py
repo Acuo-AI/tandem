@@ -6,7 +6,7 @@ import unittest
 
 SCRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "name-ratchet.py")
 SOURCES = os.path.join("apps", "tandem-mac", "Sources", "Tandem")
-SECOND = os.path.join("prototypes", "assistant-ui", "Sources", "VeraAssistantUI")
+SECOND = os.path.join("prototypes", "assistant-ui", "Sources", "TandemAssistantUI")
 
 
 class NameRatchetTests(unittest.TestCase):
@@ -144,7 +144,7 @@ class NameRatchetTests(unittest.TestCase):
         self.write("B.swift", ['let b = "Vera"'], SECOND)
         result = self.run_script()
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn("VeraAssistantUI/B.swift:1", result.stdout)
+        self.assertIn("TandemAssistantUI/B.swift:1", result.stdout)
 
     def test_unscanned_local_package_fails(self):
         manifest = os.path.join(self.root, "apps", "tandem-mac", "Package.swift")

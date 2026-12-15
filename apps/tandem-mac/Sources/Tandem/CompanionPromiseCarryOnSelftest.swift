@@ -305,7 +305,7 @@ enum CompanionPromiseCarryOnFixture {
 
     static func unclosedBlock() async throws {
         let require = NativeTaskFixture.require
-        let opened = promise + "\n\n:::vera-artifact title=\"Notes\"\nDraft"
+        let opened = promise + "\n\n:::tandem-artifact title=\"Notes\"\nDraft"
         let harness = try scripted { _, messages, _ in
             if judged(messages) { return CompanionAskedWorkTransport.say("not json") }
             return CompanionAskedWorkTransport.say(opened)

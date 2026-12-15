@@ -690,7 +690,7 @@ extension SelfTest {
     }
 
     private static func taskScheduleCheckIns() async throws {
-        let parent = FileManager.default.temporaryDirectory.appendingPathComponent("vera-check-ins-parent-\(UUID().uuidString)", isDirectory: true)
+        let parent = FileManager.default.temporaryDirectory.appendingPathComponent("tandem-check-ins-parent-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: parent, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: parent) }
         try await taskScheduleCheckIns(within: parent)

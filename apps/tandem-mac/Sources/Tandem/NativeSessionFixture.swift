@@ -231,7 +231,7 @@ enum NativeSessionFixture {
         try NativeTaskFixture.require(try repository.conversationTurns().filter { $0.state == .running }.count == 2,
                                       "The two-turn global limit must be enforced transactionally")
         if let index = store.conversations.firstIndex(where: { $0.id == store.selectedID }) {
-            let question = Message(role: .assistant, text: "Choose", ask: VeraAsk(question: "Choose", options: [.init(label: "A")]))
+            let question = Message(role: .assistant, text: "Choose", ask: TandemAsk(question: "Choose", options: [.init(label: "A")]))
             store.conversations[index].messages.append(question)
             store.submitAsk(messageID: question.id, selections: ["A"], other: "")
             try NativeTaskFixture.require(store.conversations[index].messages.last?.answered == false,

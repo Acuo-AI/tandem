@@ -11,7 +11,7 @@ final class HardDeadline: @unchecked Sendable {
     private var finished = false
     private var generation = 0
     private var deadline = DispatchTime.distantFuture
-    private let queue = DispatchQueue(label: "vera.native.deadline", qos: .userInitiated)
+    private let queue = DispatchQueue(label: "tandem.native.deadline", qos: .userInitiated)
     init(after: DispatchTimeInterval, code: Int32 = 124) { arm(after: after, code: code) }
     func arm(after: DispatchTimeInterval, code: Int32) {
         lock.lock()

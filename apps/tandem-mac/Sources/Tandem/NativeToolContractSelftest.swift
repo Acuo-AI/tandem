@@ -152,7 +152,7 @@ extension SelfTest {
 
         let repository = try LocalChatRepository(inMemory: true)
         let directory = FileManager.default.temporaryDirectory
-            .appendingPathComponent("vera-selftest-tool-contract-\(UUID().uuidString)", isDirectory: true)
+            .appendingPathComponent("tandem-selftest-tool-contract-\(UUID().uuidString)", isDirectory: true)
         defer { try? FileManager.default.removeItem(at: directory) }
         let grant = FolderGrant(id: "contract", path: "/Volumes/Notes/Greenhouse", name: "Greenhouse", bookmark: nil)
         let origin = NativeTaskOrigin(conversationID: "contract-conversation", userMessageID: UUID(), assistantMessageID: UUID())
@@ -178,8 +178,8 @@ extension SelfTest {
         await store.nativeSchedulerLoop?.value
         store.nativeSchedulerLoop = nil
         defer { store.stopNativeTaskRecovery() }
-        store.ensureVeraThread()
-        guard let threadID = store.veraThreadID else { throw NativeTaskFixture.Failure.assertion("The companion thread exists") }
+        store.ensureCompanionThread()
+        guard let threadID = store.companionThreadID else { throw NativeTaskFixture.Failure.assertion("The companion thread exists") }
         let user = Message(role: .user, text: "Set the seed order aside.")
         let turn = NativeConversationTurn(id: UUID(), conversationID: threadID, userMessageID: user.id, assistantMessageID: UUID(),
             mode: .chat, profile: "", enabledToolIDs: [], persona: "Persona", userScope: "", instructions: "", grounding: [],

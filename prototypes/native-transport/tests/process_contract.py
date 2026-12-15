@@ -51,7 +51,7 @@ def wait_inference_ready(root: Path, process: subprocess.Popen[bytes]) -> None:
 def run(binary: Path) -> None:
     digest = hashlib.sha256(binary.read_bytes()).hexdigest()
     for mode in ("eof", "cancel", "sigkill", "backpressure"):
-        with tempfile.TemporaryDirectory(prefix="vera-native-pipe-") as directory:
+        with tempfile.TemporaryDirectory(prefix="tandem-native-pipe-") as directory:
             root = Path(directory).resolve()
             permits = root / "requests"
             permits.mkdir(mode=0o700)
@@ -61,7 +61,7 @@ def run(binary: Path) -> None:
                 "experiment_id": experiment, "reconciliation_id": identifier(),
                 "profile_id": identifier(), "issued_at": now - 1, "expires_at": now + 600,
                 "prior_test_spend_usd": "0", "budget_usd": "1", "max_requests": 12,
-                "exclusive_test_owner": True, "budget_scope": "vera-tests",
+                "exclusive_test_owner": True, "budget_scope": "tandem-tests",
                 "credential_access": "noninteractive-once", "transport": "mock",
                 "sessions": [{"id": session, "task_id": task, "role": "foreground"}],
             }

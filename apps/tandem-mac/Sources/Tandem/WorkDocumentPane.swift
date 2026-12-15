@@ -164,7 +164,7 @@ extension ChatStore {
     }
 
     func openStartedDocument(known: Set<UUID>) {
-        guard section == .chat || section == .vera, let conversationID = selectedID,
+        guard section == .chat || section == .companion, let conversationID = selectedID,
               let window = windowInUse,
               openWorkDocument?.conversationID != conversationID,
               let started = WorkDocument.started(known: known, references: nativeTaskReferences, conversationID: conversationID) else { return }

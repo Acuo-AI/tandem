@@ -51,8 +51,8 @@ extension SelfTest {
         let unavailable = ChatStore(nativeConfig: nil, nativeTransport: nil,
                                     repository: try LocalChatRepository(inMemory: true), artifactPersistenceEnabled: false)
         unavailable.loadDotProfile()
-        unavailable.ensureVeraThread()
-        unavailable.openVeraThread()
+        unavailable.ensureCompanionThread()
+        unavailable.openCompanionThread()
         try require(unavailable.companionOpeningError?.contains("Settings") == true && unavailable.conversationTurns.isEmpty,
                     "Missing connection shows an action without admitting a forever-pending opening")
         let missingHistory = ChatStore(nativeConfig: nil, nativeTransport: nil, repository: nil, artifactPersistenceEnabled: false)

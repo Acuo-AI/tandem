@@ -2,7 +2,7 @@ import Foundation
 
 extension ChatStore {
     func companionTalkOffered(_ turn: NativeConversationTurn) -> Bool {
-        let companion = isVeraThread(turn.conversationID)
+        let companion = isCompanionThread(turn.conversationID)
         let plainChat = turn.mode == .chat
         let ownTurn = turn.companionEvent == nil
         let canAct = nativeTaskTracker != nil && repository is any NativeTaskProjectionRepository
@@ -23,7 +23,7 @@ extension ChatStore {
     }
 
     private func companionTalkReferences() -> [NativeTaskReference] {
-        guard let threadID = veraThreadID else { return [] }
+        guard let threadID = companionThreadID else { return [] }
         let owned = Set(schedules.filter(\.runsAsCompanion).map(\.id))
         let linked = Set(scheduleRuns.values.flatMap { $0 }.filter { owned.contains($0.scheduleID) }
             .compactMap { $0.taskReferenceID.flatMap(UUID.init(uuidString:)) })

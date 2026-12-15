@@ -30,7 +30,7 @@ enum DocumentSaveShot {
             seedCompanion(store, declined: view == "document-save-declined")
             let model = CompanionOverviewModel.build(name: store.companion.leading, profile: store.dotProfile,
                                                      rules: store.companionRulesSummary, activity: [], results: [])
-            content = AnyView(ShotView(store: store, section: .vera, companionPanel: model, height: size.height))
+            content = AnyView(ShotView(store: store, section: .companion, companionPanel: model, height: size.height))
         case "document-scheduled-ask", "document-scheduled-declined":
             seedScheduled(store, declined: view == "document-scheduled-declined")
             content = AnyView(ShotView(store: store, section: .chat, dotHeader: false, height: size.height,
@@ -115,10 +115,10 @@ enum DocumentSaveShot {
     }
 
     static func seedCompanion(_ store: ChatStore, declined: Bool) {
-        store.ensureVeraThread()
+        store.ensureCompanionThread()
         store.dotProfile = NativeDotProfile(state: .active, setupCompleted: true)
-        store.openVeraThread()
-        guard let threadID = store.veraThreadID, let index = store.conversations.firstIndex(where: { $0.id == threadID }) else { return }
+        store.openCompanionThread()
+        guard let threadID = store.companionThreadID, let index = store.conversations.firstIndex(where: { $0.id == threadID }) else { return }
         if let records = store.nativeRuleRecordStore {
             _ = try? NativeSpokenAsk.save([.documents], conversationID: threadID, messageID: UUID().uuidString.lowercased(), quote: said, store: records)
             store.reloadRuleRecords()

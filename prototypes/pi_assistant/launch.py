@@ -87,14 +87,14 @@ class SessionState:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description='Start the separate Vera prototype with an explicit test runtime')
+    parser = argparse.ArgumentParser(description='Start the separate Tandem prototype with an explicit test runtime')
     parser.add_argument('--mock', action='store_true', required=True)
     parser.add_argument('--data-root', type=Path, required=True)
     parser.add_argument('--port', type=int, default=8769)
     parser.add_argument('--contract-test', action='store_true')
     args = parser.parse_args()
     repo = Path(__file__).resolve().parents[2]
-    ui = repo / 'prototypes/assistant-ui/.build/debug/VeraPrototype'
+    ui = repo / 'prototypes/assistant-ui/.build/debug/TandemPrototype'
     if not ui.is_file() or not os.access(ui, os.X_OK):
         print('Build the separate prototype first: mise run assistant-ui-test', file=sys.stderr)
         return 1
@@ -118,7 +118,7 @@ def main() -> int:
                 if args.contract_test:
                     command.append('--contract-test')
                 env = {'PATH': os.environ.get('PATH', '/usr/bin:/bin'), 'LANG': 'C.UTF-8', 'PYTHONDONTWRITEBYTECODE': '1'}
-                print('Test runtime: the separate Vera prototype uses synthetic tasks.', flush=True)
+                print('Test runtime: the separate Tandem prototype uses synthetic tasks.', flush=True)
                 return run_session(bridge, command, listener, identity, workspace, env, lease_fd=state.lock)
     except RuntimeError as error:
         print(str(error), file=sys.stderr)

@@ -293,17 +293,17 @@ struct ConversationTopBar: View {
     private var paused: Bool { fixed?.paused ?? store.isDotPaused }
     private var chatTitle: String? {
         if profile != nil, onBack != nil { return store.companion.threadTitle }
-        return ConversationTopBarModel.chatTitle(conversation, companionThread: store.isVeraThread(conversation?.id))
+        return ConversationTopBarModel.chatTitle(conversation, companionThread: store.isCompanionThread(conversation?.id))
     }
 
-    private var rulesConversationID: String? { profile != nil ? store.veraThreadID : conversation?.id }
+    private var rulesConversationID: String? { profile != nil ? store.companionThreadID : conversation?.id }
 
     private var stricter: Bool { rulesConversationID.map { !store.conversationRules(for: $0).isEmpty } ?? false }
 
     private var items: [ConversationTopBarMenuItem] {
         if profile != nil { return ConversationTopBarModel.companionMenu(name: mention, profileOpen: profileOpen, paused: paused, stricter: stricter) }
         return ConversationTopBarModel.chatMenu(conversation, projects: store.projects,
-                                                companionThread: store.isVeraThread(conversation?.id), stricter: stricter)
+                                                companionThread: store.isCompanionThread(conversation?.id), stricter: stricter)
     }
 
     private var leadingClearance: CGFloat {

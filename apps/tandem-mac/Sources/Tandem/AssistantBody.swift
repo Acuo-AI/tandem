@@ -104,7 +104,7 @@ struct AssistantBody: View {
         let display = cited?.body ?? clean
         if !display.isEmpty {
             VStack(alignment: .leading, spacing: 10) {
-                ForEach(VeraBlocks.segments(display)) { seg in
+                ForEach(TandemBlocks.segments(display)) { seg in
                     switch seg {
                     case .prose(_, let t):
                         if let cited { CitedText(resolved: ReplyWorkSaid.resolved(t, sources: cited.sources), style: .chat, oncePerSite: true) }
@@ -137,7 +137,7 @@ struct AssistantBody: View {
             VStack(alignment: .leading, spacing: 10) {
                 ForEach(groups) { ToolGroupChip(group: $0) }
                 if message.ask != nil {
-                    VeraAskCard(message: message, canAnswer: nativeActions && store.canSubmitChat, onAnswer: onAnswer)
+                    TandemAskCard(message: message, canAnswer: nativeActions && store.canSubmitChat, onAnswer: onAnswer)
                 }
                 ForEach(message.artifacts) { art in
                     Button { onOpenArtifact?(art) } label: { ArtifactChip(artifact: art) }

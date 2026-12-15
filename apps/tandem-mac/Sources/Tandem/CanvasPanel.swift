@@ -110,7 +110,7 @@ struct ArtifactPreview: View {
     }
 
     static func wrapMermaid(_ src: String) -> String {
-        let js = VeraResources.url("mermaid.min", ext: "js").flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? ""
+        let js = TandemResources.url("mermaid.min", ext: "js").flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? ""
         let escaped = src.replacingOccurrences(of: "</", with: "<\\/")
         return """
         <!doctype html><html><head><meta charset="utf-8"><script>\(js)</script></head>

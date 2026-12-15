@@ -2,10 +2,10 @@
 import PackageDescription
 
 let package = Package(
-    name: "VeraNativeTransport",
+    name: "TandemNativeTransport",
     platforms: [.macOS(.v14)],
     targets: [
         .systemLibrary(name: "CSQLite"),
-        .executableTarget(name: "VeraNativeTransport", dependencies: ["CSQLite"])
+        .executableTarget(name: "TandemNativeTransport", dependencies: ["CSQLite"])
     ]
 )

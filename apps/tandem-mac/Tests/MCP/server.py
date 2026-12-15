@@ -6,8 +6,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 
-synthetic_token = 'vera-synthetic-bearer-proof-7GkN4'
-synthetic_replacement = 'vera-synthetic-bearer-replacement-3FhP8'
+synthetic_token = 'tandem-synthetic-bearer-proof-7GkN4'
+synthetic_replacement = 'tandem-synthetic-bearer-replacement-3FhP8'
 counts = {}
 counts_lock = threading.Lock()
 
@@ -39,7 +39,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header('Content-Length', '0')
             self.end_headers()
             return
-        forbidden_headers = ['Cookie', 'X-Tandem-MCP-Boundary', 'X-Vera-MCP-Boundary', 'Proxy-Authorization']
+        forbidden_headers = ['Cookie', 'X-Tandem-MCP-Boundary', 'Proxy-Authorization']
         if not bearer:
             forbidden_headers.append('Authorization')
         if any(self.headers.get(key) for key in forbidden_headers):

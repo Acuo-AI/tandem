@@ -58,15 +58,15 @@ extension SelfTest {
 
     private static func settingsEnvironmentSites(_ require: (Bool, String) throws -> Void) throws {
         func older(_ current: String) -> String { SettingsEnvironment.olderNames[current] ?? current }
-        try require(VeraAPIClient.environmentRemote(["VERA_API_BASE": ""]) == ""
-                        && VeraAPIClient.environmentRemote(["TANDEM_API_BASE": ""]) == ""
-                        && VeraAPIClient.environmentRemote(["TANDEM_API_BASE": " ", "VERA_API_BASE": ""]) == ""
-                        && VeraAPIClient.environmentRemote(["TANDEM_API_BASE": "", "VERA_API_BASE": "http://old.example"]) == "http://old.example"
-                        && VeraAPIClient.environmentRemote([:]) == nil
-                        && VeraAPIClient.environmentRemote(["VERA_API_BASE": "   "]) == nil
-                        && VeraAPIClient.environmentRemote(["TANDEM_API_BASE": " \t"]) == nil,
+        try require(TandemAPIClient.environmentRemote(["VERA_API_BASE": ""]) == ""
+                        && TandemAPIClient.environmentRemote(["TANDEM_API_BASE": ""]) == ""
+                        && TandemAPIClient.environmentRemote(["TANDEM_API_BASE": " ", "VERA_API_BASE": ""]) == ""
+                        && TandemAPIClient.environmentRemote(["TANDEM_API_BASE": "", "VERA_API_BASE": "http://old.example"]) == "http://old.example"
+                        && TandemAPIClient.environmentRemote([:]) == nil
+                        && TandemAPIClient.environmentRemote(["VERA_API_BASE": "   "]) == nil
+                        && TandemAPIClient.environmentRemote(["TANDEM_API_BASE": " \t"]) == nil,
                     "settings environment: an empty server address in the environment still turns off the saved one, under either name")
-        try require(VeraAPIClient.effectiveBase(mode: nil, remote: VeraAPIClient.environmentRemote(["VERA_API_BASE": ""]) ?? "http://saved.example", port: 8089) == nil,
+        try require(TandemAPIClient.effectiveBase(mode: nil, remote: TandemAPIClient.environmentRemote(["VERA_API_BASE": ""]) ?? "http://saved.example", port: 8089) == nil,
                     "settings environment: an empty VERA_API_BASE keeps the saved server address off")
         let chat = NativeChatTransportLimits(environment: [
             older(NativeChatTransportLimits.connectSetting): "4",

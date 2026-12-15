@@ -87,10 +87,10 @@ enum IconShot {
                              movedFrom: kind == .moved ? "/tmp/Greenhouse/old.md" : nil)
         }
         let statuses: [NativeTaskCardPresentation.Status] = [.queued, .working, .stopped, .completed, .needsInput, .failed, .setAside, .newer]
-        var ask = Message(role: .assistant, text: "", ask: VeraAsk.mock())
+        var ask = Message(role: .assistant, text: "", ask: TandemAsk.mock())
         ask.answered = true
         ask.answerText = "Tomatoes"
-        let multi = Message(role: .assistant, text: "", ask: VeraAsk(question: "Which beds?", multiSelect: true, options: [VeraAskOption(label: "North"), VeraAskOption(label: "South")]))
+        let multi = Message(role: .assistant, text: "", ask: TandemAsk(question: "Which beds?", multiSelect: true, options: [TandemAskOption(label: "North"), TandemAskOption(label: "South")]))
         return HStack(alignment: .top, spacing: 24) {
             VStack(alignment: .leading, spacing: 14) {
                 part("Composer buttons") {
@@ -148,8 +148,8 @@ enum IconShot {
                 }
                 part("Questions") {
                     VStack(alignment: .leading, spacing: 8) {
-                        VeraAskCard(message: ask, canAnswer: false)
-                        VeraAskCard(message: multi, canAnswer: false)
+                        TandemAskCard(message: ask, canAnswer: false)
+                        TandemAskCard(message: multi, canAnswer: false)
                     }
                 }
                 part("Canvas and more") {
@@ -183,7 +183,7 @@ enum IconShot {
         let open = Conversation(id: "icons-open", title: "Compost ratios", messages: [], updatedAt: Date())
         let project = store.projects.first ?? ConversationTopBarShot.project("icons-project", "Spring garden")
         return HStack(alignment: .top, spacing: 0) {
-            VeraSidebar(collapsed: .constant(false), onSelect: { _ in }, onSearch: {})
+            TandemSidebar(collapsed: .constant(false), onSelect: { _ in }, onSearch: {})
                 .frame(height: 760)
             Rectangle().fill(Theme.hairline).frame(width: 1)
             VStack(alignment: .leading, spacing: 18) {
@@ -195,7 +195,7 @@ enum IconShot {
                 part("Update") {
                     VStack(spacing: 8) {
                         UpdateBanner()
-                        CompactUpdateBadge {}.frame(width: VeraSidebar.railWidth)
+                        CompactUpdateBadge {}.frame(width: TandemSidebar.railWidth)
                     }
                 }
                 part("Companion badge") {

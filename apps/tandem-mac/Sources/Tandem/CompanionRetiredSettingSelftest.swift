@@ -58,8 +58,8 @@ extension SelfTest {
         store.nativeSchedulerLoop = nil
         defer { store.stopNativeTaskRecovery() }
         try require(store.dotProfile == decoded, "The store loads the old profile as saved")
-        store.ensureVeraThread()
-        guard let threadID = store.veraThreadID else { throw NativeTaskFixture.Failure.assertion("The companion thread exists") }
+        store.ensureCompanionThread()
+        guard let threadID = store.companionThreadID else { throw NativeTaskFixture.Failure.assertion("The companion thread exists") }
 
         let resolver = store.ruleResolver(for: threadID, requestText: "")
         let overview = CompanionOverviewModel.build(name: "Ada", profile: store.dotProfile,
@@ -296,8 +296,8 @@ extension SelfTest {
                               repository: try LocalChatRepository(url: url), nativeAssistantName: "Ada", artifactPersistenceEnabled: false)
         await first.connect()
         first.suspendsTurnScheduling = true
-        first.openVeraThread()
-        guard let threadID = first.veraThreadID, let pending = first.conversationTurns.first(where: { $0.conversationID == threadID }),
+        first.openCompanionThread()
+        guard let threadID = first.companionThreadID, let pending = first.conversationTurns.first(where: { $0.conversationID == threadID }),
               pending.dotContext != nil else { throw NativeTaskFixture.Failure.assertion("A pending companion turn stores its context") }
         first.stopNativeTaskRecovery()
         let repository = try LocalChatRepository(url: url)
@@ -317,7 +317,7 @@ extension SelfTest {
                                 nativeAssistantName: "Ada", artifactPersistenceEnabled: false)
         await resumed.connect()
         defer { resumed.stopNativeTaskRecovery() }
-        resumed.openVeraThread()
+        resumed.openCompanionThread()
         try await NativeSessionFixture.eventually("The saved turn is sent") { !transport.histories.isEmpty }
         guard let system = transport.histories.first?.first(where: { $0.role == "system" })?.content else {
             throw NativeTaskFixture.Failure.assertion("The saved turn sends a system prompt")

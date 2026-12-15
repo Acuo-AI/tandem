@@ -190,7 +190,7 @@ enum NativeTaskDeliverySelftest {
             if let update = try save(repository, work, running) { store.applyNativeTaskUpdates([update]) }
             let saved = card(try replyMessage(repository, work))
             let reply = shownReply(store, work.reference.origin)
-            let drawn = reply.map { NativeTaskTranscript.visibleBlocks(in: $0, companionThread: store.isVeraThread(work.conversationID)) } ?? []
+            let drawn = reply.map { NativeTaskTranscript.visibleBlocks(in: $0, companionThread: store.isCompanionThread(work.conversationID)) } ?? []
             try require(saved?.status == .working && saved?.canCancel == true && saved?.stopTitle == stopTitle
                         && saved.map { [NativeDisplayBlock.taskCard($0)] } == drawn,
                         "Running work shows its card with \(stopTitle) in the chat it started from")
@@ -339,8 +339,8 @@ enum NativeTaskDeliverySelftest {
         let store = engineStore(repository, harness)
         box.store = store
         store.companionDefaults = AppLocations.scratchPreferences()
-        store.ensureVeraThread()
-        guard let thread = store.veraThreadID else { throw NativeTaskFixture.Failure.assertion("The companion's conversation exists") }
+        store.ensureCompanionThread()
+        guard let thread = store.companionThreadID else { throw NativeTaskFixture.Failure.assertion("The companion's conversation exists") }
         let origin = try origin(repository, conversationID: thread)
         store.select(thread)
         try await harness.start()
@@ -419,7 +419,7 @@ enum NativeTaskDeliverySelftest {
         let repository = try memoryRepository()
         let work = try work(repository)
         let thread = Conversation(id: UUID().uuidString, title: "Companion", messages: [], updatedAt: start,
-                                  originType: ChatStore.veraThreadOriginType, originID: ChatStore.veraThreadOriginID)
+                                  originType: ChatStore.companionThreadOriginType, originID: ChatStore.companionThreadOriginID)
         try repository.saveConversation(thread)
         let asking = try snapshot(work.reference, remote: work.remote, state: "needs_decision",
                                   decision: ["id": "retry-1", "prompt": "The report didn't cite its sources correctly. Retry this step?", "choices": ["retry"]])
@@ -448,7 +448,7 @@ enum NativeTaskDeliverySelftest {
         let repository = try memoryRepository()
         let work = try work(repository)
         let thread = Conversation(id: UUID().uuidString, title: "Companion", messages: [], updatedAt: start,
-                                  originType: ChatStore.veraThreadOriginType, originID: ChatStore.veraThreadOriginID)
+                                  originType: ChatStore.companionThreadOriginType, originID: ChatStore.companionThreadOriginID)
         try repository.saveConversation(thread)
         let asking = try snapshot(work.reference, remote: work.remote, state: "needs_decision",
                                   decision: ["id": "retry-1", "prompt": "The report didn't cite its sources correctly. Retry this step?", "choices": ["retry"]])
@@ -474,7 +474,7 @@ enum NativeTaskDeliverySelftest {
         }
         let loadedOrigin = { card(shownReply(store, work.reference.origin)) }
         let copyLoaded = store.conversations.first { $0.id == thread.id }?.messages.contains { $0.id == copyID } == true
-        try require(store.isVeraThread(thread.id) && copyLoaded, "The copy's conversation is the companion's and is loaded")
+        try require(store.isCompanionThread(thread.id) && copyLoaded, "The copy's conversation is the companion's and is loaded")
         if let update = try repository.projectTask(id: work.reference.id, snapshot: nil) { store.applyNativeTaskUpdates([update]) }
         try require(loadedCopy()?.status == .needsInput && loadedOrigin()?.status == .needsInput,
                     "While the work waits for an answer the loaded copy shows its card, as the chat does")
@@ -956,7 +956,7 @@ enum NativeTaskDeliverySelftest {
         func failedInThread(saved: [[String: Any]]) throws -> (origin: Message?, arrived: Message?) {
             let repository = try memoryRepository()
             let thread = Conversation(id: UUID().uuidString, title: "Companion", messages: [], updatedAt: start,
-                                      originType: ChatStore.veraThreadOriginType, originID: ChatStore.veraThreadOriginID)
+                                      originType: ChatStore.companionThreadOriginType, originID: ChatStore.companionThreadOriginID)
             try repository.saveConversation(thread)
             let work = try work(repository, workerType: "companion", conversationID: thread.id)
             _ = try save(repository, work, try snapshot(work.reference, remote: work.remote, state: "running", checkpoint: ["sources": saved]))
@@ -1466,8 +1466,8 @@ enum NativeTaskDeliverySelftest {
         let repository = try memoryRepository()
         let store = await store(repository)
         store.companionDefaults = defaults
-        store.ensureVeraThread()
-        guard let thread = store.veraThreadID else { throw NativeTaskFixture.Failure.assertion("The companion's conversation exists") }
+        store.ensureCompanionThread()
+        guard let thread = store.companionThreadID else { throw NativeTaskFixture.Failure.assertion("The companion's conversation exists") }
         let work = try work(repository, workerType: "document", title: "Winter reading plan", conversationID: thread)
         store.select(thread)
         store.section = .chat

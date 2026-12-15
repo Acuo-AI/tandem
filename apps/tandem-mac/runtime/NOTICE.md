@@ -12,6 +12,6 @@ Supplementary notices for packages whose npm tarballs omit license files are in 
 
 Python wheels are pinned to individual macOS arm64 or platform-independent artifacts from PyPI. Their notices remain in each distribution's `.dist-info` directory. Wheels are unpacked without invoking setup, build or installation hooks. The one native wheel, pydantic-core, is built for CPython 3.12 and macOS arm64.
 
-The bundled Vera adapter and durable task modules retain the repository's MIT license at `repo/LICENSE`. No user settings, history, credentials, developer environment or installed package directory is copied into this runtime.
+The bundled Tandem adapter and durable task modules retain the repository's MIT license at `repo/LICENSE`. No user settings, history, credentials, developer environment or installed package directory is copied into this runtime.
 
 DSH libraries are pinned by the committed lock under `services/dsh-runtime`. Their unmodified npm distributions are verified with SHA-512 and retain upstream licenses under `repo/services/dsh-runtime/node_modules`. The manifest records these dependencies separately in `dsh_npm`. The application supplies the tool and model adapters; no global DSH installation or package download is used at launch. Upstream source: https://github.com/deepseek-ai/deepseek-harness.

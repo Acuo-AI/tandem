@@ -30,7 +30,7 @@ struct OnboardingSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
             HStack(spacing: 12) {
-                VeraMark(size: 28)
+                TandemMark(size: 28)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title).font(.system(size: 20, weight: .semibold))
                     Text(detail)

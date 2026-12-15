@@ -1,5 +1,5 @@
 import Foundation
-import VeraAssistantUI
+import TandemAssistantUI
 
 @MainActor
 enum NativePiNativeContract {

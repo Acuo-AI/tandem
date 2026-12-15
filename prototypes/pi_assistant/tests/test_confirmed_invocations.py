@@ -17,7 +17,7 @@ def binding(**changes):
 
 class ConfirmedInvocationTests(unittest.TestCase):
     def setUp(self):
-        self.temporary = tempfile.TemporaryDirectory(prefix='vera-invocation-tests-')
+        self.temporary = tempfile.TemporaryDirectory(prefix='tandem-invocation-tests-')
         self.addCleanup(self.temporary.cleanup)
         self.root = Path(self.temporary.name).resolve() / 'fixture'
         self.binding = binding()

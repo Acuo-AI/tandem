@@ -112,5 +112,5 @@ def test_guard_covers_the_mac_app():
     assert "apps/tandem-mac/Package.swift" in covered
     assert "apps/tandem-mac/Package.resolved" in covered
     assert "apps/tandem-mac/Sources/Tandem/ConfigStore.swift" in covered
-    assert "apps/tandem-mac/Sources/Tandem/VeraApp.swift" in covered
+    assert "apps/tandem-mac/Sources/Tandem/TandemApp.swift" in covered
     assert "apps/tandem-mac/scripts/package.sh" in covered

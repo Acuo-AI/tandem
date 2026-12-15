@@ -30,8 +30,8 @@ enum NativeCompanionCompactionSelftest {
         let store = ChatStore(nativeConfig: config, nativeTransport: transport, repository: repository, artifactPersistenceEnabled: false)
         store.loadDotProfile()
         store.skipDotSetup()
-        store.ensureVeraThread()
-        guard let thread = store.veraThreadID else { throw NativeTaskFixture.Failure.assertion("The companion conversation exists") }
+        store.ensureCompanionThread()
+        guard let thread = store.companionThreadID else { throw NativeTaskFixture.Failure.assertion("The companion conversation exists") }
         return Harness(store: store, repository: repository, transport: transport, threadID: thread, posts: NativeChatRulesCounter())
     }
 
@@ -85,8 +85,8 @@ enum NativeCompanionCompactionSelftest {
 
     static func hidden() throws {
         let store = ChatStore(nativeConfig: nil, nativeTransport: nil, repository: try LocalChatRepository(inMemory: true))
-        store.ensureVeraThread()
-        guard let thread = store.veraThreadID else { throw NativeTaskFixture.Failure.assertion("The companion conversation exists") }
+        store.ensureCompanionThread()
+        guard let thread = store.companionThreadID else { throw NativeTaskFixture.Failure.assertion("The companion conversation exists") }
         var messages: [Message] = []
         for (index, text) in ["Good morning.", "Morning.", "What's on today?", "Two things.", "And tomorrow?"].enumerated() {
             messages.append(Message(role: index % 2 == 0 ? .user : .assistant, text: text))

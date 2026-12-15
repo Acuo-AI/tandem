@@ -396,7 +396,7 @@ enum NativeMemoryGate {
     static let reportFieldCharacters = [("a", "z"), ("A", "Z"), ("0", "9")].reduce(CharacterSet(charactersIn: ".-_:/")) { set, bounds in
         set.union(CharacterSet(charactersIn: Unicode.Scalar(bounds.0)...Unicode.Scalar(bounds.1)))
     }
-    static let fixtureArtifact = ":::vera-artifact id=\"gate-note\" title=\"Gate note\" type=\"markdown\"\n# Gate note\n:::"
+    static let fixtureArtifact = ":::tandem-artifact id=\"gate-note\" title=\"Gate note\" type=\"markdown\"\n# Gate note\n:::"
 
     static let scenarios: [NativeMemoryGateScenario] = [
         NativeMemoryGateScenario(
@@ -689,7 +689,7 @@ enum NativeMemoryGate {
         driver.tolerant = true
         driver.failingScenario = failing
         let report = try await run(driver: driver, mode: "live-shaped fixture")
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("vera-memory-gate-report-" + UUID().uuidString)
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("tandem-memory-gate-report-" + UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
         let files = try write(report, to: directory)
         let written = try JSONDecoder().decode(NativeMemoryGateReport.self, from: Data(contentsOf: files.json))
@@ -1093,7 +1093,7 @@ private final class NativeMemoryGateRunner {
         self.scenario = scenario
         self.driver = driver
         self.sabotage = sabotage
-        directory = FileManager.default.temporaryDirectory.appendingPathComponent("vera-memory-gate-" + UUID().uuidString)
+        directory = FileManager.default.temporaryDirectory.appendingPathComponent("tandem-memory-gate-" + UUID().uuidString)
         artifacts = directory.appendingPathComponent("artifacts", isDirectory: true)
         try FileManager.default.createDirectory(at: artifacts, withIntermediateDirectories: true)
         repository = try LocalChatRepository(url: directory.appendingPathComponent("gate.sqlite"), artifactDirectory: artifacts)

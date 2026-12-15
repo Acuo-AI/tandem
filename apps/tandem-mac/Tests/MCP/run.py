@@ -5,7 +5,7 @@ from pathlib import Path
 
 
 root = Path(__file__).resolve().parents[2]
-with tempfile.TemporaryDirectory(prefix='vera-mcp-test-') as temporary:
+with tempfile.TemporaryDirectory(prefix='tandem-mcp-test-') as temporary:
     package = Path(temporary)
     source = package / 'Sources' / 'Runner'
     source.mkdir(parents=True)

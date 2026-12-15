@@ -130,17 +130,17 @@ enum NativeDocumentQuestionsSelftest {
     static func reopen(_ earlier: Harness, _ verdict: Verdict = Verdict(authorized), client given: NativeTaskClient? = nil,
                        reply answer: Talk.Reply? = nil) throws -> Harness {
         let transport = CompanionAskedWorkTransport(answer ?? reply(verdict))
-        let store = ChatStore(veraAPI: VeraAPIClient(base: earlier.store.nativeTaskEngine.base ?? base), nativeConfig: NativeSessionFixture.config, nativeTransport: transport,
+        let store = ChatStore(tandemAPI: TandemAPIClient(base: earlier.store.nativeTaskEngine.base ?? base), nativeConfig: NativeSessionFixture.config, nativeTransport: transport,
                               repository: earlier.repository, nativeAssistantName: nil,
                               nativeEnabledToolIDs: [NativeWebTools.researchToolID, CompanionAskedWorkFixture.notesToolID],
                               nativeToolRegistry: NativeToolRegistry(definitions: []), nativeTaskClient: given ?? client(),
                               nativeSearchAvailable: { true }, artifactPersistenceEnabled: false)
         store.conversations = try earlier.repository.listConversations()
         store.loadDotProfile()
-        store.ensureVeraThread()
+        store.ensureCompanionThread()
         store.prepareRuleRecords()
         store.resumeConversationTurns()
-        guard let threadID = store.veraThreadID, threadID == earlier.threadID else { throw fail("The reopened store finds the same companion conversation") }
+        guard let threadID = store.companionThreadID, threadID == earlier.threadID else { throw fail("The reopened store finds the same companion conversation") }
         return Harness(store: store, repository: earlier.repository, transport: transport, threadID: threadID, posts: earlier.posts)
     }
 

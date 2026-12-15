@@ -62,7 +62,7 @@ struct ShotView: View {
     }
 
     private var documentWidth: CGFloat? {
-        WorkDocumentMetrics.paneWidth(available: width - (collapsedSidebar ? VeraSidebar.collapsedWidth : VeraSidebar.expandedWidth) - 1)
+        WorkDocumentMetrics.paneWidth(available: width - (collapsedSidebar ? TandemSidebar.collapsedWidth : TandemSidebar.expandedWidth) - 1)
     }
 
     private var windowBody: some View {
@@ -86,11 +86,11 @@ struct ShotView: View {
                 case .integrations:
                     IntegrationsView(initialTab: integrationsSeed?.tab ?? .all,
                                      initialSearch: integrationsSeed?.search ?? "")
-                case .vera, .chat:
+                case .companion, .chat:
                     if let document = store.shownWorkDocument, documentWidth == nil {
                         WorkDocumentPane(document: document, fills: true, onClose: {}, editing: documentEditing(document),
                                          edits: documentEdits ?? .shared)
-                    } else if emptyChat, companionPanel == nil, section != .vera {
+                    } else if emptyChat, companionPanel == nil, section != .companion {
                         emptyChatShot.conversationHeader { ConversationTopBar() }
                     } else {
                         HStack(alignment: .top, spacing: 0) {
@@ -99,7 +99,7 @@ struct ShotView: View {
                                                        selectedID: companionSelection, tasksPicked: companionTasksPicked,
                                                        tasksNow: shotNow) { conversationColumn }
                             } else {
-                                if section == .vera {
+                                if section == .companion {
                                     conversationColumn.conversationHeader(companion: true) {
                                         ConversationTopBar(profile: .constant(shotProfileState))
                                     }
@@ -123,7 +123,7 @@ struct ShotView: View {
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity).background(Theme.bg)
-            .modifier(WindowStripPane(conversation: section == .vera || section == .chat || section == .scheduled || section == .tasks))
+            .modifier(WindowStripPane(conversation: section == .companion || section == .chat || section == .scheduled || section == .tasks))
             .environment(\.conversationSidebar, ConversationSidebarControl(collapsed: collapsedSidebar, fullScreen: fullScreenShot) {})
         }
         .modifier(WindowStripChrome(sidebarWide: !collapsedSidebar, collapsed: collapsedSidebar, fullScreen: fullScreenShot, standIns: true,
@@ -131,12 +131,12 @@ struct ShotView: View {
     }
 
     private var headerInset: CGFloat {
-        ConversationTopBarMetrics.inset(companion: section == .vera)
+        ConversationTopBarMetrics.inset(companion: section == .companion)
     }
 
     private var conversationColumn: some View {
         VStack(spacing: 0) {
-            if emptyChat && section == .vera {
+            if emptyChat && section == .companion {
                 CompanionOpeningView(error: needsConnection ? .literal(ChatStore.companionNeedsConnection) : store.chatConfigurationErrorLine,
                                      needsConnection: needsConnection, retry: {})
                 shotComposerRow(text: shotComposerText, typed: false, active: false, stop: false)
@@ -148,7 +148,6 @@ struct ShotView: View {
         .clipped()
     }
 
-    // Demo messages for the chat screenshot — includes a Vera structured-question card.
     var shotMessages: [Message] {
         if let cardChat { return cardChat.messages }
         if let transcript {
@@ -175,7 +174,7 @@ struct ShotView: View {
         m.append(Message(role: .assistant, text: """
         Three things do most of the work: housing starts, mill curtailments and the futures curve. Want a short read on each?
         """))
-        m.append(Message(role: .assistant, text: "Happy to line up the next batch. Which direction?", ask: VeraAsk.mock()))
+        m.append(Message(role: .assistant, text: "Happy to line up the next batch. Which direction?", ask: TandemAsk.mock()))
         m.append(Message(role: .assistant, text: "Sketched the label mark. Open it in the Canvas to tweak.", artifacts: [Artifact.mock()]))
         m.append(Message.assistant(from: "The downtown farmers market kicks off its 2026 season today.\n\n**Sources** https://www.springfield-downtown.example/news_detail.php https://www.heraldpress.example/story/news/local/2026/06/03/events/90354139007/ https://www.localtv.example/news/downtown-market-2026-schedule.html\n\nLet me know if you want the full vendor list."))
         // A deep-research style cited reply — exercises chips, Sources-section stripping, and the row.
@@ -272,7 +271,7 @@ struct ShotView: View {
             Spacer()
             VStack(spacing: 22) {
                 HStack(spacing: 14) {
-                    ConversationFigureView(figure: ConversationPresence.greetingFigure(companionThread: store.isVeraThread(store.selectedID)), size: 56)
+                    ConversationFigureView(figure: ConversationPresence.greetingFigure(companionThread: store.isCompanionThread(store.selectedID)), size: 56)
                     Text("Good afternoon, Jordan").font(.system(size: 28, weight: .semibold))
                         .foregroundStyle(Theme.warmTextPrimary)
                 }
@@ -357,7 +356,7 @@ struct ShotView: View {
 
     private var shellChrome: some View {
         HStack(spacing: 0) {
-            VeraSidebar(collapsed: .constant(collapsedSidebar), onSelect: { _ in }, onSearch: {})
+            TandemSidebar(collapsed: .constant(collapsedSidebar), onSelect: { _ in }, onSearch: {})
                 .environmentObject(store)
                 .environment(\.renderSafe, true)
             Rectangle().fill(Theme.hairline).frame(width: 1).padding(.top, WindowStripMetrics.height)
@@ -374,7 +373,7 @@ struct ShotView: View {
 
     private var chat: some View {
         VStack(spacing: 0) {
-            if !shotMessages.isEmpty, !store.isVeraThread(store.selectedID), let error = store.focusedChatConfigurationError {
+            if !shotMessages.isEmpty, !store.isCompanionThread(store.selectedID), let error = store.focusedChatConfigurationError {
                 ChatNotice(text: error).padding(.top, headerInset + ConversationTopBarMetrics.clearance)
             }
             VStack(alignment: .leading, spacing: 22) {
@@ -382,7 +381,7 @@ struct ShotView: View {
                     MessageRow(message: message, pendingConfirmation: cardChat.flatMap { card in message.toolActivities.contains { $0.id == card.confirmation.id } ? card.confirmation : nil }
                         ?? (schedule && message.toolActivities.contains { $0.id == "s1" } ? scheduleConfirmation
                         : command && message.toolActivities.contains { $0.id == "c2" } ? shotConfirmation : nil),
-                        onToolDecision: command || cardChat != nil ? { _, _ in } : nil, companionThread: store.isVeraThread(store.selectedID))
+                        onToolDecision: command || cardChat != nil ? { _, _ in } : nil, companionThread: store.isCompanionThread(store.selectedID))
                     if let marker = shotMarker(for: message) {
                         TranscriptMarkerRow(marker: marker)
                     }
@@ -399,7 +398,7 @@ struct ShotView: View {
             .overlay(alignment: .bottom) {
                 if jumpToLatest { JumpToLatestButton(action: {}).padding(.bottom, 8) }
             }
-            if section == .vera {
+            if section == .companion {
                 CompanionWorkingLine(work: store.companionBackgroundWork.conversationLine)
                     .padding(.horizontal, 38).padding(.top, 6)
                     .frame(maxWidth: ConversationMetrics.columnWidth)

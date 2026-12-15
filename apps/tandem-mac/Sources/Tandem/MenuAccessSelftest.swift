@@ -57,7 +57,7 @@ enum MenuAccessSelftest {
                   "a sidebar chat's options can be pressed without hovering")
         try check(buttons(SidebarChatEntry(convo: chat, selected: true), store: store, config: config) >= 1,
                   "the sidebar chat itself can still be pressed beside its options")
-        let sidebar = VeraSidebar(collapsed: .constant(false), onSelect: { _ in }, onSearch: {})
+        let sidebar = TandemSidebar(collapsed: .constant(false), onSelect: { _ in }, onSearch: {})
         try check(menuButtons(sidebar.environmentObject(UpdateChecker()), store: store, config: config) >= 1,
                   "the sidebar's More destinations menu can be pressed")
         try check(menuButtons(SidebarChatEntry(convo: chat, selected: false, hovering: true), store: store, config: config) == 1,
@@ -65,8 +65,8 @@ enum MenuAccessSelftest {
         try check(buttons(SidebarChatEntry(convo: chat, selected: false, hovering: true), store: store, config: config) >= 1,
                   "a hovered sidebar chat can still be pressed beside its options")
 
-        store.ensureVeraThread()
-        guard let companionID = store.veraThreadID, let companion = store.conversations.first(where: { $0.id == companionID }) else {
+        store.ensureCompanionThread()
+        guard let companionID = store.companionThreadID, let companion = store.conversations.first(where: { $0.id == companionID }) else {
             throw Failure(description: "Menu access: no companion conversation")
         }
         store.selectedID = companionID

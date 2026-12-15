@@ -168,8 +168,8 @@ enum ArtifactLibrarySelectionSelftest {
         let store = ChatStore(
             nativeConfig: nil, nativeTransport: nil, repository: repository,
             attachmentStore: NativeAttachmentStore(directory: directory), artifactPersistenceEnabled: false)
-        store.ensureVeraThread()
-        guard let companionThread = store.veraThreadID else { throw Failure(description: "The companion thread exists") }
+        store.ensureCompanionThread()
+        guard let companionThread = store.companionThreadID else { throw Failure(description: "The companion thread exists") }
         let companionOutput = record("doc-c", .document, "Morning notes", conversation: companionThread, origin: store.companion.threadTitle)
         try check(store.artifactOriginLabel(companionOutput) == "Your companion",
                   "An item from an unnamed companion never shows the built-in name as its origin")

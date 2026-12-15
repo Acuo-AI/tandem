@@ -67,10 +67,10 @@ extension SelfTest {
 
     private static func companionThread(_ repository: LocalChatRepository) throws -> String {
         if let existing = try repository.listConversations().first(where: {
-            $0.originType == ChatStore.veraThreadOriginType && $0.originID == ChatStore.veraThreadOriginID
+            $0.originType == ChatStore.companionThreadOriginType && $0.originID == ChatStore.companionThreadOriginID
         }) { return existing.id }
         let thread = Conversation(id: UUID().uuidString, title: "Companion", messages: [], updatedAt: Date(),
-                                  originType: ChatStore.veraThreadOriginType, originID: ChatStore.veraThreadOriginID)
+                                  originType: ChatStore.companionThreadOriginType, originID: ChatStore.companionThreadOriginID)
         try repository.saveConversation(thread)
         return thread.id
     }
@@ -443,7 +443,7 @@ extension SelfTest {
                     throw NativeTaskFixture.Failure.assertion("\(label) starts a task")
                 }
                 let delivery = reference.origin.conversationID
-                try require(store.isVeraThread(delivery) == (owner == .dot), "\(label) delivers to \(owner == .dot ? "the companion's conversation" : "its own chat")")
+                try require(store.isCompanionThread(delivery) == (owner == .dot), "\(label) delivers to \(owner == .dot ? "the companion's conversation" : "its own chat")")
                 let expected: String? = owner == .dot ? "Ada" : nil
                 try require(resolve(try engine.store.get(taskID)).assistantName == expected, "\(label) resolves the identity its conversation gives")
                 draft.owner = owner == .dot ? .conversation : .dot

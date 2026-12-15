@@ -1,5 +1,5 @@
 import Foundation
-import VeraAssistantUI
+import TandemAssistantUI
 
 private actor NativeRuntimeRetryRequests {
     var workerPrepares = 0

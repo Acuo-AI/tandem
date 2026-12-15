@@ -1129,7 +1129,7 @@ final class LocalChatRepository: ChatRepository, NativeMemoryRepository, NativeP
     }
 
     private struct SavedAsk: Codable {
-        let ask: VeraAsk
+        let ask: TandemAsk
     }
 
     private static func attachmentsJSON(for message: Message) -> String? {

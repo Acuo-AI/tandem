@@ -40,7 +40,7 @@ extension SelfTest {
         for (state, text) in exact {
             try require(ModelSettingsCopy.discoveryMessage(state) == text, "Each model list state shows its own line: \(text)")
         }
-        let search = NativeChatToolCatalog.tools(veraAPIConfigured: false).first { $0.id == NativeWebTools.searchToolID }
+        let search = NativeChatToolCatalog.tools(tandemAPIConfigured: false).first { $0.id == NativeWebTools.searchToolID }
         try require(search?.summary == "Searches the web and answers with sources.", "Web search says what it does: \(search?.summary ?? "missing")")
         try require(ModelSettingsCopy.setupGuideTip == "You can return to setup at any time. Your saved servers, prompt, tools and chat history stay in place."
                         && ModelSettingsCopy.setupNote == "Only enter an API key if your server needs one. Tandem saves it in your Mac’s keychain.",

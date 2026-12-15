@@ -382,9 +382,9 @@ enum NativeToolEvalAskFirst {
                                                                        transport: capture, model: driver.config(for: evalCase).model)
         store.loadDotProfile()
         store.skipDotSetup()
-        store.ensureVeraThread()
+        store.ensureCompanionThread()
         store.capturesPreferences = true
-        guard let threadID = store.veraThreadID, let engine = store.nativeTaskLocalEngine else {
+        guard let threadID = store.companionThreadID, let engine = store.nativeTaskLocalEngine else {
             observation.setupError = "the companion thread could not be made"
             return observation
         }

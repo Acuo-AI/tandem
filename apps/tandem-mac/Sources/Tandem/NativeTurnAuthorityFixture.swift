@@ -33,7 +33,7 @@ enum NativeTurnAuthorityFixture {
                 "payload": request["payload"]!, "state": "running", "checkpoint": [:], "cancel_requested": false,
                 "generation": 1, "updated_at": 1.0]), 201)
         }
-        let store = ChatStore(veraAPI: VeraAPIClient(base: URL(string: "https://engine.test")!),
+        let store = ChatStore(tandemAPI: TandemAPIClient(base: URL(string: "https://engine.test")!),
             nativeConfig: NativeSessionFixture.config, nativeTransport: transport, repository: repository,
             nativeEnabledToolIDs: [NativeWebTools.researchToolID], nativeToolRegistry: NativeToolRegistry(definitions: []),
             nativeTaskClient: client, nativeSearchAvailable: { true }, artifactPersistenceEnabled: false)
@@ -83,7 +83,7 @@ enum NativeTurnAuthorityFixture {
 
     static func dispatchDenial() async throws {
         let repository = try LocalChatRepository(inMemory: true)
-        let store = ChatStore(veraAPI: VeraAPIClient(base: URL(string: "https://engine.test")!),
+        let store = ChatStore(tandemAPI: TandemAPIClient(base: URL(string: "https://engine.test")!),
             nativeConfig: NativeSessionFixture.config, nativeTransport: NativeSessionFixtureTransport(), repository: repository,
             nativeEnabledToolIDs: [], nativeToolRegistry: NativeToolRegistry(definitions: []),
             nativeSearchAvailable: { true }, artifactPersistenceEnabled: false)
@@ -112,7 +112,7 @@ enum NativeTurnAuthorityFixture {
 
     static func lookBackDispatch() async throws {
         let repository = try LocalChatRepository(inMemory: true)
-        let store = ChatStore(veraAPI: VeraAPIClient(base: URL(string: "https://look-back.test")!),
+        let store = ChatStore(tandemAPI: TandemAPIClient(base: URL(string: "https://look-back.test")!),
             nativeConfig: NativeSessionFixture.config, nativeTransport: NativeSessionFixtureTransport(), repository: repository,
             nativeEnabledToolIDs: [],
             nativeCapabilityOverrides: [NativeSessionFixture.config.model: ModelCapabilityProfile(

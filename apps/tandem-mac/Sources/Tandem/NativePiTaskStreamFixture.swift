@@ -1,5 +1,5 @@
 import Foundation
-import VeraAssistantUI
+import TandemAssistantUI
 
 actor PiTaskStreamHTTPProbe {
     private var snapshots = 0

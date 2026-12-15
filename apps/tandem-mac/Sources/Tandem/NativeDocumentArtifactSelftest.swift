@@ -98,7 +98,7 @@ enum NativeDocumentArtifactSelftest {
         let hidden = NativeResearchReportView(artifact: listed).resolved
         try require(hidden.sources == cited.sources && !shown(hidden).contains("1. [Reference]")
             && shown(hidden).contains("This section is part of the document."))
-        for invalid in ["file:///private/example", "javascript:alert(1)", "vera://delete/all",
+        for invalid in ["file:///private/example", "javascript:alert(1)", "tandem://delete/all",
                         "https://name:secret@reference.example/notes"] {
             try require(NativeResearchReportSafety.destination(invalid) == nil)
         }

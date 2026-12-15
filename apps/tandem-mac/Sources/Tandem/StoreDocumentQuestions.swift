@@ -117,7 +117,7 @@ extension ChatStore {
     func documentStart(_ activity: NativeToolActivity, turn: NativeConversationTurn, said: String,
                        restrictions: NativeRestrictionCheck?) async -> NativeDocumentHoldStart {
         var start = NativeDocumentHoldStart()
-        if isVeraThread(turn.conversationID), let position = NativeToolCallContext.sameToolOrdinal, position > 0 { start.index = position }
+        if isCompanionThread(turn.conversationID), let position = NativeToolCallContext.sameToolOrdinal, position > 0 { start.index = position }
         if let refusals = handOffRefusals(said: said, restrictions: restrictions) {
             start.refusals = (try? await refusals()) ?? .unread
         }

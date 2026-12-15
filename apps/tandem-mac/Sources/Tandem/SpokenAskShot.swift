@@ -14,8 +14,8 @@ enum SpokenAskShot {
         store.adoptAssistantName("")
         store.prepareRuleRecords()
         store.dotProfile = NativeDotProfile(state: .active, setupCompleted: true)
-        store.openVeraThread()
-        let threadID = store.veraThreadID ?? "spoken-thread"
+        store.openCompanionThread()
+        let threadID = store.companionThreadID ?? "spoken-thread"
         store.selectedID = threadID
         store.section = .chat
         if let records = store.nativeRuleRecordStore {

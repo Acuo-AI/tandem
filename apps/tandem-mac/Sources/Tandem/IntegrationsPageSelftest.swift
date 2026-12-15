@@ -36,9 +36,9 @@ enum IntegrationsPageSelftest {
         try require(IntegrationsPageModel.shown(group, expanded: true).count == 8, "See all shows the whole group")
         try require(!sections.contains { IntegrationsPageModel.folds($0) }, "A short group never offers See all")
         try require(IntegrationsTab.allCases.map(\.title) == ["All", "Connectors"], "The tabs are the kinds the app lists")
-        let atMinimum = 920 - VeraSidebar.expandedWidth - 64
+        let atMinimum = 920 - TandemSidebar.expandedWidth - 64
         try require(IntegrationsPageModel.columns(for: atMinimum) == 1, "The grid is one column at the smallest window")
-        let collapsed = min(920 - VeraSidebar.collapsedWidth - 64, IntegrationsPageModel.contentWidth)
+        let collapsed = min(920 - TandemSidebar.collapsedWidth - 64, IntegrationsPageModel.contentWidth)
         try require(IntegrationsPageModel.columns(for: collapsed) == 2, "With the sidebar closed the same window has room for two")
         try require(IntegrationsPageModel.columns(for: IntegrationsPageModel.contentWidth) == 2, "The grid is two columns at full width")
     }

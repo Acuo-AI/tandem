@@ -192,7 +192,7 @@ enum NativePageTransport {
 
 final class NativePageConnection: @unchecked Sendable {
     private let connection: NWConnection
-    private let queue = DispatchQueue(label: "app.vera.page-fetch")
+    private let queue = DispatchQueue(label: "app.tandem.page-fetch")
     private let lock = NSLock()
     private var pending: CheckedContinuation<(Data?, Bool), Error>?
     private var cancelled = false

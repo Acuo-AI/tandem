@@ -71,14 +71,14 @@ extension ChatStore {
     }
 
     func artifactOriginTitle(conversationID: String?) -> String? {
-        if isVeraThread(conversationID) { return CompanionSavedText.marker }
+        if isCompanionThread(conversationID) { return CompanionSavedText.marker }
         return conversations.first(where: { $0.id == conversationID }).map { (conversation: Conversation) -> String in
             CompanionSavedText.sanitized(conversation.title)
         }
     }
 
     func syncArtifactOrigin(conversationID: String, title: String) {
-        guard let artifactRepository, !isVeraThread(conversationID) else { return }
+        guard let artifactRepository, !isCompanionThread(conversationID) else { return }
         try? artifactRepository.updateArtifactOrigin(conversationID: conversationID, title: CompanionSavedText.sanitized(title))
         reloadArtifacts()
     }
@@ -183,13 +183,13 @@ extension ChatStore {
             let directiveTitle = record.title.replacingOccurrences(of: "\"", with: "'")
             if record.kind == .document {
                 return "The user is revising the document titled \"\(record.title)\". Produce the complete revised document as markdown in your reply rather than a summary of changes. "
-                    + "Put the whole revised document in one block that opens with the line :::vera-artifact title=\"\(directiveTitle)\" type=\"markdown\" and closes with a line containing only :::. "
+                    + "Put the whole revised document in one block that opens with the line :::tandem-artifact title=\"\(directiveTitle)\" type=\"markdown\" and closes with a line containing only :::. "
                     + "Current content:\n\n" + content
             }
             let type = latest.details.canvasType.map(\.rawValue) ?? "markdown"
             let language = latest.details.language.map { " language=\"\($0)\"" } ?? ""
-            return "The user is revising the canvas piece titled \"\(record.title)\". Produce the complete revised piece as a vera-artifact block with the same title rather than a summary of changes. "
-                + "Open the block with the line :::vera-artifact title=\"\(directiveTitle)\" type=\"\(type)\"\(language) and close it with a line containing only :::. "
+            return "The user is revising the canvas piece titled \"\(record.title)\". Produce the complete revised piece as a tandem-artifact block with the same title rather than a summary of changes. "
+                + "Open the block with the line :::tandem-artifact title=\"\(directiveTitle)\" type=\"\(type)\"\(language) and close it with a line containing only :::. "
                 + "Current content:\n\n" + content
         case .image:
             let original = latest.details.prompt.map { " Its original prompt was: \($0)." } ?? ""
@@ -270,7 +270,7 @@ extension ChatStore {
     }
 
     func requestDeleteConversation(_ id: String) {
-        guard !isVeraThread(id) else { return }
+        guard !isCompanionThread(id) else { return }
         let ids = (try? artifactRepository?.artifactIDs(conversationID: id)) ?? []
         guard !ids.isEmpty, let conversation = conversations.first(where: { $0.id == id }) else {
             deleteConversation(id)

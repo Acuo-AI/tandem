@@ -38,7 +38,7 @@ enum NativeTaskCardShot {
         NativeResearchArtifact(
             id: "example-unsafe-report", title: "Saved report links",
             report: """
-            Read the [local reference](file:///private/example) or [application reference](vera://example). These labels remain readable. [1]
+            Read the [local reference](file:///private/example) or [application reference](tandem://example). These labels remain readable. [1]
 
             ![A remote illustration](https://image.example/illustration.png)
 

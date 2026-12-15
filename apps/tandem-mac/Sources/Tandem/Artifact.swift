@@ -1,15 +1,12 @@
 import Foundation
 
+enum ReplyMarker {
+    static let prefixPattern = "(?:tandem|vera)"
+    static let artifactNames = ["tandem-artifact", "vera-artifact"]
+}
+
 enum ArtifactType: String, Codable { case markdown, code, html, svg, mermaid, unknown }
 
-/// A Canvas artifact Vera emits via a directive block in her reply:
-///
-///     :::vera-artifact id="landing" title="Landing page" type="html"
-///     <raw content — may span many lines, contain ``` etc.>
-///     :::
-///
-/// Raw body (not JSON) so large HTML/code survives without escaping. The app parses these
-/// out of the streamed reply, hides the block, and renders the artifact in the Canvas panel.
 struct Artifact: Identifiable, Hashable, Codable {
     var id: String
     var title: String
@@ -18,15 +15,12 @@ struct Artifact: Identifiable, Hashable, Codable {
     var content: String
     var updatedAt: Date = Date()
 
-    /// Extract all `:::vera-artifact ... :::` blocks from assistant text.
-    /// Returns the text with blocks removed + the parsed artifacts (most recent last).
-    /// A mid-stream incomplete block (open directive, no close yet) is hidden, no artifact yet.
     static func parse(_ given: String) -> (clean: String, artifacts: [Artifact]) {
         let text = opened(given)
         let ns = text as NSString
         var artifacts: [Artifact] = []
         guard let re = try? NSRegularExpression(
-            pattern: "(?m)^:::vera-artifact([^\\n]*)\\n([\\s\\S]*?)\\n:::\\s*$", options: []) else {
+            pattern: "(?m)^:::\(ReplyMarker.prefixPattern)-artifact([^\\n]*)\\n([\\s\\S]*?)\\n:::\\s*$", options: []) else {
             return (text, [])
         }
         let matches = re.matches(in: text, range: NSRange(location: 0, length: ns.length))
@@ -37,7 +31,7 @@ struct Artifact: Identifiable, Hashable, Codable {
         }
         var clean = re.stringByReplacingMatches(in: text, range: NSRange(location: 0, length: ns.length), withTemplate: "")
         // Hide an incomplete trailing block while streaming.
-        if let openRe = try? NSRegularExpression(pattern: "(?m)^:::vera-artifact[\\s\\S]*$", options: []) {
+        if let openRe = try? NSRegularExpression(pattern: "(?m)^:::\(ReplyMarker.prefixPattern)-artifact[\\s\\S]*$", options: []) {
             let cns = clean as NSString
             if let mm = openRe.firstMatch(in: clean, range: NSRange(location: 0, length: cns.length)) {
                 clean = cns.replacingCharacters(in: mm.range, with: "")
@@ -52,7 +46,7 @@ struct Artifact: Identifiable, Hashable, Codable {
     }
 
     static func opened(_ text: String) -> String {
-        guard text.contains("vera-artifact") else { return text }
+        guard ReplyMarker.artifactNames.contains(where: text.contains) else { return text }
         var lines = text.components(separatedBy: "\n")
         var opening: (line: Int, mark: Character, count: Int)?
         var inner: (mark: Character, count: Int)?
@@ -63,7 +57,7 @@ struct Artifact: Identifiable, Hashable, Codable {
                 if lines[index].hasPrefix(":::"), line == ":::" { inDirective = false }
                 continue
             }
-            if inner == nil, lines[index].hasPrefix(":::vera-artifact") {
+            if inner == nil, ReplyMarker.artifactNames.contains(where: { lines[index].hasPrefix(":::" + $0) }) {
                 inner = opening.map { ($0.mark, $0.count) }
                 opening = nil
                 inDirective = true
@@ -72,7 +66,7 @@ struct Artifact: Identifiable, Hashable, Codable {
             let mark = line.first
             let count = mark == "`" || mark == "~" ? line.prefix { $0 == mark }.count : 0
             let rest = line.dropFirst(count).trimmingCharacters(in: .whitespaces)
-            let named = rest == "vera-artifact" || rest.hasPrefix("vera-artifact ")
+            let named = ReplyMarker.artifactNames.contains { rest == $0 || rest.hasPrefix($0 + " ") }
             guard count >= 3, let mark, mark != "`" || named || !rest.contains("`") else { continue }
             if let fence = inner {
                 if mark == fence.mark, count >= fence.count, rest.isEmpty { inner = nil }
@@ -99,7 +93,7 @@ struct Artifact: Identifiable, Hashable, Codable {
     }
 
     static func arriving(_ text: String) -> String {
-        guard let end = text.lastIndex(of: "\n"), text.contains("vera-artifact") else { return text }
+        guard let end = text.lastIndex(of: "\n"), ReplyMarker.artifactNames.contains(where: text.contains) else { return text }
         let before = String(text[..<end])
         let last = text[end...].trimmingCharacters(in: .whitespacesAndNewlines)
         guard let mark = last.first, mark == "`" || mark == "~", last.allSatisfy({ $0 == mark }),
@@ -108,14 +102,14 @@ struct Artifact: Identifiable, Hashable, Codable {
     }
 
     static func closed(_ text: String) -> String {
-        guard text.contains("vera-artifact") else { return text }
+        guard ReplyMarker.artifactNames.contains(where: text.contains) else { return text }
         let count = parse(text).artifacts.count
         let ended = String(text.reversed().drop(while: \.isNewline).reversed())
         func opens(_ closed: String) -> Bool {
             let found = parse(closed).artifacts
             return found.count > count && found.last?.content.allSatisfy(\.isWhitespace) == false
         }
-        let fence = text.range(of: "(?m)^[ \\t]*(`{3,}|~{3,})(?=[ \\t]*vera-artifact)", options: [.regularExpression, .backwards])
+        let fence = text.range(of: "(?m)^[ \\t]*(`{3,}|~{3,})(?=[ \\t]*\(ReplyMarker.prefixPattern)-artifact)", options: [.regularExpression, .backwards])
             .map { text[$0].trimmingCharacters(in: .whitespaces) }
         return [":::", fence].compactMap { $0 }.map { ended + "\n" + $0 }.first(where: opens) ?? text
     }

@@ -1,7 +1,7 @@
 import Combine
 import CryptoKit
 import Foundation
-import VeraAssistantUI
+import TandemAssistantUI
 
 @MainActor
 final class NativePiConnection {
