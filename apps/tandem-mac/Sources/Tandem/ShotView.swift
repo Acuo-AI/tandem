@@ -378,7 +378,8 @@ struct ShotView: View {
             }
             VStack(alignment: .leading, spacing: 22) {
                 ForEach(shotMessages) { message in
-                    MessageRow(message: message, pendingConfirmation: cardChat.flatMap { card in message.toolActivities.contains { $0.id == card.confirmation.id } ? card.confirmation : nil }
+                    MessageRow(message: message, pendingConfirmation: store.turnConfirmations[message.id] ?? store.restoredDocumentQuestions[message.id]
+                        ?? cardChat.flatMap { card in message.toolActivities.contains { $0.id == card.confirmation.id } ? card.confirmation : nil }
                         ?? (schedule && message.toolActivities.contains { $0.id == "s1" } ? scheduleConfirmation
                         : command && message.toolActivities.contains { $0.id == "c2" } ? shotConfirmation : nil),
                         onToolDecision: command || cardChat != nil ? { _, _ in } : nil, companionThread: store.isCompanionThread(store.selectedID))

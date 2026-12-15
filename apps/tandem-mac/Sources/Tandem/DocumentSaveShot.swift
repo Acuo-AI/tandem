@@ -4,7 +4,7 @@ import SwiftUI
 @MainActor
 enum DocumentSaveShot {
     static let views: Set<String> = ["document-save-ask", "document-save-declined", "document-scheduled-ask",
-                                     "document-scheduled-declined", "document-restored-ask"]
+                                     "document-scheduled-declined", "document-restored-ask", "document-canvas-ask"]
     static let said = "Ask me before you write documents."
     static let heard = "Got it. I'll ask before writing any document."
     static let objective = "Work out a planting plan for the spring beds"
@@ -36,8 +36,8 @@ enum DocumentSaveShot {
             content = AnyView(ShotView(store: store, section: .chat, dotHeader: false, height: size.height,
                                        transcript: store.selected?.messages ?? [], width: size.width)
                 .environment(\.scheduleChat, true))
-        case "document-restored-ask":
-            guard let chat = restoredChat(store) else {
+        case "document-restored-ask", "document-canvas-ask":
+            guard let chat = ordinaryChat(store, canvas: view == "document-canvas-ask") else {
                 FileHandle.standardError.write(Data("The restored question could not be built\n".utf8))
                 exit(1)
             }
@@ -207,7 +207,7 @@ enum DocumentSaveShot {
         store.section = .chat
     }
 
-    static func restoredChat(_ store: ChatStore) -> CardShotChat? {
+    static func ordinaryChat(_ store: ChatStore, canvas: Bool) -> CardShotChat? {
         guard let repository = store.repository as? LocalChatRepository else { return nil }
         let conversation = Conversation(id: chatID, title: "Garden plans", messages: [], updatedAt: Date())
         try? repository.saveConversation(conversation)
@@ -220,7 +220,7 @@ enum DocumentSaveShot {
         }
         let definitions = DocumentAskShot.definitions()
         let definition = definitions.first { $0.name == NativeTaskTools.toolName }
-        let arguments: [String: Any] = ["worker_type": "document", "objective": objective, "title": title,
+        let arguments: [String: Any] = ["worker_type": "document", "objective": canvas ? title : objective, "title": title,
                                         NativeTaskTools.placeKey: NativeTaskTools.asDocument]
         let body = (try? JSONSerialization.data(withJSONObject: arguments, options: [.sortedKeys])).flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
         let activity = NativeToolActivity(id: "document-start", toolID: NativeTaskTools.toolID, name: NativeTaskTools.toolName,
@@ -237,6 +237,11 @@ enum DocumentSaveShot {
         let heardReply = Message(role: .assistant, text: heard, createdAt: earlier.addingTimeInterval(3))
         let request = Message(role: .user, text: asked, createdAt: earlier.addingTimeInterval(60))
         var reply = Message(role: .assistant, text: "", createdAt: earlier.addingTimeInterval(63), state: .interrupted)
+        if canvas {
+            reply.state = .streaming
+            store.turnConfirmations[reply.id] = live
+            return CardShotChat(messages: [ask, heardReply, request, reply], confirmation: live, grants: [])
+        }
         reply.toolActivities = [activity]
         let saved = [ask, heardReply, request, reply]
         for (ordinal, message) in saved.enumerated() { try? repository.saveMessage(message, conversationID: chatID, ordinal: ordinal) }

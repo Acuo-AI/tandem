@@ -1,4 +1,5 @@
-import Foundation
+import AppKit
+import SwiftUI
 
 extension NativeDocumentQuestionsSelftest {
     nonisolated static let canvasPrompt = "Open a new Canvas and write a guide to saving seeds there so I can edit it."
@@ -23,6 +24,29 @@ extension NativeDocumentQuestionsSelftest {
         return harness
     }
 
+    static func visibleCard(_ store: ChatStore, _ id: UUID, _ require: Require) async throws {
+        guard let message = store.selected?.messages.first(where: { $0.id == id }),
+              let question = store.turnConfirmations[id] ?? store.restoredDocumentQuestions[id] else { throw fail("The pending reply is selected") }
+        let config = ConfigStore(credentialStore: NativeCredentialFixtureStore(), readConfiguration: { [:] }, writeConfiguration: { _ in })
+        let setValue = NSSelectorFromString("accessibilitySetValue:forAttribute:")
+        for key in ["AXManualAccessibility", "AXEnhancedUserInterface"] {
+            _ = NSApplication.shared.perform(setValue, with: NSNumber(value: true), with: key)
+        }
+        let row = MessageRow(message: message, pendingConfirmation: question, onToolDecision: { _, _ in })
+            .environmentObject(store).environmentObject(config)
+        let hosting = NSHostingView(rootView: row)
+        hosting.frame = NSRect(x: 0, y: 0, width: 640, height: 500)
+        let window = NSWindow(contentRect: hosting.frame, styleMask: [.titled], backing: .buffered, defer: false)
+        window.contentView = hosting
+        defer { window.contentView = nil }
+        hosting.layoutSubtreeIfNeeded()
+        try await Task.sleep(for: .milliseconds(100))
+        let labels = ConversationLoadSelftest.labels(in: hosting)
+        try require(labels.filter { $0 == "Decline" }.count == 1 && labels.filter { $0 == "Allow" }.count == 1
+                    && !labels.contains("Working on your answer"),
+                    "An ordinary chat shows one pair of approval buttons, got \(labels)")
+    }
+
     static func canvasQuestions(_ require: Require) async throws {
         let harness = try canvasHarness()
         defer { drop(harness) }
@@ -37,6 +61,9 @@ extension NativeDocumentQuestionsSelftest {
         let (declined, decline) = try await cardUp(harness, canvasPrompt, in: id)
         try noGuide("A proposed Canvas is absent from the reply and Library while the card waits")
         try Rule.twoChoices(require, decline, "A Canvas under a spoken rule")
+        try await visibleCard(store, declined, require)
+        try require(NativeToolConfirmationBar.sentence(for: decline, actor: "Tandem").contains("Saving seeds")
+                    && NativeToolConfirmationBar.literal(for: decline) == nil, "The question names the guide once")
         store.resolveTurnConfirmation(declined, approved: false, requestID: decline.id)
         try await Rule.settled(harness)
         try noGuide("Declining a Canvas leaves no guide or claim")
@@ -46,6 +73,7 @@ extension NativeDocumentQuestionsSelftest {
         try noGuide("Stopping the reply leaves no Canvas")
         try require(try holds(harness).waiting().isEmpty, "Stop clears the pending question")
         let (ordinary, worker) = try await cardUp(harness, full, in: id)
+        try await visibleCard(store, ordinary, require)
         store.resolveTurnConfirmation(ordinary, approved: false, requestID: worker.id)
         try await Rule.settled(harness)
         let declinedReply = try harness.repository.messages(conversationID: id).last
@@ -70,7 +98,8 @@ extension NativeDocumentQuestionsSelftest {
         store.stopAnswer(later, by: .person)
         try require(try harness.repository.listArtifacts().count == 1, "Allow once does not apply to the next guide")
         try await canvasTyped(require)
-        try await canvasReopened(require)
+        try await canvasReopened(require, focused: false)
+        try await canvasReopened(require, focused: true)
         try await canvasPair(require)
         try await canvasCheckpoint(require)
         try await canvasSaveFailure(require, restored: false)
@@ -95,9 +124,10 @@ extension NativeDocumentQuestionsSelftest {
                     "A typed yes answers only the visible Canvas even if the next reply proposes another one")
     }
 
-    static func canvasReopened(_ require: Require) async throws {
+    static func canvasReopened(_ require: Require, focused: Bool) async throws {
         let first = try canvasHarness()
-        let (reply, _) = try await cardUp(first, canvasPrompt, in: first.threadID)
+        let id = focused ? try focusedChat(first) : first.threadID
+        let (reply, _) = try await cardUp(first, canvasPrompt, in: id)
         guard let pending = try holds(first).waiting().first else { throw fail("The Canvas question waits") }
         drop(first)
         try NativeTypedYesReplySelftest.closeAsAfterQuit(first, reply: reply)
@@ -107,11 +137,15 @@ extension NativeDocumentQuestionsSelftest {
             return Talk.say(canvas)
         })
         defer { drop(again) }
-        try loaded(again, again.threadID)
+        try loaded(again, id)
         try require(again.store.restoredDocumentQuestions[reply] != nil && (try again.repository.listArtifacts()).isEmpty,
                     "A restored question keeps the guide out of the Library")
-        _ = try await CompanionAskedWorkFixture.send(again, yes, typed: true)
-        let saved = try again.repository.messages(conversationID: again.threadID)
+        if focused {
+            again.store.selectedID = id
+            try await visibleCard(again.store, reply, require)
+        }
+        _ = try await CompanionAskedWorkFixture.send(again, yes, conversationID: id, typed: true)
+        let saved = try again.repository.messages(conversationID: id)
         let answered = try holds(again).hold(id: pending.id)
         let version = try again.repository.artifactVersion(sourceKey: "canvas:\(reply.uuidString):0:guide")
         try require(try saved.first { $0.id == reply }?.state == .complete &&
