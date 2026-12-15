@@ -258,6 +258,8 @@ struct ConversationTitleMenu<Items: View>: View {
         }
         .frame(height: ConversationTopBarMetrics.height)
         .contentShape(Rectangle())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(title)
     }
 }
 
