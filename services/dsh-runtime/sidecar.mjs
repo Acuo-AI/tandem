@@ -1,8 +1,10 @@
-import { advance, maximumFrameBytes, RuntimeError } from './runtime.mjs'
+import { createHash } from 'node:crypto'
+import { advance, checkpointVersion, maximumFrameBytes, RuntimeError } from './runtime.mjs'
 
 const controller = new AbortController()
 const pending = new Map()
 let started = false
+let header
 let ended = false
 let buffer = Buffer.alloc(0)
 
@@ -45,10 +47,26 @@ function model(request, signal) {
   })
 }
 
-function receive(message) {
+function receive(message, line) {
   if (ended) return
   if (message?.type === 'cancel') return fail(new RuntimeError('canceled'))
   if (!started) {
+    if (header) {
+      if (createHash('sha256').update(line).digest('hex') !== header.snapshotDigest || ![1, checkpointVersion].includes(message?.version)) {
+        throw new RuntimeError('invalid_snapshot')
+      }
+      message = { ...header, snapshot: message }
+      header = undefined
+    } else if (message?.checkpointVersion !== undefined) {
+      if (message.checkpointVersion !== checkpointVersion) throw new RuntimeError('unsupported_checkpoint')
+      if (message.snapshotDigest !== undefined) {
+        if (message.type !== 'start' || message.snapshot != null || !/^[a-f0-9]{64}$/.test(message.snapshotDigest)) throw new RuntimeError('invalid_snapshot')
+        header = message
+        send({ type: 'checkpoint', version: checkpointVersion, snapshotFrame: true })
+        return
+      }
+      send({ type: 'checkpoint', version: checkpointVersion })
+    }
     started = true
     void advance(message, model, controller.signal).then(result => {
       if (ended) return
@@ -75,7 +93,7 @@ process.stdin.on('data', chunk => {
       const line = buffer.subarray(0, index).toString('utf8')
       buffer = buffer.subarray(index + 1)
       if (!line.trim()) throw new RuntimeError('invalid_request')
-      receive(JSON.parse(line))
+      receive(JSON.parse(line), line)
     }
     if (buffer.length > maximumFrameBytes) throw new RuntimeError('frame_too_large')
   } catch (error) { fail(error) }

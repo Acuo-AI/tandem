@@ -19,6 +19,7 @@ A start request contains:
 ```json
 {
   "type": "start",
+  "checkpointVersion": 2,
   "systemPrompt": "Trusted task instructions",
   "prompt": "The assignment",
   "tools": [{ "name": "lookup", "description": "Look up a record", "parameters": { "type": "object", "properties": {} } }],
@@ -28,6 +29,8 @@ A start request contains:
   "toolResults": []
 }
 ```
+
+A version 2 host waits for `checkpoint` with `version` 2 before accepting any model request. Omitting `checkpointVersion` keeps the original whole-snapshot protocol. If an older snapshot plus the latest results would exceed one frame, the host sends `snapshotDigest` in place of `snapshot`. After the runtime acknowledges `snapshotFrame`, the host sends that JSON snapshot as a separate frame. Each frame must fit the same limit. The runtime checks the SHA-256 of the snapshot bytes before inference.
 
 The runtime emits `model` with a string `id`, messages, tools, `toolChoice`, and `purpose`. Messages carry `role`, string `content`, and optional `tool_calls` or `tool_call_id`. Each tool call has `id`, `name`, and a raw JSON `arguments` string. The host answers with `model_result`, the same `id`, string `content`, optional `tool_calls`, and `finish_reason` (`stop`, `tool_calls`, or `length`). Optional `reasoning_content` is preserved. Alternatively, the host returns `model_error` with the same `id` and a failure `code`.
 
@@ -41,7 +44,7 @@ The runtime then emits one of:
 
 The host persists a boundary before executing any tool. After executing or denying the ordered calls through its existing authority and effect ledger, the host starts a new process with that snapshot and exactly one matching receipt per pending call. Each receipt contains `tool_call_id`, string `content`, and optional boolean `isError`. Extra `role: "tool"` fields are accepted. Missing, reordered, duplicate, or extra receipts are rejected before inference.
 
-The runtime seeds a new in-memory DSH session from the saved event history, appends the actual receipts with their original source references, closes the interrupted turn, and resumes. It does not call DSH's disk-session recovery path, which would manufacture unknown-outcome receipts before the host reconciles effects. If a host crashes during an effect, the host must reconcile its durable ledger before supplying the receipt. Replaying the same saved snapshot does not itself execute any effect.
+The runtime seeds a new in-memory DSH session from the active history, appends the actual receipts with their original source references, closes the interrupted turn, and resumes. It does not call DSH's disk-session recovery path, which would manufacture unknown-outcome receipts before the host reconciles effects. If a host crashes during an effect, the host must reconcile its durable ledger before supplying the receipt. Replaying the same saved snapshot does not itself execute any effect.
 
 A `cancel` input or termination signal aborts pending model requests and the DSH agent. Closing standard input before a result is a failure. Unknown or duplicate model response identifiers are rejected.
 
@@ -49,9 +52,13 @@ A `cancel` input or termination signal aborts pending model requests and the DSH
 
 The standard DSH token meter and basic compaction plugin summarize earlier history through the same host model adapter. The meter currently estimates text at four characters per token with structural overhead. It is not the selected model's exact tokenizer. The compaction threshold reserves the start request's `outputTokens` and additional headroom, and summaries request no tools. `outputTokens` is a planning reserve only: it never appears in a `model` message, and the host decides whether its model request carries an output limit. Output and thinking settings remain host-owned; this runtime adds no thinking-token cap or per-task tool-round cap.
 
-Compaction reduces the model-visible conversation while preserving the full event history in snapshots. The 16 MiB protocol ceiling therefore bounds retained session history. An oversized snapshot fails explicitly rather than discarding effect receipts. A future snapshot-retention extension must preserve tool reconciliation and DSH source references before reducing the event log.
+Version 2 returns new events, the absolute position after the last event, the ordered sequence numbers on the active surface and the pending batch. The host stores new events once per segment. Each segment identifies its task, session, parent, position and event hashes. A restore sends the active events and turn markers. The runtime maps their original sequence numbers to local positions and converts new source references back to absolute positions before returning them. Older results remain readable by task, revision and sequence range after compaction.
 
-This first adapter supports text and structured tool calls. Image and file content blocks fail explicitly until a host-mediated representation is added. Host inference context limits and wire limits still apply. Model responses are bounded to 4 MiB, saved results to 6 MB, and app snapshots to 8 MB. Long final answers are retained without the previous 40,000-character report clipping. Oversized output fails explicitly. Progress text is shortened separately from the saved answer.
+The Mac app writes and verifies the segment in a transaction before moving the task's saved pointer. If either step is interrupted, the prior pointer still works. On the next attempt the host checks the segment chain and active events against the pending batch before dispatch. Recorded outcomes come from the effect ledger. Uncertain actions need reconciliation. The first successful version 2 save imports the original version 1 events, preserving the old snapshot for recovery. Deleting the task removes both formats.
+
+Run `mise run dsh-test` to compare model-visible history and original receipts across 68 restores with 256 KiB results. The test measures serialized input and output against the frame limit and compares earlier results and their call references. `mise run native-dsh-test` exercises the Mac database, rollback after an interrupted write, process loss, legacy import, approval after repair and removal of saved evidence.
+
+This first adapter supports text and structured tool calls. Image and file content blocks fail explicitly until a host-mediated representation is added. Host inference context limits and wire limits still apply. Model responses are bounded to 4 MiB, saved results to 6 MB, and task snapshots to 8 MB. Long final answers are retained without the previous 40,000-character report clipping. Oversized output fails explicitly. Progress text is shortened separately from the saved answer.
 
 ## Extending the runtime
 

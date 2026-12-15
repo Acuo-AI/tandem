@@ -1,4 +1,5 @@
 import test from 'node:test'
+import { createHash } from 'node:crypto'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { createInterface } from 'node:readline'
@@ -25,6 +26,69 @@ async function boundary(base = start(), items = [call('read-1')]) {
     return calls(...items)
   })
 }
+
+function restoreDelta(base, response, log, toolResults) {
+  const { events, active, position, ...state } = response.snapshot
+  assert.equal(state.version, 2)
+  assert.equal(position, log.length + events.length)
+  for (const event of events) {
+    assert.equal(event.seq, log.length)
+    log.push(event)
+  }
+  return { ...base, toolResults, snapshot: { ...state, position, events: active.map(seq => log[seq]) } }
+}
+
+test('checkpoint recovery sends only active events and keeps exact prior evidence past one frame', async () => {
+  const base = { ...start(), checkpointVersion: 2, contextTokens: 98304, outputTokens: 2048 }
+  const log = []
+  let current = await boundary(base)
+  const body = 'abcdef12'.repeat(32768)
+  let compactions = 0
+  let peak = 0
+  const receipts = []
+  for (let i = 1; i <= 68; i++) {
+    const content = 'verified batch ' + i + ' ' + body
+    receipts.push(content)
+    const step = restoreDelta(base, current, log, [receipt(current.toolCalls[0].id, content)])
+    peak = Math.max(peak, Buffer.byteLength(JSON.stringify(step)))
+    current = await advance(step, async request => {
+      openingSystemOnly(request)
+      if (request.purpose === 'compaction') {
+        compactions++
+        return done('Counted and verified.')
+      }
+      return i === 68 ? done('Verified all batches.') : calls(call('read-' + (i + 1)))
+    })
+    peak = Math.max(peak, Buffer.byteLength(JSON.stringify(current)))
+  }
+  restoreDelta(base, current, log, [])
+  assert.equal(current.type, 'final')
+  assert.ok(compactions > 1)
+  assert.ok(peak < 16 * 1024 * 1024)
+  const saved = log.filter(event => event.type === 'tool/result')
+  assert.deepEqual(saved.map(event => event.data.message.content[0].text), receipts)
+  assert.ok(Buffer.byteLength(JSON.stringify(log)) > 16 * 1024 * 1024)
+  for (const entry of saved) assert.equal(log[entry.sourceEventSeqs[0]].data.callId, entry.data.message.toolCallId)
+})
+
+test('upgrade keeps the original snapshot, matches pending calls and rejects rearranged history', async () => {
+  const first = await boundary(start(), [call('one'), call('two')])
+  const before = structuredClone(first)
+  const base = { ...start(), checkpointVersion: 2 }
+  const next = await advance(restore(base, first, [receipt('one', 'a'), receipt('two', 'b')]), async () => calls(call('three'), call('four')))
+  assert.deepEqual(first, before)
+  const log = [...first.snapshot.events]
+  const step = restoreDelta(base, next, log, [receipt('three', 'c'), receipt('four', 'd')])
+  const bad = structuredClone(step)
+  bad.snapshot.events.pop()
+  await assert.rejects(advance(bad, async () => assert.fail('unexpected model')), { code: 'invalid_snapshot' })
+  await assert.rejects(advance({ ...step, toolResults: [...step.toolResults].reverse() }, async () => assert.fail('unexpected model')), { code: 'result_mismatch' })
+  const completed = await advance(step, async request => {
+    assert.deepEqual(request.messages.filter(item => item.role === 'tool').map(item => item.content), ['a', 'b', 'c', 'd'])
+    return done('Verified.')
+  })
+  assert.equal(completed.type, 'final')
+})
 
 test('real DSH loop restores verified results through read, correction, write and final verification', async () => {
   const base = start()
@@ -166,6 +230,33 @@ function processRun(onMessage, initial = start()) {
     child.stdin.write(JSON.stringify(initial) + '\n')
   })
 }
+
+test('the host and runtime agree on checkpoint format before any model request', async () => {
+  const result = await processRun((message, send) => {
+    if (message.type === 'model') send({ ...calls(call('first')), id: message.id })
+  }, { ...start(), checkpointVersion: 2 })
+  assert.deepEqual(result.messages.map(message => message.type), ['checkpoint', 'model', 'boundary'])
+  assert.equal(result.messages[0].version, 2)
+  assert.equal(result.messages.at(-1).snapshot.version, 2)
+  const refused = await processRun(() => {}, { ...start(), checkpointVersion: 3 })
+  assert.deepEqual(refused.messages, [{ type: 'error', code: 'unsupported_checkpoint' }])
+})
+
+test('legacy snapshot travels separately from new results and must match before inference', async () => {
+  const { snapshot } = await boundary()
+  const snapshotDigest = createHash('sha256').update(JSON.stringify(snapshot)).digest('hex')
+  const header = { ...start(), checkpointVersion: 2, snapshotDigest, toolResults: [receipt('read-1', 'checked')] }
+  const result = await processRun((message, send) => {
+    if (message.snapshotFrame) send(snapshot)
+    if (message.type === 'model') send({ ...done('Verified.'), id: message.id })
+  }, header)
+  assert.deepEqual(result.messages.map(message => message.type), ['checkpoint', 'model', 'final'])
+  const changed = await processRun((message, send) => {
+    if (message.snapshotFrame) send({ ...snapshot, sessionId: 'another session' })
+  }, header)
+  assert.deepEqual(changed.messages.at(-1), { type: 'error', code: 'invalid_snapshot' })
+  assert.equal(changed.messages.length, 2)
+})
 
 test('NDJSON process completes one host completion and exits cleanly', async () => {
   const result = await processRun((message, send) => {

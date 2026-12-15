@@ -182,7 +182,16 @@ struct NativeCompanionCheckpoint: Codable, Equatable, Sendable {
     mutating func answer(_ call: NativeTaskGenerationToolCall, _ content: String) {
         let current = (try? workBytes()) ?? Self.checkpointCeiling
         let room = Self.checkpointCeiling - current - reserve(excluding: call.id) - Self.envelopeBytes(call.id) + Self.encodedLength("")
-        transcript.append(NativeTaskGenerationMessage(role: "tool", content: Self.fitted(content, encodedBytes: room), toolCallID: call.id))
+        let answer = NativeTaskGenerationMessage(role: "tool", content: Self.fitted(content, encodedBytes: room), toolCallID: call.id)
+        if dsh == true, let calls = transcript.last(where: { $0.role == "assistant" })?.toolCalls,
+           let position = calls.firstIndex(where: { $0.id == call.id }) {
+            let later = Set(calls.dropFirst(position + 1).map(\.id))
+            if let index = transcript.firstIndex(where: { $0.role == "tool" && $0.toolCallID.map(later.contains) == true }) {
+                transcript.insert(answer, at: index)
+                return
+            }
+        }
+        transcript.append(answer)
     }
 
     static func encodedLength(_ text: String) -> Int {
