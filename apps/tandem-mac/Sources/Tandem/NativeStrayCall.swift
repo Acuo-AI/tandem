@@ -63,7 +63,7 @@ enum NativeStrayCall {
         let ns = body as NSString
         let lead = ns.length - (String(body.drop(while: \.isWhitespace)) as NSString).length
         let text = ns.substring(from: lead)
-        if arriving, last, (["<function", "{"] + ReplyMarker.artifactNames.map { ":::" + $0 }).contains(where: { $0.hasPrefix(text) }) { return ("", ns.length) }
+        if arriving, last, ["<function", "{", ":::" + ReplyMarker.artifactName].contains(where: { $0.hasPrefix(text) }) { return ("", ns.length) }
         if json?.firstMatch(in: text, range: NSRange(location: 0, length: (text as NSString).length)) != nil {
             guard let close = balanced(text) else { return ("", arriving && last ? ns.length : 0) }
             let call = String(text[..<close])
@@ -121,7 +121,7 @@ enum NativeStrayCall {
 
     private static func writing(_ call: String) -> String? {
         guard let object = try? JSONSerialization.jsonObject(with: Data(call.utf8)) as? [String: Any], let name = object["name"] as? String else { return nil }
-        guard ReplyMarker.artifactNames.contains(name) else { return "" }
+        guard name == ReplyMarker.artifactName else { return "" }
         return document(fields(call) ?? [], "")
     }
 

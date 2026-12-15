@@ -228,7 +228,7 @@ struct PrototypeView: View {
             ForEach(Array((task.result?.artifacts ?? []).enumerated()), id: \.offset) { _, artifact in
                 VStack(alignment: .leading, spacing: 6) {
                     Button {
-                        guard let url = artifact.resolved(in: store.configuration.workspaceRoot, previous: store.configuration.previousWorkspaceRoots) else {
+                        guard let url = artifact.resolved(in: store.configuration.workspaceRoot) else {
                             outputError = PrototypeError.artifact.localizedDescription
                             return
                         }
@@ -238,11 +238,11 @@ struct PrototypeView: View {
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
                     .buttonStyle(.plain)
-                    .disabled(artifact.resolved(in: store.configuration.workspaceRoot, previous: store.configuration.previousWorkspaceRoots) == nil)
+                    .disabled(artifact.resolved(in: store.configuration.workspaceRoot) == nil)
                     .accessibilityLabel("Reveal output: \(artifact.title)")
                     .help("Reveal in Finder")
                     Text(task.title).font(.caption).foregroundStyle(.secondary).lineLimit(2)
-                    if artifact.resolved(in: store.configuration.workspaceRoot, previous: store.configuration.previousWorkspaceRoots) == nil {
+                    if artifact.resolved(in: store.configuration.workspaceRoot) == nil {
                         Text("File unavailable").font(.caption).foregroundStyle(.secondary)
                     }
                 }

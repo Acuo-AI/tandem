@@ -22,10 +22,9 @@ final class ChatStore: ObservableObject {
     var drafts: [String: String] = [:]
     nonisolated static let companionThreadOriginType = "assistant"
     nonisolated static let companionThreadOriginID = "tandem"
-    nonisolated static let previousCompanionOriginID = "vera"
 
     nonisolated static func isCompanionOrigin(type: String?, id: String?) -> Bool {
-        type == companionThreadOriginType && (id == companionThreadOriginID || id == previousCompanionOriginID)
+        type == companionThreadOriginType && id == companionThreadOriginID
     }
     @Published var section: AppSection = .chat {
         didSet {
@@ -487,7 +486,7 @@ final class ChatStore: ObservableObject {
         self.repository = repository
         self.repositoryInitializationError = repositoryError
         self.attachmentStore = attachmentStore
-        chatConfigurationError = repositoryError ?? DataFolderMove.notice
+        chatConfigurationError = repositoryError
         selectedID = conversations.first?.id
         prepareRuleRecords()
         loadChatCheckpoints()
@@ -673,7 +672,7 @@ final class ChatStore: ObservableObject {
         if let repository {
             do {
                 conversations = try repository.listConversations()
-                chatConfigurationError = DataFolderMove.notice
+                chatConfigurationError = nil
                 loadChatCheckpoints()
             } catch {
                 conversations = []

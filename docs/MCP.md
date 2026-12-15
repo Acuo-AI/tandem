@@ -38,7 +38,7 @@ For a reviewed service that accepts a preissued Bearer token, add `"authenticati
 
 A server response asking for authentication or broader scopes stops the connection. It never starts sign-in, broadens consent, registers a client or retries the interrupted call automatically.
 
-For OAuth, obtain a preregistered public client identifier from the service and review its exact resource, issuer, metadata destinations, authorization endpoint, token endpoint, callback and required scopes. Register `tandem-oauth://callback` for a new client. For an existing client, keep the exact registered redirect, including a `vera-oauth` scheme if required. Configure `"authentication": "oauth"` and an `oauth` object alongside the server declaration:
+For OAuth, obtain a preregistered public client identifier from the service and review its exact resource, issuer, metadata destinations, authorization endpoint, token endpoint, callback and required scopes. Register `tandem-oauth://callback` for a new client. If an existing client uses a different scheme, register the new redirect with the service and reconnect. The redirect must match the registration exactly. Configure `"authentication": "oauth"` and an `oauth` object alongside the server declaration:
 
 ```json
 {

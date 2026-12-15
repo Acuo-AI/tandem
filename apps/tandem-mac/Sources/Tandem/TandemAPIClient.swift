@@ -17,7 +17,7 @@ struct TandemAPIClient: Sendable {
 
     static func environmentRemote(_ environment: [String: String]) -> String? {
         if let read = SettingsEnvironment(environment)["TANDEM_API_BASE"] { return read.value }
-        return SettingsEnvironment.bothNames("TANDEM_API_BASE").contains { environment[$0] == "" } ? "" : nil
+        return environment["TANDEM_API_BASE"] == "" ? "" : nil
     }
 
     static func resolvedBase() -> URL? {

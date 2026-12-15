@@ -82,7 +82,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>CFBundleURLTypes</key>
   <array><dict>
     <key>CFBundleURLName</key><string>$BUNDLE_ID.oauth</string>
-    <key>CFBundleURLSchemes</key><array><string>tandem-oauth</string><string>vera-oauth</string></array>
+    <key>CFBundleURLSchemes</key><array><string>tandem-oauth</string></array>
   </dict></array>
   <key>CFBundleShortVersionString</key><string>$VERSION</string>
   <key>CFBundleVersion</key><string>$BUILD_NUM</string>

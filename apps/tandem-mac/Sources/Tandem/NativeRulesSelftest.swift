@@ -542,7 +542,7 @@ extension SelfTest {
             try require(light >= 4.5 && dark >= 4.5 && darkest >= 4.5, "\(color.rawValue) text color reads in both appearances: \(light) \(dark) \(darkest)")
             print("    \(color.rawValue) text light \(color.textHex(dark: false)) dark \(color.textHex(dark: true))")
         }
-        for name in SettingsEnvironment.bothNames("TANDEM_ASSISTANT_NAME") { unsetenv(name) }
+        unsetenv("TANDEM_ASSISTANT_NAME")
         let nameDisk = CompanionAppearanceFixtureDisk()
         let nameConfig = ConfigStore(credentialStore: NativeCredentialFixtureStore(), readConfiguration: { nameDisk.contents },
                                      nativeMCP: NativeMCPManager(servers: []),
@@ -626,7 +626,7 @@ extension SelfTest {
         nameConfig["assistant_name"] = "Ada"
         try nameConfig.save()
         try require(overridden.companionName == "Orion" && overridden.nativeWorkerIdentity.current.assistantName == "Orion", "The environment name still wins after a file name is saved")
-        for name in SettingsEnvironment.bothNames("TANDEM_ASSISTANT_NAME") { unsetenv(name) }
+        unsetenv("TANDEM_ASSISTANT_NAME")
         try nameConfig.save()
         try require(overridden.companionName == "Ada" && overridden.nativeWorkerIdentity.current.assistantName == "Ada", "Without the environment name the saved file name shows and is the identity")
         nameConfig["assistant_name"] = ""

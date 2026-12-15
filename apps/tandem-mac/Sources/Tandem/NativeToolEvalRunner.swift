@@ -497,7 +497,7 @@ enum NativeToolEvalSavedProfile {
         return hosts.contains(host.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "[]")))
     }
 
-    static var file: URL? { AppLocations.currentSettingsFile }
+    static var file: URL? { AppLocations.realSettingsFile }
 
     static func read(_ file: URL, model: String) -> NativeToolEvalSent? {
         guard let data = try? Data(contentsOf: file),
@@ -1210,10 +1210,10 @@ enum NativeToolEvalIsolation {
     static let redirecting: [String] = [
         AppLocations.settingName, "TANDEM_DATA_DIR", "TANDEM_MODEL_BASE", "TANDEM_COMPLETIONS_URL", "TANDEM_API_BASE",
         NativeWebSearch.envName, NativeImageTools.envName, "TANDEM_MEMORY_BASE", "TANDEM_VISION_BRIDGE_BASE",
-    ].flatMap(SettingsEnvironment.bothNames)
+    ]
 
     static func liveRefusal(_ environment: [String: String]) -> String? {
-        if let named = AppLocations.settingNames.first(where: { environment[$0] != nil }) { return named }
+        if environment[AppLocations.settingName] != nil { return AppLocations.settingName }
         return redirecting.first { environment[$0]?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false }
     }
 
@@ -1928,7 +1928,7 @@ enum NativeToolEval {
     static func live(arguments: [String]) async -> Int32 {
         let environment = ProcessInfo.processInfo.environment
         if let refused = NativeToolEvalIsolation.liveRefusal(environment) {
-            if AppLocations.settingNames.contains(refused) {
+            if refused == AppLocations.settingName {
                 print("tool-eval: unset \(refused) and run again. The evaluation keeps its own settings and data.")
             } else {
                 print("tool-eval: unset \(refused) and run again. It would point this run at another address or folder.")

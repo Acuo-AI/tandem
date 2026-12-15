@@ -36,7 +36,7 @@ def test_native_task_stream_survives_owner_crash_and_reopen(tmp_path: Path) -> N
     home = tmp_path / 'home'
     home.mkdir(mode=0o700)
     environment = {'PATH': '/usr/bin:/bin', 'LANG': 'C.UTF-8', 'HOME': str(home),
-                   'CFFIXED_USER_HOME': str(home), 'TANDEM_CONFIG_DIR': str(home / '.vera')}
+                   'CFFIXED_USER_HOME': str(home), 'TANDEM_CONFIG_DIR': str(home / '.tandem')}
     process = subprocess.Popen([str(BINARY), '--pi-task-stream-contract', '--hold', *arguments(root)],
                                stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True,
                                env=environment)

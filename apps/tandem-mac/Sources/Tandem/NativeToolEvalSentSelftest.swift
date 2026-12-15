@@ -600,9 +600,9 @@ extension NativeToolEval {
                     && read.secrets.contains(persona) && read.secrets.contains("Never rush an answer.") && read.secrets.contains(context)
                     && !lines.joined(separator: " ").contains("Fern"),
                     "saved profile: the report gives the persona's length and mark, never its text")
-        let previous = folder.appendingPathComponent(AppLocations.previousDatabaseName)
+        let previous = folder.appendingPathComponent("unrelated.sqlite")
         try FileManager.default.moveItem(at: library, to: previous)
-        try require(NativeToolEvalSavedProfile.read(file, model: model)?.prompts == read.prompts, "The previous library still supplies the saved prompts")
+        try require(NativeToolEvalSavedProfile.read(file, model: model)?.prompts.isEmpty == true, "Unrelated databases never supply saved prompts")
         try FileManager.default.moveItem(at: previous, to: library)
         try Data("not a database, only some text that is long enough to be read as a header".utf8).write(to: library)
         try require(NativeToolEvalSavedProfile.setup(arguments: [flag], host: "127.0.0.1", model: model, file: file) == .failure(.unreadable),

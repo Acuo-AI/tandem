@@ -56,7 +56,7 @@ RULES = [
      {"NativeChatSettings.swift", "NativePiCheckpoint.swift", "SelectedCredentialAuthorization.swift"},
      "calls the Keychain directly"),
     ("server", r"vera-coder\.sh|vera-dream\.sh|dream\.env|\bha-token\b|sandbox-token|scheduler\.db|veins\.json",
-     {"DataFolderMoveSelftest.swift"},
+     set(),
      "names a file the old server keeps in the old settings folder"),
 ]
 

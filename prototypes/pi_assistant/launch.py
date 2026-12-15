@@ -29,8 +29,10 @@ class SessionState:
             raise RuntimeError('Session files must be private and owned by you')
 
     def __enter__(self) -> 'SessionState':
-        live = Path.home().resolve() / '.vera'
-        if not 1 <= self.port <= 65535 or self.root.resolve() != self.root or self.root == live or self.root in live.parents or live in self.root.parents:
+        protected = [(Path.home() / name).resolve() for name in ('.tandem', '.vera')]
+        if not 1 <= self.port <= 65535 or self.root.resolve() != self.root or any(
+            self.root == live or self.root in live.parents or live in self.root.parents for live in protected
+        ):
             raise RuntimeError('Choose a separate prototype directory without symlinks')
         try:
             self.root.mkdir(mode=0o700, parents=True, exist_ok=True)

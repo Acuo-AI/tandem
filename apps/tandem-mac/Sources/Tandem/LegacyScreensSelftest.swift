@@ -52,7 +52,7 @@ enum LegacyScreensSelftest {
             "onboardingStep" : 2
           },
           "native_mcp_servers" : [],
-          "vera_api_base" : "\(address)"
+          "tandem_api_base" : "\(address)"
         }
 
         """

@@ -3,20 +3,12 @@ import SwiftUI
 enum ConfigFile {
     static var defaultURL: URL { AppLocations.current.configFile }
 
-    private static func currentKeys(_ raw: [String: Any]) -> [String: Any] {
-        var result = raw
-        if let previous = result.removeValue(forKey: "vera_api_base"), result["tandem_api_base"] == nil {
-            result["tandem_api_base"] = previous
-        }
-        return result
-    }
-
     static func read(at url: URL = defaultURL) -> [String: Any] {
         AppLocations.refuseRealSettings(url)
         AppLocations.refuseRealFile(url)
         guard let data = try? Data(contentsOf: url),
               let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return [:] }
-        return currentKeys(obj)
+        return obj
     }
 
     /// Atomic write, creating the parent directory if needed.
@@ -25,7 +17,7 @@ enum ConfigFile {
         AppLocations.refuseRealFile(url)
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(),
                                                 withIntermediateDirectories: true)
-        let data = try JSONSerialization.data(withJSONObject: currentKeys(raw), options: [.prettyPrinted, .sortedKeys])
+        let data = try JSONSerialization.data(withJSONObject: raw, options: [.prettyPrinted, .sortedKeys])
         try data.write(to: url, options: .atomic)
     }
 }

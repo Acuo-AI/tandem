@@ -88,38 +88,22 @@ class ReplacementTests(unittest.TestCase):
         self.assertEqual(get_xattr(self.target / "Contents/MacOS/Tandem", "org.tandem.test"), b"resource")
         self.assertEqual(self.receipt_state(receipt), "installed")
 
-    def test_legacy_executable_upgrade_and_rollback(self) -> None:
+    def test_changed_executable_upgrade_and_rollback(self) -> None:
         shutil.rmtree(self.target)
-        self.bundle(self.target, "1.0.0", "old", executable_name="Vera")
+        self.bundle(self.target, "1.0.0", "old", executable_name="PreviousBinary")
         result = self.run_fixture()
         self.assertEqual(result.returncode, 0, result.stderr)
         receipt = Path(result.stdout.strip())
         previous = receipt.parent / self.target.name
         self.assertTrue((self.target / "Contents/MacOS/Tandem").is_file())
-        self.assertFalse((self.target / "Contents/MacOS/Vera").exists())
-        self.assertTrue((previous / "Contents/MacOS/Vera").is_file())
+        self.assertFalse((self.target / "Contents/MacOS/PreviousBinary").exists())
+        self.assertTrue((previous / "Contents/MacOS/PreviousBinary").is_file())
         self.assertEqual(self.output(), "new")
         self.assertEqual(self.output(previous), "old")
         rollback = subprocess.run([str(self.runner), "rollback-mock", str(receipt)], capture_output=True, text=True)
         self.assertEqual(rollback.returncode, 0, rollback.stderr)
-        self.assertTrue((self.target / "Contents/MacOS/Vera").is_file())
+        self.assertTrue((self.target / "Contents/MacOS/PreviousBinary").is_file())
         self.assertFalse((self.target / "Contents/MacOS/Tandem").exists())
-        self.assertEqual(self.output(), "old")
-
-    def test_legacy_identifier_upgrade_and_rollback(self) -> None:
-        import json
-        metadata = self.target / "Contents/Info.plist"
-        values = plistlib.loads(metadata.read_bytes())
-        values["CFBundleIdentifier"] = "app.vera.mac"
-        metadata.write_bytes(plistlib.dumps(values))
-        result = self.run_fixture()
-        self.assertEqual(result.returncode, 0, result.stderr)
-        receipt = Path(result.stdout.strip())
-        self.assertEqual(json.loads(receipt.read_text())["previousIdentifier"], "app.vera.mac")
-        self.assertEqual(plistlib.loads(metadata.read_bytes())["CFBundleIdentifier"], "app.tandem.mac")
-        rollback = subprocess.run([str(self.runner), "rollback-mock", str(receipt)], capture_output=True, text=True)
-        self.assertEqual(rollback.returncode, 0, rollback.stderr)
-        self.assertEqual(plistlib.loads(metadata.read_bytes())["CFBundleIdentifier"], "app.vera.mac")
         self.assertEqual(self.output(), "old")
 
     def test_unrelated_installed_identity_is_preserved(self) -> None:
@@ -220,13 +204,13 @@ class ReplacementTests(unittest.TestCase):
         (stale / self.target.name / "partial").write_text("partial")
         empty = self.root / ".Tandem-replacement-empty"
         empty.mkdir()
-        legacy = self.root / ".Vera-replacement-legacy"
+        legacy = self.root / ".PreviousBinary-replacement-legacy"
         (legacy / self.target.name).mkdir(parents=True)
         (legacy / self.target.name / "partial").write_text("partial")
         result = self.run_fixture()
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(set(self.rollback_folders()), {Path(result.stdout.strip()).parent, empty})
-        self.assertFalse(legacy.exists())
+        self.assertTrue((legacy / self.target.name / "partial").exists())
 
     def test_rollback_folder_with_extra_contents_is_kept(self) -> None:
         first = self.run_fixture()

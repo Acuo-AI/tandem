@@ -14,26 +14,15 @@ import tempfile
 from typing import Mapping
 
 
-OLDER_NAMES = {
-    "TANDEM_SIGNING_CONFIG": "VERA_SIGNING_CONFIG",
-    "TANDEM_SIGNING_IDENTITY": "VERA_SIGNING_IDENTITY",
-    "TANDEM_SIGNING_KEYCHAIN": "VERA_SIGNING_KEYCHAIN",
-    "TANDEM_WEATHER_PROFILE": "VERA_WEATHER_PROFILE",
-}
-
-
-def setting(environment: Mapping[str, str], current: str) -> str | None:
-    for name in (current, OLDER_NAMES[current]):
-        value = environment.get(name)
-        if value and value.strip():
-            return value
-    return None
+def setting(environment: Mapping[str, str], name: str) -> str | None:
+    value = environment.get(name)
+    return value if value and value.strip() else None
 
 
 def settings(environment: Mapping[str, str]) -> tuple[str, str | None]:
     root = Path(environment.get("XDG_CONFIG_HOME", str(Path.home() / ".config")))
     explicit_config = setting(environment, "TANDEM_SIGNING_CONFIG")
-    config = Path(explicit_config) if explicit_config else root / "vera" / "signing.json"
+    config = Path(explicit_config) if explicit_config else root / "tandem" / "signing.json"
     values = {}
     if config.exists():
         values = json.loads(config.read_text())
@@ -56,7 +45,7 @@ def settings(environment: Mapping[str, str]) -> tuple[str, str | None]:
 
 def weather_profile(environment: Mapping[str, str]) -> Path | None:
     root = Path(environment.get("XDG_CONFIG_HOME", str(Path.home() / ".config")))
-    config = Path(setting(environment, "TANDEM_SIGNING_CONFIG") or root / "vera" / "signing.json")
+    config = Path(setting(environment, "TANDEM_SIGNING_CONFIG") or root / "tandem" / "signing.json")
     values = json.loads(config.read_text()) if config.exists() else {}
     value = setting(environment, "TANDEM_WEATHER_PROFILE") or values.get("weather_profile")
     if value is None:

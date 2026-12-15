@@ -305,37 +305,8 @@ final class LocalChatRepository: ChatRepository, NativeMemoryRepository, NativeP
         migrator.registerMigration(Self.openedMigration) { db in try Self.migrateArtifactOpened(db) }
         migrator.registerMigration(TasksMarksStore.migration) { db in try TasksMarksStore.migrate(db) }
         migrator.registerMigration(TasksSuggestionsStore.migration) { db in try TasksSuggestionsStore.migrate(db) }
-        migrator.registerMigration("savedNamesV60") { db in
-            try db.execute(sql: """
-                UPDATE conversations SET origin_id = ?
-                WHERE origin_type = ? AND origin_id = ?
-                  AND NOT EXISTS (SELECT 1 FROM conversations WHERE origin_type = ? AND origin_id = ?)
-                """, arguments: [ChatStore.companionThreadOriginID, ChatStore.companionThreadOriginType, ChatStore.previousCompanionOriginID,
-                                 ChatStore.companionThreadOriginType, ChatStore.companionThreadOriginID])
-            try Self.migrateSourceLinks(db)
-        }
+        migrator.registerMigration("savedNamesV60") { _ in }
         return migrator
-    }
-
-    private static func migrateSourceLinks(_ db: Database) throws {
-        let prefix = NativeMemoryCitation.previousScheme + ":"
-        let messages = try Row.fetchAll(db, sql: "SELECT id, sources_json FROM messages WHERE instr(sources_json, ?) > 0", arguments: [prefix])
-        for row in messages {
-            let text: String = row["sources_json"]
-            guard var sources = try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? [[String: Any]] else { continue }
-            var changed = false
-            for index in sources.indices {
-                guard let url = sources[index]["url"] as? String, url.hasPrefix(prefix),
-                      NativeMemoryCitation.recordID(url) != nil else { continue }
-                sources[index]["url"] = NativeMemoryCitation.scheme + url.dropFirst(NativeMemoryCitation.previousScheme.count)
-                changed = true
-            }
-            if changed {
-                let id: String = row["id"]
-                let saved = try JSONSerialization.data(withJSONObject: sources, options: [.sortedKeys])
-                try db.execute(sql: "UPDATE messages SET sources_json = ? WHERE id = ?", arguments: [String(decoding: saved, as: UTF8.self), id])
-            }
-        }
     }
 
     private func migrate() throws {

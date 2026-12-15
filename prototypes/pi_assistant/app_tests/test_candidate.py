@@ -275,7 +275,7 @@ def test_native_fixture_startup_failure_closes_descendants(tmp_path: Path) -> No
     )
     home = tmp_path / 'home'
     home.mkdir()
-    environment = {'PATH': '/usr/bin:/bin', 'LANG': 'C.UTF-8', 'CFFIXED_USER_HOME': str(home), 'TANDEM_CONFIG_DIR': str(home / '.vera')}
+    environment = {'PATH': '/usr/bin:/bin', 'LANG': 'C.UTF-8', 'CFFIXED_USER_HOME': str(home), 'TANDEM_CONFIG_DIR': str(home / '.tandem')}
     process = subprocess.Popen([str(BINARY), '--pi-candidate-mock', *arguments(home / 'runtime', repo)],
                                env=environment, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     children = []

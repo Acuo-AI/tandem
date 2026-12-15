@@ -8,14 +8,10 @@ struct AppLocations: Equatable, Sendable {
         case headless(URL)
     }
 
-    static let settingName = SettingsEnvironment.configDirectory.current
-    static let previousSettingName = SettingsEnvironment.configDirectory.older
-    static let settingNames = SettingsEnvironment.bothNames(settingName)
+    static let settingName = "TANDEM_CONFIG_DIR"
     static let configFolderName = ".tandem"
-    static let previousConfigFolderName = ".vera"
-    static let previousSupportFolderName = "Vera"
+    static let serviceFolderName = ".vera"
     static let databaseName = "tandem.sqlite"
-    static let previousDatabaseName = "vera.sqlite"
     static let databaseSiblingSuffixes = ["", "-wal", "-shm", "-journal"]
     static let runPrefix = "tandem-run-"
     static let ownerMarkerName = ".tandem-run-owner"
@@ -30,7 +26,6 @@ struct AppLocations: Equatable, Sendable {
     let artifactsIndex: URL
     let assistant: URL
     let reports: URL
-    let credentialServices: [String]
 
     var dataLocations: [URL] { [attachments, projects, artifactsIndex, assistant, reports] }
     var usesStandardLocations: Bool { situation == .plain }
@@ -42,10 +37,9 @@ struct AppLocations: Equatable, Sendable {
 
     static var current: AppLocations {
         if let settled { return settled }
-        let places = standardPlaces
-        let previous = headlessRoot == nil && places.runsFromPrevious
-        let value = resolve(environment: ProcessInfo.processInfo.environment, home: places.home,
-                            applicationSupport: places.applicationSupport, headlessRoot: headlessRoot, previous: previous)
+        let manager = FileManager.default
+        let value = resolve(environment: ProcessInfo.processInfo.environment, home: manager.homeDirectoryForCurrentUser,
+                            applicationSupport: manager.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0], headlessRoot: headlessRoot)
         settled = value
         return value
     }
@@ -58,11 +52,6 @@ struct AppLocations: Equatable, Sendable {
         return false
     }
 
-    static var standardPlaces: DataPlaces {
-        DataPlaces(home: FileManager.default.homeDirectoryForCurrentUser,
-                   applicationSupport: FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0])
-    }
-
     static func settingValue(_ environment: [String: String]) -> String? {
         SettingsEnvironment(environment)[settingName]?.value
     }
@@ -73,9 +62,9 @@ struct AppLocations: Equatable, Sendable {
 
     static func configFolder(home: URL) -> URL { home.appendingPathComponent(configFolderName, isDirectory: true) }
 
-    static func previousConfigFolder(home: URL) -> URL { home.appendingPathComponent(previousConfigFolderName, isDirectory: true) }
-
-    static func standardConfigFolders(home: URL) -> [URL] { [configFolder(home: home), previousConfigFolder(home: home)] }
+    static func protectedConfigFolders(home: URL) -> [URL] {
+        [configFolder(home: home), home.appendingPathComponent(serviceFolderName, isDirectory: true)]
+    }
 
     static func existingAncestor(_ url: URL) -> URL {
         var candidate = url.standardizedFileURL
@@ -136,49 +125,39 @@ struct AppLocations: Equatable, Sendable {
 
     static func situation(environment: [String: String], home: URL, headlessRoot: URL?) -> Situation {
         if let setting = settingDirectory(environment) {
-            let standard = standardConfigFolders(home: home).contains { namesSameFolder(setting, $0) }
+            let standard = namesSameFolder(setting, configFolder(home: home))
             if !standard { return .setting(setting) }
         }
         if let headlessRoot { return .headless(headlessRoot) }
         return .plain
     }
 
-    static func resolve(environment: [String: String], home: URL, applicationSupport: URL, headlessRoot: URL?, previous: Bool = false) -> AppLocations {
+    static func resolve(environment: [String: String], home: URL, applicationSupport: URL, headlessRoot: URL?) -> AppLocations {
         let situation = situation(environment: environment, home: home, headlessRoot: headlessRoot)
-        let places = DataPlaces(home: home, applicationSupport: applicationSupport)
-        let named = settingDirectory(environment)
-        let namesNew = named.map { namesSameFolder($0, places.config) } ?? false
-        let namesPrevious = named.map { namesSameFolder($0, places.previousConfig) } ?? false
-        let usesPrevious = namesPrevious || (!namesNew && previous)
-        let standardConfig = usesPrevious ? places.previousConfig : places.config
-        let configDirectory = situation == .plain ? standardConfig : named ?? standardConfig
+        let configDirectory: URL
         let dataRoot: URL
         switch situation {
         case .plain:
-            dataRoot = usesPrevious ? places.previousData : places.data
+            configDirectory = configFolder(home: home)
+            dataRoot = applicationSupport.appendingPathComponent(NativeAttachmentStore.supportFolderName, isDirectory: true)
         case .setting(let folder):
+            configDirectory = folder
             dataRoot = folder.appendingPathComponent("data", isDirectory: true)
         case .headless(let root):
+            configDirectory = root
             dataRoot = root
         }
         return AppLocations(
             situation: situation,
-            configDirectory: settingsFolder(situation, configDirectory: configDirectory),
-            database: databaseFile(in: settingsFolder(situation, configDirectory: configDirectory), previous: situation == .plain && usesPrevious),
-            configFile: settingsFolder(situation, configDirectory: configDirectory).appendingPathComponent("config.json"),
+            configDirectory: configDirectory,
+            database: databaseFile(in: configDirectory),
+            configFile: configDirectory.appendingPathComponent("config.json"),
             dataRoot: dataRoot,
             attachments: dataRoot.appendingPathComponent("attachments", isDirectory: true),
             projects: dataRoot.appendingPathComponent("projects", isDirectory: true),
             artifactsIndex: dataRoot.appendingPathComponent("artifacts.json"),
             assistant: dataRoot.appendingPathComponent("Assistant", isDirectory: true),
-            reports: dataRoot.appendingPathComponent("reports", isDirectory: true),
-            credentialServices: named != nil ? [KeychainNativeCredentialStore.standardService, KeychainNativeCredentialStore.previousService]
-                : [usesPrevious ? KeychainNativeCredentialStore.previousService : KeychainNativeCredentialStore.standardService])
-    }
-
-    static func settingsFolder(_ situation: Situation, configDirectory: URL) -> URL {
-        if case .headless(let root) = situation { return root }
-        return configDirectory
+            reports: dataRoot.appendingPathComponent("reports", isDirectory: true))
     }
 
     static let accountHome: URL? = {
@@ -193,12 +172,6 @@ struct AppLocations: Equatable, Sendable {
     static func dataFolder(home: URL) -> URL {
         supportFolder(home: home).appendingPathComponent(NativeAttachmentStore.supportFolderName, isDirectory: true)
     }
-
-    static func previousDataFolder(home: URL) -> URL {
-        supportFolder(home: home).appendingPathComponent(previousSupportFolderName, isDirectory: true)
-    }
-
-    static func dataFolders(home: URL) -> [URL] { [dataFolder(home: home), previousDataFolder(home: home)] }
 
     static var realDataFolder: URL? { accountHome.map(dataFolder(home:)) }
 
@@ -252,7 +225,7 @@ struct AppLocations: Equatable, Sendable {
 
     static func isInsideRealDataFolder(_ url: URL, foldCase: Bool? = nil) -> Bool {
         guard let home = accountHome else { return true }
-        return dataFolders(home: home).contains { isInside(url, $0, foldCase: foldCase) }
+        return isInside(url, Self.dataFolder(home: home), foldCase: foldCase)
     }
 
     static func isInsideRealDataFolder(_ url: URL, realFolder: URL, foldCase: Bool? = nil) -> Bool {
@@ -269,13 +242,9 @@ struct AppLocations: Equatable, Sendable {
 
     static func realSettingsFile(home: URL) -> URL { configFolder(home: home).appendingPathComponent("config.json") }
 
-    static func realSettingsFiles(home: URL) -> [URL] { standardConfigFolders(home: home).map { $0.appendingPathComponent("config.json") } }
+    static func realSettingsFiles(home: URL) -> [URL] { protectedConfigFolders(home: home).map { $0.appendingPathComponent("config.json") } }
 
     static var realSettingsFile: URL? { accountHome.map(realSettingsFile(home:)) }
-
-    static var currentSettingsFile: URL? {
-        accountHome.map { DataPlaces(home: $0, applicationSupport: supportFolder(home: $0)).currentConfig.appendingPathComponent("config.json") }
-    }
 
     static func isRealSettingsFile(_ url: URL, foldCase: Bool? = nil) -> Bool {
         guard let home = accountHome else { return true }
@@ -286,34 +255,20 @@ struct AppLocations: Equatable, Sendable {
         namesSameFolder(url, realFile, foldCase: foldCase)
     }
 
-    static func databaseFile(in folder: URL, previous: Bool = false) -> URL {
-        let current = folder.appendingPathComponent(databaseName)
-        let old = folder.appendingPathComponent(previousDatabaseName)
-        if previous || (fileType(current.path) != S_IFREG && fileType(old.path) != nil) { return old }
-        return current
-    }
+    static func databaseFile(in folder: URL) -> URL { folder.appendingPathComponent(databaseName) }
 
-    static func realDatabase(home: URL) -> URL { configFolder(home: home).appendingPathComponent(databaseName) }
-
-    static func databaseFiles(in folder: URL) -> [URL] {
-        [databaseName, previousDatabaseName, previousDatabaseName + ".moved"].map { folder.appendingPathComponent($0) }
-    }
+    static func realDatabase(home: URL) -> URL { databaseFile(in: configFolder(home: home)) }
 
     static func containsDatabase(_ folder: URL) -> Bool {
-        databaseFiles(in: folder).contains { database in
-            databaseSiblingSuffixes.contains { fileType(database.path + $0) != nil }
-        }
-    }
-
-    static func realDatabases(home: URL) -> [URL] {
-        standardConfigFolders(home: home).flatMap { databaseFiles(in: $0) }
+        let database = databaseFile(in: folder)
+        return databaseSiblingSuffixes.contains { fileType(database.path + $0) != nil }
     }
 
     static var realDatabase: URL? { accountHome.map(realDatabase(home:)) }
 
     static func isRealDatabaseFile(_ url: URL, foldCase: Bool? = nil) -> Bool {
         guard let home = accountHome else { return true }
-        return realDatabases(home: home).contains { isRealDatabaseFile(url, realFile: $0, foldCase: foldCase) }
+        return isRealDatabaseFile(url, realFile: realDatabase(home: home), foldCase: foldCase)
     }
 
     static func isRealDatabaseFile(_ url: URL, realFile: URL, foldCase: Bool? = nil) -> Bool {
@@ -336,16 +291,16 @@ struct AppLocations: Equatable, Sendable {
     static func touchesRealFiles(_ url: URL, home: URL? = accountHome, foldCase: Bool? = nil) -> Bool {
         guard let home else { return true }
         let settings = realSettingsFiles(home: home).contains { isRealSettingsFile(url, realFile: $0, foldCase: foldCase) }
-        let database = realDatabases(home: home).contains { isRealDatabaseFile(url, realFile: $0, foldCase: foldCase) }
-        let configFolder = standardConfigFolders(home: home).contains { isInside(url, $0, foldCase: foldCase) }
-        let dataFolder = dataFolders(home: home).contains { isInside(url, $0, foldCase: foldCase) }
+        let database = isRealDatabaseFile(url, realFile: realDatabase(home: home), foldCase: foldCase)
+        let configFolder = protectedConfigFolders(home: home).contains { isInside(url, $0, foldCase: foldCase) }
+        let dataFolder = isInside(url, Self.dataFolder(home: home), foldCase: foldCase)
         return settings || database || configFolder || dataFolder
     }
 
     static func holdsRealFiles(_ folder: URL, home: URL? = accountHome, foldCase: Bool? = nil) -> Bool {
         guard let home else { return true }
-        let holdsConfig = standardConfigFolders(home: home).contains { isInside($0, folder, foldCase: foldCase) }
-        let holdsData = dataFolders(home: home).contains { isInside($0, folder, foldCase: foldCase) }
+        let holdsConfig = protectedConfigFolders(home: home).contains { isInside($0, folder, foldCase: foldCase) }
+        let holdsData = isInside(dataFolder(home: home), folder, foldCase: foldCase)
         return touchesRealFiles(folder, home: home, foldCase: foldCase) || holdsConfig || holdsData
     }
 
@@ -400,20 +355,7 @@ struct AppLocations: Equatable, Sendable {
 
     static var standardPreferences: UserDefaults {
         if isHeadless { stop("This test run keeps its own preferences in memory, but it was about to use the app's real preferences.") }
-        let defaults = UserDefaults.standard
-        if Bundle.main.bundleIdentifier == "app.tandem.mac",
-           let migrated = migratedPreferences(current: defaults.persistentDomain(forName: "app.tandem.mac") ?? [:],
-                                              previous: defaults.persistentDomain(forName: "app.vera.mac") ?? [:]) {
-            defaults.setPersistentDomain(migrated, forName: "app.tandem.mac")
-        }
-        return defaults
-    }
-
-    static func migratedPreferences(current: [String: Any], previous: [String: Any]) -> [String: Any]? {
-        guard current["tandemIdentityMigrated"] as? Bool != true else { return nil }
-        var migrated = previous.merging(current) { _, new in new }
-        migrated["tandemIdentityMigrated"] = true
-        return migrated
+        return UserDefaults.standard
     }
 
     static let runPreferences = MemoryPreferences()
@@ -426,11 +368,7 @@ struct AppLocations: Equatable, Sendable {
 
     static func credentialStore(allowsInteraction: Bool = true, service: String? = nil) -> any NativeCredentialStore {
         if isHeadless { return runCredentials }
-        if let service { return KeychainNativeCredentialStore(allowsInteraction: allowsInteraction, service: service) }
-        let services = current.credentialServices
-        let stores = services.map { KeychainNativeCredentialStore(allowsInteraction: allowsInteraction, service: $0) }
-        guard let primary = stores.first, stores.count > 1 else { return KeychainNativeCredentialStore(allowsInteraction: allowsInteraction) }
-        return FallbackCredentialStore(primary: primary, fallbacks: Array(stores.dropFirst()))
+        return KeychainNativeCredentialStore(allowsInteraction: allowsInteraction, service: service)
     }
 
     static func checkSettingDataRoot() {
@@ -442,8 +380,8 @@ struct AppLocations: Equatable, Sendable {
 
     static func isAcceptableScratchParent(_ folder: URL, home: URL?) -> Bool {
         guard let home else { return false }
-        let insideDataFolder = dataFolders(home: home).contains { isInside(folder, $0) }
-        let insideConfigFolder = standardConfigFolders(home: home).contains { isInside(folder, $0) }
+        let insideDataFolder = isInside(folder, dataFolder(home: home))
+        let insideConfigFolder = protectedConfigFolders(home: home).contains { isInside(folder, $0) }
         let isHome = namesSameFolder(folder, home)
         return !insideDataFolder && !insideConfigFolder && !isHome
     }

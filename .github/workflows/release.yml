@@ -27,7 +27,6 @@ jobs:
       - name: Leak gate
         env:
           TANDEM_OWNER_NAME: ${{ secrets.TANDEM_OWNER_NAME }}
-          VERA_OWNER_NAME: ${{ secrets.VERA_OWNER_NAME }}
           HOME_LOCATION_NAME: ${{ secrets.HOME_LOCATION_NAME }}
           WEATHER_LAT: ${{ secrets.WEATHER_LAT }}
           WEATHER_LON: ${{ secrets.WEATHER_LON }}

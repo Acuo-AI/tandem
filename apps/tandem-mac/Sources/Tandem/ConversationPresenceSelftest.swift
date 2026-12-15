@@ -10,12 +10,12 @@ extension SelfTest {
                     && ConversationPresence.replyFigure(companionThread: true) == .companion,
                     "Only the companion thread shows the companion figure")
 
-        try require(ConversationPresence.assistantName(companionThread: false, savedName: "Vera") == "Tandem",
+        try require(ConversationPresence.assistantName(companionThread: false, savedName: "River") == "Tandem",
                     "An ordinary composer uses the product name even with an old companion name")
         try require(ConversationPresence.assistantName(companionThread: false, savedName: "Cedar") == "Tandem",
                     "A custom companion name never replaces ordinary chat identity")
         try require(ConversationPresence.assistantName(companionThread: true, savedName: "Cedar") == "Cedar"
-                    && ConversationPresence.assistantName(companionThread: true, savedName: "Vera") == "Vera",
+                    && ConversationPresence.assistantName(companionThread: true, savedName: "River") == "River",
                     "Companion identity preserves the saved name without renaming user data")
 
         let owned = "chat-with-work"

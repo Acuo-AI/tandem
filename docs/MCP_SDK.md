@@ -32,7 +32,7 @@ Tokens are opaque credentials. The client can enforce their configured destinati
 
 ## OAuth lifecycle module
 
-Settings connects the bounded OAuth lifecycle module through an explicit access review and sign-in action. The production browser adapter uses ASWebAuthenticationSession with an ephemeral-session preference and the registered callback scheme for each connection (`tandem-oauth` for new clients, or `vera-oauth` for existing registrations). Tests inject a synthetic browser and metadata/token transport; they do not request real grants.
+Settings connects the bounded OAuth lifecycle module through an explicit access review and sign-in action. The production browser adapter uses ASWebAuthenticationSession with an ephemeral-session preference and the registered `tandem-oauth` callback scheme. Tests inject a synthetic browser and metadata/token transport; they do not request real grants.
 
 The module requires a host-reviewed snapshot of the resource, issuer, metadata URLs, authorization and token endpoints, preregistered public client identifier, callback, scopes and generation. It fetches only approved metadata URLs and verifies their resource, issuer and endpoint bindings. It uses the SDK PKCE and authorization URL/callback helpers, then performs bounded code exchange and explicit refresh through a separate ephemeral HTTP boundary. Credentials stay in memory. Cancellation, local revocation and the original one-hour maximum consent deadline invalidate access; refresh cannot extend that deadline or broaden approved scopes.
 

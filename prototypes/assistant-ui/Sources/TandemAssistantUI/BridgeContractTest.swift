@@ -33,7 +33,7 @@ enum BridgeContractTest {
         let completed = try await awaitTask(store, state: "completed")
         try PrototypeSelfTest.require(completed.id == first.id, "Stable task identity through completion")
         guard let output = completed.result?.artifacts?.first,
-              let outputURL = output.resolved(in: store.configuration.workspaceRoot, previous: store.configuration.previousWorkspaceRoots) else { throw PrototypeError.artifact }
+              let outputURL = output.resolved(in: store.configuration.workspaceRoot) else { throw PrototypeError.artifact }
         await store.refresh()
         await store.refresh()
         try PrototypeSelfTest.require(store.messages.filter { $0.id == "task:" + first.id }.count == 1,

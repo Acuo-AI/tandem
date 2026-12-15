@@ -31,7 +31,7 @@ enum NativeCompanionLive {
     }
 
     static func run(arguments: [String]) async -> Int32 {
-        let standards = AppLocations.standardConfigFolders(home: FileManager.default.homeDirectoryForCurrentUser).map(\.standardizedFileURL.path)
+        let standards = AppLocations.protectedConfigFolders(home: FileManager.default.homeDirectoryForCurrentUser).map(\.standardizedFileURL.path)
         guard let override = AppLocations.settingValue(ProcessInfo.processInfo.environment),
               !standards.contains(URL(fileURLWithPath: override).standardizedFileURL.path) else {
             print("companion-live: set \(AppLocations.settingName) to a separate folder holding a copy of config.json. It never runs against your own data.")

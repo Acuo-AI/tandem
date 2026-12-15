@@ -504,15 +504,12 @@ struct KeychainNativeCredentialStore: NativeCredentialStore {
     let service: String
 
     static let standardService = "org.displacedforest.tandem.native-chat"
-    static let previousService = "org.displacedforest.vera.native-chat"
-    static var currentServices: [String] { AppLocations.current.credentialServices }
-    static var currentService: String { currentServices.first ?? standardService }
 
     init(allowsInteraction: Bool = true, operations: NativeKeychainOperations? = nil, service: String? = nil) {
         if operations == nil { AppLocations.refuseRealKeychain() }
         self.allowsInteraction = allowsInteraction
         self.operations = operations ?? NativeKeychainOperations()
-        self.service = service ?? Self.currentService
+        self.service = service ?? Self.standardService
     }
 
     private func query(for profileID: String) -> [String: Any] {

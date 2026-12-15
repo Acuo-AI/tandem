@@ -9,13 +9,12 @@ if LaunchPlan.isHeadless(launchMode, environment: ProcessInfo.processInfo.enviro
     AppLocations.isolateForHeadlessRun()
 }
 OutboundGuard.install(OutboundGuard.policy(for: launchMode, environment: ProcessInfo.processInfo.environment))
-DataFolderMove.launch(launchMode)
 AppLocations.settle()
 AppLocations.refuseRealArguments(Array(arguments.dropFirst()))
 AppLocations.checkSettingDataRoot()
 switch SelectedCredentialAuthorization.dispatch(Array(arguments.dropFirst())) {
 case .authorize(let values):
-    SelectedCredentialAuthorization.main(values, configuration: { ConfigFile.read() }, services: KeychainNativeCredentialStore.currentServices)
+    SelectedCredentialAuthorization.main(values, configuration: { ConfigFile.read() }, service: KeychainNativeCredentialStore.standardService)
 case .reject:
     SelectedCredentialAuthorization.rejectInvocation()
 case .unrelated:

@@ -22,12 +22,7 @@ enum AppLocationsSelftest {
         try checkSettledOnce(scratch.appendingPathComponent("settled", isDirectory: true))
         try checkAssistantRoot(scratch.appendingPathComponent("assistant", isDirectory: true))
         try checkLaunchPlan()
-        let migrated = AppLocations.migratedPreferences(current: ["sidebarCollapsed": false],
-                                                        previous: ["sidebarCollapsed": true, "savedChoice": "keep"])
-        try NativeTaskFixture.require(migrated?["sidebarCollapsed"] as? Bool == false
-            && migrated?["savedChoice"] as? String == "keep", "Identity migration keeps preferences and preserves new choices")
-        try NativeTaskFixture.require(AppLocations.migratedPreferences(current: migrated ?? [:],
-            previous: ["removedChoice": "stale"]) == nil, "Identity migration runs once without restoring removed choices")
+        try SavedStoreSelftest.run(scratch.appendingPathComponent("saved", isDirectory: true))
     }
 
     static func checkLetterCase(_ root: URL) throws {
@@ -217,23 +212,12 @@ enum AppLocationsSelftest {
         let oldConfig = home.appendingPathComponent(".tandem/config.json")
         try require(plain.usesStandardLocations && plain.attachments == oldAttachments && plain.projects.path == oldProjects.path
                     && plain.artifactsIndex == oldIndex && plain.assistant.path == oldAssistant.path && plain.reports == oldReports
-                    && plain.database.path == oldDatabase.path && plain.configFile.path == oldConfig.path
-                    && plain.credentialServices == [KeychainNativeCredentialStore.standardService],
+                    && plain.database.path == oldDatabase.path && plain.configFile.path == oldConfig.path,
                     "Without the setting every location is in the Tandem folders")
-        let previous = AppLocations.resolve(environment: [:], home: home, applicationSupport: support, headlessRoot: nil, previous: true)
-        try require(previous.usesStandardLocations && previous.configFile.path == home.appendingPathComponent(".vera/config.json").path
-                    && previous.database.path == home.appendingPathComponent(".vera/vera.sqlite").path
-                    && previous.dataRoot.path == support.appendingPathComponent(AppLocations.previousSupportFolderName, isDirectory: true).path
-                    && previous.credentialServices == [KeychainNativeCredentialStore.previousService],
-                    "Before the move every location and the saved keys stay where they were")
         let namesNew = AppLocations.resolve(environment: [AppLocations.settingName: home.appendingPathComponent(".tandem").path],
-                                            home: home, applicationSupport: support, headlessRoot: nil, previous: true)
+                                            home: home, applicationSupport: support, headlessRoot: nil)
         try require(namesNew.configFile == plain.configFile && namesNew.dataLocations == plain.dataLocations,
-                    "A setting that names the Tandem folder opens it even before the move")
-        let namesPrevious = AppLocations.resolve(environment: [AppLocations.previousSettingName: home.appendingPathComponent(".vera").path],
-                                                 home: home, applicationSupport: support, headlessRoot: nil)
-        try require(namesPrevious.configFile == previous.configFile && namesPrevious.dataLocations == previous.dataLocations,
-                    "A setting that names the earlier folder opens it even after the move")
+                    "A setting that names the Tandem folder opens the standard locations")
         let empty = AppLocations.resolve(environment: [AppLocations.settingName: ""], home: home, applicationSupport: support, headlessRoot: nil)
         try require(empty == plain, "An empty setting counts as unset")
 
@@ -388,8 +372,6 @@ enum AppLocationsSelftest {
         for folder in [".tandem/tmp", ".vera/tmp"] {
             try require(!AppLocations.isAcceptableScratchParent(home.appendingPathComponent(folder), home: home), "A folder inside a config folder is refused: \(folder)")
         }
-        try require(!AppLocations.isAcceptableScratchParent(AppLocations.previousDataFolder(home: home).appendingPathComponent("tmp"), home: home),
-                    "A folder inside the earlier data folder is refused")
         try require(!AppLocations.isAcceptableScratchParent(AppLocations.dataFolder(home: home).appendingPathComponent("tmp"), home: home),
                     "A folder inside the data folder is refused")
         try require(AppLocations.scratchParent(["TMPDIR": home.path], home: home).path != home.path, "A refused temporary folder falls back")
