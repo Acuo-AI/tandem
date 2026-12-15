@@ -206,11 +206,8 @@ struct VeraSidebar: View {
     @State private var projectName = ""
     @State private var creatingProject = false
     @Binding var collapsed: Bool
-    @Binding var search: String
     let onSelect: (AppSection) -> Void
-    var searchRequest = 0
-    @State private var searching = false
-    @FocusState private var searchFocused: Bool
+    let onSearch: () -> Void
     static let railWidth: CGFloat = 56
     static let contextWidth: CGFloat = 244
     static let expandedWidth = railWidth + contextWidth
@@ -219,8 +216,6 @@ struct VeraSidebar: View {
     static let railGap: CGFloat = 8
 
     private var wide: Bool { !collapsed }
-    private var showsSearch: Bool { searching || !search.isEmpty }
-    private var query: String { search.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     var body: some View {
         HStack(spacing: 0) {
@@ -228,7 +223,7 @@ struct VeraSidebar: View {
             if wide {
                 Rectangle().fill(Theme.hairline).frame(width: 1).padding(.top, Self.topInset)
                 VStack(spacing: 0) {
-                    if store.section == .tasks && !searching {
+                    if store.section == .tasks {
                         TasksSidebar()
                     } else {
                         contextColumn
@@ -245,10 +240,6 @@ struct VeraSidebar: View {
         .background(Theme.bg)
         .animation(.easeInOut(duration: 0.18), value: wide)
         .onAppear { revealSelectedProject() }
-        .onChange(of: searchRequest) { _, _ in openSearch() }
-        .onChange(of: store.section) { _, section in
-            if section == .tasks { searching = false }
-        }
         .onChange(of: store.selectedID) { _, _ in revealSelectedProject() }
         .alert("New project", isPresented: $creatingProject) {
             TextField("Project name", text: $projectName)
@@ -272,7 +263,7 @@ struct VeraSidebar: View {
             Spacer(minLength: 12)
             if collapsed {
                 railButton("New chat", icon: .add) { store.newConversation() }
-                railButton("Search chats", icon: .search) { collapsed = false; openSearch() }
+                railButton("Search", icon: .search, action: onSearch)
                 railButton(store.companion.leading, icon: .companion) { onSelect(.vera) }
                 if !renderSafe { CompactUpdateBadge { collapsed = false } }
             }
@@ -313,9 +304,9 @@ struct VeraSidebar: View {
             HStack(spacing: 8) {
                 SidebarBrandHeader()
                 Spacer(minLength: 0)
-                Button { toggleSearch() } label: { InterfaceIconView(icon: .search, size: ConversationTopBarMetrics.iconSize) }
-                    .buttonStyle(SidebarRoundButtonStyle(selected: showsSearch))
-                    .help("Search chats").accessibilityLabel("Search chats")
+                Button(action: onSearch) { InterfaceIconView(icon: .search, size: ConversationTopBarMetrics.iconSize) }
+                    .buttonStyle(SidebarRoundButtonStyle())
+                    .help("Search").accessibilityLabel("Search")
                 Button { store.newConversation() } label: { InterfaceIconView(icon: .add, size: ConversationTopBarMetrics.iconSize) }
                     .buttonStyle(SidebarRoundButtonStyle())
                     .help("New chat").accessibilityLabel("New chat")
@@ -323,7 +314,6 @@ struct VeraSidebar: View {
             .padding(.horizontal, 8).padding(.bottom, 8)
             .padding(.top, 8)
             companionRow
-            if showsSearch { searchField.padding(.top, 6) }
             if renderSafe {
                 navigationContents
                 Spacer(minLength: 0)
@@ -335,60 +325,39 @@ struct VeraSidebar: View {
         .frame(maxHeight: .infinity, alignment: .topLeading)
     }
 
-    private var matchedProjects: [ProjectRecord] {
-        store.projects.filter { project in
-            query.isEmpty || project.name.localizedCaseInsensitiveContains(query)
-                || store.projectConversations(project.id).contains { $0.title.localizedCaseInsensitiveContains(query) }
-        }
-    }
-
-    private var nothingMatched: Bool {
-        SidebarSearch.nothingMatched(query: query, projects: matchedProjects.count, chats: recentGroups.reduce(0) { $0 + $1.convos.count })
-    }
-
     private var navigationContents: some View {
         VStack(alignment: .leading, spacing: SidebarMetrics.spacing) {
-            if SidebarSearch.showsProjects(query: query, projects: matchedProjects.count) {
-                HStack(spacing: 4) {
-                    SidebarSectionHeader(title: "Projects")
-                    Button { projectName = ""; creatingProject = true } label: {
-                        InterfaceIconView(icon: .add, size: InterfaceIconSize.small).foregroundStyle(Theme.textSecondary)
-                            .frame(width: 24, height: 28)
-                    }
-                    .buttonStyle(SidebarRowStyle()).help("New project").accessibilityLabel("New project")
-                    .padding(.top, 10)
+            HStack(spacing: 4) {
+                SidebarSectionHeader(title: "Projects")
+                Button { projectName = ""; creatingProject = true } label: {
+                    InterfaceIconView(icon: .add, size: InterfaceIconSize.small).foregroundStyle(Theme.textSecondary)
+                        .frame(width: 24, height: 28)
                 }
+                .buttonStyle(SidebarRowStyle()).help("New project").accessibilityLabel("New project")
+                .padding(.top, 10)
             }
-            ForEach(matchedProjects) { project in
+            ForEach(store.projects) { project in
                 projectRow(project)
-                if expandedProjects.contains(project.id) || !query.isEmpty || renderSafe {
-                    ForEach(store.projectConversations(project.id).filter {
-                        query.isEmpty || project.name.localizedCaseInsensitiveContains(query) || $0.title.localizedCaseInsensitiveContains(query)
-                    }) { conversation in
+                if expandedProjects.contains(project.id) || renderSafe {
+                    ForEach(store.projectConversations(project.id)) { conversation in
                         chatRow(conversation).padding(.leading, 22)
                     }
                 }
             }
-            if let error = store.projectError, !nothingMatched {
+            if let error = store.projectError {
                 Text(error).font(.system(size: 12)).foregroundStyle(Theme.textSecondary).padding(8)
             }
             ForEach(recentGroups) { group in
                 SidebarSectionHeader(title: group.title == "Today" ? "Recents" : group.title)
                 ForEach(group.convos) { chatRow($0) }
             }
-            if nothingMatched {
-                SidebarNoMatches(query: query) { search = ""; searching = false; searchFocused = false }
-            }
         }
         .padding(.bottom, 12)
-        .onChange(of: nothingMatched) { _, none in
-            if none { AccessibilityNotification.Announcement(SidebarSearch.line(query)).post() }
-        }
     }
 
     private var recentGroups: [ChatStore.SidebarGroup] {
         let projects = Set(store.projects.map(\.id))
-        return store.sidebarGroups(search: search).compactMap { group in
+        return store.sidebarGroups(search: "").compactMap { group in
             let conversations = group.convos.filter { $0.projectID.map { !projects.contains($0) } ?? true }
             return conversations.isEmpty ? nil : ChatStore.SidebarGroup(title: group.title, convos: conversations)
         }
@@ -457,16 +426,6 @@ struct VeraSidebar: View {
         }
     }
 
-    private func toggleSearch() {
-        if showsSearch { search = ""; searching = false; searchFocused = false }
-        else { openSearch() }
-    }
-
-    private func openSearch() {
-        searching = true
-        DispatchQueue.main.async { searchFocused = true }
-    }
-
     private func go(_ destination: SidebarDestination) {
         switch destination {
         case .chats: onSelect(.chat)
@@ -479,21 +438,6 @@ struct VeraSidebar: View {
         case .integrations: onSelect(.integrations)
         case .memory: onSelect(.memory)
         }
-    }
-
-    private var searchField: some View {
-        HStack(spacing: 6) {
-            InterfaceIconView(icon: .search, size: InterfaceIconSize.small).foregroundStyle(Theme.textSecondary)
-            TextField("Search chats", text: $search).textFieldStyle(.plain).font(.system(size: SidebarMetrics.labelSize))
-                .accessibilityLabel("Search chats")
-                .focused($searchFocused)
-                .onExitCommand { search = ""; searching = false; searchFocused = false }
-            if !search.isEmpty {
-                Button { search = "" } label: { InterfaceIconView(icon: .clear, size: InterfaceIconSize.small) }
-                    .buttonStyle(.plain).foregroundStyle(Theme.textSecondary).accessibilityLabel("Clear search")
-            }
-        }
-        .modifier(SidebarFieldChrome()).padding(.bottom, 2)
     }
 
     private func chatRow(_ conversation: Conversation) -> some View {

@@ -3,18 +3,6 @@ import SwiftUI
 enum SidebarSearch {
     static let shownScalars = 40
 
-    static func active(_ query: String) -> Bool {
-        !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-    }
-
-    static func showsProjects(query: String, projects: Int) -> Bool {
-        !active(query) || projects > 0
-    }
-
-    static func nothingMatched(query: String, projects: Int, chats: Int) -> Bool {
-        active(query) && projects == 0 && chats == 0
-    }
-
     static func shown(_ query: String) -> String {
         let clean = query.split(whereSeparator: \.isNewline).joined(separator: " ").trimmingCharacters(in: .whitespaces)
         guard clean.unicodeScalars.count > shownScalars else { return clean }
@@ -22,7 +10,7 @@ enum SidebarSearch {
     }
 
     static func line(_ query: String) -> String {
-        "No chats match \u{201C}" + shown(query) + "\u{201D}."
+        "No results for \u{201C}" + shown(query) + "\u{201D}."
     }
 
     static let clear = "Clear search"
@@ -33,7 +21,7 @@ struct SidebarNoMatches: View {
     let onClear: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(spacing: 12) {
             Text(SidebarSearch.line(query))
                 .font(.system(size: SidebarMetrics.labelSize))
                 .foregroundStyle(Theme.textSecondary)
@@ -44,8 +32,7 @@ struct SidebarNoMatches: View {
                 .foregroundStyle(Theme.accent)
                 .pointerCursor()
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: .infinity)
         .padding(.horizontal, SidebarMetrics.inset)
-        .padding(.top, 14)
     }
 }

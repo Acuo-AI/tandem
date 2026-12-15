@@ -183,7 +183,7 @@ enum IconShot {
         let open = Conversation(id: "icons-open", title: "Compost ratios", messages: [], updatedAt: Date())
         let project = store.projects.first ?? ConversationTopBarShot.project("icons-project", "Spring garden")
         return HStack(alignment: .top, spacing: 0) {
-            VeraSidebar(collapsed: .constant(false), search: .constant("bed"), onSelect: { _ in })
+            VeraSidebar(collapsed: .constant(false), onSelect: { _ in }, onSearch: {})
                 .frame(height: 760)
             Rectangle().fill(Theme.hairline).frame(width: 1)
             VStack(alignment: .leading, spacing: 18) {

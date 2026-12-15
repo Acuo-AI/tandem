@@ -384,6 +384,16 @@ Chats inside a project use the project's folders, which you manage in the projec
 
 Not included: indexing file contents and App Sandbox entitlements.
 
+### Search chats and documents
+
+Choose **Search** in the sidebar or press **⌘K**. **All** searches across projects, chats, companion messages and documents on this Mac. Search terms stay on this Mac.
+
+- **Chats** finds titles and message text. A project name also finds the chats in that project.
+- **Companion** searches messages in the ongoing conversation.
+- **Documents** finds Library documents by title. The search field in Library still filters that view separately.
+
+Use the Up and Down arrows to select a result and press Return to open it. A message opens at the matching text in its conversation. A document opens in Library. Use **Clear search** to start again, or Escape to close the panel.
+
 ### Library
 
 The **Library** destination in the rail lists everything the app produces: documents, research reports, generated images, file changes made in your folders (created, edited, moved and trashed files, but not folder creation) and canvas pieces. Opening one shows it natively, and Revise sends your change request back into the conversation it came from. A reply that produces the same kind of artifact becomes the next version, and every version stays viewable and savable. If you change a document yourself while a revision you asked for is still being written, your version stays the current one and the revision is kept one version back. A background document that's stopped, or can't be finished, after some of it was written is kept there too, with the text written so far.
