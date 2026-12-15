@@ -92,7 +92,9 @@ enum TasksChatSelftest {
         try require(target?.conversationID == chat && target?.messageID == work.reference.origin.assistantMessageID,
                     "Open chat is offered for the chat that started the work, at its card")
         try require(store.shownTaskChat == nil, "The details show first")
+        try require(store.screenshotTarget(in: nil) == nil, "The details pane cannot receive a screenshot")
         try require(store.openTaskChat(row), "Open chat opens")
+        try require(store.screenshotTarget(in: nil)?.conversation == chat, "The open conversation receives the screenshot")
         try require(store.shownTaskChat == target && store.selectedID == chat && store.section == .tasks
                     && store.selectedTaskID == work.reference.id, "The pane shows the work's own chat and the list keeps its selection")
         try require(store.pendingScrollMessageID == work.reference.origin.assistantMessageID, "The chat scrolls to the work's card")

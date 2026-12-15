@@ -308,10 +308,12 @@ enum ScheduledListSelftest {
         store.section = .scheduled
         store.openSchedule(own.id)
         try require(store.shownScheduleChat?.id == garden.id, "The schedule's own chat is shown")
+        try require(store.screenshotTarget(in: nil)?.conversation == garden.id, "A screenshot in the open chat belongs to that conversation")
         store.select(other.id)
         store.section = .scheduled
         try require(store.selectedScheduleID == nil && store.shownScheduleChat == nil,
                     "Opening another chat lets go of the schedule, so coming back never shows its title over that chat")
+        try require(store.screenshotTarget(in: nil) == nil, "The schedule list has no screenshot destination")
         store.openSchedule(fresh.id)
         try require(store.shownScheduleChat == nil && store.selectedID == other.id, "A schedule with no chat yet shows nothing from the last chat")
         fresh.conversationID = garden.id

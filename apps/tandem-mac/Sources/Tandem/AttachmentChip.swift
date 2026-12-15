@@ -51,14 +51,15 @@ struct AttachmentChipView: View {
     var body: some View {
         ZStack(alignment: .topTrailing) {
             Group { if att.kind == .image { imageChip } else { fileChip } }
-            if hover || revealsRemove {
+            if hover || revealsRemove || att.isScreenshot {
                 Button(action: onRemove) {
                     InterfaceIconView(icon: .clear, size: InterfaceIconSize.row)
                         .foregroundStyle(Theme.textPrimary.opacity(0.75))
                         .background(Circle().fill(Theme.surface).padding(3))
                 }
                 .buttonStyle(.plain).padding(4)
-                .accessibilityLabel("Remove \(att.name)")
+                .accessibilityLabel(att.isScreenshot ? "Remove screenshot" : "Remove \(att.name)")
+                .help(att.isScreenshot ? "Remove screenshot" : "Remove attachment")
             }
         }
         .onHover { hover = $0 }

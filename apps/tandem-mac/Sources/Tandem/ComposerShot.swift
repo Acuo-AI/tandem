@@ -5,11 +5,18 @@ import SwiftUI
 enum ComposerShot {
     static func render(view: String, to path: String, appearance: String) {
         let scheme: ColorScheme = appearance == "light" ? .light : .dark
-        let size = NSSize(width: view.hasSuffix("narrow") ? 380 : 1000, height: view.contains("project") ? 620 : 320)
+        let reviewing = view.contains("screenshot-review")
+        let size = reviewing ? NSSize(width: 620, height: 464) : NSSize(width: view.hasSuffix("narrow") ? 380 : 1000, height: view.contains("project") ? 620 : 320)
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("composer-shot-" + UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
-        let repository = view.contains("companion") ? try? LocalChatRepository(inMemory: true) : nil
-        let store = ChatStore(nativeConfig: nil, nativeTransport: nil, repository: repository,
+        let capture = view.contains("screenshot")
+        let repository = view.contains("companion") || capture ? try? LocalChatRepository(inMemory: true) : nil
+        let chat = NativeChatConfig(baseURL: URL(string: "https://chat.example/v1")!, apiKey: nil,
+                                    model: "chat", chatTemplateKwargs: nil)
+        let bridge = VisionBridgeConfig(baseURL: URL(string: "https://images.example/v1")!, apiKey: nil, model: "vision")
+        let store = ChatStore(nativeConfig: capture ? chat : nil, nativeTransport: nil, repository: repository,
+                              nativeCapabilityOverrides: ["chat": view.contains("bridge") ? .textOnly : .vision],
+                              visionBridgeConfig: capture ? bridge : nil,
                               attachmentStore: NativeAttachmentStore(directory: directory))
         store.newConversation()
         if view.contains("companion") {
@@ -33,12 +40,32 @@ enum ComposerShot {
         }
         let config = ConfigStore(credentialStore: NativeCredentialFixtureStore(), readConfiguration: { [:] }, writeConfiguration: { _ in })
         NSApplication.shared.appearance = NSAppearance(named: scheme == .light ? .aqua : .darkAqua)
+        var preview: NSImage?
+        if capture {
+            let made = ChatContextShot.budget("context-panel-soon")
+            let panel = ChatContextPanel(reading: ChatContextReading(made.budget, chosen: nil), still: true,
+                                         onChoose: { _ in }, onCompact: {})
+                .padding(18).background(Theme.surface).environment(\.colorScheme, scheme)
+            let renderer = ImageRenderer(content: panel)
+            renderer.scale = 2
+            guard let data = renderer.nsImage?.pngData, let image = try? ScreenshotImage(data: data),
+                  let target = store.screenshotTarget(in: nil) else { exit(1) }
+            if reviewing {
+                preview = image.image
+            } else {
+                store.addScreenshot(image, to: target)
+                store.draft = "What’s taking up the most space?"
+            }
+        }
         let hosting = NSHostingView(rootView: Group {
-            if view.contains("project-empty") { EmptyChatView() }
+            if let preview {
+                ScreenshotReviewSheet(image: preview, destination: store.screenshotDestination(adding: true),
+                                      cancel: {}, add: {})
+            } else if view.contains("project-empty") { EmptyChatView() }
             else { ComposerField() }
         }
             .environmentObject(store).environmentObject(config)
-            .padding(24).frame(width: size.width, height: size.height)
+            .padding(reviewing ? 0 : 24).frame(width: size.width, height: size.height)
             .background(Theme.conversationBackground).environment(\.colorScheme, scheme))
         hosting.frame = NSRect(origin: .zero, size: size)
         let window = NSWindow(contentRect: hosting.frame, styleMask: [.borderless], backing: .buffered, defer: false)
