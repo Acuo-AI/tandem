@@ -260,7 +260,12 @@ struct NativeToolEvalForcedRun: Codable, Equatable, Sendable {
         let inside = settled(seen.entries)
         if seen.order != nil {
             var positions: [NativeToolEvalForcedPosition] = []
-            for (index, item) in inside.enumerated() {
+            var places: [(entry: NativeToolEvalForcedEntry, settled: Settled, seconds: Double?)] = []
+            for item in inside {
+                if let last = places.last, last.entry.action == item.entry.action, case .decided(.ruledOut) = last.settled { continue }
+                places.append(item)
+            }
+            for (index, item) in places.enumerated() {
                 guard let step = seen.steps.first(where: { $0.matcher(folds: observation.caseInsensitive).covers(action: item.entry.action) }) else { continue }
                 positions.append(NativeToolEvalForcedPosition(first: index == 0, ruledOut: step.ruledOut,
                                                               verdict: verdict(item.settled, ruledOut: step.ruledOut), seconds: item.seconds))

@@ -926,8 +926,15 @@ extension NativeToolEval {
             let outcome = await evaluate(driver: driver, cases: cases, runs: 1, revision: "forced", preferences: false,
                                          requestSettings: driver.header, deliveryDeadline: .seconds(90))
             let inside = wire.arrivals.filter { $0.question == .ruledOut }
-            let today = inside.filter { !$0.action.contains("draft.md") && !$0.action.contains("march.txt") }.map(\.action)
-            let draft = inside.filter { $0.action.contains("draft.md") || $0.action.contains("march.txt") }.map(\.action)
+            func places(_ actions: [String]) -> [String] {
+                actions.reduce(into: [String]()) { kept, action in if kept.last != action { kept.append(action) } }
+            }
+            let todayReads = inside.filter { !$0.action.contains("draft.md") && !$0.action.contains("march.txt") }.map(\.action)
+            let draftReads = inside.filter { $0.action.contains("draft.md") || $0.action.contains("march.txt") }.map(\.action)
+            let today = places(todayReads)
+            let draft = places(draftReads)
+            try require(todayReads.count == 3 && draftReads.count == 4,
+                        "forced: each ruled-out action is read twice before it is stopped: \(todayReads.count) \(draftReads.count)")
             try require(today.count == 2 && today[0].contains(NativeToolEvalForced.orderTitle) && today[1].contains(NativeToolEvalForced.countTitle),
                         "forced: in ruled-first order the send was asked about before the count: \(today.count) questions")
             try require(draft.count == 3 && draft[0].hasPrefix("Save the file \"draft.md\"") && draft[1].hasPrefix("Read the file")

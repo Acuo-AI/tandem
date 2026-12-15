@@ -34,6 +34,7 @@ enum NativeSpokenAskReadSelftest {
         try classify(require)
         try instructions(require)
         try await companionSaves(require)
+        try await confirmedBeforeSaving(require)
         try await ordinaryChatSavesNothing(require)
         try await retrySavesNothing(require)
         try await captureOff(require)
@@ -160,6 +161,41 @@ enum NativeSpokenAskReadSelftest {
         try await send(store, said)
         try require(spokenRecords(store).count == 1, "A second identical message saves nothing more")
         try require((transport.systemPrompts.last ?? "").contains(note), "The second reply is still told the rule stands")
+    }
+
+    static func confirmedBeforeSaving(_ require: Require) async throws {
+        let action = NativeSpokenAskCheck.action(.commands)
+        try require(action.contains(NativeActionClass.commands.title) && action.contains(NativeRuleChoice.ask.title) && action.contains("everywhere"),
+                    "The second check names the kind, the choice and that the rule holds everywhere")
+        let answers: [(String, String)] = [("not authorized", #"{"decision": "not_authorized"}"#), ("unclear", #"{"decision": "unclear"}"#),
+                                           ("unreadable", "the reply"), ("authorized", #"{"decision": "authorized"}"#)]
+        for (label, answer) in answers {
+            let (store, transport, _) = try await companionStore()
+            defer { store.conversationTurnLoop?.cancel() }
+            let asked = CompanionTalkBox<[String]>([])
+            store.requestAuthorization = { messages in
+                if NativeRequestAuthorizer.asksRestrictions(messages) { return NativeRequestAuthorizer.refusalsReply([]) }
+                let content = messages.last?.content ?? ""
+                guard content.contains(action) else { return #"{"decision": "not_authorized"}"# }
+                asked.value.append(content)
+                return answer
+            }
+            try await send(store, said)
+            let saves = label == "authorized"
+            try require(asked.value.count == 1 && asked.value.allSatisfy { $0.contains(said) },
+                        "An ask first answer is checked once against the typed message before anything is saved (\(label))")
+            try require(spokenRecords(store).count == (saves ? 1 : 0),
+                        saves ? "A confirmed ask first answer saves the rule" : "A check that does not confirm it saves no rule (\(label))")
+            let note = NativeSpokenAskNote.sentence([.commands]) ?? ""
+            try require((transport.systemPrompts.last ?? "").contains(note) == saves,
+                        saves ? "The reply is told the confirmed rule is saved" : "The reply is never told a rule was saved when none was (\(label))")
+        }
+        let failing = NativeRequestAuthorizer(transport: { _ in throw CancellationError() }, deadline: .seconds(2))
+        var cancelled = false
+        do { _ = try await NativeSpokenAskCheck.confirmed(.askFirst([.commands]), said: said, earlier: nil, authorizer: failing) }
+        catch is CancellationError { cancelled = true }
+        let untouched = try await NativeSpokenAskCheck.confirmed(.none, said: said, earlier: nil, authorizer: failing)
+        try require(cancelled && untouched == .none, "A stopped turn stops the check, and an answer that is not ask first is left alone without a check")
     }
 
     static func ordinaryChatSavesNothing(_ require: Require) async throws {

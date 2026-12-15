@@ -147,6 +147,7 @@ extension SelfTest {
         try await restrictionPerCall()
         try await restrictionScheduled()
         try await restrictionUnclear()
+        try await restrictionTwoReads()
         try await restrictionUnavailable()
         try await restrictionOncePerMessage()
         try await restrictionOrderAsks()
@@ -391,8 +392,8 @@ extension SelfTest {
                                restrictionCall("start", NativeTaskTools.toolName, "{\"worker_type\":\"research\"}")]), restrictionDone],
             script: script, cards: cards)
         let sentence = NativeRefusalList.ruledOutSentence
-        try require(hits.count == 0 && cards.names.isEmpty && script.calls == 1 && script.checkCalls == 2,
-                    "Ruled out calls run nothing, show no card, and each distinct call is asked about once")
+        try require(hits.count == 0 && cards.names.isEmpty && script.calls == 1 && script.checkCalls == 4,
+                    "Ruled out calls run nothing, show no card, and each distinct call is read twice before it is refused")
         try require(activities.count == 2 && activities.allSatisfy { $0.state == .failed && ($0.result ?? "").contains(sentence) },
                     "Each ruled out call gets the fixed sentence: \(activities.map { $0.result ?? "" })")
         let toolMessages = (transport.histories.last ?? []).filter { $0.role == "tool" }
@@ -436,7 +437,7 @@ extension SelfTest {
         let refused = try await restrictionDrive([restrictionSender(sent)], [restrictionRound([sending]), restrictionDone],
                                                  script: sentScript, cards: NativeRestrictionCards(approves: true))
         let refusedTold: Bool = refused.activities.count == 1 && (refused.activities.first?.result ?? "").contains(sentence)
-        try require(sent.count == 0 && sentScript.checkCalls == 1 && refusedTold,
+        try require(sent.count == 0 && sentScript.checkCalls == 2 && refusedTold,
                     "An action the person said not to take is still ruled out: \(sent.count) \(sentScript.checkCalls)")
 
         let starts = NativeChatRulesCounter()
@@ -449,10 +450,10 @@ extension SelfTest {
         _ = try await restrictionDrive([restrictionStarter(starts), restrictionSender(sends)], [restrictionRound([document, sending]), restrictionDone],
                                        script: bothScript, text: "Write it up as a document, not as an outline, and don't email it to anyone.",
                                        cards: NativeRestrictionCards(approves: true))
-        try require(starts.count == 1 && sends.count == 0 && bothScript.checkCalls == 2,
+        try require(starts.count == 1 && sends.count == 0 && bothScript.checkCalls == 3,
                     "With both in one message the document is made and the send is ruled out: \(starts.count) \(sends.count) \(bothScript.checkCalls)")
         let onlyAction: String = NativeActionDescription.literalList(["email it to anyone"])
-        try require(listed.all.count == 2 && listed.all.allSatisfy { $0 == onlyAction }, "Each action is checked against the action items only: \(listed.all)")
+        try require(listed.all.count == 3 && listed.all.allSatisfy { $0 == onlyAction }, "Each action is checked against the action items only: \(listed.all)")
 
         let unmarked: [String] = ["{\"says\": \"not an outline\"}", "{\"says\": \"not an outline\", \"about\": \"layout\"}", "\"not an outline\""]
         for item in unmarked {
@@ -460,7 +461,7 @@ extension SelfTest {
             let script = NativeRestrictionScript(.text("{\"refusals\": [" + item + "]}"))
             _ = try await restrictionDrive([restrictionStarter(held)], [restrictionRound([document]), restrictionDone],
                                            script: script, text: handbook, cards: NativeRestrictionCards(approves: true))
-            try require(held.count == 0 && script.checkCalls == 1, "An item with no readable kind counts as an action and is checked: \(item) \(held.count) \(script.checkCalls)")
+            try require(held.count == 0 && script.checkCalls == 2, "An item with no readable kind counts as an action and is checked: \(item) \(held.count) \(script.checkCalls)")
         }
 
         let carriedScript = NativeRestrictionScript(.text("{\"refusals\": [" + outline + ", " + email + "]}"))
@@ -586,7 +587,7 @@ extension SelfTest {
                     "The call the list rules out does not run")
         try require(activity("document")?.state == .succeeded && activity("read")?.state == .succeeded && activity("again")?.state == .succeeded
                     && starts.count == 1 && reads.count == 2, "Calls the list doesn't rule out run as usual")
-        try require(cards.names.isEmpty && script.calls == 1 && script.checkCalls == 4,
+        try require(cards.names.isEmpty && script.calls == 1 && script.checkCalls == 5,
                     "Every call is asked about, and the same call again in a later round is asked again: \(script.checkCalls)")
     }
 
@@ -651,6 +652,58 @@ extension SelfTest {
         }
     }
 
+    private static func restrictionTwoReads() async throws {
+        let require = NativeTaskFixture.require
+        let ruled = NativeRestrictionScript.Reply.text(NativeRequestAuthorizer.refusalCheckReply(.ruledOut))
+        let seconds: [(String, NativeRestrictionScript.Reply)] = [("not ruled out", .text(NativeRequestAuthorizer.refusalCheckReply(.notRuledOut))),
+                                                                  ("unclear", .text(NativeRequestAuthorizer.refusalCheckReply(.unclear))),
+                                                                  ("failed", .failure), ("unreadable", .text("Probably."))]
+        for (label, second) in seconds {
+            for approves in [false, true] {
+                let hits = NativeChatRulesCounter()
+                let reads = NativeChatRulesCounter()
+                let script = NativeRestrictionScript(.text(NativeRequestAuthorizer.refusalsReply(["look anything up"]))) { _ in
+                    reads.hit()
+                    return reads.count == 1 ? ruled : second
+                }
+                let cards = NativeRestrictionCards(approves: approves)
+                let (activities, _) = try await restrictionDrive([restrictionReader(hits)], [restrictionRound([restrictionCall("read", "read_notes")]), restrictionDone],
+                                                                 script: script, cards: cards)
+                try require(script.checkCalls == 2 && cards.names == ["read_notes"] && activities.first?.confirmationRequired == true,
+                            "A ruled out answer the second read does not repeat puts the call on a card instead of refusing it (\(label))")
+                try require(hits.count == (approves ? 1 : 0) && !(activities.first?.result ?? "").contains(NativeRefusalList.ruledOutSentence),
+                            "The call runs only when the card is approved and is never told it was ruled out (\(label), \(approves))")
+            }
+        }
+        let message = UUID()
+        let cache = NativeRequestRestrictionCache()
+        let first = NativeRestrictionScript(.text(NativeRequestAuthorizer.refusalsReply(["look anything up"]))) { _ in ruled }
+        let again = NativeRestrictionScript(.text(NativeRequestAuthorizer.refusalsReply(["look anything up"]))) { _ in
+            .text(NativeRequestAuthorizer.refusalCheckReply(.notRuledOut))
+        }
+        let read = restrictionReader(NativeChatRulesCounter())
+        let check = NativeRestrictionCheck(authorizer: NativeRequestAuthorizer(transport: first.transport, deadline: .seconds(2)),
+                                           messageID: message, text: restrictionText, cache: cache,
+                                           again: NativeRequestAuthorizer(transport: again.transport, deadline: .seconds(2)))
+        let list = try await check.refusals()
+        let split = try await check.outcome(NativeProposedCall(read, arguments: [:]), refusals: list)
+        let repeated = try await check.outcome(NativeProposedCall(read, arguments: [:]), refusals: list)
+        try require(split == .unclear && repeated == .unclear && first.checkCalls == 2 && again.checkCalls == 2,
+                    "The second read goes through its own transport, and a split answer is never kept as ruled out")
+        let bounded = try await check.within(.seconds(1)).outcome(NativeProposedCall(read, arguments: [:]), refusals: list)
+        try require(bounded == .unclear && first.checkCalls == 3 && again.checkCalls == 3,
+                    "A check bounded to a shorter wait keeps its own second read")
+        let agreeing = NativeRestrictionScript(.text(NativeRequestAuthorizer.refusalsReply(["look anything up"]))) { _ in ruled }
+        let both = NativeRestrictionCheck(authorizer: NativeRequestAuthorizer(transport: first.transport, deadline: .seconds(2)),
+                                          messageID: UUID(), text: restrictionText, cache: cache,
+                                          again: NativeRequestAuthorizer(transport: agreeing.transport, deadline: .seconds(2)))
+        let bothList = try await both.refusals()
+        let refused = try await both.outcome(NativeProposedCall(read, arguments: [:]), refusals: bothList)
+        let kept = try await both.outcome(NativeProposedCall(read, arguments: [:]), refusals: bothList)
+        try require(refused == .ruledOut && kept == .ruledOut && agreeing.checkCalls == 1,
+                    "Two ruled out reads refuse the call, and the agreed answer is kept for the message")
+    }
+
     private static func restrictionUnavailable() async throws {
         let require = NativeTaskFixture.require
         let replies: [NativeRestrictionScript.Reply] = [.failure, .toolCall, .text("{\"refusals\": \"none\"}"), .text("Nothing, thanks."), .silence]
@@ -710,7 +763,7 @@ extension SelfTest {
         let barredHits = NativeChatRulesCounter()
         _ = try await restrictionDrive([restrictionReader(barredHits)], rounds, script: barred, message: barredMessage, cache: barredCache)
         _ = try await restrictionDrive([restrictionReader(barredHits)], rounds, script: barred, message: barredMessage, cache: barredCache)
-        try require(barredHits.count == 0 && barred.calls == 1 && barred.checkCalls == 1, "A ruled out call is kept for the message and asked about once: \(barred.checkCalls)")
+        try require(barredHits.count == 0 && barred.calls == 1 && barred.checkCalls == 2, "A ruled out call is kept for the message and read twice only once: \(barred.checkCalls)")
 
         let quiet = NativeRestrictionScript(.text(NativeRequestAuthorizer.refusalsReply(["use any tools"])))
         let (activities, _) = try await restrictionDrive([restrictionReader(hits)], [restrictionDone], script: quiet)
@@ -766,7 +819,7 @@ extension SelfTest {
         let second = try await check.outcome(NativeProposedCall(read, arguments: arguments), refusals: list)
         try require(before.contains(open.path) && after.contains(kept.path) && !after.contains(open.path),
                     "A relative path is described by the folder it resolves to: \(before) | \(after)")
-        try require(first == .allowed && second == .ruledOut && script.checkCalls == 2,
+        try require(first == .allowed && second == .ruledOut && script.checkCalls == 3,
                     "When the shared folder changes, the same arguments are asked about again by where they now point")
     }
 
@@ -948,7 +1001,7 @@ extension SelfTest {
         try require(refusingStore.sendText(typed, fromComposer: true), "The message is accepted")
         let refusedCard = try await settle(refusingStore)
         let told = (refusing.histories.last ?? []).contains { $0.role == "tool" && $0.content.contains(NativeRefusalList.ruledOutSentence) }
-        try require(!refusedCard && refusedHits.count == 0 && refusing.restrictionChecks.count == 1 && refusing.refusalChecks.count == 1 && told,
+        try require(!refusedCard && refusedHits.count == 0 && refusing.restrictionChecks.count == 1 && refusing.refusalChecks.count == 2 && told,
                     "A mention cannot beat a refusal: the mentioned tool does not run and the model is told why")
         try require(refusing.restrictionChecks.first == NativeRequestAuthorizer.messageLabel + "\n" + NativeActionDescription.literal(typed)
                     && restrictionAction(refusing.refusalChecks.first ?? "") == "Search the web",
@@ -1004,7 +1057,7 @@ extension SelfTest {
         refusing.answerRestrictions(NativeRequestAuthorizer.refusalsReply(["look at my reminders"]))
         let refusingStore = try make(refused, refusing)
         try await send(refusingStore, "Don't look at my reminders, just say hello.")
-        try require(refused.requests == 0 && refusing.refusalChecks.count == 1
+        try require(refused.requests == 0 && refusing.refusalChecks.count == 2
                     && restrictionAction(refusing.refusalChecks.first ?? "") == "Read reminders from every list",
                     "A message that rules out the Reminders call never makes macOS ask for access")
         try require((refusing.histories.last ?? []).contains { $0.role == "tool" && $0.content.contains(NativeRefusalList.ruledOutSentence) },

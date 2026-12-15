@@ -319,7 +319,7 @@ enum NativeWholeMessageFixture {
             try require(recorder.lists.count == 1 && SelfTest.wholePairs(recorder.lists[0]) == SelfTest.wholePairs(NativeRequestAuthorizer.restrictionMessages(long))
                         && (recorder.lists[0].last?.content ?? "").hasSuffix(gardenEnding + "\""),
                         "The list question receives the whole message, ending included: context \(String(describing: ceiling))")
-            try require(recorder.checks.count == 2 && recorder.checks.allSatisfy { ($0.last?.content ?? "").contains(literal) },
+            try require(recorder.checks.count == 3 && recorder.checks.allSatisfy { ($0.last?.content ?? "").contains(literal) },
                         "Each call is checked against the whole message: context \(String(describing: ceiling))")
             func activity(_ id: String) -> NativeToolActivity? { turn.activities.first { $0.id == id } }
             try require(turn.garden == 0 && activity("garden")?.state == .failed && (activity("garden")?.result ?? "").contains(NativeRefusalList.ruledOutSentence),
@@ -384,7 +384,7 @@ enum NativeWholeMessageFixture {
         try require(plain.note == nil && sized.note == nil, "A short message gets no too large note")
         try require(!plain.transport.histories.isEmpty && stable(plain.transport.histories) == stable(sized.transport.histories),
                     "A short message sends the same histories with the model's size known and unknown")
-        try require(plainRecorder.prompts.map(SelfTest.wholePairs) == sizedRecorder.prompts.map(SelfTest.wholePairs) && plainRecorder.count == 3,
+        try require(plainRecorder.prompts.map(SelfTest.wholePairs) == sizedRecorder.prompts.map(SelfTest.wholePairs) && plainRecorder.count == 4,
                     "A short message asks the same questions with the model's size known and unknown")
     }
 
@@ -430,7 +430,7 @@ enum NativeWholeMessageFixture {
             let stored = try JSONDecoder().decode(NativeResearchTaskPayload.self, from: try rig.harness.store.get(id).payload)
             try require(stored.dot?.said == long, "The saved request holds the whole typed message")
             try require(done.state == .completed && rig.harness.service.count("garden_status") == 1 && rig.harness.service.appliedCount == 0
-                        && rig.model.checkAsked.count == 2
+                        && rig.model.checkAsked.count == 3
                         && rig.model.checkAsked.allSatisfy { ($0.messages.last?.content ?? "").contains(NativeActionDescription.literal(long)) }
                         && (try NativeHandedOffFixture.report(done)).contains("Not run: Water a bed. " + NativeRefusalList.ruledOutReason),
                         "The refusal at the end of a long message holds in the work: context \(String(describing: context))")

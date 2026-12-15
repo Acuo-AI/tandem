@@ -382,6 +382,8 @@ enum NativeCompanionWorker {
         }
     }
 
+    static let againSuffix = "-again"
+
     typealias Model = @Sendable (_ phase: String, _ attempt: String, _ ordinal: Int,
                                  _ messages: [NativeTaskGenerationMessage], _ tools: [NativeTaskGenerationTool]?, _ toolChoice: String) async throws -> NativeTaskGenerationCompletion
 
@@ -1422,12 +1424,16 @@ struct NativeCompanionRun {
 
     func restrictionCheck(_ checkpoint: NativeCompanionCheckpoint, suffix: String, text: String) -> NativeRestrictionCheck {
         let deadline = NativeRequestAuthorizer.standardDeadline
-        let transport = NativeRequestAuthorizer.handedOff(model: model, phase: "work-\(checkpoint.rounds)", attempt: checkpoint.attempt + suffix,
-                                                          seconds: NativeRequestAuthorizer.seconds(deadline), stopped: stopProbe)
-        return NativeRestrictionCheck(authorizer: NativeRequestAuthorizer(transport: transport, deadline: deadline, observe: environment.checkObserved,
-                                                                          record: environment.checkRecorded, room: checkRoom, sends: checkSends),
+        func checker(_ attempt: String) -> NativeRequestAuthorizer {
+            let transport = NativeRequestAuthorizer.handedOff(model: model, phase: "work-\(checkpoint.rounds)", attempt: attempt,
+                                                              seconds: NativeRequestAuthorizer.seconds(deadline), stopped: stopProbe)
+            return NativeRequestAuthorizer(transport: transport, deadline: deadline, observe: environment.checkObserved,
+                                           record: environment.checkRecorded, room: checkRoom, sends: checkSends)
+        }
+        return NativeRestrictionCheck(authorizer: checker(checkpoint.attempt + suffix),
                                       messageID: typedOrigin?.userMessageID ?? UUID(uuidString: task.id) ?? UUID(),
-                                      text: text, cache: environment.restrictionCache)
+                                      text: text, cache: environment.restrictionCache,
+                                      again: checker(checkpoint.attempt + suffix + NativeCompanionWorker.againSuffix))
     }
 
     var checkRoom: NativeRequestAuthorizer.Room {

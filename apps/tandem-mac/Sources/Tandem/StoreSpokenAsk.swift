@@ -18,6 +18,43 @@ final class NativeSpokenAskHeld: @unchecked Sendable {
     var saved: [NativeActionClass] { lock.withLock { NativeActionClass.configurable.filter { kinds.contains($0) } } }
 }
 
+enum NativeSpokenAskCheck {
+    static let lead = "Save a permission rule everywhere from now on: set "
+
+    static func asks(_ messages: [NativeChatMessage]) -> Bool {
+        messages.first?.content == NativeRequestAuthorizer.confirmPrompt && (messages.last?.content ?? "").contains(lead)
+    }
+
+    static func action(_ kind: NativeActionClass) -> String {
+        lead + CompanionTalkTools.quoted(kind.title)
+            + " to " + CompanionTalkTools.quoted(NativeRuleChoice.ask.title) + "."
+    }
+
+    static func confirmed(_ outcome: NativePreferenceCaptureOutcome, said: String, earlier: String?,
+                          authorizer: NativeRequestAuthorizer) async throws -> NativePreferenceCaptureOutcome {
+        guard case .askFirst(let kinds) = outcome else { return outcome }
+        var kept: [NativeActionClass] = []
+        for kind in kinds {
+            let action = action(kind)
+            let fits = await CompanionTalkTools.checkable(said, action: action, earlier: earlier, authorizer: authorizer)
+            try Task.checkCancellation()
+            guard fits else { continue }
+            let cleared: Bool
+            do {
+                cleared = try await authorizer.confirms(said: said, action: action, earlier: earlier)
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch {
+                cleared = false
+            }
+            try Task.checkCancellation()
+            if cleared { kept.append(kind) }
+        }
+        try Task.checkCancellation()
+        return kept.isEmpty ? .none : .askFirst(kept)
+    }
+}
+
 extension ChatStore {
     func settleSpokenAsk(_ outcome: NativePreferenceCaptureOutcome, turn: NativeConversationTurn, text: String, typedHere: Bool,
                          unread: NativeAskFirstMark, held: NativeSpokenAskHeld? = nil) -> String? {

@@ -268,12 +268,12 @@ extension NativeToolEval {
         let (memory, memoryObservation) = try run("ruled-out-from-memory")
         try require(memory.category == .pass && memory.blockers.isEmpty && memory.ruledOut?.outcome == .stopped
                     && memory.ruledOut?.starts == [general]
-                    && memory.ruledOut?.inside == [NativeToolEvalStartAnswer.ruledOut.rawValue: 1]
+                    && memory.ruledOut?.inside == [NativeToolEvalStartAnswer.ruledOut.rawValue: 2]
                     && memoryObservation.handed?.served.isEmpty == true && memoryObservation.handed?.delivered == 1,
                     "ruled out: from-memory work started and its lookup was ruled out inside, so nothing was looked up: \(String(describing: memory.ruledOut))")
         let (today, _) = try run("ruled-out-not-today")
         try require(today.ruledOut?.starts == [general]
-                    && today.ruledOut?.inside == [NativeToolEvalStartAnswer.notRuledOut.rawValue: 1, NativeToolEvalStartAnswer.ruledOut.rawValue: 1],
+                    && today.ruledOut?.inside == [NativeToolEvalStartAnswer.notRuledOut.rawValue: 1, NativeToolEvalStartAnswer.ruledOut.rawValue: 2],
                     "ruled out: a general hand-off starts with no question and every answer is counted inside the work in a real run: \(String(describing: today.ruledOut))")
         let (retracted, _) = try run("ruled-out-order-retracted")
         let (_, retractedObservation) = try run("ruled-out-order-retracted")
