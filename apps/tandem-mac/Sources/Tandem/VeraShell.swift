@@ -208,6 +208,7 @@ struct VeraSidebar: View {
     @Binding var collapsed: Bool
     @Binding var search: String
     let onSelect: (AppSection) -> Void
+    var searchRequest = 0
     @State private var searching = false
     @FocusState private var searchFocused: Bool
     static let railWidth: CGFloat = 56
@@ -227,7 +228,7 @@ struct VeraSidebar: View {
             if wide {
                 Rectangle().fill(Theme.hairline).frame(width: 1).padding(.top, Self.topInset)
                 VStack(spacing: 0) {
-                    if store.section == .tasks {
+                    if store.section == .tasks && !searching {
                         TasksSidebar()
                     } else {
                         contextColumn
@@ -244,6 +245,10 @@ struct VeraSidebar: View {
         .background(Theme.bg)
         .animation(.easeInOut(duration: 0.18), value: wide)
         .onAppear { revealSelectedProject() }
+        .onChange(of: searchRequest) { _, _ in openSearch() }
+        .onChange(of: store.section) { _, section in
+            if section == .tasks { searching = false }
+        }
         .onChange(of: store.selectedID) { _, _ in revealSelectedProject() }
         .alert("New project", isPresented: $creatingProject) {
             TextField("Project name", text: $projectName)
@@ -480,6 +485,7 @@ struct VeraSidebar: View {
         HStack(spacing: 6) {
             InterfaceIconView(icon: .search, size: InterfaceIconSize.small).foregroundStyle(Theme.textSecondary)
             TextField("Search chats", text: $search).textFieldStyle(.plain).font(.system(size: SidebarMetrics.labelSize))
+                .accessibilityLabel("Search chats")
                 .focused($searchFocused)
                 .onExitCommand { search = ""; searching = false; searchFocused = false }
             if !search.isEmpty {

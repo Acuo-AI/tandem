@@ -4,6 +4,9 @@ struct ContentView: View {
     @EnvironmentObject var store: ChatStore
     @EnvironmentObject var config: ConfigStore
     @State private var search = ""
+    @State private var searchRequest = 0
+    @State private var showingShortcuts = false
+    @Environment(\.openWindow) private var openWindow
     @AppStorage("sidebarCollapsed", store: AppLocations.preferences) private var sidebarCollapsed = false
     @StateObject private var downloadNotices = DocumentDownloadNotices()
     @State private var windowWidth: CGFloat = 0
@@ -21,6 +24,27 @@ struct ContentView: View {
         case .memory: store.section = .memory
         case .scheduled: store.openScheduledTable()
         case .projects, .artifacts, .tasks, .integrations: store.section = item
+        }
+    }
+
+    private func perform(_ command: MacCommand) {
+        switch command {
+        case .newChat: store.newConversation()
+        case .newWindow: openWindow(id: "main")
+        case .search:
+            sidebarCollapsed = false
+            searchRequest &+= 1
+        case .sidebar: sidebarCollapsed.toggle()
+        case .back: step(forward: false)
+        case .forward: step(forward: true)
+        case .companion: select(.vera)
+        case .tasks:
+            select(.tasks)
+            store.tasksOpened()
+        case .library: select(.artifacts)
+        case .scheduled: select(.scheduled)
+        case .plugins: select(.integrations)
+        case .shortcuts: showingShortcuts = true
         }
     }
 
@@ -50,7 +74,7 @@ struct ContentView: View {
         let paneWidth = documentWidth
         let documentFills = document != nil && paneWidth == nil
         return HStack(spacing: 0) {
-            VeraSidebar(collapsed: $sidebarCollapsed, search: $search, onSelect: select)
+            VeraSidebar(collapsed: $sidebarCollapsed, search: $search, onSelect: select, searchRequest: searchRequest)
             Rectangle().fill(Theme.hairline).frame(width: 1).padding(.top, WindowStripMetrics.height)
             HStack(spacing: 0) {
                 Group {
@@ -100,6 +124,9 @@ struct ContentView: View {
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { contentWidth = $0 }
         }
         .environment(\.revealPane, revealPane)
+        .focusedSceneValue(\.macWindowActions, MacWindowActions(collapsed: sidebarCollapsed, canGoBack: history.canGoBack,
+                                                               canGoForward: history.canGoForward, perform: perform))
+        .sheet(isPresented: $showingShortcuts) { MacShortcutList(quickAsk: config.companionActiveShortcut) }
         .onAppear {
             store.closedWindows.remove(revealPane)
             if activeState == .key || store.activeWindow == nil { store.activeWindow = revealPane }
@@ -1518,6 +1545,7 @@ struct ComposerField: View {
     @EnvironmentObject var store: ChatStore
     @EnvironmentObject var config: ConfigStore
     @FocusState private var focused: Bool
+    @Environment(\.revealPane) private var pane
     @State private var editingProject: ProjectRecord?
     @State private var managingProjectFiles: ProjectRecord?
     @State private var dropTargeted = false
@@ -1735,15 +1763,16 @@ struct ComposerField: View {
         .overlay(RoundedRectangle(cornerRadius: ConversationMetrics.composerRadius, style: .continuous)
             .stroke(dropTargeted ? Theme.accent : Theme.cardStroke, lineWidth: dropTargeted ? 2 : 1))
         .composerSettle(store.composerSend)
-        .onAppear {
-            focused = true
-            installPasteMonitor()
-        }
+        .onAppear { installPasteMonitor() }
         .onDisappear {
             removePasteMonitor()
         }
         .modifier(CompanionComposerAttention(focused: focused, draft: store.draft, sent: store.composerSend.count))
-        .onChange(of: store.focusTick) { _, _ in focused = true }
+        .task(id: store.focusTick) {
+            await Task.yield()
+            guard !Task.isCancelled, pane == nil || store.activeWindow == nil || store.activeWindow == pane else { return }
+            focused = true
+        }
         .confirmationDialog(
             store.pendingSendDecision?.imageLimit == nil
                 ? "This model can't take images" : "Too many images for this model",

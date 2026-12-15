@@ -642,6 +642,21 @@ Opening Tandem and saving unrelated settings leave existing Keychain items uncha
 
 This preserves Keychain item continuity. Ad-hoc app builds still have changing code identities, so this change alone does not remove prompts caused by replacing the signed app.
 
+### Keyboard shortcuts
+
+Choose **Help > Keyboard Shortcuts** or press **⌘/**. The list includes your active Quick ask shortcut. You can change Quick ask in **Settings > Identity**. If it uses a key below, Quick ask keeps that key. The menu and shortcut list show the alternate for the other action. For example, Search moves to **⌥⌘K** when Quick ask uses **⌘K**.
+
+| Action | Shortcut |
+| --- | --- |
+| New chat | ⌘N |
+| New window | ⌥⌘N |
+| Search | ⌘K |
+| Show or hide the sidebar | ⌃⌘S |
+| Back and forward | ⌘[ and ⌘] |
+| Companion, Tasks, Library, Scheduled and Plugins | ⌘1 through ⌘5 |
+
+Use **File** to start a chat or open another window. **View** contains Search and the sidebar control. **Go** lists destinations and shows when you can go back or forward.
+
 ### Native session recovery
 
 The narrow global rail stays visible when you collapse the chat sidebar. A strip across the top of the window holds back and forward, which step through the chats and screens you've had open, and the button that shows and hides the sidebar. They sit just right of the close, minimise and zoom buttons on every screen. Messages scroll behind the conversation controls. In an ordinary chat, click the title at the top left or the three dots at the top right to open the same menu. It includes Rename, Pin or Unpin, Instructions, Rules for this chat, project and memory options, and Delete. Home returns to conversations; Library, Scheduled and Plugins open their own destinations. More contains Projects management, Pulse, Workflows, Activity and Memory. Expand a named project in the adjacent sidebar to open its chats. Hover a project row to preview its chat count and source folders without leaving the current chat. Project options also opens the preview from the keyboard. Edit project opens a focused editor: name, instructions and source folders change only on Save, and Cancel discards those edits. Manage project files opens a separate file manager where adding or removing files saves immediately. The plus beside Projects creates a project.
