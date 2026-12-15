@@ -21,7 +21,12 @@ final class ChatStore: ObservableObject {
     var lastFocusedConversationID: String?
     var drafts: [String: String] = [:]
     nonisolated static let companionThreadOriginType = "assistant"
-    nonisolated static let companionThreadOriginID = "vera"
+    nonisolated static let companionThreadOriginID = "tandem"
+    nonisolated static let previousCompanionOriginID = "vera"
+
+    nonisolated static func isCompanionOrigin(type: String?, id: String?) -> Bool {
+        type == companionThreadOriginType && (id == companionThreadOriginID || id == previousCompanionOriginID)
+    }
     @Published var section: AppSection = .chat {
         didSet {
             if oldValue == .companion, section != .companion { markCompanionSeen() }
@@ -736,7 +741,7 @@ final class ChatStore: ObservableObject {
     }
 
     func ensureCompanionThread() {
-        if let existing = conversations.first(where: { $0.originType == Self.companionThreadOriginType && $0.originID == Self.companionThreadOriginID }) {
+        if let existing = conversations.first(where: { Self.isCompanionOrigin(type: $0.originType, id: $0.originID) }) {
             companionThreadID = existing.id
             retitleCompanionThread()
             return

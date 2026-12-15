@@ -169,7 +169,7 @@ extension LocalChatRepository {
         return references.enumerated().map { index, reference in
             let record = try? memoryEvidence(reference.id).first { $0.revision == reference.revision }?.record
             var url = URLComponents()
-            url.scheme = "vera-memory"; url.host = "record"
+            url.scheme = NativeMemoryCitation.scheme; url.host = "record"
             url.queryItems = [URLQueryItem(name: "id", value: reference.id), URLQueryItem(name: "revision", value: String(reference.revision))]
             return PulseSource(n: NativeMemoryCitation.offset + index, title: record.map { "Memory: " + $0.title } ?? "Saved memory", url: url.string ?? "")
         }

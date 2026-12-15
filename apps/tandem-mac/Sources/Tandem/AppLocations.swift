@@ -14,7 +14,8 @@ struct AppLocations: Equatable, Sendable {
     static let configFolderName = ".tandem"
     static let previousConfigFolderName = ".vera"
     static let previousSupportFolderName = "Vera"
-    static let databaseName = "vera.sqlite"
+    static let databaseName = "tandem.sqlite"
+    static let previousDatabaseName = "vera.sqlite"
     static let databaseSiblingSuffixes = ["", "-wal", "-shm", "-journal"]
     static let runPrefix = "tandem-run-"
     static let ownerMarkerName = ".tandem-run-owner"
@@ -163,7 +164,7 @@ struct AppLocations: Equatable, Sendable {
         return AppLocations(
             situation: situation,
             configDirectory: settingsFolder(situation, configDirectory: configDirectory),
-            database: settingsFolder(situation, configDirectory: configDirectory).appendingPathComponent(databaseName),
+            database: databaseFile(in: settingsFolder(situation, configDirectory: configDirectory), previous: situation == .plain && usesPrevious),
             configFile: settingsFolder(situation, configDirectory: configDirectory).appendingPathComponent("config.json"),
             dataRoot: dataRoot,
             attachments: dataRoot.appendingPathComponent("attachments", isDirectory: true),
@@ -285,9 +286,28 @@ struct AppLocations: Equatable, Sendable {
         namesSameFolder(url, realFile, foldCase: foldCase)
     }
 
+    static func databaseFile(in folder: URL, previous: Bool = false) -> URL {
+        let current = folder.appendingPathComponent(databaseName)
+        let old = folder.appendingPathComponent(previousDatabaseName)
+        if previous || (fileType(current.path) != S_IFREG && fileType(old.path) != nil) { return old }
+        return current
+    }
+
     static func realDatabase(home: URL) -> URL { configFolder(home: home).appendingPathComponent(databaseName) }
 
-    static func realDatabases(home: URL) -> [URL] { standardConfigFolders(home: home).map { $0.appendingPathComponent(databaseName) } }
+    static func databaseFiles(in folder: URL) -> [URL] {
+        [databaseName, previousDatabaseName, previousDatabaseName + ".moved"].map { folder.appendingPathComponent($0) }
+    }
+
+    static func containsDatabase(_ folder: URL) -> Bool {
+        databaseFiles(in: folder).contains { database in
+            databaseSiblingSuffixes.contains { fileType(database.path + $0) != nil }
+        }
+    }
+
+    static func realDatabases(home: URL) -> [URL] {
+        standardConfigFolders(home: home).flatMap { databaseFiles(in: $0) }
+    }
 
     static var realDatabase: URL? { accountHome.map(realDatabase(home:)) }
 

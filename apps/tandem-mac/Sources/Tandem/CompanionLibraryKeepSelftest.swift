@@ -81,7 +81,7 @@ extension SelfTest {
     private static func connectedStore(name: String?) async throws -> (ChatStore, LocalChatRepository, URL) {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("library-keep-live-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let repository = try LocalChatRepository(url: folder.appendingPathComponent("vera.sqlite"), artifactDirectory: folder)
+        let repository = try LocalChatRepository(url: folder.appendingPathComponent("tandem.sqlite"), artifactDirectory: folder)
         let store = ChatStore(nativeConfig: nil, nativeTransport: nil, repository: repository, nativeAssistantName: name,
                               attachmentStore: NativeAttachmentStore(directory: folder), artifactPersistenceEnabled: false)
         await store.connect()

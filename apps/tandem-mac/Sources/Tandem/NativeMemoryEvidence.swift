@@ -228,6 +228,8 @@ extension LocalChatRepository {
 }
 
 enum NativeMemoryCitation {
+    static let scheme = "tandem-memory"
+    static let previousScheme = "vera-memory"
     static let offset = 10_001
     static func merging(_ research: [PulseSource], grounding: [PulseSource], memories: [NativeMemoryRanked]) -> [PulseSource] {
         research + grounding + sources(memories)
@@ -235,7 +237,7 @@ enum NativeMemoryCitation {
     static func sources(_ selected: [NativeMemoryRanked]) -> [PulseSource] {
         selected.enumerated().map { index, item in
             var url = URLComponents()
-            url.scheme = "vera-memory"
+            url.scheme = scheme
             url.host = "record"
             url.queryItems = [URLQueryItem(name: "id", value: item.record.id),
                               URLQueryItem(name: "revision", value: item.revision.map(String.init))]
@@ -249,7 +251,7 @@ enum NativeMemoryCitation {
         return revision
     }
     static func recordID(_ value: String) -> String? {
-        guard let url = URLComponents(string: value), url.scheme == "vera-memory", url.host == "record" else { return nil }
+        guard let url = URLComponents(string: value), url.scheme == scheme || url.scheme == previousScheme, url.host == "record" else { return nil }
         return url.queryItems?.first(where: { $0.name == "id" })?.value
     }
 }

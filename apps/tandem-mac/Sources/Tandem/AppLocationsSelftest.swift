@@ -102,7 +102,7 @@ enum AppLocationsSelftest {
 
     static func checkDecision(_ scratch: URL) throws {
         let require = NativeTaskFixture.require
-        let database = scratch.appendingPathComponent("pair/vera.sqlite")
+        let database = scratch.appendingPathComponent("pair/tandem.sqlite")
         let folder = scratch.appendingPathComponent("pair/attachments", isDirectory: true)
         let allowed = StartupCleanup.Inputs(
             overrideInEffect: false, runsFromAppBundle: true, database: database, databaseCreatedThisLaunch: false, mentionedFileCount: 2,
@@ -127,13 +127,13 @@ enum AppLocationsSelftest {
         otherFolder.folder = scratch.appendingPathComponent("elsewhere/attachments", isDirectory: true)
         try require(StartupCleanup.rulesAllow(otherFolder) == false, "A folder that wasn't resolved with the database turns the clean-up off")
         var otherDatabase = allowed
-        otherDatabase.database = scratch.appendingPathComponent("elsewhere/vera.sqlite")
+        otherDatabase.database = scratch.appendingPathComponent("elsewhere/tandem.sqlite")
         try require(StartupCleanup.rulesAllow(otherDatabase) == false, "A database that isn't the default one turns the clean-up off")
     }
 
     static func checkCleanup(_ root: URL) throws {
         let require = NativeTaskFixture.require
-        let database = root.appendingPathComponent("vera.sqlite")
+        let database = root.appendingPathComponent("tandem.sqlite")
         let folder = root.appendingPathComponent("attachments", isDirectory: true)
         let outside = root.appendingPathComponent("outside", isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -192,14 +192,14 @@ enum AppLocationsSelftest {
 
     static func checkResolver(_ scratch: URL) throws {
         let require = NativeTaskFixture.require
-        let home = FileManager.default.homeDirectoryForCurrentUser
-        let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        let home = scratch.appendingPathComponent("resolver-home", isDirectory: true)
+        let support = AppLocations.supportFolder(home: home)
         func inside(_ url: URL, _ folder: URL) -> Bool { url.standardizedFileURL.path.hasPrefix(folder.standardizedFileURL.path + "/") }
 
         let setting = scratch.appendingPathComponent("config", isDirectory: true)
         let withSetting = AppLocations.resolve(environment: [AppLocations.settingName: setting.path], home: home, applicationSupport: support, headlessRoot: nil)
         try require(withSetting.dataLocations.allSatisfy { inside($0, setting) }, "With the setting every data location is inside the config folder")
-        try require(withSetting.database.path == URL(fileURLWithPath: setting.path, isDirectory: true).appendingPathComponent("vera.sqlite").path
+        try require(withSetting.database.path == URL(fileURLWithPath: setting.path, isDirectory: true).appendingPathComponent("tandem.sqlite").path
                     && withSetting.configFile.path == URL(fileURLWithPath: setting.path).appendingPathComponent("config.json").path,
                     "With the setting the database and config file stay where they were")
         let headlessWithSetting = AppLocations.resolve(environment: [AppLocations.settingName: setting.path], home: home, applicationSupport: support,
@@ -213,7 +213,7 @@ enum AppLocationsSelftest {
         let oldIndex = support.appendingPathComponent(folder, isDirectory: true).appendingPathComponent("artifacts.json")
         let oldAssistant = support.appendingPathComponent(folder + "/Assistant", isDirectory: true)
         let oldReports = support.appendingPathComponent(folder, isDirectory: true).appendingPathComponent("reports", isDirectory: true)
-        let oldDatabase = home.appendingPathComponent(".tandem", isDirectory: true).appendingPathComponent("vera.sqlite")
+        let oldDatabase = home.appendingPathComponent(".tandem", isDirectory: true).appendingPathComponent("tandem.sqlite")
         let oldConfig = home.appendingPathComponent(".tandem/config.json")
         try require(plain.usesStandardLocations && plain.attachments == oldAttachments && plain.projects.path == oldProjects.path
                     && plain.artifactsIndex == oldIndex && plain.assistant.path == oldAssistant.path && plain.reports == oldReports
@@ -258,7 +258,7 @@ enum AppLocationsSelftest {
 
     static func checkCreatedThisLaunch(_ folder: URL) throws {
         let require = NativeTaskFixture.require
-        let url = folder.appendingPathComponent("vera.sqlite")
+        let url = folder.appendingPathComponent("tandem.sqlite")
         let artifacts = folder.appendingPathComponent("attachments", isDirectory: true)
         let projects = folder.appendingPathComponent("projects", isDirectory: true)
         let first = try LocalChatRepository(url: url, artifactDirectory: artifacts, projectsDirectory: projects)
@@ -291,9 +291,9 @@ enum AppLocationsSelftest {
         let inside = scratch.appendingPathComponent("pair", isDirectory: true)
         func inputs(_ folder: URL) -> StartupCleanup.Inputs {
             StartupCleanup.Inputs(
-                overrideInEffect: false, runsFromAppBundle: true, database: folder.appendingPathComponent("vera.sqlite"),
+                overrideInEffect: false, runsFromAppBundle: true, database: folder.appendingPathComponent("tandem.sqlite"),
                 databaseCreatedThisLaunch: false, mentionedFileCount: 1, folder: folder.appendingPathComponent("attachments", isDirectory: true),
-                folderHasFiles: true, resolvedDatabase: folder.appendingPathComponent("vera.sqlite"),
+                folderHasFiles: true, resolvedDatabase: folder.appendingPathComponent("tandem.sqlite"),
                 resolvedFolder: folder.appendingPathComponent("attachments", isDirectory: true))
         }
         try require(StartupCleanup.scratchPermitForTests(inputs(inside)) != nil, "A folder inside this run's scratch root can get a test permit")
@@ -308,7 +308,7 @@ enum AppLocationsSelftest {
 
     static func checkStrictReferences(_ root: URL) throws {
         let require = NativeTaskFixture.require
-        let repository = try LocalChatRepository(url: root.appendingPathComponent("vera.sqlite"),
+        let repository = try LocalChatRepository(url: root.appendingPathComponent("tandem.sqlite"),
                                                  artifactDirectory: root.appendingPathComponent("attachments", isDirectory: true),
                                                  projectsDirectory: root.appendingPathComponent("projects", isDirectory: true))
         let conversation = Conversation(id: "strict", title: "Strict", messages: [], updatedAt: Date())

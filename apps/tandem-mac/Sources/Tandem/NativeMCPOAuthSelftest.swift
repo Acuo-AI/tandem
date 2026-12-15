@@ -10,7 +10,7 @@ nonisolated enum NativeMCPOAuthSelftest {
     static let tokenEndpoint = URL(string: "https://issuer.example.test/token")!
     static let resourceMetadata = URL(string: "https://resource.example.test/.well-known/oauth-protected-resource/mcp")!
     static let issuerMetadata = URL(string: "https://issuer.example.test/.well-known/oauth-authorization-server")!
-    static let callback = URL(string: "vera-oauth://oauth/callback")!
+    static let callback = URL(string: "tandem-oauth://oauth/callback")!
 
     static func require(_ value: Bool) throws { if !value { throw Failure() } }
 
@@ -37,10 +37,10 @@ nonisolated enum NativeMCPOAuthSelftest {
 
     static func data(_ object: [String: Any]) throws -> Data { try JSONSerialization.data(withJSONObject: object, options: [.sortedKeys]) }
 
-    static func reply(_ url: URL) throws -> URL {
+    static func reply(_ url: URL, destination: URL = callback) throws -> URL {
         let items = URLComponents(url: url, resolvingAgainstBaseURL: false)!.queryItems!
         let state = items.first { $0.name == "state" }!.value!
-        var callback = URLComponents(url: callback, resolvingAgainstBaseURL: false)!
+        var callback = URLComponents(url: destination, resolvingAgainstBaseURL: false)!
         callback.queryItems = [URLQueryItem(name: "code", value: "synthetic-code"), URLQueryItem(name: "state", value: state), URLQueryItem(name: "iss", value: issuer.absoluteString)]
         return callback.url!
     }
@@ -48,6 +48,7 @@ nonisolated enum NativeMCPOAuthSelftest {
     static func run() async throws {
         try await consentRejections()
         try await success()
+        try await success(redirect: URL(string: "vera-oauth://oauth/callback")!)
         try await metadataRejections()
         try await callbackRejections()
         try await tokenRejections()
@@ -58,7 +59,7 @@ nonisolated enum NativeMCPOAuthSelftest {
     }
 
     private static func consentRejections() async throws {
-        let redirects = ["HTTP://callback.example.test/path", "FILE://callback.example.test/path", "DATA://callback.example.test/path", "ftp://callback.example.test/path", "ws://callback.example.test/path", "vera-oauth:///path", "vera-oauth://callback.example.test/path?unexpected=1", "vera-oauth://callback.example.test/path#fragment", "vera-oauth://user@callback.example.test/path"]
+        let redirects = ["HTTP://callback.example.test/path", "FILE://callback.example.test/path", "DATA://callback.example.test/path", "ftp://callback.example.test/path", "ws://callback.example.test/path", "tandem-oauth:///path", "tandem-oauth://callback.example.test/path?unexpected=1", "tandem-oauth://callback.example.test/path#fragment", "tandem-oauth://user@callback.example.test/path"]
         for address in redirects {
             try await rejected { _ = try consent(redirect: URL(string: address)!) }
         }
@@ -70,8 +71,15 @@ nonisolated enum NativeMCPOAuthSelftest {
         _ = try consent(redirect: URL(string: "https://callback.example.test/path")!)
     }
 
-    private static func success() async throws {
-        let consent = try consent()
+    private static func success(redirect: URL = callback) async throws {
+        let saved = try NativeMCPOAuthConfiguration.load([
+            "resource": resource.absoluteString, "issuer": issuer.absoluteString,
+            "protected_resource_metadata_url": resourceMetadata.absoluteString,
+            "authorization_server_metadata_url": issuerMetadata.absoluteString,
+            "authorization_endpoint": authorizationEndpoint.absoluteString, "token_endpoint": tokenEndpoint.absoluteString,
+            "client_id": "fixture-public-client", "redirect_uri": redirect.absoluteString, "scopes": ["docs.read", "profile.read"]
+        ])
+        let consent = try saved.consent(serverID: "fixture")
         let fixture = try Fixture()
         let session = try await NativeMCPOAuthSession.discover(consent: consent, transport: fixture)
         try require(session.metadataDigest.count == 64)
@@ -79,9 +87,11 @@ nonisolated enum NativeMCPOAuthSelftest {
         let items = URLComponents(url: authorization, resolvingAgainstBaseURL: false)!.queryItems!
         try require(items.first { $0.name == "code_challenge_method" }?.value == "S256")
         try require(items.first { $0.name == "resource" }?.value == resource.absoluteString)
-        let lease = try await session.complete(callback: reply(authorization), generation: consent.generation)
+        try require(items.first { $0.name == "redirect_uri" }?.value == redirect.absoluteString)
+        let lease = try await session.complete(callback: reply(authorization, destination: redirect), generation: consent.generation)
         try require(lease.isValid(serverID: "fixture", endpoint: resource))
         let exchange = await fixture.lastForm
+        try require(exchange["redirect_uri"] == redirect.absoluteString)
         try require(exchange["grant_type"] == "authorization_code" && exchange["code"] == "synthetic-code" && exchange["resource"] == resource.absoluteString)
         try require(try PKCE.makeChallenge(from: exchange["code_verifier"]!) == items.first { $0.name == "code_challenge" }?.value)
         try await rejected { _ = try await session.complete(callback: reply(authorization), generation: consent.generation) }

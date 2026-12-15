@@ -61,7 +61,7 @@ actor NativeMCPOAuthUIFixtureTransport: NativeMCPOAuthTransport {
     init(resource: URL) { self.resource = resource }
 
     static func configuration(resource: URL, allowLoopbackFixture: Bool = false) throws -> NativeMCPOAuthConfiguration {
-        try NativeMCPOAuthConfiguration(resource: resource, issuer: issuer, protectedResourceMetadataURL: resourceMetadata, authorizationServerMetadataURL: issuerMetadata, authorizationEndpoint: authorizationEndpoint, tokenEndpoint: tokenEndpoint, clientID: "synthetic-public-client", redirectURI: URL(string: "vera-oauth://fixture/callback")!, scopes: ["docs.read"], allowLoopbackFixture: allowLoopbackFixture)
+        try NativeMCPOAuthConfiguration(resource: resource, issuer: issuer, protectedResourceMetadataURL: resourceMetadata, authorizationServerMetadataURL: issuerMetadata, authorizationEndpoint: authorizationEndpoint, tokenEndpoint: tokenEndpoint, clientID: "synthetic-public-client", redirectURI: URL(string: "tandem-oauth://fixture/callback")!, scopes: ["docs.read"], allowLoopbackFixture: allowLoopbackFixture)
     }
 
     func send(_ request: NativeMCPOAuthRequest, gate: NativeMCPOAuthGate) async throws -> NativeMCPOAuthResponse {

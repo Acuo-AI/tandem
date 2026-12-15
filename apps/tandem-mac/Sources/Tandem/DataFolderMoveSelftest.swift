@@ -37,6 +37,7 @@ enum DataFolderMoveSelftest {
         let scratch = runRoot.appendingPathComponent("data-folder-move-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: scratch) }
+        try DatabaseNameMoveSelftest.run(scratch.appendingPathComponent("database", isDirectory: true))
         try checkFirstAndSecondLaunch(scratch.appendingPathComponent("first", isDirectory: true))
         try checkFailures(scratch.appendingPathComponent("failures", isDirectory: true))
         try checkCrashes(scratch.appendingPathComponent("crashes", isDirectory: true))
@@ -115,9 +116,9 @@ enum DataFolderMoveSelftest {
         try JSONSerialization.data(withJSONObject: config, options: [.sortedKeys]).write(to: old.appendingPathComponent("config.json"))
         try write("{\"older\": 1}", old.appendingPathComponent("config.json.bak.2026-11-01"))
         try write("{\"older\": 2}", old.appendingPathComponent("config.json.bak.2026-12-01"))
-        try makeDatabase(old.appendingPathComponent(AppLocations.databaseName), rows: 10)
-        try FileManager.default.copyItem(at: old.appendingPathComponent(AppLocations.databaseName),
-                                        to: old.appendingPathComponent(AppLocations.databaseName + ".bak.2026-12-01"))
+        try makeDatabase(old.appendingPathComponent(AppLocations.previousDatabaseName), rows: 10)
+        try FileManager.default.copyItem(at: old.appendingPathComponent(AppLocations.previousDatabaseName),
+                                        to: old.appendingPathComponent(AppLocations.previousDatabaseName + ".bak.2026-12-01"))
         try write("", places.engineLock)
         try makeDatabase(old.appendingPathComponent("backups/snapshot-1.sqlite"), rows: 3)
         try write("{\"name\": \"one\"}", old.appendingPathComponent("tools.d/one.json"))
@@ -138,7 +139,7 @@ enum DataFolderMoveSelftest {
         try write("", data.appendingPathComponent("Assistant/broker.lock"))
         try write("{\"m\": 1}", data.appendingPathComponent("Assistant/model/state.json"))
         try write("{\"kept\": true}", old.appendingPathComponent("config.json.template"))
-        try write("export", old.appendingPathComponent(AppLocations.databaseName + ".export"))
+        try write("export", old.appendingPathComponent(AppLocations.previousDatabaseName + ".export"))
         if journal { try makeHotJournal(old) }
         let previous = NativeCredentialFixtureStore()
         let keys = ["profile-a": "key-a", "profile-b": "key-b", ConfigStore.visionBridgeCredentialID: "vision",
@@ -174,7 +175,7 @@ enum DataFolderMoveSelftest {
         let skipped: Set<String> = [DataPlaces.markerName, DataPlaces.stampName]
         try require(try snapshot(places.config, skipping: skipped) == fixture.ownConfig, "\(label): the app's own files are in the new folder, identical")
         try require(try snapshot(places.data, skipping: skipped) == fixture.data, "\(label): the data folder is in its new place, identical")
-        try require(try rows(places.config.appendingPathComponent(AppLocations.databaseName)) == fixture.rows, "\(label): the database reads in its new place")
+        try require(try rows(places.config.appendingPathComponent(AppLocations.previousDatabaseName)) == fixture.rows, "\(label): the database reads in its new place")
         try require(try snapshot(places.previousConfig) == fixture.leftBehind, "\(label): only the app's own files left the old folder")
         try require(try snapshot(places.previousConfig).filter { top($0.key) != DataPlaces.engineLockName } == fixture.server,
                     "\(label): the server's files are still there, untouched")
@@ -234,7 +235,7 @@ enum DataFolderMoveSelftest {
             } }, []),
             ("database check", { fixture in plan(fixture) { step in
                 guard step == .sized else { return }
-                try Data(repeating: 7, count: 4096).write(to: fixture.places.configStaging.appendingPathComponent(AppLocations.databaseName))
+                try Data(repeating: 7, count: 4096).write(to: fixture.places.configStaging.appendingPathComponent(AppLocations.previousDatabaseName))
             } }, []),
             ("saved key copy", { fixture in plan(fixture, credentials: failing) }, []),
             ("saved key read back", { fixture in plan(fixture, credentials: MisreadingStore(fixture.next)) }, []),
@@ -376,8 +377,8 @@ enum DataFolderMoveSelftest {
                         && AppLocations.touchesRealFiles(real.previousConfig.appendingPathComponent("config.json"))
                         && AppLocations.isInsideRealDataFolder(real.data.appendingPathComponent("attachments"))
                         && AppLocations.isInsideRealDataFolder(real.previousData.appendingPathComponent("attachments"))
-                        && AppLocations.isRealDatabaseFile(real.config.appendingPathComponent(AppLocations.databaseName))
-                        && AppLocations.isRealDatabaseFile(real.previousConfig.appendingPathComponent(AppLocations.databaseName + "-journal")),
+                        && AppLocations.isRealDatabaseFile(real.config.appendingPathComponent(AppLocations.previousDatabaseName))
+                        && AppLocations.isRealDatabaseFile(real.previousConfig.appendingPathComponent(AppLocations.previousDatabaseName + "-journal")),
                         "The guards protect both the new and the old places")
         }
     }
@@ -387,7 +388,7 @@ enum DataFolderMoveSelftest {
         let database = work.appendingPathComponent("work.sqlite")
         try makeDatabase(database, rows: hotRows)
         let queue = try DatabaseQueue(path: database.path)
-        let target = folder.appendingPathComponent(AppLocations.databaseName)
+        let target = folder.appendingPathComponent(AppLocations.previousDatabaseName)
         try? FileManager.default.removeItem(at: target)
         try queue.inDatabase { db in
             try db.execute(sql: "PRAGMA cache_size = 10")
@@ -405,7 +406,7 @@ enum DataFolderMoveSelftest {
     static func checkHotJournal(_ root: URL) throws {
         let require = NativeTaskFixture.require
         let fixture = try seed(root.appendingPathComponent("moved", isDirectory: true), journal: true)
-        let old = fixture.places.previousConfig.appendingPathComponent(AppLocations.databaseName)
+        let old = fixture.places.previousConfig.appendingPathComponent(AppLocations.previousDatabaseName)
         try require(AppLocations.fileType(old.path + "-journal") == S_IFREG, "The stand-in database has a journal left by an interrupted write")
         let bare = root.appendingPathComponent("without-journal", isDirectory: true)
         try FileManager.default.createDirectory(at: bare, withIntermediateDirectories: true)
@@ -413,7 +414,7 @@ enum DataFolderMoveSelftest {
         let alone = (try? rows(bare.appendingPathComponent("alone.sqlite"))) ?? -1
         try require(alone != fixture.rows, "Without its journal the interrupted database doesn't read as it was")
         try require(DataFolderMove.run(plan(fixture)) == .moved, "A database with a journal moves")
-        try require(try rows(fixture.places.config.appendingPathComponent(AppLocations.databaseName)) == fixture.rows,
+        try require(try rows(fixture.places.config.appendingPathComponent(AppLocations.previousDatabaseName)) == fixture.rows,
                     "The journal moved with the database, so it reads as it was before the interrupted write")
         try require(AppLocations.fileType(old.path) == nil && AppLocations.fileType(old.path + "-journal") == nil, "The old database and its journal are removed")
     }
@@ -452,7 +453,7 @@ enum DataFolderMoveSelftest {
         let fixture = try seed(root)
         var configuration = Configuration()
         configuration.allowsUnsafeTransactions = true
-        let other = try DatabaseQueue(path: fixture.places.previousConfig.appendingPathComponent(AppLocations.databaseName).path, configuration: configuration)
+        let other = try DatabaseQueue(path: fixture.places.previousConfig.appendingPathComponent(AppLocations.previousDatabaseName).path, configuration: configuration)
         try other.inDatabase { try $0.execute(sql: "BEGIN IMMEDIATE") }
         let outcome = DataFolderMove.run(plan(fixture))
         try other.inDatabase { try $0.execute(sql: "ROLLBACK") }
@@ -585,7 +586,7 @@ enum DataFolderMoveSelftest {
         failed.next.values = ["profile-a": "newer-key"]
         let outcome = DataFolderMove.run(plan(failed) { step in
             guard step == .sized else { return }
-            try Data(repeating: 7, count: 4096).write(to: failed.places.configStaging.appendingPathComponent(AppLocations.databaseName))
+            try Data(repeating: 7, count: 4096).write(to: failed.places.configStaging.appendingPathComponent(AppLocations.previousDatabaseName))
         })
         try require(outcome == .failed && failed.next.values == ["profile-a": "newer-key"] && failed.previous.values == failed.keys,
                     "A failed move keeps the newer key and removes nothing it didn't add")

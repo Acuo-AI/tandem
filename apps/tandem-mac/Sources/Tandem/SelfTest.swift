@@ -1865,7 +1865,7 @@ enum SelfTest {
                 print("SELFTEST ERROR: native memory extraction guards or expiry maintenance"); exit(1)
             }
             let reopenedURL = FileManager.default.temporaryDirectory
-                .appendingPathComponent("tandem-memory-\(UUID().uuidString)/vera.sqlite")
+                .appendingPathComponent("tandem-memory-\(UUID().uuidString)/tandem.sqlite")
             let first = try LocalChatRepository(url: reopenedURL)
             try first.saveMemory(approved, decision: .accepted, note: "Test approval")
             let reopened = try LocalChatRepository(url: reopenedURL)
@@ -1965,7 +1965,7 @@ enum SelfTest {
             .appendingPathComponent("tandem-shell-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: folder) }
         do {
-            let url = folder.appendingPathComponent("vera.sqlite")
+            let url = folder.appendingPathComponent("tandem.sqlite")
             let store = ChatStore(nativeConfig: nil, nativeTransport: nil,
                                   repository: try LocalChatRepository(url: url))
             await store.connect()
@@ -3890,7 +3890,7 @@ enum SelfTest {
                 [NativeChatStreamSnapshot(content: "The river rose overnight. [1]", toolCalls: [], finishReason: "stop")],
             ])
             let researchURL = FileManager.default.temporaryDirectory
-                .appendingPathComponent("tandem-research-\(UUID().uuidString)/vera.sqlite")
+                .appendingPathComponent("tandem-research-\(UUID().uuidString)/tandem.sqlite")
             let researchRepository = try LocalChatRepository(url: researchURL)
             let researchStore = ChatStore(
                 nativeConfig: config,
@@ -4141,7 +4141,7 @@ enum SelfTest {
 
             let databaseDir = FileManager.default.temporaryDirectory
                 .appendingPathComponent("tandem-native-chat-\(UUID().uuidString)", isDirectory: true)
-            let databaseURL = databaseDir.appendingPathComponent("vera.sqlite")
+            let databaseURL = databaseDir.appendingPathComponent("tandem.sqlite")
             let repository = try LocalChatRepository(url: databaseURL)
             let conversationID = UUID().uuidString
             var conversation = Conversation(
@@ -4265,10 +4265,10 @@ enum SelfTest {
             // Config file round-trip on a temp path: write → read preserves strings + unknown keys.
             let tmp = FileManager.default.temporaryDirectory
                 .appendingPathComponent("tandem-selftest-\(UUID().uuidString)/config.json")
-            try ConfigFile.write(["vera_api_base": "http://engine.example:8089", "owner_name": "Jordan",
+            try ConfigFile.write(["tandem_api_base": "http://engine.example:8089", "owner_name": "Jordan",
                                   "custom_extra": ["keep": true]], at: tmp)
             let back = ConfigFile.read(at: tmp)
-            guard back["vera_api_base"] as? String == "http://engine.example:8089",
+            guard back["tandem_api_base"] as? String == "http://engine.example:8089",
                   back["owner_name"] as? String == "Jordan",
                   (back["custom_extra"] as? [String: Any])?["keep"] as? Bool == true else {
                 print("SELFTEST ERROR: config file round-trip"); exit(1)

@@ -1,7 +1,7 @@
 # Tandem (macOS app)
 
 Native SwiftUI client for Tandem. Text chat streams directly from a configured OpenAI-compatible
-`/v1` endpoint and stores conversations in `~/.tandem/vera.sqlite`. Chat, the companion,
+`/v1` endpoint and stores conversations in `~/.tandem/tandem.sqlite`. Chat, the companion,
 Library, Scheduled, Plugins (in the rail), memory, projects and work in folders you add all run
 in the app with no other service. vera-api is optional and only adds its own server features.
 
@@ -14,7 +14,7 @@ swift build                     # compile check
 .build/debug/Tandem --dump-context   # print the assembled per-request system context, section by section
 ```
 Config lives in `~/.tandem/config.json`, editable in-app via Settings (⌘,): `model_base`,
-`model_api_key`, `model`, `vera_api_base`, and `owner_name`. The model base must
+`model_api_key`, `model`, `tandem_api_base`, and `owner_name`. The model base must
 end in `/v1`; its key is optional. `TANDEM_MODEL_BASE`, `TANDEM_MODEL_API_KEY`, and `TANDEM_MODEL`
 override file values. First launch with no native model config opens onboarding. The app is
 standalone: chat, history, memory, and tools need only the model endpoint, and every other

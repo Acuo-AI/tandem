@@ -305,15 +305,15 @@ enum OwnSettingsSelftest {
         try require(AppLocations.isRealDatabaseFile(standIn, realFile: standIn), "The trap knows the database itself")
         try require(AppLocations.isRealDatabaseFile(link, realFile: standIn), "The trap follows a link to the database")
         try require(AppLocations.isRealDatabaseFile(hard, realFile: standIn), "The trap knows the same database under another name")
-        try require(AppLocations.isRealDatabaseFile(home.appendingPathComponent(".tandem/../.tandem/vera.sqlite"), realFile: standIn), "The trap reads through dot segments")
+        try require(AppLocations.isRealDatabaseFile(home.appendingPathComponent(".tandem/../.tandem/tandem.sqlite"), realFile: standIn), "The trap reads through dot segments")
         for suffix in ["-wal", "-shm", "-journal"] {
             try require(AppLocations.isRealDatabaseFile(URL(fileURLWithPath: standIn.path + suffix), realFile: standIn),
                         "The trap knows the database's \(suffix) sibling by folder and name")
             try require(AppLocations.isRealDatabaseFile(linkedFolder.appendingPathComponent(AppLocations.databaseName + suffix), realFile: standIn),
                         "The trap knows the \(suffix) sibling through a linked folder")
         }
-        try require(AppLocations.isRealDatabaseFile(home.appendingPathComponent(".TANDEM/VERA.SQLITE-WAL"), realFile: standIn, foldCase: true)
-                    && !AppLocations.isRealDatabaseFile(home.appendingPathComponent(".tandem/VERA.SQLITE-WAL"), realFile: standIn, foldCase: false),
+        try require(AppLocations.isRealDatabaseFile(home.appendingPathComponent(".TANDEM/TANDEM.SQLITE-WAL"), realFile: standIn, foldCase: true)
+                    && !AppLocations.isRealDatabaseFile(home.appendingPathComponent(".tandem/TANDEM.SQLITE-WAL"), realFile: standIn, foldCase: false),
                     "Letter case follows the volume's rules")
         try require(!AppLocations.isRealDatabaseFile(run.appendingPathComponent(AppLocations.databaseName), realFile: standIn)
                     && !AppLocations.isRealDatabaseFile(URL(fileURLWithPath: standIn.path + "-other"), realFile: standIn)

@@ -99,8 +99,8 @@ enum SavedRunShot {
     static func protected(home: URL?, locations: AppLocations) -> [String] {
         let homes = [home, AppLocations.standInHome].compactMap { $0 }
         let settingsName = AppLocations.realSettingsFile(home: URL(fileURLWithPath: "/", isDirectory: true)).lastPathComponent
-        let databases = [locations.database.path, locations.configDirectory.appendingPathComponent(AppLocations.databaseName).path]
-            + homes.map { AppLocations.realDatabase(home: $0).path }
+        let databases = [locations.database.path] + AppLocations.databaseFiles(in: locations.configDirectory).map(\.path)
+            + homes.flatMap { AppLocations.realDatabases(home: $0).map(\.path) }
         let settings = [locations.configDirectory.appendingPathComponent(settingsName).path]
             + homes.map { AppLocations.realSettingsFile(home: $0).path }
         return databases.flatMap { database in AppLocations.databaseSiblingSuffixes.map { database + $0 } } + settings
