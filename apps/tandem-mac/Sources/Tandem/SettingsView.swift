@@ -166,25 +166,31 @@ struct NativeEndpointEditor: View {
                     .font(.system(size: 12)).foregroundStyle(Theme.textSecondary)
                 Button("Add endpoint") { config.addNativeProfile() }
             } else {
-                HStack(spacing: 10) {
-                    Picker("Endpoint", selection: Binding(
-                        get: { config.nativeSettings.activeProfileID ?? "" },
-                        set: { config.selectProfile($0) })) {
-                        ForEach(config.nativeSettings.profiles) { profile in
-                            Text(profile.name).tag(profile.id)
+                if !addsOnEntry || !config.editingFirstServer {
+                    HStack(spacing: 10) {
+                        Picker(addsOnEntry ? "Server" : "Endpoint", selection: Binding(
+                            get: { config.nativeSettings.activeProfileID ?? "" },
+                            set: { config.selectProfile($0) })) {
+                            ForEach(config.nativeSettings.profiles) { profile in
+                                Text(addsOnEntry && profile.name == NativeEndpointProfile.defaultName
+                                     ? (URL(string: profile.baseURL)?.host ?? "New server") : profile.name).tag(profile.id)
+                            }
                         }
+                        Button("Add") { config.addNativeProfile() }
                     }
-                    Button("Add") { config.addNativeProfile() }
                 }
-                LabeledContent("Saved name") {
-                    TextField("", text: config.activeProfileBinding(\.name),
-                              prompt: Text(verbatim: ModelSettingsCopy.namePlaceholder))
-                        .labelsHidden().accessibilityLabel("Saved name").textFieldStyle(.roundedBorder).frame(maxWidth: 360)
+                if !addsOnEntry {
+                    LabeledContent("Saved name") {
+                        TextField("", text: config.activeProfileBinding(\.name),
+                                  prompt: Text(verbatim: ModelSettingsCopy.namePlaceholder))
+                            .labelsHidden().accessibilityLabel("Saved name").textFieldStyle(.roundedBorder).frame(maxWidth: 360)
+                    }
                 }
-                LabeledContent("Base URL") {
+                LabeledContent(addsOnEntry ? "Server address" : "Base URL") {
                     TextField("", text: config.activeProfileBinding(\.baseURL),
                               prompt: Text(verbatim: ModelSettingsCopy.baseURLPlaceholder))
-                        .labelsHidden().accessibilityLabel("Base URL").textFieldStyle(.roundedBorder).autocorrectionDisabled().frame(maxWidth: 360)
+                        .labelsHidden().accessibilityLabel(addsOnEntry ? "Server address" : "Base URL")
+                        .textFieldStyle(.roundedBorder).autocorrectionDisabled().frame(maxWidth: 360)
                 }
                 LabeledContent("API key") {
                     SecureField("", text: config.apiKeyBinding(),
@@ -207,6 +213,7 @@ struct NativeEndpointEditor: View {
 }
 
 struct NativeModelEditor: View {
+    var inSetup = false
     @EnvironmentObject var config: ConfigStore
     @State private var discovery: ModelDiscoveryState = .idle
     @State private var choiceSaveFailure: String?
@@ -222,9 +229,11 @@ struct NativeModelEditor: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             if let profile {
-                Text("Endpoint: \(profile.name)")
-                    .font(.system(size: 12, weight: .medium))
-                Button(discovery == .loading ? ModelSettingsCopy.looking : "Refresh model list") { discover() }
+                if !inSetup {
+                    Text("Endpoint: \(profile.name)")
+                        .font(.system(size: 12, weight: .medium))
+                }
+                Button(discovery == .loading ? ModelSettingsCopy.looking : (inSetup && models.isEmpty ? "Load model list" : "Refresh model list")) { discover() }
                     .disabled(discovery == .loading)
                     .help(discovery == .idle && !models.isEmpty ? ModelSettingsCopy.savedListHelp : "")
                 discoveryMessage
@@ -246,8 +255,10 @@ struct NativeModelEditor: View {
                     .background(Theme.surface).clipShape(RoundedRectangle(cornerRadius: 8))
                 }
                 if models.isEmpty {
-                    Text("No cached models. Refresh to ask this endpoint for its model list.")
-                        .font(.system(size: 12)).foregroundStyle(Theme.textSecondary)
+                    if discovery == .idle && !inSetup {
+                        Text("Refresh the list to see which models this server offers.")
+                            .font(.system(size: 12)).foregroundStyle(Theme.textSecondary)
+                    }
                 } else {
                     VStack(spacing: 0) {
                         ForEach(models, id: \.self) { model in
@@ -278,7 +289,7 @@ struct NativeModelEditor: View {
     }
 
     @ViewBuilder private var discoveryMessage: some View {
-        if let text = ModelSettingsCopy.discoveryMessage(discovery) {
+        if let text = ModelSettingsCopy.discoveryMessage(discovery, inSetup: inSetup) {
             switch discovery {
             case .idle:
                 EmptyView()
@@ -428,8 +439,8 @@ enum ModelSettingsCopy {
     static let endpointsTip = "API keys are kept in your Mac keychain. The address is the one your model server gives for its OpenAI-compatible API, usually ending in /v1."
     static let capabilitiesTip = "These describe what the chosen model can do. Tandem doesn't check them for you."
     static let visionBridgeTip = "If the chosen model can't read images, Tandem can send them to a second model that can and pass its description along. Without one, Tandem asks before sending a message without its attachment."
-    static let setupGuideTip = "You can run the guide again at any time. Your saved endpoints, prompt, tools and chat history stay in place."
-    static let setupNote = "API keys are saved in your Mac keychain. Use the OpenAI-compatible API root ending in /v1."
+    static let setupGuideTip = "You can return to setup at any time. Your saved servers, prompt, tools and chat history stay in place."
+    static let setupNote = "Only enter an API key if your server needs one. Tandem saves it in your Mac’s keychain."
     static let namePlaceholder = "Home model server"
     static let baseURLPlaceholder = "https://model-host.example/v1"
     static let visionBaseURLPlaceholder = "https://vision-host.example/v1"
@@ -443,11 +454,11 @@ enum ModelSettingsCopy {
     static let chooseModel = "Choose a model to see what it can do."
     static let looking = "Looking for models…"
     static let usesTools = "Can use tools"
-    static let empty = "The endpoint returned an empty model list. Check the server, then retry."
-    static let noUsableModels = "The server listed models, but none of them can be used."
-    static let authenticationFailed = "Authentication failed. Check the API key, save it, then retry."
-    static let networkFailed = "Tandem could not reach the endpoint. Check its URL and network connection, then retry."
-    static let malformed = "The endpoint returned a model response Tandem could not read."
+    static let empty = "This server has no models yet. Load a chat model on the server, then refresh the list."
+    static let noUsableModels = "Tandem couldn’t find model names in the list. Check the server or try another address."
+    static let authenticationFailed = "The server didn’t accept the API key. Check the key and try again."
+    static let networkFailed = "Can’t reach the server. Check the address and your network, then try again."
+    static let malformed = "Tandem couldn’t read the model list. Check that the server supports the OpenAI API and try again."
 
     static var fixedStrings: [String] {
         [endpointsTip, capabilitiesTip, visionBridgeTip, setupGuideTip, setupNote, namePlaceholder, baseURLPlaceholder, visionBaseURLPlaceholder,
@@ -460,7 +471,15 @@ enum ModelSettingsCopy {
         "Loaded \(count) model\(count == 1 ? "" : "s")"
     }
 
-    static func discoveryMessage(_ state: ModelDiscoveryState) -> String? {
+    static func discoveryMessage(_ state: ModelDiscoveryState, inSetup: Bool = false) -> String? {
+        if inSetup {
+            switch state {
+            case .authenticationFailed: return "The server didn’t accept the API key. Go back to check it, then try again."
+            case .networkFailed: return "Can’t reach the server. Check your network or go back to check the address."
+            case .failed: return "The server couldn’t provide a model list. Go back to check the address and API key."
+            default: break
+            }
+        }
         switch state {
         case .idle: return nil
         case .loading: return loading
