@@ -1640,7 +1640,7 @@ struct ComposerField: View {
         .sheet(item: $managingProjectFiles) { ProjectFilesEditor(projectID: $0.id) }
         .sheet(item: $screenshotReview) { review in
             ScreenshotReviewSheet(image: review.screenshot.image,
-                                  destination: store.screenshotDestination(adding: true),
+                                  issue: store.screenshotIssue(adding: true),
                                   cancel: { screenshotReview = nil },
                                   add: {
                                       store.addScreenshot(review.screenshot, to: review.target)
@@ -1691,8 +1691,8 @@ struct ComposerField: View {
             ComposerReplyBar()
             if !store.attachments.isEmpty {
                 AttachmentsBar(attachments: store.attachments, onRemove: { store.removeAttachment($0) })
-                if store.attachments.contains(where: \.isScreenshot) {
-                    Text(store.screenshotDestination(adding: false))
+                if store.attachments.contains(where: \.isScreenshot), let issue = store.screenshotIssue(adding: false) {
+                    Text(issue)
                         .font(.callout).foregroundStyle(Theme.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                         .padding(.horizontal, 6)

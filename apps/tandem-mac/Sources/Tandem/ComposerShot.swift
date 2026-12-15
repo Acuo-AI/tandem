@@ -59,7 +59,7 @@ enum ComposerShot {
         }
         let hosting = NSHostingView(rootView: Group {
             if let preview {
-                ScreenshotReviewSheet(image: preview, destination: store.screenshotDestination(adding: true),
+                ScreenshotReviewSheet(image: preview, issue: store.screenshotIssue(adding: true),
                                       cancel: {}, add: {})
             } else if view.contains("project-empty") { EmptyChatView() }
             else { ComposerField() }

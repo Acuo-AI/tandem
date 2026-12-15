@@ -62,7 +62,7 @@ Background research needs a direct request in the current message, such as “Pl
 
 Additional tools are config, not code: drop a JSON declaration in `~/.tandem/tools.d/` and the app loads it as a native chat tool alongside the built-ins, complete with its own Settings toggle, model-facing description, and confirmation policy. The app bundles a few declarations this way: an actions surface and skill authoring over vera-api routes, all of which light up once the vera-api base URL is configured. Anyone can add their own by pointing a declaration at any HTTP endpoint, such as a home inventory service reachable at `http://inventory.example:8090/items`.
 
-In a chat or the main companion conversation, choose **+** then **Take Screenshot** to share a window, one screen or a selected area. Review the picture and its destination, then choose **Add to Message**. You can remove it before sending. Tandem takes one still and leaves you in control of the app.
+In a chat or the main companion conversation, choose **+** then **Take Screenshot** to share a window, one screen or a selected area. Review the picture, then choose **Add to Message**. You can remove it before sending. Tandem takes one still and leaves you in control of the app.
 
 You can also pick, drop or paste PNG, JPEG, HEIC, WebP or GIF images into the message box. Each image has a 20 MB limit. The Mac app stores images in Application Support and keeps sent attachments with the conversation across relaunches. Local, remote and Pulse media render natively.
 
