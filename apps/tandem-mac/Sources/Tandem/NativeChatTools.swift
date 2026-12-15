@@ -234,6 +234,7 @@ struct NativeToolDefinition: Sendable {
     var wants: String? = nil
     var service: NativeServiceTool? = nil
     var serviceName: String? = nil
+    var serviceID: String? = nil
     var connectionPermission: (@Sendable () -> Bool)? = nil
     var governed = false
     var described: (@Sendable () -> String)? = nil
@@ -896,6 +897,7 @@ struct NativeToolLoop: Sendable {
             let task = Task {
                 do {
                     var history = messages
+                    var evidence = NativeServiceEvidence()
                     var systemBase = messages.first.flatMap { $0.role == "system" ? $0.content : nil }
                     var content = ""
                     var activities: [NativeToolActivity] = []
@@ -932,7 +934,7 @@ struct NativeToolLoop: Sendable {
                         return promise.unchanged(claimedRule, kept: kept, saved: savedAskFirst)
                     }
                     func working(_ text: String, _ shown: [NativeToolActivity]) -> NativeToolTurnSnapshot {
-                        NativeToolTurnSnapshot(content: unsettledChange() == nil ? text : "", activities: shown)
+                        NativeToolTurnSnapshot(content: unsettledChange() == nil ? evidence.shown(text, activities: shown) : "", activities: shown)
                     }
                     func release(_ text: String) async {
                         guard changeRetried, let promise, NativeCompanionPromiseCheck.holdsDocument(text) else { return }
@@ -949,10 +951,13 @@ struct NativeToolLoop: Sendable {
                         let active = registry.active(enabledIDs: enabledToolIDs)
                         let offered = NativeToolAdapter.carried(active, for: .chat).definitions.filter { !startedForThem || $0.id != NativeTaskTools.toolID }
                         let definitions = Dictionary(offered.map { ($0.name, $0) }, uniquingKeysWith: { first, _ in first })
+                        if round == 1 { history = evidence.prepare(history, offered: offered) }
                         var sentSchemas: [NativeToolSchema] = []
                         let served = await window()
                         let context = served?.tokens
                         var last = NativeChatStreamSnapshot(content: "", toolCalls: [], finishReason: nil)
+                        let group = activities.allSatisfy { $0.reads == true && $0.state == .succeeded }
+                            ? try await evidence.groupCall(offered: offered, promise: promise) : nil
                         var refreshes = 0
                         while true {
                             let schemas = offered.map(NativeToolAdapter.schema)
@@ -973,13 +978,24 @@ struct NativeToolLoop: Sendable {
                             let used = systemBase
                             last = NativeChatStreamSnapshot(content: "", toolCalls: [], finishReason: nil)
                             do {
-                                for try await snapshot in transport.askingUsage().stream(messages: fit.history, model: model, tools: schemas, validateRequest: {
+                                let validate: @Sendable () async throws -> Void = {
                                     try await validateModelRequest()
                                     guard active.allSatisfy({ $0.isAvailable() }) else { throw NativeToolError.unavailable }
                                     try await unchanged(used)
-                                }) {
+                                }
+                                let stream: AsyncThrowingStream<NativeChatStreamSnapshot, Error>
+                                if let group {
+                                    try await validate()
+                                    stream = AsyncThrowingStream {
+                                        $0.yield(NativeChatStreamSnapshot(content: "", toolCalls: [group], finishReason: "tool_calls"))
+                                        $0.finish()
+                                    }
+                                } else {
+                                    stream = transport.askingUsage().stream(messages: fit.history, model: model, tools: schemas, validateRequest: validate)
+                                }
+                                for try await snapshot in stream {
                                     try Task.checkCancellation()
-                                    let snapshot = NativeToolNames.resolved(snapshot, among: offered.filter { $0.isAvailable() }.map(\.name))
+                                    let snapshot = group == nil ? NativeToolNames.resolved(snapshot, among: offered.filter { $0.isAvailable() }.map(\.name)) : snapshot
                                     last = snapshot
                                     for call in snapshot.toolCalls {
                                         let definition = definitions[call.name]
@@ -1041,7 +1057,7 @@ struct NativeToolLoop: Sendable {
                                 let answer = try await synthesize(history: history, base: systemBase, model: model, activities: activities, record: turnRecord,
                                                                   neverRan: neverRan.line, plainOnly: true)
                                 try Task.checkCancellation()
-                                continuation.yield(NativeToolTurnSnapshot(content: Self.join(content, answer.text), activities: activities, isPartial: answer.isPartial))
+                                continuation.yield(NativeToolTurnSnapshot(content: evidence.shown(Self.join(content, answer.text), activities: activities), activities: activities, isPartial: answer.isPartial))
                                 if let failure = answer.failure { throw failure }
                                 continuation.finish()
                                 return
@@ -1057,6 +1073,14 @@ struct NativeToolLoop: Sendable {
                             } else if let settled = unsettledChange() {
                                 content = settled
                             } else if !companion {
+                                if !empty, !unfinished, round < Self.maximumRounds,
+                                   let note = try await evidence.correction(last.content, activities: activities, promise: promise) {
+                                    try Task.checkCancellation()
+                                    history = NativeRequestShape.withOpeningInstruction(history, note)
+                                    content = earlier
+                                    continuation.yield(working(content, activities))
+                                    continue
+                                }
                                 if !claimRetried, !empty, !unfinished, round < Self.maximumRounds, let promise,
                                    let correction = try await Self.correction(promise, reply: last.content, content: content, record: turnRecord,
                                                                               toolsRan: !activities.isEmpty, kept: kept) {
@@ -1169,7 +1193,7 @@ struct NativeToolLoop: Sendable {
                                 last = NativeChatStreamSnapshot(content: "", toolCalls: [call], finishReason: "tool_calls")
                                 continuation.yield(NativeToolTurnSnapshot(content: content, activities: activities))
                             } else {
-                                continuation.yield(NativeToolTurnSnapshot(content: content, activities: activities, isPartial: unfinished))
+                                continuation.yield(NativeToolTurnSnapshot(content: evidence.shown(content, activities: activities), activities: activities, isPartial: unfinished))
                                 continuation.finish()
                                 return
                             }
@@ -1186,7 +1210,7 @@ struct NativeToolLoop: Sendable {
                             try Task.checkCancellation()
                             let final = Self.join(content, answer.text)
                             if !companion {
-                                continuation.yield(NativeToolTurnSnapshot(content: final, activities: activities, isPartial: answer.isPartial))
+                                continuation.yield(NativeToolTurnSnapshot(content: evidence.shown(final, activities: activities), activities: activities, isPartial: answer.isPartial))
                                 if let failure = answer.failure { throw failure }
                                 continuation.finish()
                                 return
@@ -1496,6 +1520,7 @@ struct NativeToolLoop: Sendable {
                                 repairs.settled(repairKey)
                                 result = try NativeToolResultBudget.serialized(value, maximumBytes: resultBudget)
                                 state = Self.resultFailed(value, toolName: call.name) ? .failed : .succeeded
+                                if state == .succeeded { evidence.observe(definition, value: value) }
                                 if state == .failed, CompanionTalkTools.names.contains(call.name), !CompanionTalkTools.already(value) { refused = true }
                                 if let askedKey, unconfirmedWrites.contains(askedKey) {
                                     turnRecord.unsure(call.id, NativeToolTurnRecord.shown(definition, arguments))
@@ -1573,7 +1598,7 @@ struct NativeToolLoop: Sendable {
                             try Task.checkCancellation()
                             let final = Self.join(content, answer.text)
                             if !companion {
-                                continuation.yield(NativeToolTurnSnapshot(content: final, activities: activities, isPartial: answer.isPartial))
+                                continuation.yield(NativeToolTurnSnapshot(content: evidence.shown(final, activities: activities), activities: activities, isPartial: answer.isPartial))
                                 if let failure = answer.failure { throw failure }
                                 continuation.finish()
                                 return

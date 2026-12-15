@@ -160,8 +160,8 @@ enum ReplyWorkModel {
             return NativeRunStep(tool: activity.toolID, line: "Searched the web for " + cut(query))
         }
         if let service = service(activity) {
-            return NativeRunStep(tool: activity.toolID, line: RuleRows.readableTool(service.tool, service: service.name), service: service.name,
-                                 subject: NativeCompanionWorker.subject(values))
+            return NativeRunStep(tool: activity.toolID, line: NativeServiceDisplay.action(service.tool, service: service.name), service: service.name,
+                                 subject: NativeServiceDisplay.subject(NativeCompanionWorker.subject(values)))
         }
         return NativeRunStep(tool: activity.toolID, line: activity.title, subject: NativeCompanionWorker.subject(values))
     }

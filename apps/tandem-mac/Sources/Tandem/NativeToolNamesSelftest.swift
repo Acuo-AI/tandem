@@ -27,6 +27,7 @@ enum NativeToolNamesSelftest {
         try await retry()
         try rows()
         try await savedState()
+        try await NativeServiceEvidenceSelftest.run()
         print("  connected tool names OK (names, authority, resolution, loop, retry, rows, saved state)")
     }
 
