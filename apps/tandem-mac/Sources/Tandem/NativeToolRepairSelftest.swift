@@ -1192,7 +1192,7 @@ extension SelfTest {
                 try require(readLog.all.isEmpty, "The shelf lookup with bad arguments never ran")
             case "ruled out":
                 try require(firstError.contains(NativeRefusalList.ruledOutSentence), "The ruled out lookup gets the fixed sentence: \(firstFields)")
-                try require(readLog.all.isEmpty && script.checkCalls == 1, "The ruled out lookup never ran and was asked about once")
+                try require(readLog.all.isEmpty && script.checkCalls == 2, "The ruled out lookup never ran and was read twice")
             case "declined":
                 try require(firstError == NativeToolLoop.declinedMessage, "The declined sign is answered as not approved: \(firstFields)")
                 try require(readLog.all.isEmpty && cards.names == ["print_sign"], "The sign was asked about once and never printed")

@@ -436,15 +436,20 @@ struct NativeRestrictionCheck: Sendable {
     let text: String
     let cache: NativeRequestRestrictionCache
     var memo = NativeRestrictionMemo()
+    var again: NativeRequestAuthorizer? = nil
 
     static let handOffDeadline = Duration.seconds(5)
 
     func within(_ deadline: Duration) -> NativeRestrictionCheck {
-        NativeRestrictionCheck(authorizer: NativeRequestAuthorizer(transport: authorizer.transport, listTransport: authorizer.listTransport,
-                                                                   thinkingTransport: authorizer.thinkingTransport,
-                                                                   deadline: min(deadline, authorizer.deadline), observe: authorizer.observe,
-                                                                   record: authorizer.record, room: authorizer.room, tooLarge: authorizer.tooLarge, sends: authorizer.sends),
-                               messageID: messageID, text: text, cache: cache, memo: memo)
+        NativeRestrictionCheck(authorizer: Self.bounded(authorizer, deadline), messageID: messageID, text: text, cache: cache, memo: memo,
+                               again: again.map { Self.bounded($0, deadline) })
+    }
+
+    static func bounded(_ authorizer: NativeRequestAuthorizer, _ deadline: Duration) -> NativeRequestAuthorizer {
+        NativeRequestAuthorizer(transport: authorizer.transport, listTransport: authorizer.listTransport,
+                                thinkingTransport: authorizer.thinkingTransport,
+                                deadline: min(deadline, authorizer.deadline), observe: authorizer.observe,
+                                record: authorizer.record, room: authorizer.room, tooLarge: authorizer.tooLarge, sends: authorizer.sends)
     }
 
     var known: NativeRefusalList? {
@@ -472,8 +477,11 @@ struct NativeRestrictionCheck: Sendable {
         let key = NativeRequestRestrictionCache.callKey(messageID, text, digest, description: call.description)
         if cache.decision(key) == .ruledOut { return .ruledOut }
         let answer = try await authorizer.rulesOut(text, refusals: refusals.items, action: call.description)
-        if answer.source == .model, answer.decision == .ruledOut { cache.keep(answer.decision, key) }
-        return answer.outcome
+        guard answer.source == .model, answer.decision == .ruledOut else { return answer.outcome }
+        let second = try await (again ?? authorizer).rulesOut(text, refusals: refusals.items, action: call.description)
+        guard second.source == .model, second.decision == .ruledOut else { return .unclear }
+        cache.keep(NativeRefusalDecision.ruledOut, key)
+        return .ruledOut
     }
 }
 
@@ -936,8 +944,13 @@ struct NativeRequestAuthorizer: Sendable {
     }
 
     static func chat(transport: any NativeChatTransport, model: String) -> Transport {
-        let quick = transport.withThinkingOff()
-        return { messages in
+        let plain = streamed(transport.withThinkingOff(), model: model)
+        let steady = streamed(transport.withThinkingOff().withSteadyAnswers(), model: model)
+        return { messages in try await (NativeSpokenAskCheck.asks(messages) ? steady : plain)(messages) }
+    }
+
+    static func streamed(_ quick: any NativeChatTransport, model: String) -> Transport {
+        { messages in
             var latest: NativeChatStreamSnapshot?
             for try await snapshot in quick.stream(messages: messages, model: model, tools: []) {
                 guard snapshot.toolCalls.isEmpty else {

@@ -684,7 +684,7 @@ enum NativeDSHSelftest {
         var restarted = environment
         restarted.restrictionCache = NativeRequestRestrictionCache()
         let refusedThird = try saved(try await handedOffStep(restarted, rig.model, log))
-        try require(service.count("garden_status") == 0 && told(refusedThird, "look-3") && rig.model.checkAsked.count == before + 1,
+        try require(service.count("garden_status") == 0 && told(refusedThird, "look-3") && rig.model.checkAsked.count == before + 2,
                     "After a restart from the saved checkpoint the lookup is checked again and still refused")
         let done = try await handedOffSettle(restarted, rig.model, log)
         let report = try done.result.map(NativeTaskStore.object)?["report"] as? String ?? ""

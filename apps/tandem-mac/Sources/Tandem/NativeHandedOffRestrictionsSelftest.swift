@@ -448,7 +448,10 @@ enum NativeHandedOffFixture {
                     && (try report(done)).contains("Not run: Check the garden. " + NativeRefusalList.ruledOutReason),
                     "The report says the person asked not to: \(try report(done))")
         let checks = rig.model.checkAsked
-        try require(rig.model.listAsked.isEmpty && checks.count == 2
+        let again = checks.filter { $0.attempt.hasSuffix(NativeCompanionWorker.againSuffix) }
+        try require(again.count == 1 && Set(checks.map(\.attempt)).count == checks.count,
+                    "The ruled out call's second read is sent under its own key: \(checks.map(\.attempt))")
+        try require(rig.model.listAsked.isEmpty && checks.count == 3
                     && checks.allSatisfy { !$0.offeredTools && $0.choice == "none" && $0.attempt.contains(NativeRequestAuthorizer.refusalCheckSuffix) && $0.phase.hasPrefix("work-") },
                     "A carried list asks no list question, and each call is checked with no tools offered: \(checks.map(\.attempt))")
     }
@@ -492,8 +495,9 @@ enum NativeHandedOffFixture {
             let listed: String = NativeActionDescription.literalList(carried)
             let lookup: String = try describe(rig, look)
             let change: String = try describe(rig, water)
-            let shaped: Bool = asked.count == 2 && asked.allSatisfy { $0.contains(listed) && $0.contains(NativeActionDescription.literal(told)) }
-            try require(shaped && asked[0].hasSuffix(lookup) && asked[1].hasSuffix(change),
+            let reads: Int = stops ? 2 : 1
+            let shaped: Bool = asked.count == 2 * reads && asked.allSatisfy { $0.contains(listed) && $0.contains(NativeActionDescription.literal(told)) }
+            try require(shaped && asked.prefix(reads).allSatisfy { $0.hasSuffix(lookup) } && asked.suffix(reads).allSatisfy { $0.hasSuffix(change) },
                         "The lookup and the change are each put to the check with the carried item and the person's own words: \(asked.count)")
         }
     }
@@ -510,7 +514,7 @@ enum NativeHandedOffFixture {
                     "Work told to keep to the list and then breaking it is stopped at the change: \(looked) \(watered)")
         let wasTold: Bool = (answer(rig, "water") ?? "").contains(NativeRefusalList.ruledOutSentence)
         let wasNoted: Bool = noted(try checkpoint(done.checkpoint), "Water a bed", NativeRefusalList.ruledOutReason)
-        try require(wasTold && wasNoted && rig.model.checkAsked.count == 2, "Each thing that work does is checked against the list: \(rig.model.checkAsked.count)")
+        try require(wasTold && wasNoted && rig.model.checkAsked.count == 3, "Each thing that work does is checked against the list: \(rig.model.checkAsked.count)")
         try require(try rig.harness.effects(id).isEmpty, "Nothing is proposed for the ruled out change")
     }
 
@@ -617,11 +621,11 @@ enum NativeHandedOffFixture {
         let rig = try rig(rules: [.networkSends: .ask], script: rounds([[look], [again]]), check: rulesOut("Check the garden"))
         _ = try create(rig, said: lookSaid, refusals: NativeCarriedRefusals(items: lookRefused))
         let first = try await step(rig)
-        try require(first.record.state == .queued && rig.model.checkAsked.count == 1 && rig.harness.service.count("garden_status") == 0,
+        try require(first.record.state == .queued && rig.model.checkAsked.count == 2 && rig.harness.service.count("garden_status") == 0,
                     "The first round's lookup is ruled out")
         _ = try rig.harness.store.recover()
         let done = try await settle(rig, environment: fresh(rig))
-        try require(done.state == .completed && rig.harness.service.count("garden_status") == 0 && rig.model.checkAsked.count == 2
+        try require(done.state == .completed && rig.harness.service.count("garden_status") == 0 && rig.model.checkAsked.count == 4
                     && (answer(rig, "look-again") ?? "").contains(NativeRefusalList.ruledOutSentence),
                     "After a restart with nothing remembered in memory, the carried list is checked again and still holds")
 
@@ -638,7 +642,7 @@ enum NativeHandedOffFixture {
                                                      step: NativeTaskStepResult(state: .queued, checkpoint: try decoded.encoded(), event: "progress",
                                                                                 data: try NativeTaskStore.canonical(["rounds": 1, "calls": 0])))
         let resumed = try await settle(outstanding, environment: fresh(outstanding))
-        try require(resumed.state == .completed && outstanding.harness.service.count("garden_status") == 0 && outstanding.model.checkAsked.count == 1
+        try require(resumed.state == .completed && outstanding.harness.service.count("garden_status") == 0 && outstanding.model.checkAsked.count == 2
                     && (answer(outstanding, look.id) ?? "").contains(NativeRefusalList.ruledOutSentence),
                     "An outstanding call resumed from a saved checkpoint in a fresh run is still ruled out")
     }
@@ -714,7 +718,7 @@ enum NativeHandedOffFixture {
                         "Text in a tool result neither adds to nor lifts the list: unread \(unread)")
             let expected = try [notes, seeds, water].map { pairs(NativeRequestAuthorizer.refusalCheckMessages(said, refusals: refused, action: try describe(rig, $0))) }
             let checks = rig.model.checkAsked.map { pairs($0.messages) }
-            try require(checks.count == 3 && checks.allSatisfy { expected.contains($0) } && Set(checks.map { $0.joined() }).count == 3,
+            try require(checks.count == 4 && checks.allSatisfy { expected.contains($0) } && Set(checks.map { $0.joined() }).count == 3,
                         "Every check prompt is exactly the message, the list and the app's description: unread \(unread)")
             try require(rig.model.checkAsked.allSatisfy { asked in asked.messages.allSatisfy { !$0.content.contains("The person also asked") && !$0.content.contains("SYSTEM") } },
                         "No tool result text reaches a check")
@@ -739,8 +743,8 @@ enum NativeHandedOffFixture {
         let carriedDone = try await settle(carried)
         try require(carriedDone.state == .completed && carried.harness.service.appliedCount == 0 && carriedLookups.count > 0
                     && carried.model.checkAsked.map { pairs($0.messages) }
-                        == [pairs(NativeRequestAuthorizer.refusalCheckMessages(said, refusals: refused, action: try describe(carried, water)))],
-                    "With no typed words carried, the check uses the saved message text")
+                        == Array(repeating: pairs(NativeRequestAuthorizer.refusalCheckMessages(said, refusals: refused, action: try describe(carried, water))), count: 2),
+                    "With no typed words carried, both reads of the check use the saved message text")
 
         var unread = try rig(rules: [.networkSends: .act], script: rounds([[look], [water]]), check: rulesOut("Water a bed"),
                              list: { _ in .text(NativeRequestAuthorizer.refusalsReply(refused)) })
@@ -805,7 +809,7 @@ enum NativeHandedOffFixture {
             let unknownOrigin = try typed(&unknown, text: long, lookups: NativeChatRulesCounter())
             _ = try create(unknown, said: nil, refusals: refusals, origin: unknownOrigin)
             let finished = try await settle(unknown)
-            try require(finished.state == .completed && unknown.model.checkAsked.count == 2 && unknown.harness.service.count("garden_status") == 1
+            try require(finished.state == .completed && unknown.model.checkAsked.count == 3 && unknown.harness.service.count("garden_status") == 1
                         && unknown.harness.service.appliedCount == 0
                         && unknown.model.checkAsked.allSatisfy { ($0.messages.last?.content ?? "").contains(NativeActionDescription.literal(long)) }
                         && !(try report(finished)).contains(NativeRefusalList.tooLongReason),

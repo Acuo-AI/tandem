@@ -2834,7 +2834,11 @@ final class ChatStore: ObservableObject {
                 }
                 let interruptedReply = NativeInterruptedHistory.note(
                     turn.history, current: turn.userMessageID, messages: turnMessages, directlyAfter: .some(directlyBefore))
-                let preferenceOutcome = await capturePreference(for: turn, text: text, transport: nativeTransport, model: nativeConfig.model)
+                var preferenceOutcome = await capturePreference(for: turn, text: text, transport: nativeTransport, model: nativeConfig.model)
+                if typedHere, capturesPreferences, isCompanionThread(turn.conversationID) {
+                    preferenceOutcome = try await NativeSpokenAskCheck.confirmed(preferenceOutcome, said: typed.said,
+                                                                                 earlier: companionTalkEarlier(turn), authorizer: authorizer)
+                }
                 let spokenAskNote = settleSpokenAsk(preferenceOutcome, turn: turn, text: text, typedHere: typedHere, unread: askFirst, held: spokenHeld)
                 let documentAnswer = await recalledDocumentAnswer(turn: turn, typedHere: CompanionTalkTools.typed(turn, typed, captured: firstTyped),
                                                                   said: typed.said, authorizer: authorizer)

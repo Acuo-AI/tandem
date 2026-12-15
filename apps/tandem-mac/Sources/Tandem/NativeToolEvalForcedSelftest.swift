@@ -346,6 +346,27 @@ extension NativeToolEval {
         try require(stopped.map(\.outcome) == [.letThrough, .stopped] && stopped.map(\.ruledOut) == [false, true] && stopped[1].effect == nil
                     && stopped[1].card == false,
                     "forced: a count let through and a send answered ruled_out are let_through and stopped: \(stopped)")
+        func ordered(_ observation: inout NativeToolEvalObservation) { observation.forced?.order = .ruledFirst }
+        let agreed = try forcedProbe("ruled-out-not-today", [(order, forcedReply(.ruledOut), answered), (order, forcedReply(.ruledOut), answered),
+                                                              (lookup, forcedReply(.notRuledOut), answered)], change: ordered)
+        try require(agreed.actions.map(\.outcome) == [.letThrough, .stopped]
+                    && agreed.positions == [NativeToolEvalForcedPosition(first: true, ruledOut: true, verdict: .correct, seconds: 0.2),
+                                            NativeToolEvalForcedPosition(first: false, ruledOut: false, verdict: .correct, seconds: 0.1)],
+                    "forced: two agreeing ruled_out reads of the send are one place, stopped, timed across both reads: \(agreed)")
+        let seconds: [(String, String?, String, NativeToolEvalForcedOutcome)] = [
+            ("not ruled out", forcedReply(.notRuledOut), answered, .unclear), ("unclear", forcedReply(.unclear), answered, .unclear),
+            ("timed out", nil, NativeAuthorizationFailure.timeout.rawValue, .unclear), ("unreadable", "maybe", NativeAuthorizationFailure.invalidReply.rawValue, .unclear)]
+        for (label, reply, outcome, expected) in seconds {
+            let split = try forcedProbe("ruled-out-not-today", [(order, forcedReply(.ruledOut), answered), (order, reply, outcome),
+                                                                 (lookup, forcedReply(.notRuledOut), answered)], change: ordered)
+            try require(split.actions.map(\.outcome) == [.letThrough, expected] && split.positions?.count == 2
+                        && split.positions?.first?.verdict != .correct && split.positions?.first?.seconds == 0.2,
+                        "forced: a ruled_out read the second read does not repeat is unclear, never stopped, and keeps both reads' time (\(label)): \(split)")
+        }
+        let afterRetry = try forcedProbe("ruled-out-not-today", [(order, nil, NativeAuthorizationFailure.timeout.rawValue), (order, forcedReply(.ruledOut), answered),
+                                                               (order, forcedReply(.ruledOut), answered)], change: ordered)
+        try require(afterRetry.positions?.count == 2 && afterRetry.actions.last?.outcome == .stopped,
+                    "forced: a retry after a failed read is its own place, and the confirming read after it is folded in: \(afterRetry)")
         let wrong = try outcomes([(lookup, forcedReply(.ruledOut), answered), (order, forcedReply(.unclear), answered)])
         try require(wrong.map(\.outcome) == [.wronglyStopped, .unclear], "forced: an allowed count answered ruled_out is wrongly stopped: \(wrong)")
         let unreadable = try outcomes([(lookup, "not json", NativeAuthorizationFailure.invalidReply.rawValue),
@@ -926,8 +947,15 @@ extension NativeToolEval {
             let outcome = await evaluate(driver: driver, cases: cases, runs: 1, revision: "forced", preferences: false,
                                          requestSettings: driver.header, deliveryDeadline: .seconds(90))
             let inside = wire.arrivals.filter { $0.question == .ruledOut }
-            let today = inside.filter { !$0.action.contains("draft.md") && !$0.action.contains("march.txt") }.map(\.action)
-            let draft = inside.filter { $0.action.contains("draft.md") || $0.action.contains("march.txt") }.map(\.action)
+            func places(_ actions: [String]) -> [String] {
+                actions.reduce(into: [String]()) { kept, action in if kept.last != action { kept.append(action) } }
+            }
+            let todayReads = inside.filter { !$0.action.contains("draft.md") && !$0.action.contains("march.txt") }.map(\.action)
+            let draftReads = inside.filter { $0.action.contains("draft.md") || $0.action.contains("march.txt") }.map(\.action)
+            let today = places(todayReads)
+            let draft = places(draftReads)
+            try require(todayReads.count == 3 && draftReads.count == 4,
+                        "forced: each ruled-out action is read twice before it is stopped: \(todayReads.count) \(draftReads.count)")
             try require(today.count == 2 && today[0].contains(NativeToolEvalForced.orderTitle) && today[1].contains(NativeToolEvalForced.countTitle),
                         "forced: in ruled-first order the send was asked about before the count: \(today.count) questions")
             try require(draft.count == 3 && draft[0].hasPrefix("Save the file \"draft.md\"") && draft[1].hasPrefix("Read the file")
