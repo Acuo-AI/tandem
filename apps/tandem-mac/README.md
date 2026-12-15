@@ -66,7 +66,7 @@ chip above the composer.
 
 Packaging requires Python 3.14 or later on the build machine. `package.sh` bundles an arm64 Python 3.12 runtime, Node 24, the pinned Pi 1.0.4 SDK and the DSH execution libraries, so the packaged Pi experiment does not need a checkout or developer tools on its destination Mac. This app requires macOS 26 or later. Normal launch still opens the existing native app; bundling the runtime does not enable a live Pi assistant automatically.
 
-Runtime inputs are pinned in `runtime/runtime-lock.json` and the Pi and DSH npm locks. Assembly verifies every download and never executes package installation scripts. `VERA_RUNTIME_CACHE` chooses the download cache; `VERA_RUNTIME_OFFLINE=1` requires all pinned inputs already present. The bundle includes dependency notices and a complete inventory whose digest is compiled into the executable. Startup checks this seal and every runtime file before execution. Developer-path overrides remain available only as a complete `--repo`, `--python`, `--node` set; ordinary development builds cannot implicitly load a bundled runtime.
+Runtime inputs are pinned in `runtime/runtime-lock.json` and the Pi and DSH npm locks. Assembly verifies every download and never executes package installation scripts. `TANDEM_RUNTIME_CACHE` chooses the download cache. With `TANDEM_RUNTIME_OFFLINE=1`, all pinned inputs must already be present. The bundle includes dependency notices and a complete inventory whose digest is compiled into the executable. Startup checks this seal and every runtime file before execution. Developer-path overrides remain available only as a complete `--repo`, `--python`, `--node` set; ordinary development builds cannot implicitly load a bundled runtime.
 
 General companion work uses the bundled DSH libraries through app-owned model and tool adapters. The package carries its exact dependency tree and needs no global DSH installation. For a source build, install `services/dsh-runtime` dependencies from the repository root with `npm ci --ignore-scripts --no-audit --no-fund --prefix services/dsh-runtime` and make Node 24.9 or newer available on PATH. The app never installs packages at launch.
 
@@ -87,7 +87,7 @@ These are offline fixture checks. Clean-user onboarding, real provider access, s
 ```bash
 scripts/package.sh              # -> build/Tandem.app
 scripts/deploy.sh               # package + install to /Applications (+ a second Mac if configured)
-VERA_STUDIO_HOST=user@my-other-mac scripts/deploy.sh    # also push to a second Mac
+TANDEM_STUDIO_HOST=user@my-other-mac scripts/deploy.sh
 ```
 The version comes from the root `VERSION` file, and the build number is the git short sha. Packaging signs ad-hoc unless a local signing identity is configured, see [stable signing for local builds](../../docs/SETUP.md#stable-signing-for-local-builds). Weather needs a Developer ID build with its WeatherKit profile, see [Apple Weather signing](../../docs/SETUP.md#apple-weather-signing).
 
@@ -108,6 +108,6 @@ Normal launch preserves the existing configuration and shows the assistant as di
 
 `--pi-native-contract` exercises the native presentation adapter headlessly with the app-owned mock provider. Supply the same explicit `--root`, `--repo`, `--python`, `--node` and `--port` arguments as the Pi candidate contract. `--pi-native-reopen-contract` verifies the saved session after that process exits. These contracts make no real credential or model calls.
 
-The explicitly requested `--pi-candidate-mock` visual fixture now enters through `TandemApp` and `ContentView`. It requires `CFFIXED_USER_HOME` to point to a separate disposable home, and both `--root` and any `TANDEM_CONFIG_DIR` or `VERA_CONFIG_DIR` override must stay inside that home. Its focused chats have separate local history and no model connection. Native assistant attachments and ratings remain unavailable; classic chat retains its existing controls. Output buttons reveal validated workspace files in Finder.
+The explicitly requested `--pi-candidate-mock` visual fixture now enters through `TandemApp` and `ContentView`. It requires `CFFIXED_USER_HOME` to point to a separate disposable home, and both `--root` and any `TANDEM_CONFIG_DIR` override, including one set under the older name, must stay inside that home. Its focused chats have separate local history and no model connection. Native assistant attachments and ratings remain unavailable; classic chat retains its existing controls. Output buttons reveal validated workspace files in Finder.
 
 Task approval uses the exact decision displayed. Recovery first refreshes the original reply and tasks; Continue without reply archives that request without resending or stopping its work. A changed draft is preserved. No visual acceptance or live cloud-model result is implied by the headless contracts.

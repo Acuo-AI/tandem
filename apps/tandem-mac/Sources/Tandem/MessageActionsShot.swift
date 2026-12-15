@@ -61,7 +61,7 @@ enum MessageActionsShot {
     static func renderComposer(to path: String, appearance: String) {
         let scheme: ColorScheme = appearance == "light" ? .light : .dark
         NSApplication.shared.appearance = NSAppearance(named: scheme == .light ? .aqua : .darkAqua)
-        unsetenv("VERA_ASSISTANT_NAME")
+        for name in SettingsEnvironment.bothNames("TANDEM_ASSISTANT_NAME") { unsetenv(name) }
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("reply-shot-" + UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
         let store = ChatStore(nativeConfig: nil, nativeTransport: nil, repository: try? LocalChatRepository(inMemory: true),
@@ -106,7 +106,7 @@ enum MessageActionsShot {
         if view == "message-reply-bar" { renderComposer(to: path, appearance: appearance) }
         let scheme: ColorScheme = appearance == "light" ? .light : .dark
         NSApplication.shared.appearance = NSAppearance(named: scheme == .light ? .aqua : .darkAqua)
-        unsetenv("VERA_ASSISTANT_NAME")
+        for name in SettingsEnvironment.bothNames("TANDEM_ASSISTANT_NAME") { unsetenv(name) }
         let store = ChatStore()
         CompanionNameShot.apply(to: store)
         let size = size(view)

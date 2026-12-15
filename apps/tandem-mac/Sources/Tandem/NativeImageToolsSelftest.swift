@@ -185,7 +185,7 @@ final class SelfTestComfyTransport: @unchecked Sendable {
 extension SelfTest {
     static func runNativeImageLive(_ raw: String) async throws {
         guard let base = NativeImageTools.base(from: raw) else {
-            throw NativeToolError.failed("VERA_IMAGE_LIVE_BASE is not a valid http URL")
+            throw NativeToolError.failed("TANDEM_IMAGE_LIVE_BASE is not a valid http URL")
         }
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("tandem-selftest-live-images-\(UUID().uuidString)", isDirectory: true)

@@ -7,7 +7,7 @@ enum NativeDSHRuntimePaths {
     }
 
     static func resolve() throws -> (executable: URL, script: URL) {
-        #if VERA_PACKAGED_RUNTIME
+        #if TANDEM_PACKAGED_RUNTIME
         let arguments = try NativePiRuntimePaths.expanded([])
         return try packaged(arguments)
         #else

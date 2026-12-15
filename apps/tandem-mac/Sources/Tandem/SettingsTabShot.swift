@@ -37,7 +37,7 @@ enum SettingsTabShot {
                               attachmentStore: NativeAttachmentStore(directory: directory))
         var seed: [String: Any] = [:]
         if filled {
-            setenv("VERA_API_BASE", "http://my-api-host:8089", 1)
+            setenv("TANDEM_API_BASE", "http://my-api-host:8089", 1)
             setenv(NativeImageTools.envName, "http://my-comfyui-host:8188", 1)
             setenv(NativeWebSearch.envName, "http://my-search-host:8088", 1)
             seed = ["tandem_api_base": "http://my-api-host:8089", NativeImageTools.configKey: "http://my-comfyui-host:8188",

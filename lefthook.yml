@@ -2,7 +2,7 @@ pre-commit:
   parallel: true
   commands:
     leak-gate:
-      run: scripts/leak-gate.sh
+      run: mise run leak-gate
     copy-check:
       run: scripts/check-copy.sh
 pre-push:

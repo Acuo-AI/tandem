@@ -22,7 +22,7 @@ HANG_CEILING = 300
 SERVER_HOLD = 120
 LATE_SLACK = 2
 HEADER_DELAY = 4
-pytestmark = pytest.mark.skipif(os.environ.get('VERA_NATIVE_TASK_TEST') != '1', reason='Run the build-dependent native-task-test task')
+pytestmark = pytest.mark.skipif(os.environ.get('TANDEM_NATIVE_TASK_TEST') != '1', reason='Run the build-dependent native-task-test task')
 
 
 def side_check_reply(body):
@@ -38,14 +38,14 @@ def side_check_reply(body):
 
 
 def test_native_card_persistence_fixtures():
-    result = subprocess.run([str(BINARY), '--selftest'], env={**os.environ, 'VERA_TASK_SELFTEST_CONFIG': 'cards-unit'},
+    result = subprocess.run([str(BINARY), '--selftest'], env={**os.environ, 'TANDEM_TASK_SELFTEST_CONFIG': 'cards-unit'},
                             capture_output=True, text=True, timeout=HANG_CEILING)
     assert result.returncode == 0, (result.stdout, result.stderr)
     assert 'NATIVE TASK DISPLAY FIXTURE OK' in result.stdout
 
 
 def test_native_handoff_persistence_fixtures():
-    result = subprocess.run([str(BINARY), '--selftest'], env={**os.environ, 'VERA_TASK_SELFTEST_CONFIG': 'unit'},
+    result = subprocess.run([str(BINARY), '--selftest'], env={**os.environ, 'TANDEM_TASK_SELFTEST_CONFIG': 'unit'},
                             capture_output=True, text=True, timeout=HANG_CEILING)
     assert result.returncode == 0, (result.stdout, result.stderr)
     assert 'NATIVE TASK FIXTURE OK' in result.stdout
@@ -94,8 +94,8 @@ async def test_native_session_second_input_during_blocked_http_tool(tmp_path):
     try:
         while not server.started:
             await asyncio.sleep(0.01)
-        env = dict(os.environ, VERA_SESSION_HTTP_FIXTURE=f'http://127.0.0.1:{port}',
-                   VERA_CONFIG_DIR=str(tmp_path / 'config'))
+        env = dict(os.environ, TANDEM_SESSION_HTTP_FIXTURE=f'http://127.0.0.1:{port}',
+                   TANDEM_CONFIG_DIR=str(tmp_path / 'config'))
         process = await asyncio.create_subprocess_exec(str(BINARY), '--selftest', env=env,
             stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         stdout, stderr = await asyncio.wait_for(process.communicate(), HANG_CEILING)
@@ -155,7 +155,7 @@ async def test_native_session_process_restart_does_not_repeat_effect(tmp_path, s
 
     async def launch(mode):
         config = {'base': f'http://127.0.0.1:{port}', 'database': (tmp_path / 'sessions.sqlite').as_uri(), 'mode': mode}
-        env = dict(os.environ, VERA_SESSION_RESTART_FIXTURE=json.dumps(config), VERA_CONFIG_DIR=str(tmp_path / 'config'))
+        env = dict(os.environ, TANDEM_SESSION_RESTART_FIXTURE=json.dumps(config), TANDEM_CONFIG_DIR=str(tmp_path / 'config'))
         return await asyncio.create_subprocess_exec(str(BINARY), '--selftest', env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
 
     try:
@@ -246,7 +246,7 @@ async def test_native_provider_transport_deadlines_and_sanitized_diagnostics(sce
              'idle': 0.18 if scenario == 'body' else patient}
     try:
         process = await asyncio.create_subprocess_exec(str(BINARY), '--selftest',
-            env={**os.environ, 'VERA_TASK_TRANSPORT_FIXTURE': json.dumps(value)},
+            env={**os.environ, 'TANDEM_TASK_TRANSPORT_FIXTURE': json.dumps(value)},
             stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
         stdout, stderr = await asyncio.wait_for(process.communicate(), HANG_CEILING)
         assert process.returncode == 0, (stdout.decode(), stderr.decode())

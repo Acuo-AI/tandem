@@ -26,6 +26,7 @@ jobs:
           fi
       - name: Leak gate
         env:
+          TANDEM_OWNER_NAME: ${{ secrets.TANDEM_OWNER_NAME }}
           VERA_OWNER_NAME: ${{ secrets.VERA_OWNER_NAME }}
           HOME_LOCATION_NAME: ${{ secrets.HOME_LOCATION_NAME }}
           WEATHER_LAT: ${{ secrets.WEATHER_LAT }}
@@ -41,7 +42,8 @@ jobs:
           if [ -n "$LEAK_GATE_ALLOW" ]; then
             printf '%s' "$LEAK_GATE_ALLOW" | base64 -d > scripts/leak-allow.txt
           fi
-          sh scripts/leak-gate.sh
+          source scripts/settings-environment.sh
+          tandem_leak_gate
 
   app:
     name: build Tandem.app.zip

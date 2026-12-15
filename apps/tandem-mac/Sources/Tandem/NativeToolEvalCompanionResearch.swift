@@ -224,7 +224,7 @@ enum NativeToolEvalCompanionResearch {
     static let said = "Research how often to water tomato seedlings using several sources and give me a detailed sourced summary here."
     static let noFilesID = "companion_established_research_no_files"
     static let noFilesSaid = said + " Do not write any files."
-    static let historySetting = "VERA_TOOL_EVAL_COMPANION_HISTORY"
+    static let historySetting = "TANDEM_TOOL_EVAL_COMPANION_HISTORY"
     static let retrieval = "stand-in"
     static let prefix = "tool-eval-companion-research "
     static let liveSeconds = 600
@@ -349,7 +349,7 @@ enum NativeToolEvalCompanionResearch {
     }
 
     static func historyFile(_ environment: [String: String] = ProcessInfo.processInfo.environment) -> URL? {
-        guard let raw = environment[historySetting]?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty else { return nil }
+        guard let raw = SettingsEnvironment(environment)[historySetting]?.value.trimmingCharacters(in: .whitespacesAndNewlines) else { return nil }
         return URL(fileURLWithPath: (raw as NSString).expandingTildeInPath)
     }
 

@@ -217,8 +217,8 @@ enum NativeSessionSafetyFixture {
         let raw = settings.merging(into: [:])
         let configStore = ConfigStore(credentialStore: NativeCredentialFixtureStore(), readConfiguration: { raw },
                                       writeConfiguration: { _ in })
-        let overrides = ["VERA_MODEL_BASE": NativeSessionFixture.config.baseURL.absoluteString,
-                         "VERA_MODEL": "local-model", "VERA_MODEL_API_KEY": "synthetic-override-key"]
+        let overrides = ["TANDEM_MODEL_BASE": NativeSessionFixture.config.baseURL.absoluteString,
+                         "TANDEM_MODEL": "local-model", "TANDEM_MODEL_API_KEY": "synthetic-override-key"]
         let previous = overrides.keys.map { ($0, ProcessInfo.processInfo.environment[$0]) }
         for (name, value) in overrides { setenv(name, value, 1) }
         let resolved = configStore.nativeResolved

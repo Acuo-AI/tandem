@@ -674,7 +674,7 @@ extension NativeToolEval {
                     && NativeToolEvalIsolation.liveRefusal([NativeWebSearch.envName: "http://search.example"]) == NativeWebSearch.envName
                     && NativeToolEvalIsolation.liveRefusal([NativeWebSearch.envName: "  "]) == nil
                     && NativeToolEvalIsolation.redirecting.allSatisfy { NativeToolEvalIsolation.liveRefusal([$0: "x"]) == $0 }
-                    && NativeToolEvalIsolation.liveRefusal(["VERA_OWNER_NAME": "Sam"]) == nil,
+                    && NativeToolEvalIsolation.liveRefusal(["TANDEM_OWNER_NAME": "Sam"]) == nil,
                     "isolation: the live run refuses any settings folder and every setting that points it elsewhere, naming it")
         guard let headless = AppLocations.headlessRoot else { throw NativeToolEvalError.check("isolation: this selftest runs inside a separate test run") }
         let standIn = NativeToolEvalIsolation.configured(URL(fileURLWithPath: "/eval-stand-in/settings", isDirectory: true))

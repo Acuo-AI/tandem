@@ -17,10 +17,10 @@ final class NativeMCPUIFixture {
     }
     static func prepareIfRequested() throws -> NativeMCPUIFixture? {
         let environment = ProcessInfo.processInfo.environment
-        guard let address = environment["VERA_MCP_UI_FIXTURE"] else { return nil }
+        guard let address = environment["TANDEM_MCP_UI_FIXTURE"] else { return nil }
         guard CommandLine.arguments.dropFirst().first == "--pi-candidate-mock", let endpoint = URL(string: address),
               endpoint.scheme == "http", endpoint.host == "127.0.0.1", ["/ok", "/bearer"].contains(endpoint.path) else { throw PiBrokerError.invalid }
-        let oauth = environment["VERA_MCP_UI_FIXTURE_OAUTH"] == "1"
+        let oauth = environment["TANDEM_MCP_UI_FIXTURE_OAUTH"] == "1"
         guard !oauth || endpoint.path == "/bearer" else { throw PiBrokerError.invalid }
         let fixture = try NativeMCPUIFixture(endpoint: endpoint, oauth: oauth)
         current = fixture

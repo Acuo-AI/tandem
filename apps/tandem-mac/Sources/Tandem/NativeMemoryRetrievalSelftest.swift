@@ -242,12 +242,12 @@ extension SelfTest {
     }
 
     static func runNativeMemoryLive(base: String) async throws {
-        guard let url = NativeMemoryEndpointSettings.validBaseURL(base) else { throw NativeTaskFixture.Failure.assertion("VERA_MEMORY_LIVE_BASE must end in /v1") }
-        let environment = ProcessInfo.processInfo.environment
-        let embedModel = environment["VERA_MEMORY_LIVE_EMBED"] ?? "qwen3-embedding"
-        let rerankModel = environment["VERA_MEMORY_LIVE_RERANK"] ?? ""
+        guard let url = NativeMemoryEndpointSettings.validBaseURL(base) else { throw NativeTaskFixture.Failure.assertion("TANDEM_MEMORY_LIVE_BASE must end in /v1") }
+        let environment = SettingsEnvironment()
+        let embedModel = environment["TANDEM_MEMORY_LIVE_EMBED"]?.value ?? "qwen3-embedding"
+        let rerankModel = environment["TANDEM_MEMORY_LIVE_RERANK"]?.value ?? ""
         let service = NativeMemoryService(configuration: NativeMemoryServiceConfiguration(
-            baseURL: url, apiKey: environment["VERA_MEMORY_LIVE_KEY"], embeddingsModel: embedModel, extractionModel: "", rerankModel: rerankModel))
+            baseURL: url, apiKey: environment["TANDEM_MEMORY_LIVE_KEY"]?.value, embeddingsModel: embedModel, extractionModel: "", rerankModel: rerankModel))
         let now = Date()
         let repository = try LocalChatRepository(inMemory: true)
         let subjects = ["coffee", "the family dog", "cycling to work", "the greenhouse tomatoes", "weekend hiking", "the lake house", "piano practice",

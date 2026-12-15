@@ -47,7 +47,7 @@ def main() -> None:
         def __init__(self, root, repo=None):
             self.root = root.resolve()
             self.buffer = bytearray()
-            self.process = subprocess.Popen(prefix + [str(binary), '--pi-broker-mock', '--root', str(self.root)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, cwd=output, env={'PATH': '/usr/bin:/bin', 'LANG': 'C.UTF-8', 'VERA_NO_UPDATE': '1'})
+            self.process = subprocess.Popen(prefix + [str(binary), '--pi-broker-mock', '--root', str(self.root)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, cwd=output, env={'PATH': '/usr/bin:/bin', 'LANG': 'C.UTF-8', 'TANDEM_NO_UPDATE': '1'})
             try:
                 self.ready = self.read()
                 assert self.ready['op'] == 'ready'
@@ -60,7 +60,7 @@ def main() -> None:
     module.App = PackagedApp
     checks = []
     dsh = subprocess.run(prefix + [str(binary), '--selftest'], cwd=output,
-        env={'PATH': '/usr/bin:/bin', 'LANG': 'C.UTF-8', 'VERA_NO_UPDATE': '1', 'TANDEM_DSH_SELFTEST': '1'},
+        env={'PATH': '/usr/bin:/bin', 'LANG': 'C.UTF-8', 'TANDEM_NO_UPDATE': '1', 'TANDEM_DSH_SELFTEST': '1'},
         capture_output=True, text=True, timeout=180)
     (output / 'dsh-selftest.log').write_text(dsh.stdout + dsh.stderr)
     if dsh.returncode != 0 or 'DSH SELFTEST OK' not in dsh.stdout:

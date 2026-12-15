@@ -164,10 +164,10 @@ extension SelfTest {
         let location = NativeFolderLocation(root: grant, components: [])
         let directory = try NativeFolderIO.walk(location, components: [])
 
-        setenv("VERA_RULES_SELFTEST_SECRET", "hunter2", 1)
-        defer { unsetenv("VERA_RULES_SELFTEST_SECRET") }
+        setenv("TANDEM_RULES_SELFTEST_SECRET", "hunter2", 1)
+        defer { unsetenv("TANDEM_RULES_SELFTEST_SECRET") }
         let environment = NativeCommandRunner.environment()
-        try require(environment["VERA_RULES_SELFTEST_SECRET"] == nil && environment["PATH"]?.hasPrefix(NativeCommandRunner.searchPath + ":") == true && environment["HOME"] == ProcessInfo.processInfo.environment["HOME"], "The child environment is an allowlist with system tools and the user local bin")
+        try require(environment["TANDEM_RULES_SELFTEST_SECRET"] == nil && environment["PATH"]?.hasPrefix(NativeCommandRunner.searchPath + ":") == true && environment["HOME"] == ProcessInfo.processInfo.environment["HOME"], "The child environment is an allowlist with system tools and the user local bin")
         try require(NativeCommandRunner.environment(from: ["HOME": "/fixture/home"])["PATH"] == NativeCommandRunner.searchPath + ":/fixture/home/.local/bin"
                     && NativeCommandRunner.environment(from: ["HOME": "/fixture:injected"])["PATH"] == NativeCommandRunner.searchPath,
                     "User-installed CLIs are discoverable without accepting injected PATH entries")
@@ -542,7 +542,7 @@ extension SelfTest {
             try require(light >= 4.5 && dark >= 4.5 && darkest >= 4.5, "\(color.rawValue) text color reads in both appearances: \(light) \(dark) \(darkest)")
             print("    \(color.rawValue) text light \(color.textHex(dark: false)) dark \(color.textHex(dark: true))")
         }
-        unsetenv("VERA_ASSISTANT_NAME")
+        for name in SettingsEnvironment.bothNames("TANDEM_ASSISTANT_NAME") { unsetenv(name) }
         let nameDisk = CompanionAppearanceFixtureDisk()
         let nameConfig = ConfigStore(credentialStore: NativeCredentialFixtureStore(), readConfiguration: { nameDisk.contents },
                                      nativeMCP: NativeMCPManager(servers: []),
@@ -603,8 +603,8 @@ extension SelfTest {
         launched.followSavedCompanionName(of: nameConfig)
         try require(launched.companionDisplayName == nil, "No saved name at launch is unnamed")
 
-        setenv("VERA_ASSISTANT_NAME", "Orion", 1)
-        defer { unsetenv("VERA_ASSISTANT_NAME") }
+        setenv("TANDEM_ASSISTANT_NAME", "Orion", 1)
+        defer { unsetenv("TANDEM_ASSISTANT_NAME") }
         let overriddenRepository = try LocalChatRepository(inMemory: true)
         let overridden = ChatStore(nativeConfig: nil, nativeTransport: nil, repository: overriddenRepository)
         overridden.ensureCompanionThread()
@@ -626,14 +626,14 @@ extension SelfTest {
         nameConfig["assistant_name"] = "Ada"
         try nameConfig.save()
         try require(overridden.companionName == "Orion" && overridden.nativeWorkerIdentity.current.assistantName == "Orion", "The environment name still wins after a file name is saved")
-        unsetenv("VERA_ASSISTANT_NAME")
+        for name in SettingsEnvironment.bothNames("TANDEM_ASSISTANT_NAME") { unsetenv(name) }
         try nameConfig.save()
         try require(overridden.companionName == "Ada" && overridden.nativeWorkerIdentity.current.assistantName == "Ada", "Without the environment name the saved file name shows and is the identity")
         nameConfig["assistant_name"] = ""
         try nameConfig.save()
         try require(overridden.companionName == nil && overridden.nativeWorkerIdentity.current.assistantName == nil, "With neither a file name nor an environment name the companion is unnamed")
         try require(try savedTitle(overridden, overriddenRepository) == "Your companion", "An unnamed companion's saved thread is titled Your companion")
-        setenv("VERA_ASSISTANT_NAME", "Orion", 1)
+        setenv("TANDEM_ASSISTANT_NAME", "Orion", 1)
         try nameConfig.save()
         try require(overridden.companionName == "Orion" && overridden.nativeWorkerIdentity.current.assistantName == "Orion", "An environment name alone, with none in the file, is the identity after a save")
         print("  native rules OK (defaults, floor items, tightening, go ahead asks, prefixes, environment allowlist, cwd, exit status, output caps, timeout tree kill, cancel, decline, approve, act, hand off, outside grant, symlink, prose, revocation, trash, gated file tools, ask card, persistence)")

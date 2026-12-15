@@ -90,7 +90,7 @@ final class OwnSettingsRedirectWitness: NSObject, URLSessionTaskDelegate, @unche
 
 @MainActor
 enum OwnSettingsSelftest {
-    static let probeSetting = "VERA_TRAP_PROBE"
+    static let probeSetting = "TANDEM_TRAP_PROBE"
     static let probes = ["settings", "keychain", "keychain-read", "preferences", "database", "database-wal"]
 
     static func run() async throws {
@@ -136,15 +136,15 @@ enum OwnSettingsSelftest {
                         "http://127.0.0.1.example/", "https://[2001:db8::1]/", "wss://image.example/ws", "mailto:someone", "x-unknown:thing"] {
             try require(!permits(outside), "A public or unknown address is refused in a test run: \(outside)")
         }
-        let optIn = OutboundGuard.policy(for: selftest, environment: ["VERA_MEMORY_LIVE_BASE": "http://Memory.Example:8080/v1",
-                                                                     "VERA_IMAGE_LIVE_BASE": "http://198.51.100.20:8083"])
+        let optIn = OutboundGuard.policy(for: selftest, environment: ["TANDEM_MEMORY_LIVE_BASE": "http://Memory.Example:8080/v1",
+                                                                     "TANDEM_IMAGE_LIVE_BASE": "http://198.51.100.20:8083"])
         try require(optIn == .loopbackOnly(["memory.example", "198.51.100.20"]), "An explicit live address allows exactly its host")
         try require(permits("http://memory.example:9999/v1/embeddings", optIn) && permits("http://198.51.100.20:8083/prompt", optIn),
                     "The named host is reachable for that run")
         try require(!permits("http://sub.memory.example/v1", optIn) && !permits("http://memory.example.net/", optIn)
                     && !permits("http://198.51.100.21:8083/", optIn) && !permits("https://openrouter.ai/api/v1", optIn),
                     "Nothing wider than the named host is reachable")
-        try require(OutboundGuard.policy(for: .run("--shot"), environment: ["VERA_MEMORY_LIVE_BASE": "not a url"]) == .loopbackOnly([]),
+        try require(OutboundGuard.policy(for: .run("--shot"), environment: ["TANDEM_MEMORY_LIVE_BASE": "not a url"]) == .loopbackOnly([]),
                     "An unusable live address allows nothing")
         try require(permits("https://openrouter.ai/api/v1", .open) && permits("http://[fd12:3456::8]/", .open), "An open run reaches every address")
         try require(OutboundGuard.policy != .open, "This test run only reaches this Mac")

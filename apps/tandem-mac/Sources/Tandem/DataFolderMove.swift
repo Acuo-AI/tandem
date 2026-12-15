@@ -157,7 +157,7 @@ enum DataFolderMove {
     static let dataPrintKey = "/data"
 
     static var packagedBuild: Bool {
-        #if VERA_PACKAGED_RUNTIME
+        #if TANDEM_PACKAGED_RUNTIME
         return true
         #else
         return false

@@ -80,7 +80,7 @@ def test_actual_document_api_result_and_native_consumer(tmp_path, monkeypatch):
     snapshot = asyncio.run(exercise())
     output = tmp_path / 'completed-document.json'
     output.write_text(json.dumps(snapshot))
-    native = os.environ.get('VERA_NATIVE_DOCUMENT_TEST') == '1'
+    native = os.environ.get('TANDEM_NATIVE_DOCUMENT_TEST') == '1'
     consumer = None
     if native:
         assert sys.platform == 'darwin'
@@ -93,7 +93,7 @@ def test_actual_document_api_result_and_native_consumer(tmp_path, monkeypatch):
         assert consumer['artifact_id'] == snapshot['id'] and consumer['artifact_count'] == 1
         assert consumer['content_preserved'] and consumer['typed_roundtrip'] and consumer['speech_uses_spoken_text_only']
         assert consumer['automatic_task_discovery'] is False and consumer['visible_launch'] is False
-    evidence = os.environ.get('VERA_DOCUMENT_TEST_EVIDENCE')
+    evidence = os.environ.get('TANDEM_DOCUMENT_TEST_EVIDENCE')
     if evidence:
         destination = Path(evidence)
         destination.mkdir(parents=True, exist_ok=True)

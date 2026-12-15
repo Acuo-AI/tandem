@@ -146,7 +146,7 @@ extension SelfTest {
         guard NativeMemoryEndpointConfig.resolve(endpoint: .fresh, memory: memory, apiKey: "k", environment: [:]) == nil,
               NativeMemoryEndpointConfig.resolve(endpoint: NativeMemoryEndpointSettings(baseURL: "http://memory.example:11434"), memory: memory, apiKey: "", environment: [:]) == nil,
               NativeMemoryEndpointConfig.resolve(endpoint: .fresh, memory: memory, apiKey: "",
-                  environment: ["VERA_MEMORY_BASE": "https://env.example/v1", "VERA_MEMORY_RERANK_MODEL": "env-rerank", "VERA_MEMORY_API_KEY": "env-key"])
+                  environment: ["TANDEM_MEMORY_BASE": "https://env.example/v1", "TANDEM_MEMORY_RERANK_MODEL": "env-rerank", "TANDEM_MEMORY_API_KEY": "env-key"])
                   .map { $0.baseURL.host == "env.example" && $0.rerankModel == "env-rerank" && $0.apiKey == "env-key" } == true else {
             fail("unset, malformed and environment cases")
         }
@@ -309,7 +309,7 @@ extension SelfTest {
         let envCredentials = NativeCredentialFixtureStore()
         envCredentials.values[ConfigStore.memoryCredentialID] = "env-key"
         envCredentials.denied = [ConfigStore.memoryCredentialID]
-        ConfigStore.memoryEnvironmentOverride = ["VERA_MEMORY_BASE": "http://env.example:11434/v1"]
+        ConfigStore.memoryEnvironmentOverride = ["TANDEM_MEMORY_BASE": "http://env.example:11434/v1"]
         defer { ConfigStore.memoryEnvironmentOverride = nil }
         let envOnly = ConfigStore(credentialStore: envCredentials, readConfiguration: { written.configs.last! }, writeConfiguration: { _ in })
         guard envOnly.memoryEndpointAPIKey.isEmpty, envOnly.memoryCredentialNeedsRetry,

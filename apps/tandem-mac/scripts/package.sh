@@ -3,6 +3,7 @@ set -euo pipefail
 
 APP_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$APP_ROOT"
+source "$APP_ROOT/../../scripts/settings-environment.sh"
 
 NAME="Tandem"
 DISPLAY_NAME="Tandem"
@@ -12,14 +13,14 @@ LOGO="Sources/$NAME/Resources/tandem-icon.png"
 BUILD_DIR="build"
 
 python_supported() { "$1" -c 'import sys; sys.exit(0 if sys.version_info >= (3, 14) else 1)' 2>/dev/null; }
-PYTHON="${VERA_PACKAGE_PYTHON:-}"
+PYTHON="$(tandem_setting TANDEM_PACKAGE_PYTHON)"
 if [ -z "$PYTHON" ]; then
   for candidate in python3.14 python3.15 python3; do
     if command -v "$candidate" >/dev/null 2>&1 && python_supported "$candidate"; then PYTHON="$candidate"; break; fi
   done
 fi
 if [ -z "$PYTHON" ] || ! python_supported "$PYTHON"; then
-  echo "Packaging needs Python 3.14 or later. Install it, or set VERA_PACKAGE_PYTHON to its path." >&2
+  echo "Packaging needs Python 3.14 or later. Install it, or set TANDEM_PACKAGE_PYTHON to its path." >&2
   exit 1
 fi
 APP="$BUILD_DIR/$BUNDLE_NAME.app"
@@ -45,14 +46,15 @@ RUNTIME_STAGE="$(mktemp -d "$BUILD_DIR/.runtime.XXXXXX")"
 SEAL="Sources/$NAME/TandemPackagedRuntimeSeal.swift"
 if [ -e "$SEAL" ]; then echo "A runtime package build is already staged" >&2; rmdir "$RUNTIME_STAGE"; exit 1; fi
 trap 'rm -rf "$RUNTIME_STAGE"; rm -f "$SEAL"' EXIT
-RUNTIME_ARGS=(--destination "$RUNTIME_STAGE/PiRuntime" --cache "${VERA_RUNTIME_CACHE:-$APP_ROOT/build/runtime-cache}" --seal-source "$SEAL")
-if [ "${VERA_RUNTIME_OFFLINE:-0}" = "1" ]; then RUNTIME_ARGS+=(--offline); fi
+CACHE="$(tandem_setting TANDEM_RUNTIME_CACHE)"
+RUNTIME_ARGS=(--destination "$RUNTIME_STAGE/PiRuntime" --cache "${CACHE:-$APP_ROOT/build/runtime-cache}" --seal-source "$SEAL")
+if [ "$(tandem_setting TANDEM_RUNTIME_OFFLINE)" = "1" ]; then RUNTIME_ARGS+=(--offline); fi
 "$PYTHON" "$APP_ROOT/scripts/package_runtime.py" "${RUNTIME_ARGS[@]}"
 RUNTIME_SHA="$(shasum -a 256 "$RUNTIME_STAGE/PiRuntime/manifest.json" | cut -d ' ' -f 1)"
 
 # 2. Release build
 echo "==> swift build -c release"
-swift build -c release --product "$NAME" -Xswiftc -DVERA_PACKAGED_RUNTIME
+swift build -c release --product "$NAME" -Xswiftc -DTANDEM_PACKAGED_RUNTIME
 
 BIN="$(swift build -c release --show-bin-path)"
 

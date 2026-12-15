@@ -14,9 +14,25 @@ import tempfile
 from typing import Mapping
 
 
+OLDER_NAMES = {
+    "TANDEM_SIGNING_CONFIG": "VERA_SIGNING_CONFIG",
+    "TANDEM_SIGNING_IDENTITY": "VERA_SIGNING_IDENTITY",
+    "TANDEM_SIGNING_KEYCHAIN": "VERA_SIGNING_KEYCHAIN",
+    "TANDEM_WEATHER_PROFILE": "VERA_WEATHER_PROFILE",
+}
+
+
+def setting(environment: Mapping[str, str], current: str) -> str | None:
+    for name in (current, OLDER_NAMES[current]):
+        value = environment.get(name)
+        if value and value.strip():
+            return value
+    return None
+
+
 def settings(environment: Mapping[str, str]) -> tuple[str, str | None]:
     root = Path(environment.get("XDG_CONFIG_HOME", str(Path.home() / ".config")))
-    explicit_config = environment.get("VERA_SIGNING_CONFIG")
+    explicit_config = setting(environment, "TANDEM_SIGNING_CONFIG")
     config = Path(explicit_config) if explicit_config else root / "vera" / "signing.json"
     values = {}
     if config.exists():
@@ -29,8 +45,8 @@ def settings(environment: Mapping[str, str]) -> tuple[str, str | None]:
             raise ValueError("Signing keychain must be an absolute path string")
     elif explicit_config:
         raise ValueError("The requested signing configuration does not exist")
-    identity = environment.get("VERA_SIGNING_IDENTITY", values.get("identity", "-"))
-    keychain = environment.get("VERA_SIGNING_KEYCHAIN", values.get("keychain"))
+    identity = setting(environment, "TANDEM_SIGNING_IDENTITY") or values.get("identity", "-")
+    keychain = setting(environment, "TANDEM_SIGNING_KEYCHAIN") or values.get("keychain")
     if identity != "-" and not re.fullmatch(r"[A-Fa-f0-9]{40}", identity):
         raise ValueError("Signing identity must be an exact 40-character certificate fingerprint or -")
     if keychain is not None and (not keychain or not Path(keychain).is_absolute() or not Path(keychain).is_file()):
@@ -40,9 +56,9 @@ def settings(environment: Mapping[str, str]) -> tuple[str, str | None]:
 
 def weather_profile(environment: Mapping[str, str]) -> Path | None:
     root = Path(environment.get("XDG_CONFIG_HOME", str(Path.home() / ".config")))
-    config = Path(environment.get("VERA_SIGNING_CONFIG", str(root / "vera" / "signing.json")))
+    config = Path(setting(environment, "TANDEM_SIGNING_CONFIG") or root / "vera" / "signing.json")
     values = json.loads(config.read_text()) if config.exists() else {}
-    value = environment.get("VERA_WEATHER_PROFILE", values.get("weather_profile"))
+    value = setting(environment, "TANDEM_WEATHER_PROFILE") or values.get("weather_profile")
     if value is None:
         return None
     if not isinstance(value, str) or not value or not Path(value).is_absolute() or not Path(value).is_file():

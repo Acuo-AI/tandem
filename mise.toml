@@ -20,7 +20,7 @@ dir = "apps/tandem-mac"
 run = "swift build"
 
 [tasks.leak-gate]
-run = "scripts/leak-gate.sh"
+run = 'bash -c "source scripts/settings-environment.sh && tandem_leak_gate"'
 
 [tasks.copy-check]
 run = "scripts/check-copy.sh"
@@ -65,14 +65,14 @@ run = ".build/debug/Tandem --provider-smoke-selftest"
 
 [tasks.native-task-test]
 depends = ["mac-build"]
-env = { VERA_NATIVE_TASK_TEST = "1", VERA_NATIVE_TASK_LIVE = "0" }
+env = { TANDEM_NATIVE_TASK_TEST = "1", TANDEM_NATIVE_TASK_LIVE = "0" }
 dir = "services/vera-api"
 run = '"{{config_root}}/scripts/api-python.sh" -m pytest -q tests/test_native_task_handoff.py'
 
 [tasks.native-task-engine-test]
 depends = ["mac-build"]
 dir = "apps/tandem-mac"
-env = { VERA_TASK_ENGINE_SELFTEST = "1" }
+env = { TANDEM_TASK_ENGINE_SELFTEST = "1" }
 run = ".build/debug/Tandem --selftest"
 
 [tasks.signing-test]
@@ -192,7 +192,7 @@ run = "sh scripts/test-native-mcp.sh"
 [tasks.native-document-test]
 depends = ["mac-build"]
 dir = "services/vera-api"
-env = { VERA_NATIVE_DOCUMENT_TEST = "1", PYTHONDONTWRITEBYTECODE = "1" }
+env = { TANDEM_NATIVE_DOCUMENT_TEST = "1", PYTHONDONTWRITEBYTECODE = "1" }
 run = "../../apps/tandem-mac/.build/debug/Tandem --document-artifact-selftest && python -m pytest -q tests/test_task_document_native.py"
 
 [tasks.dsh-deps]
