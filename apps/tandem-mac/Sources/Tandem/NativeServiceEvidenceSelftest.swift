@@ -157,6 +157,31 @@ enum NativeServiceEvidenceSelftest {
                     && retried.histories[1].first?.content.contains(NativeServiceEvidence.refresh) == true
                     && retried.histories.last?.first?.content.contains("1 available") == true,
                     "A repeat checks again and verifies the heading against the fresh result alone")
+        let available = "Example plug-in has an update."
+        let current = "The add-ons are current."
+        let snippet = "~~~yaml\nentity_id: update.extension\n~~~\n\n    entity_id: update.extension\n    state: on"
+        let first = Calls.step([("apps", apps, "{}")])
+        for lead in ["No pending updates.", available] {
+            for extra in [0, 6] {
+                let calls = [("updates", search, on)] + (0..<extra).map { ("time-\($0)", time, "{}") }
+                let code = lead == available ? snippet : ""
+                let reading = NativeChatStreamSnapshot(content: "\(current)\n\(lead)\n\n\(code)",
+                                                       toolCalls: Calls.step(calls)[0].toolCalls, finishReason: "tool_calls")
+                let (combined, requests) = try await runLoop(manager, question: ask, rounds: [
+                    first, [reading], Calls.say(available), Calls.say(fresh)
+                ]) { messages in
+                    guard let raw = messages.last?.content, let json = try? NativeJSONValue.piRead(Data(raw.utf8)),
+                          let draft = json.pi("answer").piString, draft.contains(current), !draft.contains(snippet) else { return "no" }
+                    return draft.contains("No pending updates.") || draft.components(separatedBy: available).count > 2 ? "yes" : "no"
+                }
+                let expected = code.isEmpty ? fresh : code + "\n\n" + fresh
+                try require(combined.content == expected && combined.activities.count == extra + 2,
+                            "A revision replaces conflicting or duplicate prose across rounds and keeps code intact: \(combined.content)")
+                try require(requests.histories.last?.contains { $0.role == "assistant" && $0.content.contains(current) } == true,
+                            "A correction can still use the earlier findings")
+                if extra > 0 { try require(requests.schemas.suffix(2).allSatisfy(\.isEmpty), "The combined correction stays closed") }
+            }
+        }
     }
 
     static func closedChecks() async throws {

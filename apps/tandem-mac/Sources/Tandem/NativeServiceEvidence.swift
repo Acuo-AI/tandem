@@ -152,6 +152,10 @@ struct NativeServiceEvidence {
 
     var updateGuidance: String? { updates?.guidance }
 
+    func draft(_ whole: @autoclosure () -> String, prefix: String, last: String) -> (prose: String, kept: String) {
+        updateCoverage.isEmpty ? (last, prefix) : NativeServiceDisplay.review(whole())
+    }
+
     private static func completeList(_ arguments: [String: NativeJSONValue], searches: [NativeJSONValue], records: [Entity]) -> Bool {
         guard arguments["domain_filter"] == .string("update"), arguments["query"] == .string(""),
               arguments.keys.allSatisfy({ ["domain_filter", "query", "limit", "offset"].contains($0) }),
@@ -262,7 +266,7 @@ struct NativeServiceEvidence {
         guard answer?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "yes" else { return nil }
         if observations != nil && !stale {
             let scope = canRead ? "Use the returned states. Check only missing evidence if needed." : Self.closed
-            return scope + " Correct unsupported claims, including headings. Preserve the other findings and report each relevant available update once."
+            return scope + " Replace all prose from this turn, including headings. Keep the other verified findings and report each relevant available update once. Existing code and documents are kept separately."
         }
         if !canRead { return Self.closed }
         return stale ? Self.refresh : "Verify the exact entities with the connected service. Report only issues supported by their own current states. Keep verified findings, naming any affected feature precisely."

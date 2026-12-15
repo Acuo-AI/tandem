@@ -1059,7 +1059,7 @@ struct NativeToolLoop: Sendable {
                             let unfinished = empty || (last.finishReason != nil && last.finishReason != "stop")
                             if empty, !companion, activities.contains(where: { $0.result != nil }), unsettledChange() == nil {
                                 let answer = try await synthesize(history: history, base: systemBase, model: model, activities: activities, record: turnRecord,
-                                                                  evidence: evidence, neverRan: neverRan.line, plainOnly: true)
+                                                                  evidence: evidence, prefix: &content, neverRan: neverRan.line, plainOnly: true)
                                 try Task.checkCancellation()
                                 continuation.yield(NativeToolTurnSnapshot(content: evidence.shown(Self.join(content, answer.text), activities: activities), activities: activities, isPartial: answer.isPartial))
                                 if let failure = answer.failure { throw failure }
@@ -1077,15 +1077,16 @@ struct NativeToolLoop: Sendable {
                             } else if let settled = unsettledChange() {
                                 content = settled
                             } else if !companion {
+                                let draft = evidence.draft(content, prefix: earlier, last: last.content)
                                 if !empty, !unfinished,
-                                   let note = try await evidence.correction(last.content, activities: activities, promise: promise, canRead: round < Self.maximumRounds) {
+                                   let note = try await evidence.correction(draft.prose, activities: activities, promise: promise, canRead: round < Self.maximumRounds) {
                                     try Task.checkCancellation()
                                     history = NativeRequestShape.withOpeningInstruction(history, note)
-                                    content = earlier
+                                    content = draft.kept
                                     continuation.yield(working(content, activities))
                                     if round >= Self.maximumRounds {
                                         let answer = try await synthesize(history: history, base: systemBase, model: model, activities: activities, record: turnRecord,
-                                                                          evidence: evidence, neverRan: neverRan.line, plainOnly: true)
+                                                                          evidence: evidence, prefix: &content, neverRan: neverRan.line, plainOnly: true)
                                         try Task.checkCancellation()
                                         let shown = evidence.shown(Self.join(content, answer.text), activities: activities)
                                         continuation.yield(NativeToolTurnSnapshot(content: shown, activities: activities, isPartial: answer.isPartial))
@@ -1220,7 +1221,7 @@ struct NativeToolLoop: Sendable {
                                 continuation.finish()
                                 return
                             }
-                            let answer = try await synthesize(history: history, base: systemBase, model: model, activities: activities, record: turnRecord, evidence: evidence, neverRan: neverRan.line)
+                            let answer = try await synthesize(history: history, base: systemBase, model: model, activities: activities, record: turnRecord, evidence: evidence, prefix: &content, neverRan: neverRan.line)
                             try Task.checkCancellation()
                             let final = Self.join(content, answer.text)
                             if !companion {
@@ -1608,7 +1609,7 @@ struct NativeToolLoop: Sendable {
                                 continuation.finish()
                                 return
                             }
-                            let answer = try await synthesize(history: history, base: systemBase, model: model, activities: activities, record: turnRecord, evidence: evidence, neverRan: neverRan.line)
+                            let answer = try await synthesize(history: history, base: systemBase, model: model, activities: activities, record: turnRecord, evidence: evidence, prefix: &content, neverRan: neverRan.line)
                             try Task.checkCancellation()
                             let final = Self.join(content, answer.text)
                             if !companion {
@@ -1799,7 +1800,8 @@ struct NativeToolLoop: Sendable {
     }
 
     private func synthesize(history: [NativeChatMessage], base: String?, model: String, activities: [NativeToolActivity],
-                            record: NativeToolTurnRecord, evidence: NativeServiceEvidence, neverRan: String = "", plainOnly: Bool = false) async throws -> (text: String, isPartial: Bool, failure: Error?) {
+                            record: NativeToolTurnRecord, evidence: NativeServiceEvidence, prefix: inout String,
+                            neverRan: String = "", plainOnly: Bool = false) async throws -> (text: String, isPartial: Bool, failure: Error?) {
         let served = await window()
         let received = NativeReceivedText()
         var check = evidence
@@ -1845,9 +1847,11 @@ struct NativeToolLoop: Sendable {
             if let promise, !NativeCompanionPromiseCheck.holdsDocument(answer), try await promise.verdict(answer) == .promise {
                 throw NativeToolError.failed(Self.incompleteAnswerMessage)
             }
+            let draft = check.draft(Self.join(prefix, answer), prefix: prefix, last: answer)
             if !companion, !NativeCompanionPromiseCheck.holdsDocument(answer),
-               let note = try await check.correction(answer, activities: activities, promise: promise, canRead: false) {
+               let note = try await check.correction(draft.prose, activities: activities, promise: promise, canRead: false) {
                 try Task.checkCancellation()
+                prefix = draft.kept
                 instruction += "\n\n" + note
                 askedAgain = true
                 received.set("")
