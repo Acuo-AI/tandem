@@ -52,11 +52,11 @@ extension SelfTest {
                                 writeConfiguration: { if disk.failing { throw NativeToolError.failed("disk full") }; disk.contents = $0 })
         let renaming = ChatStore()
         renaming.followSavedCompanionName(of: flaky)
-        try require(DotProfileCopy.saveName("Wren", config: flaky, store: renaming) != nil && flaky["assistant_name"].isEmpty && renaming.companionName == nil,
+        try require(DotProfileCopy.saveName("Test Companion", config: flaky, store: renaming) != nil && flaky["assistant_name"].isEmpty && renaming.companionName == nil,
                     "A failed name save reports the failure and leaves no unsaved name behind")
         disk.failing = false
-        try require(DotProfileCopy.saveName("Wren", config: flaky, store: renaming) == nil && renaming.companionName == "Wren"
-                        && disk.contents["assistant_name"] as? String == "Wren",
+        try require(DotProfileCopy.saveName("Test Companion", config: flaky, store: renaming) == nil && renaming.companionName == "Test Companion"
+                        && disk.contents["assistant_name"] as? String == "Test Companion",
                     "Saving the same name again after a failure really saves it")
         let unnamed = CompanionSubject(nil), named = CompanionSubject(" Ada ")
         try require(unnamed.thread == "your companion's thread" && named.thread == "Ada's thread",
