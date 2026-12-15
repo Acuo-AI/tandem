@@ -305,7 +305,7 @@ def write_baseline(path, found):
 def main():
     here = os.path.dirname(os.path.abspath(__file__))
     parser = argparse.ArgumentParser(
-        description="Counts double-quoted Swift string literals that contain the word Vera and compares them with a baseline. "
+        description="Counts double-quoted Swift string literals that contain Tandem's previous name and compares them with a baseline. "
         "It does not catch a word assembled from pieces or split across a line continuation, or bare-slash regex literals."
     )
     parser.add_argument("--root", default=os.path.dirname(here))
@@ -331,7 +331,7 @@ def main():
     if args.update:
         if raised and os.path.exists(baseline_path):
             for key in raised:
-                print("%s: %d string literals say Vera, baseline allows %d" % (key, len(found[key]), baseline.get(key, 0)))
+                print("%s: %d string literals contain Tandem's previous name, baseline allows %d" % (key, len(found[key]), baseline.get(key, 0)))
                 for number, literal in found[key]:
                     print("  %s:%d: \"%s\"" % (key, number, preview(literal)))
             print("name-ratchet: refusing to raise the baseline. Name the companion through the companion name value instead.")
@@ -342,14 +342,14 @@ def main():
 
     if raised:
         for key in raised:
-            print("%s: %d string literals say Vera, baseline allows %d" % (key, len(found[key]), baseline.get(key, 0)))
+            print("%s: %d string literals contain Tandem's previous name, baseline allows %d" % (key, len(found[key]), baseline.get(key, 0)))
             for number, literal in found[key]:
                 print("  %s:%d: \"%s\"" % (key, number, preview(literal)))
         print("name-ratchet: new text must name the companion through the companion name value, not a literal name.")
         return 1
     if lowered:
         for key in lowered:
-            print("%s: %d string literals say Vera, baseline has %d" % (key, len(found.get(key, [])), baseline[key]))
+            print("%s: %d string literals contain Tandem's previous name, baseline has %d" % (key, len(found.get(key, [])), baseline[key]))
         print("name-ratchet: the count went down. Run scripts/name-ratchet.py --update so the baseline drops in the same change.")
         return 1
     print("name-ratchet: ok (%d literals in %d files)" % (sum(len(v) for v in found.values()), len(found)))

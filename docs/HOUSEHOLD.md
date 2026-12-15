@@ -1,6 +1,6 @@
 # Household assistant messaging
 
-Each consenting assistant gets its own local endpoint and inbox. There is no account signup, OAuth server, shared chat history, or dependency on the desktop app. The gateway reuses Vera API modules and supports a dedicated runtime that stores only deliberately submitted messages or summaries in a separate SQLite database. It ships with no enrolled people or credentials.
+Each consenting assistant gets its own local endpoint and inbox. There is no account signup, OAuth server, shared chat history, or dependency on the desktop app. The gateway uses modules from `vera-api` and supports a dedicated runtime that stores only deliberately submitted messages or summaries in a separate SQLite database. It ships with no enrolled people or credentials.
 
 ## Isolated runtime
 
@@ -46,7 +46,7 @@ The owner then connects using `Authorization: Bearer <key>` to:
 /household/inboxes/dot-one/mcp
 ```
 
-Three owners can use `dot-one`, `dot-two`, and `dot-three`, each with an independent key and inbox. Vera can later use the same protocol after its owner enables a client adapter; the native app does not yet implement that adapter. There is no ambient read access to any owner's history or memory.
+Each owner has a separate key and inbox. Tandem doesn't yet include a client for this inbox protocol. The gateway has no access to anyone's private history or memory.
 
 Offline lifecycle commands:
 

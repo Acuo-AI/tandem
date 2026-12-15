@@ -30,15 +30,17 @@ Enforced in review:
 ## Project layout
 
 ```
-apps/tandem-mac/          native macOS app (SwiftPM, Swift 6, SwiftUI)
-services/vera-api/      the shared FastAPI container; every capability is a router
-services/dsh-runtime/   bundled execution loop with host-owned model and tool access
-services/vera-image/    image-gen reference service (MLX; OpenAI Images API + native)
-services/vera-vision/   vision serving notes + launchd template
-services/vera-coder/    coding-agent harness for the coder endpoint
-prototypes/             earlier experiments the test suite still runs: assistant UI, native transport, Pi assistant
-scripts/                ops scripts; each documents its own env in its header
-docs/                   SETUP.md, TOOLS.md (adding a tool) + screenshots
+apps/tandem-mac/               native macOS app (SwiftPM, Swift 6, SwiftUI)
+services/vera-api/             shared FastAPI container with one router per capability
+services/dsh-runtime/          bundled execution loop with host-owned model and tool access
+services/vera-image/           image generation service (MLX, OpenAI Images API and native)
+services/vera-vision/          vision serving notes and launchd template
+services/vera-coder/           coding assistant for the coder endpoint
+prototypes/assistant-ui/       Swift package shared with the Mac app
+prototypes/native-transport/   native transport experiment
+prototypes/pi_assistant/       Pi assistant experiment and integration tests
+scripts/                       local checks, API tools and service scripts
+docs/                          setup, memory, tool and integration guides
 ```
 
 ## Running tests
@@ -89,21 +91,25 @@ Task-engine tests include deterministic fake workers, process-kill recovery, can
 
 The native app broker tests also exercise the persistent conversation against a disposable runtime over authenticated loopback SSE. They check event-driven updates without polling, task placement in the original turn, cursor replay, owner shutdown and restart, and task control boundaries. UI library selftests cover stale event callbacks, refresh failures and cursor persistence. For an offscreen transcript fixture, run the built app with `--pi-native-selftest --task-card-shot /tmp/task-transcript.png`; this renders synthetic task cards without launching the ordinary app or accessing saved configuration.
 
-**Mac app** (no XCTest by design; the app validates through its own harness). In a fresh checkout, resolve packages and install the bundled runtime's dependencies first (it needs Node 24.22.3 or newer), or the selftest's runtime checks fail:
+**Mac app.** Tandem uses its own test harness. Install Node 24.22.3 or newer for the execution runtime, then start at the repository root.
 
 ```sh
+mise run dsh-deps
 cd apps/tandem-mac
 swift package resolve
-mise run dsh-deps
 swift build
 .build/debug/Tandem --selftest
 ```
 
-The app on its own needs no server for any of this. vera-api's suite below only matters if you change `services/vera-api`.
+The Mac selftest runs without a server. The separate `vera-api` suite above also runs as part of `mise run check`.
 
 A new environment setting that runs a single selftest suite on its own has to be registered in `SelfTestGroup.dispatchKeys` in `SelfTest.swift`. `mise run selftest-groups-check`, part of `mise run check`, fails and says so until it is, and it also fails when a suite sits outside the three groups CI runs in parallel.
 
-Selftests, shots and the other test modes keep attachments, project files and the app's other data in a temporary folder that's removed when the run ends, and a test that hands them a path inside your real data folder stops with an error. They keep their own settings too. With no `TANDEM_CONFIG_DIR` they read a `config.json` in that temporary folder, with `TANDEM_CONFIG_DIR` pointing at another folder they read that folder's `config.json`, and either way saved keys and preferences stay in memory for the run. A test that tries to open your real `config.json`, Keychain or app preferences stops with an error. A test run can only reach addresses on this Mac (`127.0.0.1`, `::1` and `localhost`). A request anywhere else fails at once without connecting, so no test or shot can reach your model or spend anything. `TANDEM_MEMORY_LIVE_BASE`, `TANDEM_IMAGE_LIVE_BASE` and `TANDEM_PAGE_FETCH_LIVE_URL` each allow exactly the host they name, for that run only. `TANDEM_TOOL_EVAL_BASE` only counts for `--tool-eval-live`, which then reaches that one host and ignores the other three. The only runs that reach your real settings, saved keys or the network are a few named live checks. They're listed in one place in the source, and none of them runs unless you ask for it by name on the command line. In screenshots, source chips show a plain built-in site icon instead of fetching one. An option the app doesn't recognize is refused with exit status 2 instead of opening the app. `python3 scripts/data-folder-check.py` fails if app code looks up the Application Support or home folder, uses the standard preferences, builds the real Keychain store, or makes its own network session or web view anywhere except the few places allowed to. That script is a tripwire for the common ways of writing these things. What actually holds is the set of stops inside the app itself.
+Selftests and screenshots use temporary settings and data, in-memory credentials and private preferences. To supply a test configuration, point `TANDEM_CONFIG_DIR` at a separate folder. Tandem reads that folder's `config.json` and uses its `data` subfolder. Attempts to open the app's real settings, saved keys or preferences from these tests stop with an error. See [Mac settings and data](docs/SETUP.md#mac-settings-and-data) for the older name and the normal app's behavior.
+
+By default, test requests stay on this Mac. `TANDEM_MEMORY_LIVE_BASE`, `TANDEM_IMAGE_LIVE_BASE` and `TANDEM_PAGE_FETCH_LIVE_URL` each allow the host they name. `--tool-eval-live` ignores those three settings and uses `TANDEM_TOOL_EVAL_BASE` plus `TANDEM_TOOL_EVAL_HOME_ADDRESS` when configured. Live checks can use real services. Run them only when intended.
+
+Screenshots use a built-in site icon. An unrecognized option exits with status 2. From the repository root, `mise run data-folder-check` checks the code for unexpected access to home and Application Support folders, app preferences, Keychain, network sessions and web views.
 
 Packaging also requires Python 3.14 or later to assemble the pinned portable runtime. The packaging script finds `python3.14` on your PATH even when `python3` is older; set `TANDEM_PACKAGE_PYTHON` to use a specific interpreter. See [Mac packaging](apps/tandem-mac/README.md#package--install) for cache controls and the offline packaged-runtime contract.
 

@@ -1,6 +1,6 @@
 # OpenRouter evaluation
 
-Vera's native client supports OpenRouter through its existing OpenAI-compatible endpoint configuration. This guide prepares an optional cloud evaluation. Normal conversations can contain persona, memory, knowledge, attachments, and tool results. Use the isolated synthetic harness below to evaluate a provider before connecting normal chat.
+Tandem can use OpenRouter as an OpenAI-compatible endpoint. This guide prepares an optional cloud evaluation. Normal conversations can contain persona, memory, knowledge, attachments, and tool results. Use the isolated synthetic harness below to evaluate a provider before connecting normal chat.
 
 ## Model identity
 
@@ -24,11 +24,11 @@ There is no separate `qwen/qwen3.8-flash-next` entry in that catalog snapshot. [
 
 ## Existing secure setup
 
-In Vera, open **Settings > Endpoints > Saved endpoints > Add**. Set the saved name to OpenRouter and Base URL to `https://openrouter.ai/api/v1`. Enter the key in the existing **API key** secure field and use **Save**. Vera stores endpoint credentials in the Mac keychain, outside its JSON configuration and conversation records. Adding and saving an endpoint is a deliberate user setup action. It can change the active endpoint.
+In Tandem, open **Settings > Endpoints > Saved endpoints**. Choose **Add endpoint** for your first connection or **Add** if you already have one. Enter OpenRouter as the saved name, `https://openrouter.ai/api/v1` as the base URL and your key in **API key**. Choose **Save**. This can change the active endpoint. Tandem saves the key in the Mac Keychain, separate from settings and conversations.
 
 Then open **Settings > Model**, refresh discovery, and explicitly choose the approved exact model ID. For `qwen/qwen3.8-flash`, the current bundled name rules fall back to text-only. Under **Capabilities**, enable image input and tool calling, and set images per request to one for this evaluation. Do not configure a vision bridge for the direct-image smoke test. This guide does not modify saved endpoints, capabilities, credentials, or the active model.
 
-The standalone harness reads an already configured `OPENROUTER_API_KEY` only for an authorized live run. It neither opens Keychain nor reads Vera's settings, conversations, memory, home files, or project files. Do not put a key in this repository, a command argument, a report, or chat. The app's keychain credential and the harness environment credential are separate supported paths; the harness does not extract the app's key.
+The standalone harness reads `OPENROUTER_API_KEY` from its environment only for an authorized live run. It doesn't read the Mac Keychain, Tandem settings, conversations, memory, home files or project files. Keep keys out of this repository, command arguments, reports and chat.
 
 ## Synthetic smoke test
 
@@ -56,18 +56,18 @@ The first request offers only `synthetic_add`, with `tool_choice: "auto"`, and a
 
 Reports contain the exact model, pass/fail checks, durations, and reported costs. Response bodies, authorization headers, and keys are withheld on errors. A failed request can still incur cost; consult the provider's usage page if a failure prevents a usage receipt. A mocked pass establishes harness behavior only. Only a successful authorized live run establishes provider behavior.
 
+## Test with the key saved in Tandem
 
-## Test with the saved Vera credential
-
-If the OpenRouter key is already saved in Vera, use the native test entry point so the key never needs to be entered again or exported to another process. Build the app, then run from `apps/tandem-mac`:
+If you've saved your OpenRouter key in Tandem, select that endpoint before testing. The native test uses the saved key without asking you to enter or export it. Run these commands from `apps/tandem-mac`.
 
 ```sh
+swift build
 .build/debug/Tandem --openrouter-smoke --credential-status
 .build/debug/Tandem --openrouter-smoke --access-status
 .build/debug/Tandem --openrouter-smoke --model qwen/qwen3.8-flash
 ```
 
-The first command reads only the active saved endpoint and checks the existing Keychain store with interaction disabled. It prints a boolean, never the key. The access-status command validates that credential using the free key-status endpoint and prints only whether authentication succeeded. The model preflight refreshes the public catalog and forecast without reading the key. None of these commands writes configuration or credentials. A missing model selection in the app is acceptable because the test requires its own explicit model ID.
+`--credential-status` reports whether Tandem can read the selected credential without a Keychain prompt. It includes the read status and never prints the key. `--access-status` checks the credential against OpenRouter's key endpoint. `--model` alone refreshes the public catalog and forecast without reading the key. These commands leave settings and credentials unchanged. The model ID comes from the command line.
 
 With the model and credit usage authorized, run:
 
@@ -84,7 +84,7 @@ If the saved credential cannot be read without user interaction, the command sto
 
 ## Diagnose a routing failure
 
-A model can advertise `tool_choice` while supporting only some of its modes. The [Qwen3.8 Flash endpoint metadata](https://openrouter.ai/api/v1/models/qwen/qwen3.8-flash/endpoints) currently advertises `auto` and `none`, but not `required` or a forced named `function`. Sending a forced function can therefore return HTTP 404 even when the model and tool-capable provider are available. Both harnesses use `auto`, matching Vera's native client, and fail the test unless the model actually calls the one permitted synthetic tool with the exact expected arguments.
+A model can advertise `tool_choice` while supporting only some of its modes. The [Qwen3.8 Flash endpoint metadata](https://openrouter.ai/api/v1/models/qwen/qwen3.8-flash/endpoints) currently advertises `auto` and `none`, but not `required` or a forced named `function`. Sending a forced function can therefore return HTTP 404 even when the model and tool-capable provider are available. Both harnesses use `auto`, matching Tandem's native client, and fail the test unless the model actually calls the one permitted synthetic tool with the exact expected arguments.
 
 The native harness can isolate each surface while retaining the same saved credential and exact model:
 
