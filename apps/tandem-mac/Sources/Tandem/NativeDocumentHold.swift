@@ -5,6 +5,8 @@ struct NativeDocumentHoldStart: Codable, Equatable, Hashable, Sendable {
     var index: Int? = nil
     var refusals: NativeCarriedRefusals? = nil
     var onItsOwn: Bool? = nil
+    var canvas: Artifact? = nil
+    var revising: String? = nil
 }
 
 struct NativeDocumentHold: Equatable, Identifiable, Sendable {
@@ -239,9 +241,10 @@ struct NativeDocumentHoldStore: Sendable {
         let state: NativeDocumentHold.State = allow ? .allowed : .declined
         return try database.write { db in
             try db.execute(sql: """
-                UPDATE native_document_holds SET state = ?, answered_by = ?, answered_at = ?, owed = ?
+                UPDATE native_document_holds SET state = ?, answered_by = ?, answered_at = ?, owed = ?,
+                    start = CASE WHEN ? = 0 AND json_valid(start) AND json_type(start, '$.canvas') = 'object' THEN NULL ELSE start END
                 WHERE id = ? AND state = 'waiting'
-                """, arguments: [state.rawValue, answeredBy.rawValue, stamp, allow && owes ? 1 : 0, id])
+                """, arguments: [state.rawValue, answeredBy.rawValue, stamp, allow && owes ? 1 : 0, allow, id])
             return db.changesCount == 1
         }
     }
@@ -265,7 +268,11 @@ struct NativeDocumentHoldStore: Sendable {
     @discardableResult
     func settle(id: String) throws -> Bool {
         try database.write { db in
-            try db.execute(sql: "UPDATE native_document_holds SET owed = 0 WHERE id = ? AND owed = 1", arguments: [id])
+            try db.execute(sql: """
+                UPDATE native_document_holds SET owed = 0,
+                    start = CASE WHEN json_valid(start) AND json_type(start, '$.canvas') = 'object' THEN NULL ELSE start END
+                WHERE id = ? AND owed = 1
+                """, arguments: [id])
             return db.changesCount == 1
         }
     }

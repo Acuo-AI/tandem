@@ -16,6 +16,9 @@ final class NativeOutputStubTransport: NativeChatTransport, @unchecked Sendable 
     func discoverModels() async throws -> [String] { ["local-model"] }
 
     func stream(messages: [NativeChatMessage], model: String, tools: [NativeToolSchema]) -> AsyncThrowingStream<NativeChatStreamSnapshot, Error> {
+        if messages.first?.content == NativeRequestAuthorizer.confirmPrompt {
+            return NativeRequestAuthorizer.answered(NativeDocumentQuestionsSelftest.notAuthorized)
+        }
         if NativeCompanionClaim.isJudge(messages.first?.content) {
             return AsyncThrowingStream { continuation in
                 continuation.yield(NativeChatStreamSnapshot(content: "{\"kind\": \"outcome\"}", toolCalls: [], finishReason: "stop"))

@@ -219,6 +219,11 @@ enum ReplyWorkModel {
         var services: [String] = []
         var named: [String: String] = [:]
         for activity in activities {
+            if activity.toolID == NativeTaskTools.toolID && NativeToolActivityText.isDeclined(activity) {
+                if !order.contains("declined") { order.append("declined") }
+                named["declined"] = "declined"
+                continue
+            }
             if let service = service(activity) {
                 if !services.contains(service.name) { services.append(service.name) }
                 if !order.contains("service") { order.append("service") }

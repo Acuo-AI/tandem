@@ -16,12 +16,19 @@ struct NativeShowingCard: Sendable {
     let token: UUID?
     let question: String
     let answer: NativeDocumentQuestionAnswer
+    var canvas: Artifact? = nil
 }
 
 struct NativeDocumentQuestionAnswer: Codable, Equatable, Sendable {
     let note: String
     let askedIn: UUID
     let ran: String
+
+    static func canvas(_ title: String, messageID: UUID) -> Self {
+        let named = NativeDocumentQuestionNote.named(title)
+        return Self(note: NativeDocumentQuestionNote.lead + named + " It is already in the earlier reply." + NativeDocumentQuestionNote.settled,
+                    askedIn: messageID, ran: "The person's yes saved " + named)
+    }
 }
 
 final class NativeDocumentAnswerHeld: @unchecked Sendable {
@@ -208,7 +215,7 @@ extension ChatStore {
         }
         let activity = saved ?? NativeToolActivity(id: "document-" + hold.id, toolID: NativeTaskTools.toolID, name: NativeTaskTools.toolName,
                                                    title: NativeTaskTools.title, round: 1,
-                                                   request: (try? NativeDocumentHoldStore.encoded(arguments)) ?? "{}",
+                                                   request: (try? NativeToolLoop.serializedResult(.object(arguments))) ?? "{}",
                                                    result: nil, state: .pending, confirmationRequired: true)
         var definition = NativeToolDefinition(id: NativeTaskTools.toolID, name: NativeTaskTools.toolName, title: NativeTaskTools.title,
                                               description: NativeTaskTools.description, parameters: .object([:]), confirmation: .none,
@@ -260,6 +267,7 @@ extension ChatStore {
 
     @discardableResult
     func startHeldDocument(_ hold: NativeDocumentHold, messageID: UUID) async -> Bool {
+        if let item = hold.start?.canvas { return releaseHeldCanvas(item, hold: hold, messageID: messageID) }
         let asked = askedWorkProfile()
         guard let arguments = hold.request, let built = Self.heldDocumentRequest(arguments),
               let request = Self.carrying(built, start: hold.start, profile: asked.profile),
@@ -346,6 +354,11 @@ extension ChatStore {
                       request.subject.flatMap({ NativeCardChoices.confirmation(.allowOnce, subject: $0) }) == nil else { return nil }
                 if Self.asksAboutDocument(request), let arguments = Self.documentArguments(request.request) {
                     let title = Self.heldDocumentTitle(arguments)
+                    if let canvas = waitingDocumentHold(turn.assistantMessageID)?.start?.canvas {
+                        return NativeShowingCard(reply: turn.assistantMessageID, request: request, token: turnConfirmationTokens[turn.assistantMessageID],
+                                                 question: NativeTaskTools.summary(arguments) ?? title,
+                                                 answer: .canvas(title, messageID: turn.assistantMessageID), canvas: canvas)
+                    }
                     return NativeShowingCard(reply: turn.assistantMessageID, request: request, token: turnConfirmationTokens[turn.assistantMessageID],
                                              question: NativeTaskTools.summary(arguments) ?? title,
                                              answer: NativeDocumentQuestionAnswer(note: NativeDocumentQuestionNote.allowed(title), askedIn: turn.assistantMessageID,
@@ -388,6 +401,7 @@ extension ChatStore {
     func showingCardRan(_ card: NativeShowingCard, conversationID: String) -> Bool {
         let reply = conversations.first { $0.id == conversationID }?.messages.first { $0.id == card.reply }
             ?? (try? repository?.messages(conversationID: conversationID))?.first { $0.id == card.reply }
+        if let canvas = card.canvas { return reply?.artifacts.contains(canvas) == true }
         guard let activity = reply?.toolActivities.first(where: { $0.id == card.request.id }), activity.state == .succeeded else { return false }
         if let data = activity.result?.data(using: .utf8), let object = try? NativeJSONValue.piRead(data).piObject {
             if object["error"] != nil { return false }
@@ -442,6 +456,7 @@ extension ChatStore {
             guard (try? documentHoldStore?.answer(id: hold.id, allow: true, by: .typed, owes: true)) == true else { return nil }
             if restoredDocumentQuestions[messageID] != nil { restoredDocumentQuestions[messageID] = nil }
             guard await startHeldDocument(hold, messageID: messageID) else { return nil }
+            if hold.start?.canvas != nil { return .canvas(hold.title, messageID: messageID) }
             return NativeDocumentQuestionAnswer(note: NativeDocumentQuestionNote.allowed(hold.title), askedIn: messageID,
                                                 ran: NativeDocumentQuestionNote.ranLine(hold.title))
         case .work(let id, let decisionID):
