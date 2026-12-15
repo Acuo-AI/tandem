@@ -142,14 +142,24 @@ enum NativeServiceEvidenceSelftest {
         let config = "entity_id: light.first\nendpoint: http://\(address)/states"
         let artifact = ":::\(ReplyMarker.artifactName) id=setup type=code language=yaml title=Setup\n\(config)\n:::"
         let markdown = "```yaml\n\(config)\n```"
-        let reply = "Use light.first and the identifier `light.first`.\n\n\(artifact)\n\n\(markdown)\n\n    entity_id: light.first\n\nlight.third is separate."
+        let reply = "Use light.first with `entity_id: light.first`.\n\n\(artifact)\n\n\(markdown)\n\n    entity_id: light.first\n\nlight.third is separate."
         let (document, _) = try await runLoop(manager, question: "Write a configuration document.", rounds: [Calls.say(reply)], history: history) { _ in "no" }
         let parsed = Artifact.parse(document.content)
         try require(parsed.artifacts.count == 1 && parsed.artifacts.first?.content == config && parsed.artifacts.first?.type == .code,
                     "A saved configuration retains its exact identifiers and address after a service read")
-        try require(parsed.clean.contains("Use Corner lamp and the identifier `light.first`.") && parsed.clean.contains(markdown)
+        try require(parsed.clean.contains("Use Corner lamp with `entity_id: light.first`.") && parsed.clean.contains(markdown)
                     && parsed.clean.contains("    entity_id: light.first") && parsed.clean.contains("Desk is separate."),
                     "Only the prose around marked code uses device names")
+        let (lights, _) = try await service(mixed)
+        let endpoint = "http://gateway" + NativeMCPAddress.localEndings[0] + "/states"
+        for quote in ["`", ""] {
+            let text = "\(quote)light.first\(quote) is on at \(quote)\(endpoint)\(quote)."
+            let (status, _) = try await runLoop(lights, question: "Which lights are on?", rounds: [
+                Calls.step([("lights", search, "{}")]), Calls.say(text)
+            ]) { _ in "no" }
+            try require(status.content == "Corner lamp is on at local device.",
+                        "A status gives the same friendly name and hides the local address even in backticks: \(status.content)")
+        }
     }
 
     static func members() async throws {

@@ -60,37 +60,51 @@ struct NativeServiceDisplay {
             guard let service = ReplyWorkModel.service(activity) else { continue }
             display.remember(activity.name, raw: service.tool, service: service.name, arguments: activity.request)
         }
-        return display.names.isEmpty ? text : Self.clean(text, names: display.names, held: Self.literals(text))
+        return display.names.isEmpty ? text : Self.clean(text, names: display.names, marked: Self.literals(text))
     }
 
     private static let host = #"\[[a-f0-9:%]+\]|[a-f0-9]*:[a-f0-9:]*:[a-f0-9:]+|[\w-]+(?:\.[\w-]+)*"#
     private static let tokens = try! NSRegularExpression(
-        pattern: #"(?i)https?://(\#(host))(?::\d+)?(?:/[^\s)\]\x60>]*)?|(\#(host))(?::\d+)?"#)
+        pattern: #"(?i)https?://(\#(host))(?::\d+)?(?:/[^\s)\]\x60>]*(?<![.,!?;:]))?|(\#(host))(?::\d+)?"#)
     private static let blocks = try! NSRegularExpression(
         pattern: #"(?m)^:::\#(ReplyMarker.artifactName)\b[\s\S]*?(?:\n:::[ \t]*$|\z)|^(?: {4}|\t)(?![ \t]*[-*+] |[ \t]*\d+[.)] ).*$"#)
 
-    private static func literals(_ text: String) -> IndexSet {
-        let source = text as NSString
+    private struct Literals {
         var held = IndexSet()
+        var labels: [NSRange: NSRange] = [:]
+    }
+
+    private static func literals(_ text: String) -> Literals {
+        let source = text as NSString
+        var marked = Literals()
         if text.contains(ReplyMarker.artifactName) || text.contains("    ") || text.contains("\t") {
             for match in blocks.matches(in: text, range: NSRange(location: 0, length: source.length)) {
-                held.insert(integersIn: match.range.location..<NSMaxRange(match.range))
+                marked.held.insert(integersIn: match.range.location..<NSMaxRange(match.range))
             }
         }
         if text.contains("`") || text.contains("~~~") {
             for range in NativeTaskDelivery.protectedRanges(source) {
-                let opening = source.substring(with: range).first
-                if opening != "[" && opening != "!" { held.insert(integersIn: range.location..<NSMaxRange(range)) }
+                let span = source.substring(with: range)
+                if span.hasPrefix("[") || span.hasPrefix("!") { continue }
+                let ticks = span.prefix { $0 == "`" }.count
+                if (1...2).contains(ticks), !span.contains("\n") {
+                    let inner = NSRange(location: range.location + ticks, length: range.length - 2 * ticks)
+                    if tokens.firstMatch(in: text, range: inner)?.range == inner {
+                        marked.labels[inner] = range
+                        continue
+                    }
+                }
+                marked.held.insert(integersIn: range.location..<NSMaxRange(range))
             }
         }
-        return held
+        return marked
     }
 
-    private static func clean(_ text: String, names: [String: String], held: IndexSet = []) -> String {
+    private static func clean(_ text: String, names: [String: String], marked: Literals = Literals()) -> String {
         let source = text as NSString
         var result = text
         for match in tokens.matches(in: text, range: NSRange(location: 0, length: source.length)).reversed() {
-            if held.contains(match.range.location) { continue }
+            if marked.held.contains(match.range.location) { continue }
             let url = match.range(at: 1).location != NSNotFound
             let token = source.substring(with: match.range(at: url ? 1 : 2))
             let replacement: String
@@ -98,7 +112,7 @@ struct NativeServiceDisplay {
             else if (url || token.contains(".") || token.contains(":") || token == "localhost"),
                     NativeMCPAddress.isLocal(token) { replacement = "local device" }
             else { continue }
-            if let range = Range(match.range, in: result) { result.replaceSubrange(range, with: replacement) }
+            if let range = Range(marked.labels[match.range] ?? match.range, in: result) { result.replaceSubrange(range, with: replacement) }
         }
         return result
     }
