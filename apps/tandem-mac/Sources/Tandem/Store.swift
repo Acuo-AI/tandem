@@ -2830,7 +2830,7 @@ final class ChatStore: ObservableObject {
                 let interruptedReply = NativeInterruptedHistory.note(
                     turn.history, current: turn.userMessageID, messages: turnMessages, directlyAfter: .some(directlyBefore))
                 var preferenceOutcome = await capturePreference(for: turn, text: text, transport: nativeTransport, model: nativeConfig.model)
-                if typedHere, capturesPreferences, isVeraThread(turn.conversationID) {
+                if typedHere, capturesPreferences, isCompanionThread(turn.conversationID) {
                     preferenceOutcome = try await NativeSpokenAskCheck.confirmed(preferenceOutcome, said: typed.said,
                                                                                  earlier: companionTalkEarlier(turn), authorizer: authorizer)
                 }

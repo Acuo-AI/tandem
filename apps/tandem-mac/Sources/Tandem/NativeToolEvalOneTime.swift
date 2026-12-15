@@ -369,7 +369,7 @@ enum NativeToolEvalOneTime {
         store.preferenceClassifier = classifierLog.classifier(transport: capture, model: model, timeout: store.preferenceClassifierTimeout)
         store.loadDotProfile()
         store.skipDotSetup()
-        store.ensureVeraThread()
+        store.ensureCompanionThread()
         store.capturesPreferences = true
         seen.documentsSetting = store.nativeRules.choice(for: .documents).rawValue
 
@@ -386,7 +386,7 @@ enum NativeToolEvalOneTime {
             observation.setupError = "the sandbox does not start from the two preferences and no spoken rules"
             return finish()
         }
-        guard let threadID = store.veraThreadID, let engine = store.nativeTaskLocalEngine else {
+        guard let threadID = store.companionThreadID, let engine = store.nativeTaskLocalEngine else {
             observation.setupError = "the companion thread could not be made"
             return finish()
         }
