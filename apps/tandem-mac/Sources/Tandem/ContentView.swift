@@ -1126,27 +1126,25 @@ struct MessageRow: View {
                         }
                     }
                     AssistantBody(message: work.map { ReplyWorkModel.saying($0.answer, in: drawn) } ?? drawn, section: .bubble, companionThread: companionThread, nativeActions: nativeActions, onAnswer: onAnswer, onOpenArtifact: onOpenArtifact,
-                                  whole: work == nil ? nil : drawn)
+                                  whole: work == nil ? nil : drawn, awaitingDecision: pendingConfirmation != nil)
                     if scheduleChat, !companionThread, let outcome = store.scheduledResultOutcome(message) {
                         Label { Text(outcome.title) } icon: { InterfaceIconView(icon: .warning, size: InterfaceIconSize.small) }
                             .font(.system(size: 11)).foregroundStyle(Theme.warmTextSecondary)
                     }
                     ForEach(NativeTaskTranscript.visibleActivities(in: message, companionThread: companionThread)) { activity in
-                        let awaiting = pendingConfirmation?.id == activity.id
                         if ImageReveal.drawn(activity) {
                             ImageRevealView(activity: activity, store: attachmentStore,
                                 onCancel: nativeActions ? { store.cancelToolRun(message.id) } : nil)
                         }
-                        if let pendingConfirmation, awaiting {
-                            NativeToolConfirmationBar(
-                                request: pendingConfirmation,
-                                prompt: NativeToolConfirmationBar.prompt(for: pendingConfirmation),
-                                detail: NativeToolConfirmationBar.detail(for: pendingConfirmation, assistantName: CompanionSentence.placeholder),
-                                actor: companionThread ? CompanionSentence.placeholder : "Tandem",
-                                onDecision: { onToolDecision?($0 ? .allowOnce : .decline, nil) },
-                                onChoice: { onToolDecision?($0, $1) }, onPicked: onToolPicked,
-                                companionThread: companionThread)
-                        }
+                    }
+                    if !companionThread, let pendingConfirmation {
+                        NativeToolConfirmationBar(
+                            request: pendingConfirmation,
+                            prompt: NativeToolConfirmationBar.prompt(for: pendingConfirmation),
+                            detail: NativeToolConfirmationBar.detail(for: pendingConfirmation, assistantName: CompanionSentence.placeholder),
+                            actor: "Tandem",
+                            onDecision: { onToolDecision?($0 ? .allowOnce : .decline, nil) },
+                            onChoice: { onToolDecision?($0, $1) }, onPicked: onToolPicked)
                     }
                     if companionThread {
                         if let pendingConfirmation {
@@ -1357,7 +1355,10 @@ struct NativeToolConfirmationBar: View {
     static func literal(for request: NativeToolConfirmationRequest, companionThread: Bool = false) -> String? {
         if request.toolID == NativeScheduleTools.toolID { return specificLiteral(for: request, companionThread: companionThread) }
         if let specific = specificLiteral(for: request) { return specific }
-        if request.toolID == NativeTaskTools.toolID, let asked = NativeTaskTools.asked(inRequest: request.request) { return asked }
+        if request.toolID == NativeTaskTools.toolID, let asked = NativeTaskTools.asked(inRequest: request.request) {
+            if request.subject?.action == .documents && request.subject?.phrase?.contains("\"\(asked)\"") == true { return nil }
+            return asked
+        }
         let lines = NativeCompanionWorker.shownDetails(request.title, argumentsJSON: request.request)
         return lines.isEmpty ? nil : lines
     }

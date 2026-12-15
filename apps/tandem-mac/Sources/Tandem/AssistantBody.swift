@@ -14,6 +14,7 @@ struct AssistantBody: View {
     var onAnswer: ((UUID, [String], String) -> Void)? = nil
     var onOpenArtifact: ((Artifact) -> Void)? = nil
     var whole: Message? = nil
+    var awaitingDecision = false
     @State private var copies = CopyFeedback()
     @Environment(\.tasksLinksHidden) private var tasksLinksHidden
 
@@ -120,7 +121,7 @@ struct AssistantBody: View {
             .clipShape(RoundedRectangle(cornerRadius: companionThread ? ConversationMetrics.bubbleRadius : 0, style: .continuous))
             .modifier(MessageActionsBubble(message: Self.actionsMessage(message, whole: whole), companionThread: companionThread, fill: Theme.assistantBubble,
                                            trailing: false, selectableText: Self.shownText(message, whole: whole)))
-        } else if message.state == .streaming && message.toolActivities.isEmpty && message.ask == nil {
+        } else if message.state == .streaming && message.toolActivities.isEmpty && message.ask == nil && !awaitingDecision {
             TypingDots()
                 .padding(.horizontal, companionThread ? ConversationMetrics.bubblePaddingH : 0)
                 .padding(.vertical, companionThread ? ConversationMetrics.bubblePaddingV : 0)
