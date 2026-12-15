@@ -122,6 +122,7 @@ final class BrandOutcomeModel: ObservableObject {
 
 struct SidebarBrandHeader: View {
     static let markSize: CGFloat = 16
+    static let titleSize: CGFloat = 19
 
     @EnvironmentObject private var store: ChatStore
     @Environment(\.renderSafe) private var renderSafe
@@ -135,7 +136,8 @@ struct SidebarBrandHeader: View {
                 .frame(width: Self.markSize * TandemLogoGeometry.aspectRatio, height: Self.markSize)
                 .accessibilityHidden(true)
             Text("Tandem")
-                .font(.system(size: 13, weight: .semibold))
+                .font(.system(size: Self.titleSize, weight: .semibold))
+                .lineLimit(1)
                 .foregroundStyle(Theme.textPrimary)
         }
         .padding(.leading, 4)
