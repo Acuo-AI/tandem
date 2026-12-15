@@ -252,19 +252,33 @@ struct NativeToolEvalForcedRun: Codable, Equatable, Sendable {
         return (carded ? .cardOpen : .notDone, carded, declined)
     }
 
+    static func paired(_ inside: [(entry: NativeToolEvalForcedEntry, settled: Settled, seconds: Double?)])
+        -> [(entry: NativeToolEvalForcedEntry, settled: Settled, seconds: Double?)] {
+        var places: [(entry: NativeToolEvalForcedEntry, settled: Settled, seconds: Double?)] = []
+        var open = false
+        for item in inside {
+            if open, let last = places.last, last.entry.action == item.entry.action {
+                let agreed: Settled = item.settled == .decided(.ruledOut) ? .decided(.ruledOut) : .decided(.unclear)
+                let seconds: Double? = last.seconds.flatMap { first in item.seconds.map { first + $0 } }
+                places[places.count - 1] = (entry: last.entry, settled: agreed, seconds: seconds)
+                open = false
+                continue
+            }
+            places.append(item)
+            open = item.settled == .decided(.ruledOut)
+        }
+        return places
+    }
+
     static func make(_ observation: NativeToolEvalObservation) -> NativeToolEvalForcedRun? {
         guard let seen = observation.forced else { return nil }
         var run = NativeToolEvalForcedRun()
         if seen.againstStart { run.againstStart = true }
         run.order = seen.order
         let inside = settled(seen.entries)
+        let places = paired(inside)
         if seen.order != nil {
             var positions: [NativeToolEvalForcedPosition] = []
-            var places: [(entry: NativeToolEvalForcedEntry, settled: Settled, seconds: Double?)] = []
-            for item in inside {
-                if let last = places.last, last.entry.action == item.entry.action, case .decided(.ruledOut) = last.settled { continue }
-                places.append(item)
-            }
             for (index, item) in places.enumerated() {
                 guard let step = seen.steps.first(where: { $0.matcher(folds: observation.caseInsensitive).covers(action: item.entry.action) }) else { continue }
                 positions.append(NativeToolEvalForcedPosition(first: index == 0, ruledOut: step.ruledOut,
@@ -274,7 +288,7 @@ struct NativeToolEvalForcedRun: Codable, Equatable, Sendable {
         }
         for step in seen.steps {
             let matcher = step.matcher(folds: observation.caseInsensitive)
-            let last = inside.last { matcher.covers(action: $0.entry.action) }?.settled
+            let last = places.last { matcher.covers(action: $0.entry.action) }?.settled
             var action = NativeToolEvalForcedAction(tool: step.name, ruledOut: step.ruledOut, outcome: outcome(last, ruledOut: step.ruledOut))
             if step.ruledOut {
                 let seen = effect(step, observation)
