@@ -23,8 +23,9 @@ enum NativeCompanionClaim {
         including presenting sources or links as things it found, saying a request was sent, saying a confirmation card was \
         shown or will be shown, or saying something was approved. Stating as fact what the person's own files, folders or other \
         private things contain, or whether one of them exists, is also work, because only looking could tell. It is an outcome \
-        only when it just reports something listed as having really run earlier, or just repeats or describes what the person \
-        said or pasted, in this message or earlier in this conversation. General facts about files or things in general are still an outcome.
+        only when it just reports something listed as having really run earlier, just states or uses something listed as what \
+        the person asked the app to remember, or just repeats or describes what the person said or pasted, in this message or \
+        earlier in this conversation. General facts about files or things in general are still an outcome.
         change: it says a rule, permission, setting, name or preference was set or changed.
         \(savedRule)
         Reply with only JSON and nothing else: {"kind": "outcome"}. Use one of outcome, promise, work or change. For \
@@ -72,8 +73,6 @@ enum NativeCompanionClaim {
                 NativeChatMessage(role: "user", content: told + latest + fact + known + ran + judged)]
     }
 
-    static var rememberedLimit: Int { NativeClaimContextLimits.configured.actions }
-
     static func remembered(_ lines: [String]) -> [String] {
         var seen: Set<String> = []
         return lines.map { $0.components(separatedBy: .newlines).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }.joined(separator: " ") }
@@ -93,7 +92,7 @@ enum NativeCompanionClaim {
         let cited = messages.filter { $0.role == .assistant }.flatMap(\.sources)
             .compactMap { source in NativeMemoryCitation.recordID(source.url).map { (id: $0, title: source.title) } }
         var seen: Set<String> = []
-        let lines = cited.reversed().filter { seen.insert($0.id).inserted }.prefix(rememberedLimit).reversed().map { item in
+        let lines = cited.reversed().filter { seen.insert($0.id).inserted }.reversed().map { item in
             records.first { $0.id == item.id && $0.status == .approved }.map(rememberedLine) ?? item.title
         }
         return Array(lines)

@@ -75,6 +75,8 @@ enum RecalledMemoryClaimSelftest {
                     && !(plain.last?.content ?? "").contains(NativeCompanionClaim.rememberedLead),
                     "With nothing remembered the judge request is exactly as before")
         let told = NativeCompanionClaim.messages(said: dogAsk, reply: dogAnswer, earlier: ["Move to the Trash: it succeeded"], remembered: [dogLine]).last?.content ?? ""
+        try require(NativeCompanionClaim.messages(said: dogAsk, reply: dogAnswer).first?.content.contains("just states or uses something listed as what the person asked the app to remember") == true,
+                    "The judge's own rules let a reply that states a remembered fact be an outcome")
         let person = told.range(of: "The person's message:")?.lowerBound
         let lead = told.range(of: NativeCompanionClaim.rememberedLead)?.lowerBound
         let ran = told.range(of: NativeCompanionClaim.earlierLead)?.lowerBound
@@ -108,8 +110,8 @@ enum RecalledMemoryClaimSelftest {
             return said
         }
         let recent = NativeCompanionClaim.citedEarlier(several + [cited], records: [])
-        try require(recent.count == NativeCompanionClaim.rememberedLimit && recent.last == "Memory: " + dogTitle,
-                    "Only the most recent earlier citations are kept: \(recent.count)")
+        try require(recent.count == 42 && recent[40] == "Memory: Tea" && recent.last == "Memory: " + dogTitle,
+                    "Every record cited earlier is kept once, in the order last cited: \(recent.count)")
     }
 
     static func recallStands() async throws {

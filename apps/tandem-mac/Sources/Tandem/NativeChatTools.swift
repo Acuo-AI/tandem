@@ -1075,7 +1075,7 @@ struct NativeToolLoop: Sendable {
                                     let again = try await promise.verdict(last.content)
                                     try Task.checkCancellation()
                                     switch again {
-                                    case .work, .promise, .change:
+                                    case .work, .promise, .change, .unsavedPreference, .unremovedPreference:
                                         continuation.yield(NativeToolTurnSnapshot(content: earlier, activities: activities))
                                         throw NativeNothingDone()
                                     default:
