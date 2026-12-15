@@ -99,6 +99,7 @@ struct NativeCompanionCheckpoint: Codable, Equatable, Sendable {
     var note: NativeTaskNote?
     var finishing: Bool?
     var carriedOn: Bool?
+    var needsReport: Bool?
     var repairs: NativeToolRepairs?
     var failureReason: String?
     var dshAttempt: String?
@@ -113,7 +114,7 @@ struct NativeCompanionCheckpoint: Codable, Equatable, Sendable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case transcript, rounds, calls, attempt, pending, effects, keep, sources, aliases, note, finishing, carriedOn, repairs, dshRevision, dsh, dshAttempt, weatherResult, dshOpening, steps
+        case transcript, rounds, calls, attempt, pending, effects, keep, sources, aliases, note, finishing, carriedOn, needsReport, repairs, dshRevision, dsh, dshAttempt, weatherResult, dshOpening, steps
         case earlierUndone = "earlier_undone"
         case failureReason = "failure_reason"
         case refused = "instruction_refused"
@@ -409,7 +410,7 @@ enum NativeCompanionWorker {
         if checkpoint.rounds == 0, checkpoint.sources == nil, let carried = dot.carried, !carried.sources.isEmpty {
             checkpoint.sources = carried.sources
         }
-        let run = NativeCompanionRun(task: task, dot: dot, context: context, environment: environment, model: model)
+        let run = NativeCompanionRun(task: task, dot: dot, context: context, environment: environment, model: model, needsReport: checkpoint.needsReport == true)
         do {
             return try await run.advance(&checkpoint)
         } catch is CancellationError where run.heldProbe() {
@@ -917,6 +918,7 @@ struct NativeCompanionRun {
     let context: NativeCompanionWorkerContext
     let environment: NativeCompanionWorkerEnvironment
     let model: NativeCompanionWorker.Model
+    var needsReport = false
 
     let typedText = NativeTypedText()
 
@@ -1124,6 +1126,7 @@ struct NativeCompanionRun {
             lines.append("Use tools when they help. When the assignment is done, reply without tool calls and answer the person directly, the way you would reply in a chat. If the assignment asked for something to keep, like a document, plan, list or write-up, write that thing in Markdown.")
             lines.append("When you call tools, leave the text of that reply empty unless something useful happened or changed that the person would want to know now. If so, write one short first-person sentence in the person's terms that stands by itself by naming the thing it's about, for example: I'm looking up order 46114 in your email to see which store it's from and how to cancel it. Not: I'm looking it up now. If the sentence could be about anything, leave it empty. Never narrate routine steps and never repeat what you already told them.")
         }
+        if needsReport { lines.append(NativeCompanionPromise.reportNote) }
         return lines.joined(separator: "\n\n")
     }
 
@@ -1206,7 +1209,9 @@ struct NativeCompanionRun {
         checkpoint.rounds += 1
         checkpoint.automaticRetryRound = nil
         if completion.toolCalls.isEmpty {
-            return try await settle(&checkpoint, text: NativeOutputCheck.corrected(completion.content, rules: environment.outputRules()))
+            let reply = NativeOutputCheck.corrected(completion.content, rules: environment.outputRules())
+            if let result = try await scheduledProgress(&checkpoint, text: reply) { return result }
+            return try await settle(&checkpoint, text: reply)
         }
         let ceiling = NativeTaskStore.maximumCheckpointBytes - NativeResourcePolicy.companionReplyReserveBytes
         func recordable(_ message: NativeTaskGenerationMessage) throws -> Bool {
@@ -1251,6 +1256,7 @@ struct NativeCompanionRun {
             checkpoint.rounds += 1
             if completion.toolCalls.isEmpty, !completion.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 let reply = NativeOutputCheck.corrected(completion.content, rules: environment.outputRules())
+                if let result = try await scheduledProgress(&checkpoint, text: reply) { return result }
                 return try await conclude(&checkpoint, text: reply, correction: try await correction(checkpoint, text: reply))
             }
         }

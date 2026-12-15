@@ -36,6 +36,7 @@ final class NativeCompanionFinishModel: @unchecked Sendable {
     func complete(_ attempt: String, _ messages: [NativeTaskGenerationMessage], _ tools: [NativeTaskGenerationTool]?,
                   _ choice: String) throws -> NativeTaskGenerationCompletion {
         if messages.first?.content == NativeCompanionShape.classifierPrompt { return .text("{\"keep\": false}") }
+        if messages.first?.content == NativeCompanionPromise.judgePrompt { return .text("{\"finished\": true}") }
         if messages.first?.content == NativeReplyMatch.claimPrompt { return .text("{\"claims\": false}") }
         let closing = attempt.hasSuffix("-finish")
         let failure: Error? = lock.withLock {
@@ -208,7 +209,7 @@ extension SelfTest {
         for (mode, schedule) in [("manual", nil), ("scheduled", "garden-schedule")] as [(String, String?)] {
             let model = NativeCompanionFinishModel { messages in
                 let rounds = messages.filter { $0.role == "assistant" && $0.toolCalls != nil }.count
-                if rounds >= 100 { return .text("All the hour checks are done.") }
+                if rounds >= 100 { return .text("The reading room is open from 9:00 to 17:00.") }
                 let calls = (0..<3).map { NativeTaskGenerationToolCall(id: "call-\(rounds)-\($0)", name: NativeCompanionFinishRig.lookupName, arguments: "{}") }
                 return NativeTaskGenerationCompletion(content: "", toolCalls: calls, finishReason: "tool_calls")
             }
@@ -222,7 +223,7 @@ extension SelfTest {
                         "The \(mode) work runs to its answer without a question: \(settled.states.count) steps")
             try require(saved.rounds == 101 && saved.calls == 300 && saved.finishing == nil,
                         "The \(mode) work runs far past the old limits: rounds \(saved.rounds) calls \(saved.calls)")
-            try require(report == "All the hour checks are done." && !rig.model.calls.contains { $0.attempt.hasSuffix("-finish") },
+            try require(report == "The reading room is open from 9:00 to 17:00." && !rig.model.calls.contains { $0.attempt.hasSuffix("-finish") },
                         "The \(mode) work ends with its own answer, never a forced write-up: \(report)")
             try require(NativeCompanionFinishRig.answeredOnce(saved), "Every call in the \(mode) work is answered once")
         }

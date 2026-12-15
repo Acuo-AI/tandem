@@ -77,6 +77,7 @@ enum NativeDSHSelftest {
     }
 
     static func run() async throws {
+        try await NativeCompanionPromiseFixture.scheduledRuntimeReport()
         try NativeCompanionReachSelftest.run()
         try await CompanionDelegationSelftest.run()
         try NativeDSHRuntimePathsSelftest.run()

@@ -219,7 +219,7 @@ enum NativeDSHWorker {
             environment.modelObserved?(messages, completion)
             return completion
         }
-        let run = NativeCompanionRun(task: task, dot: dot, context: context, environment: environment, model: wrappedModel)
+        let run = NativeCompanionRun(task: task, dot: dot, context: context, environment: environment, model: wrappedModel, needsReport: checkpoint.needsReport == true)
         let prior = checkpoint
         do {
             if let pending = checkpoint.pending {
@@ -292,15 +292,16 @@ enum NativeDSHWorker {
                 }
                 guard !containsUnexecutedCall(content) else { throw NativeDSHFailure(code: "incomplete") }
             } else { throw NativeDSHFailure(code: "protocol") }
-            checkpoint.dshRevision = try states.save(nativeTaskEncoded(boundary.snapshot), task: task)
-            checkpoint.dshOpening = opening
             checkpoint.rounds += 1
             checkpoint.automaticRetryRound = nil
+            let reply = calls.isEmpty ? NativeOutputCheck.corrected(boundary.content ?? "", rules: environment.outputRules()) : ""
+            if boundary.type == "final", let result = try await run.scheduledProgress(&checkpoint, text: reply) { return result }
+            checkpoint.dshRevision = try states.save(nativeTaskEncoded(boundary.snapshot), task: task)
+            checkpoint.dshOpening = opening
             checkpoint.transcript = calls.isEmpty ? [] : [.init(role: "assistant", content: "", toolCalls: calls)]
             if let content = boundary.content, !content.isEmpty {
                 checkpoint.note = NativeTaskNote(text: NativeCompanionWorker.cut(content, scalars: NativeCompanionWorker.noteScalars), at: environment.now().timeIntervalSince1970)
             }
-            let reply = calls.isEmpty ? NativeOutputCheck.corrected(boundary.content ?? "", rules: environment.outputRules()) : ""
             if closing {
                 return try await close(run, &checkpoint, text: reply, correction: try await run.correction(checkpoint, text: reply))
             }

@@ -39,6 +39,9 @@ enum NativeCompanionPromiseFixture {
             try await usedTool(way)
             try await written(way)
             try await restart(way)
+            try await scheduledProgress(way)
+            try await scheduledUnfinished(way, exhausted: false)
+            try await scheduledUnfinished(way, exhausted: true)
             try await scheduledPromiseThenLookup(way)
             try await scheduledOnlyPromises(way)
             try await scheduledPlainAnswer(way)
@@ -48,7 +51,7 @@ enum NativeCompanionPromiseFixture {
             try await scheduledRestart(way)
         }
         try oldCheckpoint()
-        print("  companion promise OK (words, instructions, later hand-off, carry on, work that used no tool, work with no tools, written pieces, tools used, restart, schedules as before, old progress)")
+        print("  companion promise OK (words, instructions, later hand-off, carry on, work that used no tool, work with no tools, written pieces, tools used, restart, scheduled findings, old progress)")
     }
 
     nonisolated static func hasTool(_ messages: [NativeTaskGenerationMessage]) -> Bool {
@@ -355,7 +358,7 @@ enum NativeCompanionPromiseFixture {
             if carriedPromise(messages) { return NativeCompanionScriptedModel.call("garden_status", "{}", id: "look-1") }
             return .text(promise)
         }
-        harness.model.judge { .text(finished) }
+        judgeFirstAsProgress(harness)
         _ = try harness.create(assignment, mode: "scheduled", scheduleID: schedule)
         let done = try await settle(harness, way)
         let text: String = try report(done.record)
@@ -364,7 +367,7 @@ enum NativeCompanionPromiseFixture {
                     "\(way.rawValue): a promise is carried on and the lookup's answer is delivered: \(text)")
         try require(requests.count == 3 && !carriedPromise(requests[0]) && carriedPromise(requests[1]) && harness.service.count("garden_status") == 1,
                     "\(way.rawValue): the next request carries the note and the lookup runs once: \(requests.count)")
-        try require(harness.model.judgeCalls.count == 1, "\(way.rawValue): only the toolless promise is judged")
+        try require(harness.model.judgeCalls.count == 2, "\(way.rawValue): both the promise and the answer are checked")
         try require(try delivered(harness, done.record) == 1, "\(way.rawValue): exactly one result is delivered")
     }
 
@@ -411,11 +414,7 @@ enum NativeCompanionPromiseFixture {
 
     static func scheduledWrongOnce(_ way: Way) async throws {
         let harness = try harness { _ in .text(plain) }
-        let judged = NativeChatRulesCounter()
-        harness.model.judge {
-            judged.hit()
-            return .text(judged.count == 1 ? finished : "{\"finished\": true}")
-        }
+        judgeFirstAsProgress(harness)
         _ = try harness.create("What day is it?", mode: "scheduled", scheduleID: schedule)
         let done = try await settle(harness, way)
         let text: String = try report(done.record)
@@ -442,15 +441,92 @@ enum NativeCompanionPromiseFixture {
     }
 
     static func scheduledUsedTool(_ way: Way) async throws {
-        let harness = try harness { messages in
-            hasTool(messages) ? .text(promise) : NativeCompanionScriptedModel.call("garden_status", "{}", id: "look-1")
-        }
-        harness.model.judge { .text(finished) }
+        let harness = try harness(NativeCompanionScriptedModel.looked("Three."))
         _ = try harness.create(assignment, mode: "scheduled", scheduleID: schedule)
         let done = try await settle(harness, way)
         let text: String = try report(done.record)
-        try require(done.record.state == .completed && text == promise && harness.model.judgeCalls.isEmpty,
-                    "\(way.rawValue): work that used a tool is never judged: \(text)")
+        try require(done.record.state == .completed && text == "Three." && harness.model.judgeCalls.count == 1 && harness.model.callCount == 2,
+                    "\(way.rawValue): a concise finding is delivered unchanged without another lookup: \(text)")
+    }
+
+    static func judgeFirstAsProgress(_ harness: NativeCompanionHarness) {
+        let judged = NativeChatRulesCounter()
+        harness.model.judge {
+            judged.hit()
+            return .text(judged.count == 1 ? finished : "{\"finished\": true}")
+        }
+    }
+
+    static func scheduledProgress(_ way: Way) async throws {
+        let turns = NativeChatRulesCounter()
+        let progress = "Final cross-check of the garden beds."
+        let harness = try harness { messages in
+            turns.hit()
+            let round = turns.count
+            if round > 28 { return .text(answered) }
+            if round == 28 { return .text(progress) }
+            let calls = (0..<(round <= 21 ? 2 : 1)).map { index in
+                NativeTaskGenerationToolCall(id: "read-\(round)-\(index)", name: "garden_status", arguments: "{}")
+            }
+            return NativeTaskGenerationCompletion(content: "", toolCalls: calls, finishReason: "tool_calls")
+        }
+        judgeFirstAsProgress(harness)
+        _ = try harness.create(assignment, mode: "scheduled", scheduleID: schedule)
+        var record: NativeTaskRecord?
+        for _ in 0..<56 {
+            record = try await step(harness, way)
+            if turns.count == 28 || record?.state != .queued { break }
+        }
+        let checkpoint = try saved(record)
+        try require(record?.state == .queued && record?.result == nil && checkpoint.rounds == 28 && checkpoint.calls == 48,
+                    "\(way.rawValue): a progress update after 48 reads is not a finished report")
+        let done = try await settle(harness, way).record
+        let requests = harness.model.allRequests
+        let results = requests.last?.filter { $0.role == "tool" } ?? []
+        try require(requests.count == 29 && requests[28].first?.content.contains(NativeCompanionPromise.reportNote) == true
+                    && !results.isEmpty && results == requests[27].filter { $0.role == "tool" }
+                    && harness.service.count("garden_status") == 48 && harness.service.appliedCount == 0,
+                    "\(way.rawValue): the resumed request includes the saved reads without replaying them")
+        let text = try report(done)
+        let message = try deliveredMessage(done, scheduleChat: true)
+        try require(done.state == .completed && text == answered && message?.text == text && (try delivered(harness, done)) == 1,
+                    "\(way.rawValue): only the finding is saved and delivered: \(text)")
+    }
+
+    static func scheduledUnfinished(_ way: Way, exhausted: Bool) async throws {
+        let turns = NativeChatRulesCounter()
+        let harness = try harness { _ in
+            turns.hit()
+            if turns.count == 1 { return NativeCompanionScriptedModel.call("garden_status", "{}") }
+            if exhausted, turns.count <= NativeToolRepairs.maximumRepairs + 2 {
+                return NativeCompanionScriptedModel.call("missing", "{}", id: "missing-\(turns.count)")
+            }
+            return .text(promise)
+        }
+        harness.model.judge { .text(finished) }
+        _ = try harness.create(assignment, mode: "scheduled", scheduleID: schedule)
+        let done = try await settle(harness, way).record
+        let checkpoint = try saved(done)
+        let message = try deliveredMessage(done, scheduleChat: true)
+        try require(done.state == .failed && (try report(done)).isEmpty && message?.text == "" && message?.delivery?.finished == false
+                    && checkpoint.stoppedOnRepairs == exhausted && harness.service.count("garden_status") == 1,
+                    "\(way.rawValue): an unfinished check never replaces the failure or repeats the lookup")
+    }
+
+    static func scheduledRuntimeReport() async throws {
+        let harness = try harness { messages in
+            guard hasTool(messages) else { return NativeCompanionScriptedModel.call("garden_status", "{}") }
+            return .text(messages.first?.content.contains(NativeCompanionPromise.reportNote) == true ? answered : promise)
+        }
+        let checks = NativeChatRulesCounter()
+        harness.model.judge {
+            checks.hit()
+            return .text(checks.count == 1 ? "unreadable" : "{\"finished\": true}")
+        }
+        _ = try harness.create(assignment, mode: "scheduled", scheduleID: schedule)
+        let record = try await NativeDSHSelftest.settle(harness)
+        try require(record.state == .completed && (try report(record)) == answered && harness.service.count("garden_status") == 1
+                    && checks.count == 2, "A failed outcome check resumes the saved runtime with the evidence and asks for findings")
     }
 
     static func scheduledRestart(_ way: Way) async throws {
