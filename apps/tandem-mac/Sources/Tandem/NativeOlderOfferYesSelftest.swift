@@ -41,7 +41,7 @@ enum NativeOlderOfferYesSelftest {
             if user.hasPrefix(Questions.hello) { return Talk.say(offer) }
             if user.hasPrefix(Questions.full) { return Talk.hand([Talk.call(NativeTaskTools.toolName, Questions.fullArguments)]) }
             if user.hasPrefix(Questions.yes) {
-                if messages.contains(where: { $0.content.hasPrefix(NativeCompanionClaim.workCarryOnNote) }) { return Talk.say(onlyMint) }
+                if messages.contains(where: { $0.content.contains(NativeCompanionClaim.workCarryOnNote) }) { return Talk.say(onlyMint) }
                 if claims { return Talk.say(claimed) }
                 if tools.contains(where: { $0.name == NativeTaskTools.toolName }) {
                     return Talk.hand([Talk.general(basil, place: NativeTaskTools.inReply)])

@@ -8,7 +8,6 @@ enum NativePreferenceBeside {
     static func latestRequest(_ messages: [NativeChatMessage]) -> Int? {
         messages.lastIndex { message in
             message.role == "user" && message.content != NativeToolLoop.plainAnswerInstruction
-                && !message.content.hasPrefix(NativeCompanionClaim.workCarryOnNote)
         }
     }
 
