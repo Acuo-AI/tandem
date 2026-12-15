@@ -3,7 +3,7 @@ import SwiftUI
 
 @MainActor
 enum LegacyScreensShot {
-    static let views: Set<String> = ["more-menu-open", "settings-tabs-no-server", "settings-tabs-with-server", "settings-tabs", "settings-marks", "onboarding-step-0", "onboarding-step-1",
+    static let views: Set<String> = ["keyboard-shortcuts", "more-menu-open", "settings-tabs-no-server", "settings-tabs-with-server", "settings-tabs", "settings-marks", "onboarding-step-0", "onboarding-step-1",
                                      "onboarding-step-2", "onboarding-step-3"]
 
     static func render(view: String, to path: String, appearance: String) {
@@ -33,6 +33,9 @@ enum LegacyScreensShot {
         let size: NSSize
         let content: AnyView
         switch view {
+        case "keyboard-shortcuts":
+            size = NSSize(width: 612, height: 546)
+            content = AnyView(MacShortcutList(quickAsk: .default))
         case "more-menu-open":
             size = NSSize(width: 360, height: 300)
             content = AnyView(MoreMenuFixture())
