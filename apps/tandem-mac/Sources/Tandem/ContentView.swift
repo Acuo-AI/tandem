@@ -72,6 +72,7 @@ struct ContentView: View {
                 .modifier(WindowStripPane(conversation: chatSection || store.section == .scheduled || store.section == .tasks))
                 .environment(\.conversationSidebar, ConversationSidebarControl(collapsed: !sidebarWide, fullScreen: fullScreen) { sidebarCollapsed.toggle() })
                 .disabled(documentFills)
+                .environment(\.companionHostVisibleOverride, documentFills ? false : nil)
                 .accessibilityHidden(documentFills)
                 .overlay {
                     if documentFills, let document {
@@ -481,6 +482,7 @@ struct ChatPane: View {
                                    store.answerRuleOffer(answer, messageID: msg.id, blockID: blockID, config: config, confirmed: confirmed)
                                },
                                companionThread: store.isVeraThread(convo.id))
+                        .companionTarget(msg.delivery?.isResult == true ? .message(msg.id) : nil)
                         .sendArrival(msg.id, send: store.composerSend)
                         .modifier(TranscriptHighlight(active: highlightedMessageID == msg.id && highlightVisible))
                         .id(msg.id)
@@ -751,6 +753,7 @@ struct ChatPane: View {
         }
         .padding(.top, showsNotice || conversation?.messages.isEmpty != false ? headerInset : 0)
         .background(Theme.conversationBackground)
+        .modifier(CompanionReactionReceiver(events: store.companionReactions, inThread: store.isVeraThread(conversation?.id)))
         .onChange(of: conversation?.id) {
             follow(conversation?.id ?? "")
         }
@@ -1118,6 +1121,7 @@ struct MessageRow: View {
                                 onDecision: { onToolDecision?($0 ? .allowOnce : .decline, nil) },
                                 onChoice: { onToolDecision?($0, $1) }, onPicked: onToolPicked,
                                 companionThread: true)
+                                .companionTarget(.message(message.id))
                         } else if let status = NativeTaskTranscript.companionStatus(in: message, awaitingDecision: false) {
                             HStack(spacing: 12) {
                                 Text(status).font(.system(size: ConversationMetrics.bodySize))
@@ -1738,7 +1742,7 @@ struct ComposerField: View {
         .onDisappear {
             removePasteMonitor()
         }
-        .modifier(CompanionComposerAttention(focused: focused, draft: store.draft))
+        .modifier(CompanionComposerAttention(focused: focused, draft: store.draft, sent: store.composerSend.count))
         .onChange(of: store.focusTick) { _, _ in focused = true }
         .confirmationDialog(
             store.pendingSendDecision?.imageLimit == nil

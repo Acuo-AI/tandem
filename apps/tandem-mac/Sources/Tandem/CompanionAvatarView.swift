@@ -452,8 +452,9 @@ struct CompanionAvatarView: View {
 
     @State private var visible = false
     @State private var hostVisible = false
-    @State private var entered = Date()
-    @State private var attention = CompanionAttentionMotion()
+    private let reactionHost: CompanionReactionHost?
+    @State private var player = CompanionReactionPlayer()
+    @Environment(\.companionAttentionSource) private var attentionSource
     @State private var attentionFrame = CompanionAttentionFrame()
     @Environment(\.companionAttentionInput) private var attentionInput
     @Environment(\.companionHostVisibleOverride) private var hostVisibleOverride
@@ -461,13 +462,14 @@ struct CompanionAvatarView: View {
     @Environment(\.renderSafe) private var renderingShot
 
     init(appearance: CompanionAppearance, state: CompanionState, size: CGFloat = 48, name: String? = nil,
-         renderSafe: Bool = false, reduceMotion: Bool? = nil) {
+         renderSafe: Bool = false, reduceMotion: Bool? = nil, reactionHost: CompanionReactionHost? = nil) {
         self.appearance = appearance
         self.state = state
         self.size = size
         self.name = name
         self.renderSafe = renderSafe
         self.reduceMotion = reduceMotion
+        self.reactionHost = reactionHost
     }
 
     static let conversationFrameInterval: Double = 1.0 / 30
@@ -485,39 +487,33 @@ struct CompanionAvatarView: View {
         renderSafe || renderingShot || (reduceMotion ?? systemReduceMotion) || !visible || !(hostVisibleOverride ?? hostVisible) || !attentionInput.active
     }
 
-    private func eyePose(motion: CompanionMotion, elapsed: Double?, still: Bool) -> CompanionPose {
-        var pose = motion.eyes.pose(at: elapsed)
-        if !still && state != .resting {
-            if state == .ready { pose.sy = attention.blink }
-            else { pose.sy *= attention.blink }
-        }
-        return pose
-    }
-
     var body: some View {
-        let motion = CompanionMotion.of(state)
         let still = paused
         TimelineView(Self.schedule(size: size, paused: still)) { context in
-            let elapsed: Double? = still ? nil : max(0, context.date.timeIntervalSince(entered))
-            CompanionFigure(appearance: appearance,
-                            bodyPose: still ? motion.body.pose(at: nil) : attention.body(motion.body.pose(at: elapsed)),
-                            face: CompanionAttentionMotion.containedFace(still ? motion.face.pose(at: nil) : attention.face(motion.face.pose(at: elapsed)),
-                                eyes: eyePose(motion: motion, elapsed: elapsed, still: still), shape: appearance.shape),
-                            eyes: eyePose(motion: motion, elapsed: elapsed, still: still),
-                            size: size, prop: CompanionProp.of(state), propPose: motion.prop.pose(at: elapsed))
+            let pose = (still ? nil : player.pose) ?? CompanionPresentation.still(state, shape: appearance.shape)
+            CompanionFigure(appearance: appearance, bodyPose: pose.body, face: pose.face, eyes: pose.eyes,
+                            size: size, prop: CompanionProp.of(state), propPose: pose.prop)
                 .onChange(of: context.date) { _, _ in
+                    guard !still else { return }
                     IdleMeasureCounts.stepped()
-                    attention.step(now: ProcessInfo.processInfo.systemUptime, input: attentionInput, frame: attentionFrame.frame,
-                                   state: state, enabled: !still, random: { Double.random(in: 0...1) })
+                    let now = attentionSource?.clock() ?? ProcessInfo.processInfo.systemUptime
+                    let sample = reactionHost == nil ? nil : attentionSource?.reactions.sample(attentionFrame.view, now: now)
+                    player.step(now: now, shape: appearance.shape, state: state, frame: attentionFrame.frame,
+                                input: attentionInput, cue: sample?.0, target: sample?.1, random: { Double.random(in: 0...1) })
                 }
         }
         .frame(width: size, height: size)
-        .background { if !renderSafe && !renderingShot { CompanionAttentionFrameProbe(frame: attentionFrame) } }
+        .background { if !renderSafe && !renderingShot { CompanionAttentionFrameProbe(frame: attentionFrame, host: reactionHost) } }
         .background { if !renderSafe && !renderingShot { TandemHostVisibilityProbe { hostVisible = $0 } } }
         .onAppear { visible = true }
-        .onDisappear { visible = false }
-        .onChange(of: state) { entered = Date() }
-        .onChange(of: paused) { _, _ in attention.reset(); entered = Date() }
+        .onDisappear {
+            visible = false
+            attentionSource?.reactions.hide(attentionFrame.view)
+        }
+        .onChange(of: paused) {
+            if paused { attentionSource?.reactions.hide(attentionFrame.view) }
+            player = CompanionReactionPlayer()
+        }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(state.accessibilityLabel(name: name))
         .accessibilityAddTraits(.isImage)

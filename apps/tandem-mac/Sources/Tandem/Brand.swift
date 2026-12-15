@@ -73,13 +73,14 @@ struct TandemLogoMark: View {
 
 struct CompanionAvatar: View {
     var size: CGFloat
+    var reactionHost: CompanionReactionHost? = nil
     @Environment(\.companionName) private var name
     @Environment(\.companionAppearance) private var appearance
     @Environment(\.companionLiveState) private var state
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        CompanionAvatarView(appearance: appearance, state: state, size: size, name: name, reduceMotion: reduceMotion)
+        CompanionAvatarView(appearance: appearance, state: state, size: size, name: name, reduceMotion: reduceMotion, reactionHost: reactionHost)
     }
 }
 

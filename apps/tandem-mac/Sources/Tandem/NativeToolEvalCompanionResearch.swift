@@ -83,6 +83,7 @@ final class NativeToolEvalCompanionUsageRecorder: NativeChatTransport, @unchecke
 
     func withThinkingOff() -> any NativeChatTransport { NativeToolEvalCompanionUsageRecorder(inner.withThinkingOff(), log: log, counted: counted) }
     func withNoThinkingAsked() -> any NativeChatTransport { NativeToolEvalCompanionUsageRecorder(inner.withNoThinkingAsked(), log: log, counted: counted) }
+    func withSteadyAnswers() -> any NativeChatTransport { NativeToolEvalCompanionUsageRecorder(inner.withSteadyAnswers(), log: log, counted: counted) }
     func askingUsage() -> any NativeChatTransport { NativeToolEvalCompanionUsageRecorder(inner.askingUsage(), log: log, counted: true) }
     var contextClient: NativeChatClient? { inner.contextClient }
 

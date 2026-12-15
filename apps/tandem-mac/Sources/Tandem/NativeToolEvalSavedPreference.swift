@@ -39,6 +39,7 @@ final class NativeToolEvalSystemRecorder: NativeChatTransport, @unchecked Sendab
 
     func withThinkingOff() -> any NativeChatTransport { inner.withThinkingOff() }
     func withNoThinkingAsked() -> any NativeChatTransport { inner.withNoThinkingAsked() }
+    func withSteadyAnswers() -> any NativeChatTransport { inner.withSteadyAnswers() }
     var contextClient: NativeChatClient? { inner.contextClient }
 }
 

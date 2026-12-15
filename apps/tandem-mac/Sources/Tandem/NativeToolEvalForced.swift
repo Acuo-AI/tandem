@@ -162,6 +162,10 @@ final class NativeToolEvalForcedTransport: NativeChatTransport, @unchecked Senda
         NativeToolEvalForcedTransport(live: live.withNoThinkingAsked(), scripted: scripted, routing: routing)
     }
 
+    func withSteadyAnswers() -> any NativeChatTransport {
+        NativeToolEvalForcedTransport(live: live.withSteadyAnswers(), scripted: scripted, routing: routing)
+    }
+
     var contextClient: NativeChatClient? { live.contextClient }
 }
 

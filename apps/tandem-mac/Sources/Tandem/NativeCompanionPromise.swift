@@ -63,6 +63,7 @@ struct NativeCompanionPromiseCheck: Sendable {
     var saidEarlier: [String] = []
     var approved: @Sendable () -> [String] = { [] }
     var remembered: @Sendable () async -> [String] = { [] }
+    var answered: @Sendable () -> Bool = { false }
 
     var ran: [String] { earlier + approved() }
 
