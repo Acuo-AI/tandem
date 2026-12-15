@@ -313,7 +313,7 @@ enum NativeWebToolsSelftest {
             do { _ = try await NativePageTransport.pinnedAddress(host); throw NativeToolError.failed("pinned a private host \(host)") }
             catch let error as NativeToolError where error.localizedDescription.contains("private network") {}
         }
-        if let live = ProcessInfo.processInfo.environment["VERA_PAGE_FETCH_LIVE_URL"], !live.isEmpty {
+        if let live = SettingsEnvironment()["TANDEM_PAGE_FETCH_LIVE_URL"]?.value {
             let page = try await NativePageFetch.fetch(live, characters: 600)
             print("  live page fetch: \(page.title) (\(page.text.count) chars, truncated \(page.truncated), \(page.url))")
         }

@@ -494,12 +494,12 @@ enum AppLocationsSelftest {
         try require(LaunchPlan.mode(["--openrouter-smoke", "--credential-status"], isolatedModes: isolated) == .run("--openrouter-smoke"), "The credential status smoke is recognized")
         try require(LaunchPlan.mode(["--credential-reauthorization"], isolatedModes: isolated) == .run(LaunchPlan.credentialMode), "The credential helper is recognized")
         let selftest = LaunchPlan.Mode.run("--selftest")
-        try require(LaunchPlan.isHeadless(selftest, environment: [:]) && LaunchPlan.isHeadless(selftest, environment: ["VERA_TASK_ENGINE_SELFTEST": "1"]),
+        try require(LaunchPlan.isHeadless(selftest, environment: [:]) && LaunchPlan.isHeadless(selftest, environment: ["TANDEM_TASK_ENGINE_SELFTEST": "1"]),
                     "Selftests are headless runs")
-        try require(LaunchPlan.isHeadless(selftest, environment: ["VERA_IMAGE_LIVE_BASE": "http://image.example"])
-                    && LaunchPlan.isHeadless(selftest, environment: ["VERA_MEMORY_LIVE_BASE": "http://memory.example/v1"]),
+        try require(LaunchPlan.isHeadless(selftest, environment: ["TANDEM_IMAGE_LIVE_BASE": "http://image.example"])
+                    && LaunchPlan.isHeadless(selftest, environment: ["TANDEM_MEMORY_LIVE_BASE": "http://memory.example/v1"]),
                     "A selftest against a live service still keeps its data in scratch")
         try require(LaunchPlan.realDataModes.allSatisfy { !LaunchPlan.isHeadless(.run($0), environment: [:]) }, "The live modes keep their behaviour")
-        try require(!LaunchPlan.isHeadless(.app, environment: ["VERA_TASK_ENGINE_SELFTEST": "1"]), "A plain start is never headless")
+        try require(!LaunchPlan.isHeadless(.app, environment: ["TANDEM_TASK_ENGINE_SELFTEST": "1"]), "A plain start is never headless")
     }
 }

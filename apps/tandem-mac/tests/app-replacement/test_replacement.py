@@ -440,9 +440,9 @@ class ReplacementTests(unittest.TestCase):
         self.assertIn("unlisted", result.stderr)
 
     def test_signed_fixture_integrity_continuity_and_explicit_rollback(self) -> None:
-        fixture = os.environ.get("VERA_REPLACEMENT_SIGNED_FIXTURE")
+        fixture = os.environ.get("TANDEM_REPLACEMENT_SIGNED_FIXTURE")
         if not fixture:
-            self.skipTest("Set VERA_REPLACEMENT_SIGNED_FIXTURE to an existing strictly signed app for host integration")
+            self.skipTest("Set TANDEM_REPLACEMENT_SIGNED_FIXTURE to an existing strictly signed app for host integration")
         signed = Path(fixture)
         values = plistlib.loads((signed / "Contents/Info.plist").read_bytes())
         identifier = values["CFBundleIdentifier"]

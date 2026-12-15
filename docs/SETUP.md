@@ -212,7 +212,7 @@ swift build -c release
 scripts/deploy.sh    # packages Tandem.app and installs it to /Applications
 ```
 
-Where this guide names a `TANDEM_` environment variable for the app, the older `VERA_` name still works, and the `TANDEM_` name wins if both are set.
+Use `TANDEM_` names for the Mac app, its packaging scripts and live checks. If you already set a value under its older name, it still works. Tandem uses the first nonblank value, checking the new name first. Native chat builds the completions URL from the model base, which you can set with `TANDEM_MODEL_BASE`. For a live tool evaluation, leave `TANDEM_COMPLETIONS_URL` and its older name unset. The optional server keeps its own settings.
 
 By default the app keeps `config.json`, its database and `tools.d` in `~/.tandem`, and attachments, project files, the assistant's files and memory check reports in `~/Library/Application Support/Tandem`. Earlier versions used `~/.vera` and `~/Library/Application Support/Vera`. The first time the installed app opens after the update, it moves its own files from those folders (from `~/.vera` only `config.json` and its backups, the database and its backups, `backups` and `tools.d`; anything else there stays put) and copies its saved keys to new Keychain entries. It removes the old copies only once the new ones are checked. If the move can't finish, the app keeps using the old folders, says so, and tries again the next time it opens. With `TANDEM_CONFIG_DIR` set, nothing is moved and the app keeps what it stores inside that folder: its database and `config.json`, and a `data` folder that holds attachments, project files, the assistant's files and memory check reports. Nothing in the default locations is read, written or removed. The setting doesn't separate Keychain entries or app preferences, so a normal start with it still uses the same saved credentials and preferences. Selftests and screenshots never use them: they keep their own settings file, saved keys and preferences, and they can't reach anything off this Mac.
 
@@ -231,7 +231,7 @@ Find the certificate's exact SHA-1 fingerprint with `security find-identity -p c
 }
 ```
 
-`keychain` is optional; when supplied it must be an existing absolute file path. The file is parsed as data, never executed. `VERA_SIGNING_CONFIG` selects another configuration file, and `VERA_SIGNING_IDENTITY` and `VERA_SIGNING_KEYCHAIN` override its values. An explicit identity must be its exact fingerprint. Invalid configuration, missing keys and signing failures stop packaging instead of silently falling back. `VERA_SIGNING_IDENTITY=-` explicitly selects ad-hoc signing. No build command creates certificates, changes trust, unlocks Keychains, or alters key access controls.
+If you supply `keychain`, use an absolute path to an existing file. The file is parsed as data, never executed. `TANDEM_SIGNING_CONFIG` selects another configuration file, and `TANDEM_SIGNING_IDENTITY` and `TANDEM_SIGNING_KEYCHAIN` override its values. An explicit identity must be its exact fingerprint. Invalid configuration, missing keys and signing failures stop packaging instead of silently falling back. `TANDEM_SIGNING_IDENTITY=-` explicitly selects ad-hoc signing. No build command creates certificates, changes trust, unlocks Keychains, or alters key access controls.
 
 Startup reads saved credentials without requesting macOS interaction. If access is unavailable, Tandem opens with a credential error and preserves the saved items. Explicit credential operations keep their existing authorization behavior.
 
@@ -885,6 +885,6 @@ The current date and time come from the Mac system clock with each message. A co
 
 ### Apple Weather signing
 
-Built-in weather uses WeatherKit and appears only in a signed app with its matching provisioning profile. In Apple Developer, enable WeatherKit under both Capabilities and App Services for `app.tandem.mac`, then generate a Developer ID provisioning profile with the app's signing certificate. Set `VERA_WEATHER_PROFILE` to that local profile when packaging, or set `weather_profile` in the local signing configuration. The profile stays outside the repository. Packaging validates its identifier, team, certificate, expiration and WeatherKit entitlement.
+Built-in weather uses WeatherKit and appears only in a signed app with its matching provisioning profile. In Apple Developer, enable WeatherKit under both Capabilities and App Services for `app.tandem.mac`, then generate a Developer ID provisioning profile with the app's signing certificate. Set `TANDEM_WEATHER_PROFILE` to that local profile when packaging, or set `weather_profile` in the local signing configuration. The profile stays outside the repository. Packaging validates its identifier, team, certificate, expiration and WeatherKit entitlement.
 
 People using the app need no developer account. A named place needs no location permission; current-location weather asks through macOS when first needed. If location is declined, use a named place.

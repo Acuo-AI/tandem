@@ -23,6 +23,8 @@ struct SettingsEnvironmentValue: Equatable, Sendable {
 }
 
 struct SettingsEnvironment: Sendable {
+    static let olderPrefix = "VERA_"
+    static let configDirectory = SettingsEnvironmentName("TANDEM_CONFIG_DIR", "VERA_CONFIG_DIR")
     static let names: [SettingsEnvironmentName] = [
         SettingsEnvironmentName("TANDEM_MODEL_BASE", "VERA_MODEL_BASE"),
         SettingsEnvironmentName("TANDEM_MODEL_API_KEY", "VERA_MODEL_API_KEY"),
@@ -65,7 +67,27 @@ struct SettingsEnvironment: Sendable {
         SettingsEnvironmentName("TANDEM_SOURCES_OWN_SHARE_DIVISOR", "VERA_SOURCES_OWN_SHARE_DIVISOR"),
         SettingsEnvironmentName("TANDEM_TURN_CHECKPOINT_GRACE_SECONDS", "VERA_TURN_CHECKPOINT_GRACE_SECONDS"),
         SettingsEnvironmentName("TANDEM_NO_UPDATE", "VERA_NO_UPDATE"),
-        SettingsEnvironmentName("TANDEM_CONFIG_DIR", "VERA_CONFIG_DIR"),
+        configDirectory,
+        SettingsEnvironmentName("TANDEM_COMPLETIONS_URL", "VERA_COMPLETIONS_URL"),
+        SettingsEnvironmentName("TANDEM_DATA_DIR", "VERA_DATA_DIR"),
+        SettingsEnvironmentName("TANDEM_TOOL_EVAL_BASE", "VERA_TOOL_EVAL_BASE"),
+        SettingsEnvironmentName("TANDEM_TOOL_EVAL_MODEL", "VERA_TOOL_EVAL_MODEL"),
+        SettingsEnvironmentName("TANDEM_TOOL_EVAL_KEY", "VERA_TOOL_EVAL_KEY"),
+        SettingsEnvironmentName("TANDEM_TOOL_EVAL_HOME_ADDRESS", "VERA_TOOL_EVAL_HOME_ADDRESS"),
+        SettingsEnvironmentName("TANDEM_TOOL_EVAL_HOME_TOKEN_FILE", "VERA_TOOL_EVAL_HOME_TOKEN_FILE"),
+        SettingsEnvironmentName("TANDEM_TOOL_EVAL_COMPANION_HISTORY", "VERA_TOOL_EVAL_COMPANION_HISTORY"),
+        SettingsEnvironmentName("TANDEM_IMAGE_LIVE_BASE", "VERA_IMAGE_LIVE_BASE"),
+        SettingsEnvironmentName("TANDEM_MEMORY_LIVE_BASE", "VERA_MEMORY_LIVE_BASE"),
+        SettingsEnvironmentName("TANDEM_MEMORY_LIVE_EMBED", "VERA_MEMORY_LIVE_EMBED"),
+        SettingsEnvironmentName("TANDEM_MEMORY_LIVE_KEY", "VERA_MEMORY_LIVE_KEY"),
+        SettingsEnvironmentName("TANDEM_MEMORY_LIVE_RERANK", "VERA_MEMORY_LIVE_RERANK"),
+        SettingsEnvironmentName("TANDEM_PAGE_FETCH_LIVE_URL", "VERA_PAGE_FETCH_LIVE_URL"),
+    ]
+
+    private static let liveCredentialAddresses = [
+        "TANDEM_TOOL_EVAL_KEY": "TANDEM_TOOL_EVAL_BASE",
+        "TANDEM_TOOL_EVAL_HOME_TOKEN_FILE": "TANDEM_TOOL_EVAL_HOME_ADDRESS",
+        "TANDEM_MEMORY_LIVE_KEY": "TANDEM_MEMORY_LIVE_BASE",
     ]
 
     static let olderNames: [String: String] = Dictionary(
@@ -86,7 +108,20 @@ struct SettingsEnvironment: Sendable {
             return SettingsEnvironmentValue(value: value, name: current, current: current)
         }
         guard let older = Self.olderNames[current], let value = Self.nonblank(values[older]) else { return nil }
+        if let address = Self.liveCredentialAddresses[current], let previous = Self.olderNames[address],
+           let selected = Self.nonblank(values[address]), let original = Self.nonblank(values[previous]),
+           !Self.sameOrigin(selected, original) { return nil }
         return SettingsEnvironmentValue(value: value, name: older, current: current)
+    }
+
+    private static func sameOrigin(_ selected: String, _ original: String) -> Bool {
+        guard let destination = URL(string: selected.trimmingCharacters(in: .whitespacesAndNewlines)),
+              let source = URL(string: original.trimmingCharacters(in: .whitespacesAndNewlines)),
+              let scheme = destination.scheme?.lowercased(), scheme == "http" || scheme == "https",
+              scheme == source.scheme?.lowercased(), let host = destination.host?.lowercased(),
+              !host.isEmpty, host == source.host?.lowercased() else { return false }
+        let defaultPort = scheme == "https" ? 443 : 80
+        return (destination.port ?? defaultPort) == (source.port ?? defaultPort)
     }
 
     private static func nonblank(_ value: String?) -> String? {

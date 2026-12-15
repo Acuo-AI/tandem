@@ -158,7 +158,7 @@ enum Shot {
             : WorkDocumentShot.views.contains(view) ? WorkDocumentShot.store(finished: view == "document-beside-chat-finished", companion: view == "document-beside-companion",
                                                                                stopped: view == "document-beside-chat-stopped",
                                                                                failed: view == "document-beside-chat-failed") : nil)
-        unsetenv("VERA_ASSISTANT_NAME")
+        for name in SettingsEnvironment.bothNames("TANDEM_ASSISTANT_NAME") { unsetenv(name) }
         if CompanionNameShot.views.contains(view) {
             CompanionNameShot.render(to: path, appearance: appearance)
             return

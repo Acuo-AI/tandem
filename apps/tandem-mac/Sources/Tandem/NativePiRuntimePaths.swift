@@ -33,7 +33,7 @@ enum NativePiRuntimePaths {
         try piCheck(manifestURL == manifestURL.resolvingSymlinksInPath(), .unavailable)
         let data = try Data(contentsOf: manifestURL)
         try piCheck(data.count <= 16 * 1024 * 1024)
-        #if VERA_PACKAGED_RUNTIME
+        #if TANDEM_PACKAGED_RUNTIME
         try piCheck(piHash(data) == TandemPackagedRuntimeSeal.sha256, .unavailable)
         #else
         throw PiBrokerError.unavailable

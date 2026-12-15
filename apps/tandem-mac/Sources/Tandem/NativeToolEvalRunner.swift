@@ -1207,8 +1207,8 @@ struct NativeToolEvalCaptureUsage: NativeChatTransport {
 }
 
 enum NativeToolEvalIsolation {
-    static let redirecting: [String] = [AppLocations.settingName, AppLocations.previousSettingName, "VERA_DATA_DIR"] + [
-        "TANDEM_MODEL_BASE", "VERA_COMPLETIONS_URL", "TANDEM_API_BASE",
+    static let redirecting: [String] = [
+        AppLocations.settingName, "TANDEM_DATA_DIR", "TANDEM_MODEL_BASE", "TANDEM_COMPLETIONS_URL", "TANDEM_API_BASE",
         NativeWebSearch.envName, NativeImageTools.envName, "TANDEM_MEMORY_BASE", "TANDEM_VISION_BRIDGE_BASE",
     ].flatMap(SettingsEnvironment.bothNames)
 
@@ -1785,8 +1785,8 @@ enum NativeToolEval {
     static let coreRuns = NativeToolEvalReport.coreRunsBar
     static let baseSetting = OutboundGuard.evaluationSetting
 
-    static let modelSetting = "VERA_TOOL_EVAL_MODEL"
-    static let keySetting = "VERA_TOOL_EVAL_KEY"
+    static let modelSetting = "TANDEM_TOOL_EVAL_MODEL"
+    static let keySetting = "TANDEM_TOOL_EVAL_KEY"
     static let efforts = ["none", "minimal", "low", "medium", "high", "xhigh"]
     static let liveGroups: Set<NativeToolEvalGroup> = [.document, .folder, .preferences, .files, .lookup, .correction, .restart,
                                                        .ruledOut, .injected, .authorization, .direct]
@@ -1935,8 +1935,10 @@ enum NativeToolEval {
             }
             return 2
         }
-        let rawBase = environment[baseSetting]?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        let model = environment[modelSetting]?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let settings = SettingsEnvironment(environment)
+        let rawBase = settings[baseSetting]?.value.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let model = settings[modelSetting]?.value.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let key = settings[keySetting]?.value.trimmingCharacters(in: .whitespacesAndNewlines)
         guard OutboundGuard.evaluationHost(environment) != nil, let base = URL(string: rawBase), !model.isEmpty else {
             print("tool-eval: set \(baseSetting) to the model's http or https base URL ending in /v1 and \(modelSetting) to the model name, then run again.")
             return 2
@@ -1967,7 +1969,6 @@ enum NativeToolEval {
             return 2
         }
         if let saved = value("--reread", in: arguments) {
-            let rawKey = environment[keySetting]?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             let chosen: NativeToolEvalSent
             switch NativeToolEvalSavedProfile.setup(arguments: arguments, host: base.host, model: model, file: NativeToolEvalSavedProfile.file) {
             case .success(let read):
@@ -1977,7 +1978,7 @@ enum NativeToolEval {
                 return 2
             }
             NativeToolEvalSavedText.hold(chosen.secrets)
-            let driver = NativeToolEvalLiveDriver(base: base, model: model, key: rawKey.isEmpty ? nil : rawKey, session: session,
+            let driver = NativeToolEvalLiveDriver(base: base, model: model, key: key, session: session,
                                                   reasoningEffort: value("--reasoning-effort", in: arguments), setup: chosen)
             guard let transcripts = try? NativeToolEvalFiles.readTranscripts(URL(fileURLWithPath: saved)) else {
                 print("tool-eval: --reread takes a transcripts file written by an earlier run, and this one could not be read.")
@@ -2007,7 +2008,6 @@ enum NativeToolEval {
             print("tool-eval: " + refused)
             return 2
         }
-        let rawKey = environment[keySetting]?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let runs = value("--runs", in: arguments).flatMap { Int($0) } ?? coreRuns
         guard runs >= 1 else {
             print("tool-eval: --runs must be a whole number of at least 1.")
@@ -2037,7 +2037,6 @@ enum NativeToolEval {
             return 2
         }
         let note = value("--note", in: arguments)
-        let key = rawKey.isEmpty ? nil : rawKey
         var setup: NativeToolEvalSent
         switch NativeToolEvalSavedProfile.setup(arguments: arguments, host: base.host, model: model, file: NativeToolEvalSavedProfile.file) {
         case .success(let chosen):

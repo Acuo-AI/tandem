@@ -18,9 +18,9 @@ enum OutboundGuard {
 
     static let errorDomain = "OutboundGuard"
     static let refusalCode = 1
-    static let optInSettings = ["VERA_MEMORY_LIVE_BASE", "VERA_IMAGE_LIVE_BASE", "VERA_PAGE_FETCH_LIVE_URL"]
-    static let evaluationSetting = "VERA_TOOL_EVAL_BASE"
-    static let evaluationHomeSetting = "VERA_TOOL_EVAL_HOME_ADDRESS"
+    static let optInSettings = ["TANDEM_MEMORY_LIVE_BASE", "TANDEM_IMAGE_LIVE_BASE", "TANDEM_PAGE_FETCH_LIVE_URL"]
+    static let evaluationSetting = "TANDEM_TOOL_EVAL_BASE"
+    static let evaluationHomeSetting = "TANDEM_TOOL_EVAL_HOME_ADDRESS"
     static let localSchemes: Set<String> = ["file", "data", "about", "blob"]
 
     nonisolated(unsafe) private(set) static var policy: Policy = .open
@@ -37,7 +37,7 @@ enum OutboundGuard {
     }
 
     static func evaluationHost(_ environment: [String: String]) -> String? {
-        guard let raw = environment[evaluationSetting]?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty,
+        guard let raw = SettingsEnvironment(environment)[evaluationSetting]?.value.trimmingCharacters(in: .whitespacesAndNewlines),
               let url = URL(string: raw), let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https",
               let host = url.host, !host.isEmpty, url.user == nil, url.password == nil, url.query == nil, url.fragment == nil else { return nil }
         var path = url.path
@@ -48,15 +48,16 @@ enum OutboundGuard {
 
     static func evaluationHosts(_ environment: [String: String]) -> Set<String> {
         guard let model = evaluationHost(environment) else { return [] }
-        guard let raw = environment[evaluationHomeSetting]?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty,
+        guard let raw = SettingsEnvironment(environment)[evaluationHomeSetting]?.value.trimmingCharacters(in: .whitespacesAndNewlines),
               let url = URL(string: raw), let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https",
               let host = url.host, !host.isEmpty, url.user == nil, url.password == nil, url.query == nil, url.fragment == nil else { return [model] }
         return [model, normalized(host)]
     }
 
     static func optInHosts(_ environment: [String: String]) -> Set<String> {
-        Set(optInSettings.compactMap { name in
-            guard let raw = environment[name]?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty,
+        let settings = SettingsEnvironment(environment)
+        return Set(optInSettings.compactMap { name in
+            guard let raw = settings[name]?.value.trimmingCharacters(in: .whitespacesAndNewlines),
                   let host = URL(string: raw)?.host, !host.isEmpty else { return nil }
             return normalized(host)
         })

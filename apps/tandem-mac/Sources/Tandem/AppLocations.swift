@@ -8,8 +8,8 @@ struct AppLocations: Equatable, Sendable {
         case headless(URL)
     }
 
-    static let settingName = "TANDEM_CONFIG_DIR"
-    static let previousSettingName = "VERA_CONFIG_DIR"
+    static let settingName = SettingsEnvironment.configDirectory.current
+    static let previousSettingName = SettingsEnvironment.configDirectory.older
     static let settingNames = SettingsEnvironment.bothNames(settingName)
     static let configFolderName = ".tandem"
     static let previousConfigFolderName = ".vera"
@@ -349,7 +349,7 @@ struct AppLocations: Equatable, Sendable {
         return touchesRealFiles(folder, home: home, foldCase: foldCase) || holdsConfig || holdsData
     }
 
-    static let standInHomeSetting = "VERA_TRAP_STAND_IN_HOME"
+    static let standInHomeSetting = "TANDEM_TRAP_STAND_IN_HOME"
 
     static var standInHome: URL? {
         guard isHeadless, let raw = ProcessInfo.processInfo.environment[standInHomeSetting], !raw.isEmpty else { return nil }

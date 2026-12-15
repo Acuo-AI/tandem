@@ -119,7 +119,7 @@ final class ConfigStore: ObservableObject {
 
     static let envNames: [String: String] = [
         "model_base": "TANDEM_MODEL_BASE", "model_api_key": "TANDEM_MODEL_API_KEY",
-        "model": "TANDEM_MODEL", "completions_url": "VERA_COMPLETIONS_URL",
+        "model": "TANDEM_MODEL", "completions_url": "TANDEM_COMPLETIONS_URL",
         "tandem_api_base": "TANDEM_API_BASE",
         "owner_name": "TANDEM_OWNER_NAME", "assistant_name": "TANDEM_ASSISTANT_NAME",
         "chat_template_kwargs": "TANDEM_CHAT_TEMPLATE_KWARGS",
@@ -480,10 +480,7 @@ final class ConfigStore: ObservableObject {
     func envOverride(_ key: String) -> SettingsEnvironmentValue? {
         if activeNativeProfile?.nearby == true && ["model_base", "model", "model_api_key"].contains(key) { return nil }
         guard let name = Self.envNames[key] else { return nil }
-        let environment = ProcessInfo.processInfo.environment
-        guard SettingsEnvironment.olderNames[name] == nil else { return SettingsEnvironment(environment)[name] }
-        if let v = environment[name], !v.isEmpty { return SettingsEnvironmentValue(value: v, name: name, current: name) }
-        return nil
+        return SettingsEnvironment()[name]
     }
 
     /// Persist the current values to disk.

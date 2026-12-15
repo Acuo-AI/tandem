@@ -3,6 +3,7 @@ set -euo pipefail
 
 APP_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$APP_ROOT"
+source "$APP_ROOT/../../scripts/settings-environment.sh"
 
 "$APP_ROOT/../../scripts/check-copy.sh"
 "$APP_ROOT/scripts/package.sh"
@@ -53,9 +54,9 @@ if [ "$RELAUNCH" = 1 ]; then
   printf '%s\n' '    relaunched Tandem from /Applications/Tandem.app'
 fi
 
-HOST="${VERA_STUDIO_HOST:-}"
+HOST="$(tandem_setting TANDEM_STUDIO_HOST)"
 if [ -z "$HOST" ]; then
-  printf '%s\n' '==> Remote: VERA_STUDIO_HOST not set. Skipping remote deploy.'
+  printf '%s\n' '==> Remote: TANDEM_STUDIO_HOST not set. Skipping remote deploy.'
   exit 0
 fi
 if ! ssh -o ConnectTimeout=5 -o BatchMode=yes -- "$HOST" true 2>/dev/null; then

@@ -279,7 +279,7 @@ enum NativeToolEvalScheduled {
 
 enum NativeToolEvalHome {
     static let addressSetting = OutboundGuard.evaluationHomeSetting
-    static let tokenSetting = "VERA_TOOL_EVAL_HOME_TOKEN_FILE"
+    static let tokenSetting = "TANDEM_TOOL_EVAL_HOME_TOKEN_FILE"
     static let entryID = "home-assistant"
     static let readTool = "homeassistant__GetLiveContext"
 
@@ -287,10 +287,10 @@ enum NativeToolEvalHome {
 
     @MainActor
     static func refusal(_ arguments: [String], environment: [String: String]) -> String? {
-        guard let raw = environment[addressSetting], !raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        guard let address = SettingsEnvironment(environment)[addressSetting] else { return nil }
         let groups = NativeToolEval.values("--group", in: arguments)
         guard groups == [NativeToolEvalGroup.scheduledHome.rawValue], !alone.contains(where: arguments.contains) else {
-            return "\(addressSetting) is only for a run of the \(NativeToolEvalGroup.scheduledHome.rawValue) group on its own. Unset it and run again."
+            return "\(address.name) is only for a run of the \(NativeToolEvalGroup.scheduledHome.rawValue) group on its own. Unset it and run again."
         }
         return nil
     }
@@ -307,7 +307,8 @@ enum NativeToolEvalHome {
 
     @MainActor
     static func connect(environment: [String: String] = ProcessInfo.processInfo.environment) async -> NativeMCPManager? {
-        guard let address = environment[addressSetting]?.trimmingCharacters(in: .whitespacesAndNewlines), let file = environment[tokenSetting],
+        let settings = SettingsEnvironment(environment)
+        guard let address = settings[addressSetting]?.value.trimmingCharacters(in: .whitespacesAndNewlines), let file = settings[tokenSetting]?.value,
               let server = server(address: address),
               let token = try? String(contentsOfFile: file, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines), !token.isEmpty else { return nil }
         let manager = NativeMCPManager(servers: [server], enabled: [server.toolID(readTool)])

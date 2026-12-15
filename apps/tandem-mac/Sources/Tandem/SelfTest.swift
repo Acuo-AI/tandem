@@ -284,27 +284,27 @@ enum SelfTest {
         if let probe = ProcessInfo.processInfo.environment[OwnSettingsSelftest.probeSetting] {
             OwnSettingsSelftest.probe(probe)
         }
-        if ProcessInfo.processInfo.environment["VERA_OWN_SETTINGS_SELFTEST"] == "1" {
+        if ProcessInfo.processInfo.environment["TANDEM_OWN_SETTINGS_SELFTEST"] == "1" {
             do { try AppLocationsSelftest.run(); try await OwnSettingsSelftest.run(); print("OWN SETTINGS SELFTEST OK") }
             catch { print("OWN SETTINGS SELFTEST FAILED: \(error)"); exit(1) }
             exit(0)
         }
-        if ProcessInfo.processInfo.environment["VERA_ATTENTION_SELFTEST"] == "1" {
+        if ProcessInfo.processInfo.environment["TANDEM_ATTENTION_SELFTEST"] == "1" {
             do { try runCompanionAttention(); print("COMPANION ATTENTION SELFTEST OK") }
             catch { print("COMPANION ATTENTION SELFTEST FAILED: \(error)"); exit(1) }
             exit(0)
         }
-        if ProcessInfo.processInfo.environment["VERA_ASKED_WORK_SELFTEST"] == "1" {
+        if ProcessInfo.processInfo.environment["TANDEM_ASKED_WORK_SELFTEST"] == "1" {
             do { try await runCompanionAskedWork(); print("COMPANION ASKED WORK SELFTEST OK") }
             catch { print("COMPANION ASKED WORK SELFTEST FAILED: \(error)"); exit(1) }
             exit(0)
         }
-        if ProcessInfo.processInfo.environment["VERA_TALK_CONTROL_SELFTEST"] == "1" {
+        if ProcessInfo.processInfo.environment["TANDEM_TALK_CONTROL_SELFTEST"] == "1" {
             do { try await runCompanionTalkControl(); print("COMPANION TALK CONTROL SELFTEST OK") }
             catch { print("COMPANION TALK CONTROL SELFTEST FAILED: \(error)"); exit(1) }
             exit(0)
         }
-        if ProcessInfo.processInfo.environment["VERA_RULES_WORDING_SELFTEST"] == "1" {
+        if ProcessInfo.processInfo.environment["TANDEM_RULES_WORDING_SELFTEST"] == "1" {
             do { try await runRulesWording(); print("RULES WORDING SELFTEST OK") }
             catch { print("RULES WORDING SELFTEST FAILED: \(error)"); exit(1) }
             exit(0)
@@ -339,22 +339,22 @@ enum SelfTest {
             catch { print("DOCUMENT TIGHTEN SELFTEST FAILED: \(error)"); exit(1) }
             exit(0)
         }
-        if ProcessInfo.processInfo.environment["VERA_DOCUMENT_UNCAPPED_SELFTEST"] == "1" {
+        if ProcessInfo.processInfo.environment["TANDEM_DOCUMENT_UNCAPPED_SELFTEST"] == "1" {
             do { try await runDocumentUncapped(); print("DOCUMENT UNCAPPED SELFTEST OK") }
             catch { print("DOCUMENT UNCAPPED SELFTEST FAILED: \(error)"); exit(1) }
             exit(0)
         }
-        if ProcessInfo.processInfo.environment["VERA_PROMISE_CARRY_ON_SELFTEST"] == "1" {
+        if ProcessInfo.processInfo.environment["TANDEM_PROMISE_CARRY_ON_SELFTEST"] == "1" {
             do { try await runCompanionPromiseCarryOn(); print("COMPANION PROMISE CARRY-ON SELFTEST OK") }
             catch { print("COMPANION PROMISE CARRY-ON SELFTEST FAILED: \(error)"); exit(1) }
             exit(0)
         }
-        if ProcessInfo.processInfo.environment["VERA_OUTPUT_CHECK_SELFTEST"] == "1" {
+        if ProcessInfo.processInfo.environment["TANDEM_OUTPUT_CHECK_SELFTEST"] == "1" {
             do { try await NativeOutputCheckSelftest.run(); print("OUTPUT CHECK SELFTEST OK") }
             catch { print("OUTPUT CHECK SELFTEST FAILED: \(error)"); exit(1) }
             exit(0)
         }
-        if ProcessInfo.processInfo.environment["VERA_HUNG_GENERATION_SELFTEST"] == "1" {
+        if ProcessInfo.processInfo.environment["TANDEM_HUNG_GENERATION_SELFTEST"] == "1" {
             do { try await runHungGeneration(); print("HUNG GENERATION SELFTEST OK") }
             catch { print("HUNG GENERATION SELFTEST FAILED: \(error)"); exit(1) }
             exit(0)
@@ -389,59 +389,59 @@ enum SelfTest {
             catch { print("CHAT COMPACTION SELFTEST FAILED: \(error)"); exit(1) }
             exit(0)
         }
-        if ProcessInfo.processInfo.environment["VERA_COMPANION_CLAIMS_SELFTEST"] == "1" {
+        if ProcessInfo.processInfo.environment["TANDEM_COMPANION_CLAIMS_SELFTEST"] == "1" {
             do { try await CompanionClaimSelftest.run(); try await ReplyClaimEveryChatSelftest.run(); try await ReplyClaimPreferenceSelftest.run(); try await ReplyMatchesWhatRanSelftest.run(); try await OrdinaryReplyWordsSelftest.run(); print("COMPANION CLAIMS SELFTEST OK") }
             catch { print("COMPANION CLAIMS SELFTEST FAILED: \(error)"); exit(1) }
             exit(0)
         }
-        if ProcessInfo.processInfo.environment["VERA_MEMORY_STATES_SELFTEST"] == "1" {
+        if ProcessInfo.processInfo.environment["TANDEM_MEMORY_STATES_SELFTEST"] == "1" {
             do { try await runMemoryStates(); print("MEMORY STATES SELFTEST OK") }
             catch { print("MEMORY STATES SELFTEST FAILED: \(error)"); exit(1) }
             exit(0)
         }
-        if ProcessInfo.processInfo.environment["VERA_PROMISE_SELFTEST"] == "1" {
+        if ProcessInfo.processInfo.environment["TANDEM_PROMISE_SELFTEST"] == "1" {
             do { try await runNativeCompanionPromise(); print("COMPANION PROMISE SELFTEST OK") }
             catch { print("COMPANION PROMISE SELFTEST FAILED: \(error)"); exit(1) }
             exit(0)
         }
-        if ProcessInfo.processInfo.environment["VERA_RULE_ASK_SELFTEST"] == "1" {
+        if ProcessInfo.processInfo.environment["TANDEM_RULE_ASK_SELFTEST"] == "1" {
             do { try await runNativeCompanionRuleAsk(); print("COMPANION RULE ASK SELFTEST OK") }
             catch { print("COMPANION RULE ASK SELFTEST FAILED: \(error)"); exit(1) }
             exit(0)
         }
-        if ProcessInfo.processInfo.environment["VERA_COMPANION_WORK_ASIDE_SELFTEST"] == "1" {
+        if ProcessInfo.processInfo.environment["TANDEM_COMPANION_WORK_ASIDE_SELFTEST"] == "1" {
             do { try await runCompanionWorkAside(); print("COMPANION WORK ASIDE SELFTEST OK") }
             catch { print("COMPANION WORK ASIDE SELFTEST FAILED: \(error)"); exit(1) }
             exit(0)
         }
-        if ProcessInfo.processInfo.environment["VERA_PROJECT_CONTEXT_SELFTEST"] == "1" {
+        if ProcessInfo.processInfo.environment["TANDEM_PROJECT_CONTEXT_SELFTEST"] == "1" {
             do { try await ProjectContextSelftest.checkProviderProjectContext(); print("PROJECT PROVIDER CONTEXT OK") }
             catch { print("PROJECT PROVIDER CONTEXT FAILED: \(error)"); exit(1) }
             exit(0)
         }
-        if let raw = ProcessInfo.processInfo.environment["VERA_TASK_TRANSPORT_FIXTURE"] {
+        if let raw = ProcessInfo.processInfo.environment["TANDEM_TASK_TRANSPORT_FIXTURE"] {
             do { try await NativeTaskTransportFixture.run(raw); exit(0) }
             catch { print("TASK TRANSPORT FIXTURE FAILED"); exit(1) }
         }
-        if let raw = ProcessInfo.processInfo.environment["VERA_MEMORY_LIVE_BASE"] {
+        if let raw = SettingsEnvironment()["TANDEM_MEMORY_LIVE_BASE"]?.value {
             do { try await runNativeMemoryLive(base: raw); exit(0) } catch {
                 print("SELFTEST ERROR: live memory \(error)"); exit(1)
             }
         }
-        if let raw = ProcessInfo.processInfo.environment["VERA_IMAGE_LIVE_BASE"] {
+        if let raw = SettingsEnvironment()["TANDEM_IMAGE_LIVE_BASE"]?.value {
             do { try await runNativeImageLive(raw); exit(0) } catch {
                 print("SELFTEST ERROR: live image \(error)"); exit(1)
             }
         }
-        if ProcessInfo.processInfo.environment["VERA_TASK_ENGINE_SELFTEST"] == "1" {
+        if ProcessInfo.processInfo.environment["TANDEM_TASK_ENGINE_SELFTEST"] == "1" {
             do { try await runTaskEngine(); print("NATIVE TASK ENGINE SELFTEST OK"); exit(0) }
             catch { print("NATIVE TASK ENGINE SELFTEST FAILED: \(error)"); exit(1) }
         }
-        if ProcessInfo.processInfo.environment["VERA_SHELL_SELFTEST"] == "1" {
+        if ProcessInfo.processInfo.environment["TANDEM_SHELL_SELFTEST"] == "1" {
             await runShell()
             exit(0)
         }
-        if ProcessInfo.processInfo.environment["VERA_CREDENTIAL_SELFTEST"] == "1" {
+        if ProcessInfo.processInfo.environment["TANDEM_CREDENTIAL_SELFTEST"] == "1" {
             do { try NativeCredentialLifecycleFixture.run(); exit(0) }
             catch { print("NATIVE CREDENTIAL LIFECYCLE FIXTURE FAILED: \(error)"); exit(1) }
         }
@@ -450,19 +450,19 @@ enum SelfTest {
         do { try NativeCredentialLifecycleFixture.run() }
         catch { print("NATIVE CREDENTIAL LIFECYCLE FIXTURE FAILED: \(error)"); exit(1) }
         SelfTestGroup.finished(1) }
-        if let raw = ProcessInfo.processInfo.environment["VERA_SESSION_RESTART_FIXTURE"] {
+        if let raw = ProcessInfo.processInfo.environment["TANDEM_SESSION_RESTART_FIXTURE"] {
             do { try await NativeSessionHTTPFixture.restart(raw); exit(0) }
             catch { print("SESSION_RESTART_ERROR: \(error)"); exit(1) }
         }
-        if let raw = ProcessInfo.processInfo.environment["VERA_SESSION_HTTP_FIXTURE"] {
+        if let raw = ProcessInfo.processInfo.environment["TANDEM_SESSION_HTTP_FIXTURE"] {
             do { try await NativeSessionHTTPFixture.run(raw); exit(0) }
             catch { print("SESSION_HTTP_FIXTURE ERROR: \(error)"); exit(1) }
         }
-        if ProcessInfo.processInfo.environment["VERA_SESSION_SELFTEST"] == "1" {
+        if ProcessInfo.processInfo.environment["TANDEM_SESSION_SELFTEST"] == "1" {
             do { try await NativeSessionFixture.run(); exit(0) }
             catch { print("NATIVE SESSION FIXTURE ERROR: \(error)"); exit(1) }
         }
-        if ProcessInfo.processInfo.environment["VERA_TASK_SELFTEST_CONFIG"] == "cards-unit" {
+        if ProcessInfo.processInfo.environment["TANDEM_TASK_SELFTEST_CONFIG"] == "cards-unit" {
             do {
                 try await NativeTaskDisplayFixture.run()
                 print("NATIVE TASK DISPLAY FIXTURE OK")
@@ -472,11 +472,11 @@ enum SelfTest {
             }
             return
         }
-        if ProcessInfo.processInfo.environment["VERA_TASK_SELFTEST_CONFIG"] == "delivery" {
+        if ProcessInfo.processInfo.environment["TANDEM_TASK_SELFTEST_CONFIG"] == "delivery" {
             do { try await NativeTaskDeliverySelftest.run(); exit(0) }
             catch { print("SELFTEST ERROR: result delivery \(error)"); exit(1) }
         }
-        if ProcessInfo.processInfo.environment["VERA_TASK_SELFTEST_CONFIG"] == "unit" {
+        if ProcessInfo.processInfo.environment["TANDEM_TASK_SELFTEST_CONFIG"] == "unit" {
             do {
                 try await NativeTaskFixture.run()
                 print("NATIVE TASK FIXTURE OK")
@@ -1625,8 +1625,8 @@ enum SelfTest {
             profile: settings.activeProfile,
             apiKey: "saved-key",
             environment: [
-                "VERA_MODEL_BASE": "https://override.example/v1",
-                "VERA_MODEL_API_KEY": "override-key",
+                "TANDEM_MODEL_BASE": "https://override.example/v1",
+                "TANDEM_MODEL_API_KEY": "override-key",
             ])
         guard discoveryConfig == NativeDiscoveryConfiguration(
             baseURL: "https://override.example/v1", apiKey: "override-key") else {
@@ -4422,21 +4422,22 @@ enum SelfTestGroup {
     }
 
     static let dispatchKeys: Set<String> = [
-        "\"TANDEM_DSH_SELFTEST\"", "\"TANDEM_ASKED_REQUEST_SELFTEST\"", "\"TANDEM_TOOL_NAMES_SELFTEST\"","OwnSettingsSelftest.probeSetting", "\"VERA_OWN_SETTINGS_SELFTEST\"",
-        "\"VERA_ATTENTION_SELFTEST\"", "\"VERA_ASKED_WORK_SELFTEST\"", "\"VERA_TALK_CONTROL_SELFTEST\"",
-        "\"VERA_RULES_WORDING_SELFTEST\"", "\"VERA_OUTPUT_CHECK_SELFTEST\"", "\"VERA_COMPANION_CLAIMS_SELFTEST\"", "\"VERA_HUNG_GENERATION_SELFTEST\"", "\"VERA_RULE_ASK_SELFTEST\"", "\"VERA_COMPANION_WORK_ASIDE_SELFTEST\"",
-        "\"VERA_PROJECT_CONTEXT_SELFTEST\"", "\"VERA_TASK_TRANSPORT_FIXTURE\"", "\"VERA_MEMORY_LIVE_BASE\"",
-        "\"VERA_IMAGE_LIVE_BASE\"", "\"VERA_TASK_ENGINE_SELFTEST\"", "\"VERA_SHELL_SELFTEST\"",
-        "\"VERA_CREDENTIAL_SELFTEST\"", "\"VERA_SESSION_RESTART_FIXTURE\"", "\"VERA_SESSION_HTTP_FIXTURE\"",
-        "\"VERA_SESSION_SELFTEST\"", "\"VERA_TASK_SELFTEST_CONFIG\"", "\"VERA_DOCUMENT_UNCAPPED_SELFTEST\"", "\"TANDEM_DOCUMENT_LENGTH_SELFTEST\"", "\"TANDEM_DOCUMENT_TIGHTEN_SELFTEST\"",
-        "\"VERA_PROMISE_SELFTEST\"", "\"VERA_PROMISE_CARRY_ON_SELFTEST\"", "\"VERA_MEMORY_STATES_SELFTEST\"",
+        "\"TANDEM_DSH_SELFTEST\"", "\"TANDEM_ASKED_REQUEST_SELFTEST\"", "\"TANDEM_TOOL_NAMES_SELFTEST\"","OwnSettingsSelftest.probeSetting", "\"TANDEM_OWN_SETTINGS_SELFTEST\"",
+        "\"TANDEM_ATTENTION_SELFTEST\"", "\"TANDEM_ASKED_WORK_SELFTEST\"", "\"TANDEM_TALK_CONTROL_SELFTEST\"",
+        "\"TANDEM_RULES_WORDING_SELFTEST\"", "\"TANDEM_OUTPUT_CHECK_SELFTEST\"", "\"TANDEM_COMPANION_CLAIMS_SELFTEST\"", "\"TANDEM_HUNG_GENERATION_SELFTEST\"", "\"TANDEM_RULE_ASK_SELFTEST\"", "\"TANDEM_COMPANION_WORK_ASIDE_SELFTEST\"",
+        "\"TANDEM_PROJECT_CONTEXT_SELFTEST\"", "\"TANDEM_TASK_TRANSPORT_FIXTURE\"", "\"TANDEM_MEMORY_LIVE_BASE\"",
+        "\"TANDEM_IMAGE_LIVE_BASE\"", "\"TANDEM_TASK_ENGINE_SELFTEST\"", "\"TANDEM_SHELL_SELFTEST\"",
+        "\"TANDEM_CREDENTIAL_SELFTEST\"", "\"TANDEM_SESSION_RESTART_FIXTURE\"", "\"TANDEM_SESSION_HTTP_FIXTURE\"",
+        "\"TANDEM_SESSION_SELFTEST\"", "\"TANDEM_TASK_SELFTEST_CONFIG\"", "\"TANDEM_DOCUMENT_UNCAPPED_SELFTEST\"", "\"TANDEM_DOCUMENT_LENGTH_SELFTEST\"", "\"TANDEM_DOCUMENT_TIGHTEN_SELFTEST\"",
+        "\"TANDEM_PROMISE_SELFTEST\"", "\"TANDEM_PROMISE_CARRY_ON_SELFTEST\"", "\"TANDEM_MEMORY_STATES_SELFTEST\"",
         "\"TANDEM_REPLY_STOP_SELFTEST\"",
         "\"TANDEM_CHAT_COMPACTION_SELFTEST\"", "\"TANDEM_SCHEDULED_RUN_SEND_SELFTEST\"", "\"TANDEM_SCHEDULED_RUN_LINES_SELFTEST\"",
         "\"TANDEM_LOADING_MOTION_SELFTEST\"", "\"TANDEM_TABLE_EDGE_FADE_SELFTEST\"", "\"TANDEM_COPY_FEEDBACK_SELFTEST\"", "\"TANDEM_SETTINGS_ENVIRONMENT_SELFTEST\"",
     ]
 
     static var dispatchSettings: [String] {
-        dispatchKeys.map { $0 == "OwnSettingsSelftest.probeSetting" ? OwnSettingsSelftest.probeSetting : $0.replacingOccurrences(of: "\"", with: "") }.sorted()
+        dispatchKeys.map { $0 == "OwnSettingsSelftest.probeSetting" ? OwnSettingsSelftest.probeSetting : $0.replacingOccurrences(of: "\"", with: "") }
+            .flatMap(SettingsEnvironment.bothNames).sorted()
     }
 
     static func read(_ source: String) throws -> Layout {
@@ -4493,7 +4494,7 @@ enum SelfTestGroup {
                 seen.insert(line)
                 continue
             }
-            if line.hasPrefix("if ") && line.contains("ProcessInfo.processInfo.environment") {
+            if line.hasPrefix("if ") && (line.contains("ProcessInfo.processInfo.environment") || line.contains("SettingsEnvironment()[")) {
                 depth = braces(line)
                 if depth == 0 {
                     try checkDispatch([line])
@@ -4521,7 +4522,8 @@ enum SelfTestGroup {
         let first = block[0]
         let unknown = LayoutError(description: "only a registered single-suite mode that ends the run may sit outside the groups; put this in a group or add its setting to SelfTestGroup.dispatchKeys: \(first)")
         guard block.count >= 3, block.last == "}", !block.contains(where: mentionsElse) else { throw unknown }
-        let environment = "ProcessInfo.processInfo.environment["
+        let paired = first.contains(" = SettingsEnvironment()[")
+        let environment = paired ? "SettingsEnvironment()[" : "ProcessInfo.processInfo.environment["
         var rest: Substring
         let bound: Bool
         if first.hasPrefix("if let "), let range = first.range(of: " = " + environment) {
@@ -4535,13 +4537,15 @@ enum SelfTestGroup {
         } else {
             throw unknown
         }
-        guard let end = rest.firstIndex(of: "]"), dispatchKeys.contains(String(rest[..<end])) else { throw unknown }
+        guard let end = rest.firstIndex(of: "]") else { throw unknown }
+        let key = String(rest[..<end])
+        guard dispatchKeys.contains(key), paired == (SettingsEnvironment.olderNames[key.replacingOccurrences(of: "\"", with: "")] != nil) else { throw unknown }
         rest = rest[rest.index(after: end)...]
         if !bound {
             guard rest.hasPrefix(" == \""), let quote = rest.dropFirst(5).firstIndex(of: "\"") else { throw unknown }
             rest = rest[rest.index(after: quote)...]
         }
-        guard rest == " {" else { throw unknown }
+        guard rest == (paired ? "?.value {" : " {") else { throw unknown }
         var statements: [String] = []
         var level = 0
         for line in block.dropFirst().dropLast() where !line.isEmpty {
@@ -4592,7 +4596,7 @@ enum SelfTestGroup {
         enum SelfTest {
             static func run() async {
                 SelfTestGroup.prepare()
-                if ProcessInfo.processInfo.environment["VERA_SHELL_SELFTEST"] == "1" {
+                if ProcessInfo.processInfo.environment["TANDEM_SHELL_SELFTEST"] == "1" {
                     do { try only() }
                     catch { exit(1) }
                     exit(0)
@@ -4604,16 +4608,16 @@ enum SelfTestGroup {
                 if SelfTestGroup.runs(1) {
                 do { try first() } catch { exit(1) }
                 SelfTestGroup.finished(1) }
-                if let raw = ProcessInfo.processInfo.environment["VERA_SESSION_HTTP_FIXTURE"] {
+                if let raw = ProcessInfo.processInfo.environment["TANDEM_SESSION_HTTP_FIXTURE"] {
                     do { try fixture(raw); exit(0) }
                     catch { exit(1) }
                 }
-                if let raw = ProcessInfo.processInfo.environment["VERA_MEMORY_LIVE_BASE"] {
+                if let raw = SettingsEnvironment()["TANDEM_MEMORY_LIVE_BASE"]?.value {
                     do { try live(raw); exit(0) } catch {
                         print("failed"); exit(1)
                     }
                 }
-                if ProcessInfo.processInfo.environment["VERA_TASK_SELFTEST_CONFIG"] == "unit" {
+                if ProcessInfo.processInfo.environment["TANDEM_TASK_SELFTEST_CONFIG"] == "unit" {
                     do {
                         try unit()
                     } catch {
@@ -4647,20 +4651,21 @@ enum SelfTestGroup {
             sample.replacingOccurrences(of: end, with: end + "        runAfter()\n"),
             sample.replacingOccurrences(of: "        print(\"SELFTEST OK\")\n", with: "        print(\"SELFTEST OK\")\n        await runLast()\n"),
             sample.replacingOccurrences(of: "    static func run() async {\n", with: "    static func run() async {\n        runFirst()\n"),
-            sample.replacingOccurrences(of: end, with: "        if ProcessInfo.processInfo.environment[\"VERA_SHELL_SELFTEST\"] == \"1\" { exit(0) } else { runPure() }\n" + end),
-            sample.replacingOccurrences(of: end, with: "        if let raw = ProcessInfo.processInfo.environment[\"VERA_SESSION_HTTP_FIXTURE\"] { exit(0) } else { runPure() }\n" + end),
-            sample.replacingOccurrences(of: end, with: "        if ProcessInfo.processInfo.environment[\"VERA_SHELL_SELFTEST\"] == \"1\" {\n            exit(0)\n        }\n        else {\n            runPure()\n        }\n" + end),
-            sample.replacingOccurrences(of: end, with: "        if ProcessInfo.processInfo.environment[\"VERA_SHELL_SELFTEST\"] == \"1\" {\n            exit(0)\n        } else {\n            runPure()\n        }\n" + end),
-            sample.replacingOccurrences(of: end, with: "        if ProcessInfo.processInfo.environment[\"VERA_SHELL_SELFTEST\"] == \"1\" { exit(0) }\n" + end),
+            sample.replacingOccurrences(of: end, with: "        if ProcessInfo.processInfo.environment[\"TANDEM_SHELL_SELFTEST\"] == \"1\" { exit(0) } else { runPure() }\n" + end),
+            sample.replacingOccurrences(of: end, with: "        if let raw = ProcessInfo.processInfo.environment[\"TANDEM_SESSION_HTTP_FIXTURE\"] { exit(0) } else { runPure() }\n" + end),
+            sample.replacingOccurrences(of: end, with: "        if ProcessInfo.processInfo.environment[\"TANDEM_SHELL_SELFTEST\"] == \"1\" {\n            exit(0)\n        }\n        else {\n            runPure()\n        }\n" + end),
+            sample.replacingOccurrences(of: end, with: "        if ProcessInfo.processInfo.environment[\"TANDEM_SHELL_SELFTEST\"] == \"1\" {\n            exit(0)\n        } else {\n            runPure()\n        }\n" + end),
+            sample.replacingOccurrences(of: end, with: "        if ProcessInfo.processInfo.environment[\"TANDEM_SHELL_SELFTEST\"] == \"1\" { exit(0) }\n" + end),
             sample.replacingOccurrences(of: "SelfTestGroup.prepare()\n", with: ""),
             sample.replacingOccurrences(of: "runs(3)", with: "runs(2)").replacingOccurrences(of: "finished(3)", with: "finished(2)"),
             sample.replacingOccurrences(of: end, with: ""),
             sample.replacingOccurrences(of: end, with: "        if ProcessInfo.processInfo.environment[\"TANDEM_SELFTEST_GROUP\"] != nil {\n            runPure()\n        }\n" + end),
             sample.replacingOccurrences(of: "            exit(0)\n        }\n        if let probe", with: "        }\n        if let probe"),
-            sample.replacingOccurrences(of: "catch { exit(1) }\n        }\n        if let raw = ProcessInfo.processInfo.environment[\"VERA_MEMORY", with: "catch { print(\"failed\") }\n        }\n        if let raw = ProcessInfo.processInfo.environment[\"VERA_MEMORY"),
+            sample.replacingOccurrences(of: "catch { exit(1) }\n        }\n        if let raw = SettingsEnvironment()[\"TANDEM_MEMORY", with: "catch { print(\"failed\") }\n        }\n        if let raw = SettingsEnvironment()[\"TANDEM_MEMORY"),
+            sample.replacingOccurrences(of: "SettingsEnvironment()[\"TANDEM_MEMORY_LIVE_BASE\"]?.value", with: "ProcessInfo.processInfo.environment[\"TANDEM_MEMORY_LIVE_BASE\"]"),
             sample.replacingOccurrences(of: "            return\n", with: "            runPure()\n"),
-            sample.replacingOccurrences(of: "[\"VERA_TASK_SELFTEST_CONFIG\"] == \"unit\"", with: "[\"VERA_TASK_SELFTEST_CONFIG\"] != \"unit\""),
-            sample.replacingOccurrences(of: "[\"VERA_SHELL_SELFTEST\"] == \"1\" {", with: "[\"VERA_SHELL_SELFTEST\"] == \"1\" || true {"),
+            sample.replacingOccurrences(of: "[\"TANDEM_TASK_SELFTEST_CONFIG\"] == \"unit\"", with: "[\"TANDEM_TASK_SELFTEST_CONFIG\"] != \"unit\""),
+            sample.replacingOccurrences(of: "[\"TANDEM_SHELL_SELFTEST\"] == \"1\" {", with: "[\"TANDEM_SHELL_SELFTEST\"] == \"1\" || true {"),
         ]
         for (index, variant) in broken.enumerated() {
             guard variant != sample else { throw LayoutError(description: "broken sample \(index + 1) is unchanged") }
