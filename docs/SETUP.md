@@ -200,9 +200,9 @@ One caveat while this is the whole of it: the header is trusted. The roster sepa
 
 ## 3. The Mac app
 
-**From a release**, look for `Tandem.app.zip` on the [latest release](https://github.com/DisplacedForest/tandem/releases/latest). If the Mac download is still called `Vera.app.zip`, use the source build below to get Tandem. Otherwise, unzip `Tandem.app.zip` and drag `Tandem.app` to Applications. See [first launch](../apps/tandem-mac/README.md#first-launch-of-an-ad-hoc-build) if macOS blocks the download. Tandem requires macOS 26 or later. For earlier macOS versions, use a release through 0.2.x.
+**From a release**, look for `Tandem.app.zip` on the [latest release](https://github.com/DisplacedForest/tandem/releases/latest). If it’s missing, build from source below. Otherwise, unzip the file and drag `Tandem.app` to Applications. See [first launch](../apps/tandem-mac/README.md#first-launch-of-an-ad-hoc-build) if macOS blocks the download. Tandem requires macOS 26 or later. For earlier macOS versions, use a release through 0.2.x.
 
-An app installed from `Vera.app.zip` can't download the renamed release. Quit the old app, install `Tandem.app` by hand once and remove `Vera.app`. The new bundle identifier is `app.tandem.mac`. The [upgrade](#mac-settings-and-data) brings your settings and conversations along. macOS may ask you to authorize saved credentials or grant app permissions again.
+If you used the app before the rename, follow the [migration steps](#mac-settings-and-data) before opening this build. macOS may ask you to authorize saved credentials or grant app permissions again.
 
 **From source**, install the Swift toolchain and Python 3.14 or later, then run this command from the repository root to build and install Tandem.
 
@@ -214,15 +214,20 @@ The installer and the in-app updater check the signing identity before replacing
 
 ### Mac settings and data
 
-Use `TANDEM_` names for Mac settings, packaging and live checks. Where an older `VERA_` name exists, Tandem checks the new name first and uses the first nonblank value. For example, `TANDEM_MODEL_BASE` takes precedence over `VERA_MODEL_BASE`. Native chat builds its completions URL from that address. For a live tool evaluation, leave both `TANDEM_COMPLETIONS_URL` and `VERA_COMPLETIONS_URL` unset. The optional server still uses its own settings.
+Tandem keeps `config.json`, `tandem.sqlite` and `tools.d` in `~/.tandem`. It keeps attachments, project files, your companion's files and memory check reports in `~/Library/Application Support/Tandem`.
 
-By default, Tandem keeps `config.json`, `tandem.sqlite` and `tools.d` in `~/.tandem`. It keeps attachments, project files, your companion's files and memory check reports in `~/Library/Application Support/Tandem`.
+**Upgrading from before the rename** requires an intermediate build. This version reads only the current Mac locations and settings. If you skip the migration, your history can appear empty.
 
-When upgrading, quit other copies and open `/Applications/Tandem.app` normally. It moves its data from `~/Library/Application Support/Vera` and its own files from `~/.vera`. These include the settings, database, their backups, `backups` and `tools.d`. Other files there stay put. Tandem copies saved credentials to new Keychain entries and checks the copies before removing the originals. If the folder move fails, Tandem uses the previous folders and tries again the next time it opens.
+1. Quit all copies of the app. Back up your existing app, settings, data and preferences. Keep that backup until you’ve verified the upgrade.
+2. Clear all remote installation host settings, including any set under the previous name, to keep the installation local. In a separate checkout of commit `472902f139d1` from [the migration change](https://github.com/DisplacedForest/tandem/pull/525), run `apps/tandem-mac/scripts/deploy.sh`. Clear all app configuration directory overrides, including any set under the previous name. Quit other copies and launch `/Applications/Tandem.app` normally. Only the packaged app in that location runs the automatic migration.
+3. Save your settings. Verify that `~/.tandem/config.json` has the current keys, including `tandem_api_base` if you use it. Check the conversation count in `~/.tandem/tandem.sqlite` and the saved accounts for `org.displacedforest.tandem.native-chat` in Keychain Access. The migration version can read earlier locations, so seeing your chats in that app alone doesn't confirm the move.
+4. Verify your history, workspace, companion, memory links and connections. Keep using the migration version if a custom profile, saved workspace identity or reply marker still needs conversion. Those items require separate verification before switching. The automatic move covers only the default locations.
+5. Update Mac environment variables to use `TANDEM_` and copy any [signing settings](#stable-signing-for-local-builds) to the current path. If a service uses a different redirect scheme, register the [Tandem callback](MCP.md) and reconnect.
+6. Quit the migration build and install the current version. Keep the original backup if you need to roll back. Replacing the app alone won’t restore earlier data.
 
-If you already have `vera.sqlite`, Tandem copies it to `tandem.sqlite`, checks database integrity and compares each table's row count before switching. It keeps the original as `vera.sqlite.moved`. If that step fails, Tandem uses the earlier database and tries again at the next launch. If `tandem_api_base` is missing, Tandem reads `vera_api_base` and writes the current name when you save settings.
+Set `TANDEM_CONFIG_DIR` to use a separate folder for `config.json`, `tandem.sqlite` and `tools.d`. Tandem keeps the other files in a `data` subfolder. Pointing it at `~/.tandem` uses the standard Application Support folder. A normal launch still shares Keychain entries and app preferences. [Selftests and screenshots](../CONTRIBUTING.md#running-tests) use their own credentials and preferences.
 
-Setting `TANDEM_CONFIG_DIR` (formerly `VERA_CONFIG_DIR`) skips the automatic moves. Point it at a separate folder to keep that folder's `config.json`, database and `tools.d` together, with the other files in a `data` subfolder. Pointing it at either default settings folder uses the matching Application Support folder. A normal launch still shares Keychain entries and app preferences. [Selftests and screenshots](../CONTRIBUTING.md#running-tests) use their own credentials and preferences.
+Use `TANDEM_MODEL_BASE` for a manually configured chat endpoint. Native chat builds its completions URL from that address. Leave `TANDEM_COMPLETIONS_URL` unset for live tool evaluations. The optional server has its own settings.
 
 ### Stable signing for local builds
 
@@ -230,7 +235,7 @@ Setting `TANDEM_CONFIG_DIR` (formerly `VERA_CONFIG_DIR`) skips the automatic mov
 
 Create a dedicated certificate with Apple's [Certificate Assistant](https://support.apple.com/guide/keychain-access/create-self-signed-certificates-kyca8916/mac) in Keychain Access. Choose a self-signed identity and the Code Signing certificate type, use an RSA key of at least 2048 bits, and store it in the login Keychain. Keep its private key there. Leave trust and access controls at their defaults and complete any macOS security prompt yourself. This local setup does not require setting Always Trust or exporting a private key. It does not provide Developer ID notarization or Gatekeeper distribution approval. Apple's [code-signing guide](https://developer.apple.com/library/archive/technotes/tn2206/_index.html) explains how designated requirements identify successive versions.
 
-Find the certificate's exact SHA-1 fingerprint with `security find-identity -p codesigning`. Save the nonsecret build settings as JSON at `~/.config/vera/signing.json` (or `$XDG_CONFIG_HOME/vera/signing.json`):
+Find the certificate's exact SHA-1 fingerprint with `security find-identity -p codesigning`. Save the nonsecret build settings as JSON at `~/.config/tandem/signing.json` (or `$XDG_CONFIG_HOME/tandem/signing.json`):
 
 ```json
 {

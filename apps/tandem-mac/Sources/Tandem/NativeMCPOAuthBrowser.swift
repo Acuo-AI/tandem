@@ -19,7 +19,7 @@ final class NativeMCPOAuthSystemBrowser: NSObject, NativeMCPOAuthBrowser {
     init(window: @escaping @MainActor () -> NSWindow? = { NSApplication.shared.keyWindow }) { self.window = window }
 
     func authenticate(url: URL, callback: URL) async throws -> URL {
-        guard session == nil, continuation == nil, url.scheme == "https", let scheme = callback.scheme, NativeMCPOAuthConfiguration.callbackSchemes.contains(scheme), let anchor = window() else { throw NativeMCPOAuthError.invalidState }
+        guard session == nil, continuation == nil, url.scheme == "https", let scheme = callback.scheme, scheme == NativeMCPOAuthConfiguration.callbackScheme, let anchor = window() else { throw NativeMCPOAuthError.invalidState }
         try Task.checkCancellation()
         self.presentation = NativeMCPOAuthPresentationAnchor(anchor)
         let generation = UUID()

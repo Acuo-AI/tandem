@@ -23,7 +23,7 @@ class SigningTests(unittest.TestCase):
         self.root = Path(self.directory.name)
         self.app = self.root / "Tandem.app"
         self.app.mkdir()
-        self.config = self.root / "vera/signing.json"
+        self.config = self.root / "tandem/signing.json"
         self.config.parent.mkdir()
         self.environment = {"XDG_CONFIG_HOME": str(self.root)}
         self.identity = "a1" * 20
@@ -87,71 +87,54 @@ class SigningTests(unittest.TestCase):
 
 
 class EnvironmentTests(unittest.TestCase):
-    def test_older_and_current_signing_names(self) -> None:
+    def test_signing_overrides_and_blank_values(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
-            configs = [root / name for name in ("first.json", "second.json")]
-            profiles = [root / name for name in ("first profile", "second profile")]
-            keychains = [root / name for name in ("first keychain", "second keychain")]
-            for index in range(2):
-                profiles[index].touch()
-                keychains[index].touch()
-                configs[index].write_text(json.dumps({"identity": ("a" if index else "b") * 40,
-                                                     "weather_profile": str(profiles[index])}))
-            current = {"TANDEM_SIGNING_CONFIG": str(configs[1]), "TANDEM_SIGNING_IDENTITY": "c" * 40,
-                       "TANDEM_SIGNING_KEYCHAIN": str(keychains[1]), "TANDEM_WEATHER_PROFILE": str(profiles[0])}
-            previous = {"TANDEM_SIGNING_CONFIG": str(configs[0]), "TANDEM_SIGNING_IDENTITY": "d" * 40,
-                        "TANDEM_SIGNING_KEYCHAIN": str(keychains[0]), "TANDEM_WEATHER_PROFILE": str(profiles[1])}
-            older = {name.replace("TANDEM", "VERA", 1): value for name, value in previous.items()}
-            for env, expected, profile in [
-                (older, ("D" * 40, str(keychains[0])), profiles[1]),
-                ({**older, **current}, ("C" * 40, str(keychains[1])), profiles[0]),
-                ({**older, **dict.fromkeys(current, "  ")}, ("D" * 40, str(keychains[0])), profiles[1]),
-            ]:
-                with self.subTest(expected=expected):
-                    self.assertEqual(signing.settings(env), expected)
-                    self.assertEqual(signing.weather_profile(env), profile)
-            config = "TANDEM_SIGNING_CONFIG"
-            previous_config = {config.replace("TANDEM", "VERA", 1): str(configs[0])}
-            self.assertEqual(signing.settings(previous_config), ("B" * 40, None))
-            self.assertEqual(signing.weather_profile(previous_config), profiles[0])
-            both = {**previous_config, config: str(configs[1])}
-            self.assertEqual(signing.settings(both), ("A" * 40, None))
-            self.assertEqual(signing.weather_profile(both), profiles[1])
+            profile = root / "weather profile"
+            keychain = root / "signing keychain"
+            profile.touch()
+            keychain.touch()
+            config = root / "settings.json"
+            config.write_text(json.dumps({"identity": "b" * 40, "weather_profile": str(profile)}))
+            env = {"XDG_CONFIG_HOME": temporary, "TANDEM_SIGNING_CONFIG": str(config)}
+            self.assertEqual(signing.settings(env), ("B" * 40, None))
+            self.assertEqual(signing.weather_profile(env), profile)
+            blank = {"TANDEM_SIGNING_IDENTITY": " ", "TANDEM_SIGNING_KEYCHAIN": " ", "TANDEM_WEATHER_PROFILE": " "}
+            self.assertEqual(signing.settings({**env, **blank}), ("B" * 40, None))
+            self.assertEqual(signing.weather_profile({**env, **blank}), profile)
+            explicit = {**env, "TANDEM_SIGNING_IDENTITY": "c" * 40, "TANDEM_SIGNING_KEYCHAIN": str(keychain)}
+            self.assertEqual(signing.settings(explicit), ("C" * 40, str(keychain)))
             with self.assertRaises(ValueError):
-                signing.settings({**older, "TANDEM_SIGNING_IDENTITY": "invalid"})
+                signing.settings({**env, "TANDEM_SIGNING_IDENTITY": "invalid"})
 
-    def test_owner_is_forwarded_under_both_names_to_the_leak_gate(self) -> None:
+    def test_only_the_configured_owner_is_forwarded_to_the_leak_gate(self) -> None:
         current = "TANDEM_OWNER_NAME"
-        older = current.replace("TANDEM", "VERA", 1)
+        gate_input = "VERA_OWNER_NAME"
         settings = SCRIPT.parents[3] / "scripts/settings-environment.sh"
         for name in ("ci.yml", "release.yml"):
             workflow = (SCRIPT.parents[3] / ".github/workflows" / name).read_text()
-            for key in (current, older):
-                self.assertIn(key + ": ${{ secrets." + key + " }}", workflow)
+            self.assertIn(current + ": ${{ secrets." + current + " }}", workflow)
+            self.assertNotIn("secrets." + gate_input, workflow)
             self.assertIn("tandem_leak_gate", workflow)
         with tempfile.TemporaryDirectory() as temporary:
             scripts = Path(temporary) / "scripts"
             scripts.mkdir()
             (scripts / "leak-gate.sh").write_text("env\n")
-            for env, expected in [({older: "first"}, "first"), ({current: " ", older: "first"}, "first"),
-                                  ({current: "second", older: "first"}, "second")]:
+            for env, expected in [({gate_input: "ignored"}, ""), ({current: " "}, ""),
+                                  ({current: "selected", gate_input: "ignored"}, "selected")]:
                 result = subprocess.run(["bash", "-ec", 'set -u; source "$1"; tandem_leak_gate', "gate", str(settings)],
                                         cwd=temporary, env=env, capture_output=True, text=True, check=True)
                 self.assertIn(f"{current}={expected}", result.stdout.splitlines())
-                self.assertIn(f"{older}={expected}", result.stdout.splitlines())
+                self.assertIn(f"{gate_input}={expected}", result.stdout.splitlines())
 
-    def test_older_and_current_shell_names(self) -> None:
+    def test_shell_settings_skip_blanks(self) -> None:
         scripts = SCRIPT.parents[3] / "scripts"
         for script, current in [("package.sh", "TANDEM_PACKAGE_PYTHON"), ("package.sh", "TANDEM_RUNTIME_CACHE"),
                                 ("package.sh", "TANDEM_RUNTIME_OFFLINE"), ("deploy.sh", "TANDEM_STUDIO_HOST")]:
-            older = current.replace("TANDEM", "VERA", 1)
             source = SCRIPT.with_name(script).read_text()
             self.assertIn("scripts/settings-environment.sh", source)
             self.assertIn(f"$(tandem_setting {current})", source)
-            for env, expected in [({}, ""), ({older: "previous value"}, "previous value"),
-                                  ({older: "previous value", current: "  "}, "previous value"),
-                                  ({older: "previous value", current: "current value"}, "current value")]:
+            for env, expected in [({}, ""), ({current: "  "}, ""), ({current: "current value"}, "current value")]:
                 with self.subTest(current=current, environment=env):
                     result = subprocess.run(["bash", "-ec", 'set -u; source "$1"; tandem_setting "$2"',
                                              script, str(scripts / "settings-environment.sh"), current],

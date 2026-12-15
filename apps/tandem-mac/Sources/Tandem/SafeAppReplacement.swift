@@ -61,7 +61,6 @@ struct SafeAppReplacement {
     }
 
     private static let transactionPrefix = ".Tandem-replacement-"
-    private static let legacyTransactionPrefix = ".Vera-replacement-"
 
     static func replace(source: URL, target requestedTarget: URL, version: String,
                         identifier: String = "app.tandem.mac", allowFirstInstall: Bool = false,
@@ -88,7 +87,7 @@ struct SafeAppReplacement {
         let reference = previous == nil ? nil : target
         let previousIdentifier = try reference.map { try bundleIdentifier($0) }
         if let reference, let previousIdentifier {
-            guard previousIdentifier == identifier || isIdentityMigration(from: previousIdentifier, to: identifier) else {
+            guard previousIdentifier == identifier else {
                 throw AppReplacementError("The installed app identity does not match")
             }
             _ = try validateBundle(reference, identifier: previousIdentifier)
@@ -141,8 +140,7 @@ struct SafeAppReplacement {
         let receiptName = "receipt.json"
         guard let installed = try? AppFileIdentity.read(target),
               let names = try? fm.contentsOfDirectory(atPath: directory.path) else { return }
-        for name in names where (name.hasPrefix(transactionPrefix) || name.hasPrefix(legacyTransactionPrefix))
-            && name != current.lastPathComponent {
+        for name in names where name.hasPrefix(transactionPrefix) && name != current.lastPathComponent {
             let folder = directory.appendingPathComponent(name, isDirectory: true)
             var info = stat()
             guard lstat(folder.path, &info) == 0, info.st_mode & S_IFMT == S_IFDIR, info.st_uid == geteuid(),
@@ -261,10 +259,6 @@ struct SafeAppReplacement {
         return identifier
     }
 
-    private static func isIdentityMigration(from previous: String, to candidate: String) -> Bool {
-        Set([previous, candidate]) == Set(["app.vera.mac", "app.tandem.mac"])
-    }
-
     static func copyBundle(_ source: URL, _ destination: URL) throws {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
@@ -293,25 +287,8 @@ struct SafeAppReplacement {
             guard result == errSecSuccess, requirement != nil else {
                 throw AppReplacementError("Cannot establish installed signing identity: \(result)")
             }
-            let previousID = try bundleIdentifier(reference)
-            let candidateID = try bundleIdentifier(candidate)
-            if previousID != candidateID {
-                guard isIdentityMigration(from: previousID, to: candidateID), let original = requirement else {
-                    throw AppReplacementError("The app identity migration is not supported")
-                }
-                var description: CFString?
-                guard SecRequirementCopyString(original, [], &description) == errSecSuccess, let description else {
-                    throw AppReplacementError("Cannot read the installed signing requirement")
-                }
-                let text = description as String
-                let oldIdentifier = "identifier \"\(previousID)\""
-                guard text.components(separatedBy: oldIdentifier).count == 2 else {
-                    throw AppReplacementError("Cannot preserve the installed signing requirement")
-                }
-                let migrated = text.replacingOccurrences(of: oldIdentifier, with: "identifier \"\(candidateID)\"")
-                guard SecRequirementCreateWithString(migrated as CFString, [], &requirement) == errSecSuccess else {
-                    throw AppReplacementError("Cannot establish the migrated signing requirement")
-                }
+            guard try bundleIdentifier(reference) == bundleIdentifier(candidate) else {
+                throw AppReplacementError("The app identifier does not match the installed app")
             }
         }
         let result = SecStaticCodeCheckValidity(try code(candidate), flags, requirement)

@@ -36,7 +36,7 @@ final class FixtureKeychainAccess: NativeKeychainAccess, @unchecked Sendable {
         let valid = calls == ["disable", "verify"] && query[kSecClass as String] as? String == kSecClassGenericPassword as String
             && query[kSecUseAuthenticationUI as String] as? String == kSecUseAuthenticationUIFail as String
             && (query[kSecUseAuthenticationContext as String] as? LAContext)?.interactionNotAllowed == true
-            && query[kSecAttrService as String] as? String == "org.displacedforest.vera.native-chat"
+            && query[kSecAttrService as String] as? String == "org.displacedforest.tandem.native-chat"
             && query[kSecAttrAccount as String] as? String != nil
             && query[kSecReturnData as String] as? Bool == true
             && query[kSecMatchLimit as String] as? String == kSecMatchLimitOne as String

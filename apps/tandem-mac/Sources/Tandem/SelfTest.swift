@@ -767,7 +767,6 @@ enum SelfTest {
         runNativeMedia()
         do { try AppLocationsSelftest.run() } catch { print("SELFTEST ERROR: data locations \(error)"); exit(1) }
         do { try await OwnSettingsSelftest.run() } catch { print("SELFTEST ERROR: own settings \(error)"); exit(1) }
-        do { try DataFolderMoveSelftest.run() } catch { print("SELFTEST ERROR: data folder move \(error)"); exit(1) }
         do { try MemorySettingsCopySelftest.run() } catch { print("SELFTEST ERROR: memory settings copy \(error)"); exit(1) }
         do { try await MemoryScreenCopySelftest.run() } catch { print("SELFTEST ERROR: memory screen copy \(error)"); exit(1) }
         do { try await MemoryScreenSelftest.run() } catch { print("SELFTEST ERROR: memory screen \(error)"); exit(1) }
@@ -4071,7 +4070,7 @@ enum SelfTest {
 
     private static func runPure() {
         do {
-            try MarkerCompatSelftest.run()
+            try ReplyMarkerSelftest.run()
             var sse = ChatSSEDecoder()
             let first = Data("data: {\"choices\":[{\"delta\":{\"content\":\"Hel\"}}]}\r\n".utf8)
             let second = Data("\r\ndata: {\"choices\":[{\"delta\":{\"content\":\"lo\"}}]}\n\ndata: [DO".utf8)
@@ -4436,8 +4435,7 @@ enum SelfTestGroup {
     ]
 
     static var dispatchSettings: [String] {
-        dispatchKeys.map { $0 == "OwnSettingsSelftest.probeSetting" ? OwnSettingsSelftest.probeSetting : $0.replacingOccurrences(of: "\"", with: "") }
-            .flatMap(SettingsEnvironment.bothNames).sorted()
+        dispatchKeys.map { $0 == "OwnSettingsSelftest.probeSetting" ? OwnSettingsSelftest.probeSetting : $0.replacingOccurrences(of: "\"", with: "") }.sorted()
     }
 
     static func read(_ source: String) throws -> Layout {
@@ -4522,8 +4520,8 @@ enum SelfTestGroup {
         let first = block[0]
         let unknown = LayoutError(description: "only a registered single-suite mode that ends the run may sit outside the groups; put this in a group or add its setting to SelfTestGroup.dispatchKeys: \(first)")
         guard block.count >= 3, block.last == "}", !block.contains(where: mentionsElse) else { throw unknown }
-        let paired = first.contains(" = SettingsEnvironment()[")
-        let environment = paired ? "SettingsEnvironment()[" : "ProcessInfo.processInfo.environment["
+        let usesSettings = first.contains(" = SettingsEnvironment()[")
+        let environment = usesSettings ? "SettingsEnvironment()[" : "ProcessInfo.processInfo.environment["
         var rest: Substring
         let bound: Bool
         if first.hasPrefix("if let "), let range = first.range(of: " = " + environment) {
@@ -4539,13 +4537,14 @@ enum SelfTestGroup {
         }
         guard let end = rest.firstIndex(of: "]") else { throw unknown }
         let key = String(rest[..<end])
-        guard dispatchKeys.contains(key), paired == (SettingsEnvironment.olderNames[key.replacingOccurrences(of: "\"", with: "")] != nil) else { throw unknown }
+        let liveKeys = ["\"TANDEM_MEMORY_LIVE_BASE\"", "\"TANDEM_IMAGE_LIVE_BASE\""]
+        guard dispatchKeys.contains(key), usesSettings == liveKeys.contains(key) else { throw unknown }
         rest = rest[rest.index(after: end)...]
         if !bound {
             guard rest.hasPrefix(" == \""), let quote = rest.dropFirst(5).firstIndex(of: "\"") else { throw unknown }
             rest = rest[rest.index(after: quote)...]
         }
-        guard rest == (paired ? "?.value {" : " {") else { throw unknown }
+        guard rest == (usesSettings ? "?.value {" : " {") else { throw unknown }
         var statements: [String] = []
         var level = 0
         for line in block.dropFirst().dropLast() where !line.isEmpty {

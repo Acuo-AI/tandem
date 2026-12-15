@@ -12,8 +12,10 @@ final class Ledger: @unchecked Sendable {
         self.root = root.standardizedFileURL
         do {
         try require(self.root.path == root.standardizedFileURL.resolvingSymlinksInPath().path, .storage)
-        let live = fm.homeDirectoryForCurrentUser.appendingPathComponent(".vera").resolvingSymlinksInPath().path
-        try require(self.root.path != "/" && self.root.path != live && !self.root.path.hasPrefix(live + "/") && !live.hasPrefix(self.root.path + "/"), .storage)
+        for name in [".tandem", ".vera"] {
+            let live = fm.homeDirectoryForCurrentUser.appendingPathComponent(name).resolvingSymlinksInPath().path
+            try require(self.root.path != "/" && self.root.path != live && !self.root.path.hasPrefix(live + "/") && !live.hasPrefix(self.root.path + "/"), .storage)
+        }
         try fm.createDirectory(at: self.root, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         let directory = open(self.root.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
         try require(directory >= 0, .storage)

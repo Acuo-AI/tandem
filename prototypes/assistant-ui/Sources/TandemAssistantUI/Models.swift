@@ -22,9 +22,8 @@ struct PrototypeConfiguration: Sendable {
     let endpoint: URL?
     let workspaceRoot: URL?
     let runtimeIdentity: String?
-    let previousWorkspaceRoots: [URL]
 
-    init(dataRoot: URL, endpoint: URL?, workspaceRoot: URL?, runtimeIdentity: String? = nil, previousWorkspaceRoots: [URL] = []) throws {
+    init(dataRoot: URL, endpoint: URL?, workspaceRoot: URL?, runtimeIdentity: String? = nil) throws {
         let root = dataRoot.standardizedFileURL.resolvingSymlinksInPath()
         let home = FileManager.default.homeDirectoryForCurrentUser
         for name in [".tandem", ".vera"] {
@@ -52,7 +51,6 @@ struct PrototypeConfiguration: Sendable {
         self.dataRoot = root
         self.endpoint = endpoint
         self.workspaceRoot = workspaceRoot?.standardizedFileURL.resolvingSymlinksInPath()
-        self.previousWorkspaceRoots = previousWorkspaceRoots.map(\.standardizedFileURL)
     }
 }
 
@@ -174,15 +172,11 @@ struct TaskArtifact: Decodable, Equatable, Sendable {
     let path: String
     let title: String
 
-    func resolved(in root: URL?, previous: [URL] = []) -> URL? {
+    func resolved(in root: URL?) -> URL? {
         guard kind == "file", let suppliedRoot = root, !path.isEmpty else { return nil }
         let root = suppliedRoot.standardizedFileURL.resolvingSymlinksInPath()
         guard suppliedRoot.standardizedFileURL.path == root.path else { return nil }
-        var written = path
-        if path.hasPrefix("/"), let earlier = previous.first(where: { path.hasPrefix($0.standardizedFileURL.path + "/") }) {
-            written = root.path + path.dropFirst(earlier.standardizedFileURL.path.count)
-        }
-        let candidate = (written.hasPrefix("/") ? URL(fileURLWithPath: written) : root.appendingPathComponent(written))
+        let candidate = (path.hasPrefix("/") ? URL(fileURLWithPath: path) : root.appendingPathComponent(path))
             .standardizedFileURL.resolvingSymlinksInPath()
         guard candidate.path.hasPrefix(root.path + "/"),
               let values = try? candidate.resourceValues(forKeys: [.isRegularFileKey]),

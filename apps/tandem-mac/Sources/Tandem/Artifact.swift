@@ -1,8 +1,8 @@
 import Foundation
 
 enum ReplyMarker {
-    static let prefixPattern = "(?:tandem|vera)"
-    static let artifactNames = ["tandem-artifact", "vera-artifact"]
+    static let prefixPattern = "tandem"
+    static let artifactName = "tandem-artifact"
 }
 
 enum ArtifactType: String, Codable { case markdown, code, html, svg, mermaid, unknown }
@@ -46,7 +46,7 @@ struct Artifact: Identifiable, Hashable, Codable {
     }
 
     static func opened(_ text: String) -> String {
-        guard ReplyMarker.artifactNames.contains(where: text.contains) else { return text }
+        guard text.contains(ReplyMarker.artifactName) else { return text }
         var lines = text.components(separatedBy: "\n")
         var opening: (line: Int, mark: Character, count: Int)?
         var inner: (mark: Character, count: Int)?
@@ -57,7 +57,7 @@ struct Artifact: Identifiable, Hashable, Codable {
                 if lines[index].hasPrefix(":::"), line == ":::" { inDirective = false }
                 continue
             }
-            if inner == nil, ReplyMarker.artifactNames.contains(where: { lines[index].hasPrefix(":::" + $0) }) {
+            if inner == nil, lines[index].hasPrefix(":::" + ReplyMarker.artifactName) {
                 inner = opening.map { ($0.mark, $0.count) }
                 opening = nil
                 inDirective = true
@@ -66,7 +66,7 @@ struct Artifact: Identifiable, Hashable, Codable {
             let mark = line.first
             let count = mark == "`" || mark == "~" ? line.prefix { $0 == mark }.count : 0
             let rest = line.dropFirst(count).trimmingCharacters(in: .whitespaces)
-            let named = ReplyMarker.artifactNames.contains { rest == $0 || rest.hasPrefix($0 + " ") }
+            let named = rest == ReplyMarker.artifactName || rest.hasPrefix(ReplyMarker.artifactName + " ")
             guard count >= 3, let mark, mark != "`" || named || !rest.contains("`") else { continue }
             if let fence = inner {
                 if mark == fence.mark, count >= fence.count, rest.isEmpty { inner = nil }
@@ -93,7 +93,7 @@ struct Artifact: Identifiable, Hashable, Codable {
     }
 
     static func arriving(_ text: String) -> String {
-        guard let end = text.lastIndex(of: "\n"), ReplyMarker.artifactNames.contains(where: text.contains) else { return text }
+        guard let end = text.lastIndex(of: "\n"), text.contains(ReplyMarker.artifactName) else { return text }
         let before = String(text[..<end])
         let last = text[end...].trimmingCharacters(in: .whitespacesAndNewlines)
         guard let mark = last.first, mark == "`" || mark == "~", last.allSatisfy({ $0 == mark }),
@@ -102,7 +102,7 @@ struct Artifact: Identifiable, Hashable, Codable {
     }
 
     static func closed(_ text: String) -> String {
-        guard ReplyMarker.artifactNames.contains(where: text.contains) else { return text }
+        guard text.contains(ReplyMarker.artifactName) else { return text }
         let count = parse(text).artifacts.count
         let ended = String(text.reversed().drop(while: \.isNewline).reversed())
         func opens(_ closed: String) -> Bool {

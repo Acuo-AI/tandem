@@ -38,7 +38,7 @@ struct NativeCredential: CredentialSource {
         try require(context.interactionNotAllowed, .credentialUnavailable)
         return [
             kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: "org.displacedforest.vera.native-chat",
+            kSecAttrService as String: "org.displacedforest.tandem.native-chat",
             kSecAttrAccount as String: profile,
             kSecReturnData as String: true,
             kSecMatchLimit as String: kSecMatchLimitOne,

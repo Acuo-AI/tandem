@@ -48,7 +48,6 @@ nonisolated enum NativeMCPOAuthSelftest {
     static func run() async throws {
         try await consentRejections()
         try await success()
-        try await success(redirect: URL(string: "vera-oauth://oauth/callback")!)
         try await metadataRejections()
         try await callbackRejections()
         try await tokenRejections()
@@ -59,7 +58,7 @@ nonisolated enum NativeMCPOAuthSelftest {
     }
 
     private static func consentRejections() async throws {
-        let redirects = ["HTTP://callback.example.test/path", "FILE://callback.example.test/path", "DATA://callback.example.test/path", "ftp://callback.example.test/path", "ws://callback.example.test/path", "tandem-oauth:///path", "tandem-oauth://callback.example.test/path?unexpected=1", "tandem-oauth://callback.example.test/path#fragment", "tandem-oauth://user@callback.example.test/path"]
+        let redirects = ["unrelated-oauth://oauth/callback", "HTTP://callback.example.test/path", "FILE://callback.example.test/path", "DATA://callback.example.test/path", "ftp://callback.example.test/path", "ws://callback.example.test/path", "tandem-oauth:///path", "tandem-oauth://callback.example.test/path?unexpected=1", "tandem-oauth://callback.example.test/path#fragment", "tandem-oauth://user@callback.example.test/path"]
         for address in redirects {
             try await rejected { _ = try consent(redirect: URL(string: address)!) }
         }

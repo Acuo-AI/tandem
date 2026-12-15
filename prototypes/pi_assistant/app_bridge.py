@@ -68,8 +68,10 @@ def main() -> None:
     if type(boot['port']) is not int or not 0 <= boot['port'] <= 65535:
         raise ValueError('port')
     root = Path(boot['root'])
-    home = Path.home() / '.vera'
-    if not root.is_absolute() or root != root.resolve() or home == root or home in root.parents or root in home.parents:
+    protected = [(Path.home() / name).resolve() for name in ('.tandem', '.vera')]
+    if not root.is_absolute() or root != root.resolve() or any(
+        home == root or home in root.parents or root in home.parents for home in protected
+    ):
         raise ValueError('isolated root required')
     validate_runtime_files(root)
     node = Path(boot['node'])

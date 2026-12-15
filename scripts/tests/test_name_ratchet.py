@@ -42,10 +42,10 @@ class NameRatchetTests(unittest.TestCase):
             text=True,
         )
 
-    def test_saved_data_literal_passes_with_an_empty_baseline(self):
-        self.write("AppLocations.swift", ['static let previousSupportFolderName = "Vera"'])
+    def test_previous_location_names_are_not_exempt(self):
+        self.write("AppLocations.swift", ['static let name = "Vera"'])
         open(self.baseline, "w").close()
-        self.assertEqual(self.run_script().returncode, 0)
+        self.assertEqual(self.run_script().returncode, 1)
 
     def test_new_literal_in_a_saved_data_file_still_fails(self):
         self.write("AppLocations.swift", ['let a = "Vera"', 'let b = "Vera"'])

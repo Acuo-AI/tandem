@@ -97,7 +97,7 @@ actor Requests {
             if args[0] == "--mock-pi-stdio" { credentials = FixtureCredential(); http = FixtureHTTP(delay: .milliseconds(350), scripted: true, workerGate: URL(fileURLWithPath: options["--ledger-root"]!).appendingPathComponent("worker.gate")) }
             else if args[0] == "--mock-stdio" { credentials = FixtureCredential(); http = FixtureHTTP(delay: .seconds(10), inferenceReady: URL(fileURLWithPath: options["--ledger-root"]!).appendingPathComponent("inference.ready")) }
             else {
-                credentials = SelectedCredential(profileURL: FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".vera/config.json"))
+                credentials = SelectedCredential(profileURL: FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".tandem/config.json"))
                 http = URLTransport()
             }
             let broker = try Broker(permit: permit, ledger: ledger, credentials: credentials, http: http)

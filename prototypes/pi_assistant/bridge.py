@@ -153,7 +153,8 @@ def main() -> None:
     except (ValueError, OSError):
         parser.error('Invalid supervised launch configuration')
     root = args.data_root.expanduser().resolve()
-    if root == Path.home() or root == Path.home() / '.vera' or (Path.home() / '.vera') in root.parents:
+    protected = [(Path.home() / name).resolve() for name in ('.tandem', '.vera')]
+    if root == Path.home() or any(root == live or live in root.parents for live in protected):
         parser.error('Use a dedicated prototype data directory')
     node = shutil.which('node')
     if not node:

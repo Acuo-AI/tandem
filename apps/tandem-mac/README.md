@@ -19,7 +19,7 @@ swift build
 
 Run `swift run` in `apps/tandem-mac` to launch the app. For other screenshots, replace `chats` with `scheduled`, `artifacts`, `integrations`, `memory`, `settings` or `onboarding`. The diagnostic command `.build/debug/Tandem --dump-context` prints the assembled system context, which can include your personal settings.
 
-Open Settings (⌘,) to configure a model endpoint ending in `/v1`. Tandem saves settings in `~/.tandem/config.json` and endpoint keys in the Mac Keychain. Use `owner_name` for your name and `tandem_api_base` for the optional `vera-api` address. For manually added endpoints, `TANDEM_MODEL_BASE`, `TANDEM_MODEL_API_KEY` and `TANDEM_MODEL` override the saved address, key and model. Servers added through **Find nearby servers** keep their own values. See [Mac settings and data](../../docs/SETUP.md#mac-settings-and-data) for upgrades and older settings.
+Open Settings (⌘,) to configure a model endpoint ending in `/v1`. Tandem saves settings in `~/.tandem/config.json` and endpoint keys in the Mac Keychain. Use `owner_name` for your name and `tandem_api_base` for the optional `vera-api` address. For manually added endpoints, `TANDEM_MODEL_BASE`, `TANDEM_MODEL_API_KEY` and `TANDEM_MODEL` override the saved address, key and model. Servers added through **Find nearby servers** keep their own values. See [Mac settings and data](../../docs/SETUP.md#mac-settings-and-data) for upgrades and custom locations.
 
 A fresh install starts with empty chat history. Tandem doesn't import Open WebUI conversations. You can [migrate knowledge collections](../../docs/SETUP.md#migrating-open-webui-knowledge-collections) into the `vera-api` document store. The app has no Pulse screen. Pulse cards you previously continued in a chat keep their text, citations and provenance in that conversation.
 
@@ -81,7 +81,7 @@ python3 scripts/tests/packaged_runtime_contract.py --app /tmp/tandem-portable/Ta
 
 These are offline fixture checks. Clean-user onboarding, real provider access, signing distribution policy and target-device validation remain separate requirements. User settings, conversations and credentials are never package inputs.
 
-From `apps/tandem-mac`, run `scripts/deploy.sh` to package and install to `/Applications`. Set `TANDEM_STUDIO_HOST` to an SSH destination to install on a second Mac too. For a local install only, leave both `TANDEM_STUDIO_HOST` and `VERA_STUDIO_HOST` unset.
+From `apps/tandem-mac`, run `scripts/deploy.sh` to package and install to `/Applications`. Set `TANDEM_STUDIO_HOST` to an SSH destination to install on a second Mac too. For a local install only, leave `TANDEM_STUDIO_HOST` unset.
 
 The version comes from the root `VERSION` file. The build number is the short Git commit hash. Packaging uses ad-hoc signing unless you configure a [local signing identity](../../docs/SETUP.md#stable-signing-for-local-builds). Weather requires a Developer ID build with a matching [WeatherKit profile](../../docs/SETUP.md#apple-weather-signing).
 
@@ -99,6 +99,6 @@ Normal launch preserves the existing configuration and shows the assistant as di
 
 `--pi-native-contract` exercises the native presentation adapter headlessly with the app-owned mock provider. Supply the same explicit `--root`, `--repo`, `--python`, `--node` and `--port` arguments as the Pi candidate contract. `--pi-native-reopen-contract` verifies the saved session after that process exits. These contracts make no real credential or model calls.
 
-The explicitly requested `--pi-candidate-mock` visual fixture now enters through `TandemApp` and `ContentView`. It requires `CFFIXED_USER_HOME` to point to a separate disposable home, and both `--root` and any `TANDEM_CONFIG_DIR` override, including one set under the older name, must stay inside that home. Its focused chats have separate local history and no model connection. Native assistant attachments and ratings remain unavailable; classic chat retains its existing controls. Output buttons reveal validated workspace files in Finder.
+The explicitly requested `--pi-candidate-mock` visual fixture now enters through `TandemApp` and `ContentView`. It requires `CFFIXED_USER_HOME` to point to a separate disposable home, and both `--root` and any `TANDEM_CONFIG_DIR` override must stay inside that home. Its focused chats have separate local history and no model connection. Native assistant attachments and ratings remain unavailable; classic chat retains its existing controls. Output buttons reveal validated workspace files in Finder.
 
 Task approval uses the exact decision displayed. Recovery first refreshes the original reply and tasks; Continue without reply archives that request without resending or stopping its work. A changed draft is preserved. No visual acceptance or live cloud-model result is implied by the headless contracts.

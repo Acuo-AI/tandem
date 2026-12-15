@@ -13,7 +13,6 @@
 12 apps/tandem-mac/Sources/Tandem/CompanionWorkWaitingSelftest.swift
 1 apps/tandem-mac/Sources/Tandem/ComposerMentions.swift
 2 apps/tandem-mac/Sources/Tandem/ComposerMentionsSelftest.swift
-1 apps/tandem-mac/Sources/Tandem/DataFolderMoveSelftest.swift
 2 apps/tandem-mac/Sources/Tandem/IntegrationsShotFixture.swift
 1 apps/tandem-mac/Sources/Tandem/IntegrationsView.swift
 4 apps/tandem-mac/Sources/Tandem/MessageActionsSelftest.swift

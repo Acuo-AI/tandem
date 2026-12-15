@@ -200,7 +200,7 @@ struct PromptDocument: Equatable, Sendable {
             let value = String(line[line.index(after: colon)...]).trimmingCharacters(in: .whitespaces)
             fields[key] = value
         }
-        guard let bodyStart, fields["tandem-prompt"] != nil || fields["vera-prompt"] != nil else {
+        guard let bodyStart, fields["tandem-prompt"] != nil else {
             throw PromptDocumentError.missingFrontMatter
         }
         guard let name = fields["name"], !name.isEmpty else {

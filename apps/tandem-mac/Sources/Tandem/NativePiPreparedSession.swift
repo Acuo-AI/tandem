@@ -19,10 +19,8 @@ final class NativePiPreparedSession {
             let ready = try await owner.start()
             guard case .number(let port) = ready.pi("port"), let identity = ready.pi("profile").piString else { throw PiBrokerError.invalid }
             let root = owner.session.ledger.owner.url
-            let earlierRoot = MovedAssistant.earlierForm(root, locations: AppLocations.current)
             let workspace = try AssistantWorkspace(dataRoot: uiRoot, endpoint: URL(string: "http://127.0.0.1:\(Int(port))")!, workspaceRoot: root.appendingPathComponent("runtime/workspaces"),
-                runtimeIdentity: MovedAssistant.runtimeIdentity(root: root, profile: identity, uiRoot: uiRoot, earlierRoot: earlierRoot),
-                previousWorkspaceRoots: earlierRoot.map { [$0.appendingPathComponent("runtime/workspaces")] } ?? [],
+                runtimeIdentity: piHash(Data((root.path + ":" + identity).utf8)),
                 events: { cursor in try await owner.events(after: cursor) }) { request in try await owner.http(request) }
             try await owner.bindAssistant(workspace.assistantID)
             return NativePiPreparedSession(provider: provider, owner: owner, workspace: workspace, memoryBridge: memoryBridge)
