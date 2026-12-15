@@ -3,7 +3,11 @@ import SwiftUI
 struct ContentView: View {
     @EnvironmentObject var store: ChatStore
     @EnvironmentObject var config: ConfigStore
-    @State private var search = ""
+    @State private var showingSearch = false
+    @State private var searchProject: ProjectRecord?
+    @State private var searchDocumentID: String?
+    @State private var showingShortcuts = false
+    @Environment(\.openWindow) private var openWindow
     @AppStorage("sidebarCollapsed", store: AppLocations.preferences) private var sidebarCollapsed = false
     @StateObject private var downloadNotices = DocumentDownloadNotices()
     @State private var windowWidth: CGFloat = 0
@@ -16,11 +20,30 @@ struct ContentView: View {
 
     private func select(_ item: AppSection) {
         switch item {
-        case .vera: store.openVeraThread()
+        case .companion: store.openCompanionThread()
         case .chat: store.openChats()
         case .memory: store.section = .memory
         case .scheduled: store.openScheduledTable()
         case .projects, .artifacts, .tasks, .integrations: store.section = item
+        }
+    }
+
+    private func perform(_ command: MacCommand) {
+        switch command {
+        case .newChat: store.newConversation()
+        case .newWindow: openWindow(id: "main")
+        case .search: showingSearch = true
+        case .sidebar: sidebarCollapsed.toggle()
+        case .back: step(forward: false)
+        case .forward: step(forward: true)
+        case .companion: select(.companion)
+        case .tasks:
+            select(.tasks)
+            store.tasksOpened()
+        case .library: select(.artifacts)
+        case .scheduled: select(.scheduled)
+        case .plugins: select(.integrations)
+        case .shortcuts: showingShortcuts = true
         }
     }
 
@@ -50,12 +73,12 @@ struct ContentView: View {
         let paneWidth = documentWidth
         let documentFills = document != nil && paneWidth == nil
         return HStack(spacing: 0) {
-            VeraSidebar(collapsed: $sidebarCollapsed, search: $search, onSelect: select)
+            TandemSidebar(collapsed: $sidebarCollapsed, onSelect: select, onSearch: { showingSearch = true })
             Rectangle().fill(Theme.hairline).frame(width: 1).padding(.top, WindowStripMetrics.height)
             HStack(spacing: 0) {
                 Group {
                     switch store.section {
-                    case .vera:
+                    case .companion:
                         CompanionProfileLayout(state: $companionProfile, shown: companionThread) { ChatPane(companion: true) }
                     case .chat:
                         ChatPane(companion: false)
@@ -63,7 +86,7 @@ struct ContentView: View {
                     case .memory: MemoryView()
                     case .scheduled: ScheduledMain()
                     case .tasks: TasksMain()
-                    case .artifacts: ArtifactsView()
+                    case .artifacts: ArtifactsView(searchDocumentID: $searchDocumentID)
                     case .projects: ProjectsView()
                     case .integrations: IntegrationsView()
                     }
@@ -100,6 +123,18 @@ struct ContentView: View {
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { contentWidth = $0 }
         }
         .environment(\.revealPane, revealPane)
+        .focusedSceneValue(\.macWindowActions, MacWindowActions(collapsed: sidebarCollapsed, canGoBack: history.canGoBack,
+                                                               canGoForward: history.canGoForward, perform: perform))
+        .sheet(isPresented: $showingShortcuts) { MacShortcutList(quickAsk: config.companionActiveShortcut) }
+        .sheet(isPresented: $showingSearch) {
+            UnifiedSearchPanel { result in
+                if store.openSearchResult(result, from: revealPane, document: { searchDocumentID = $0 }) {
+                    showingSearch = false
+                    if case .project(let id) = result { searchProject = store.project(id) }
+                }
+            }
+        }
+        .sheet(item: $searchProject) { ProjectEditor(project: $0) }
         .onAppear {
             store.closedWindows.remove(revealPane)
             if activeState == .key || store.activeWindow == nil { store.activeWindow = revealPane }
@@ -154,10 +189,10 @@ struct ContentView: View {
         }
     }
 
-    private var chatSection: Bool { store.section == .chat || store.section == .vera }
+    private var chatSection: Bool { store.section == .chat || store.section == .companion }
     private var sidebarWide: Bool { !sidebarCollapsed }
     private var companionThread: Bool {
-        CompanionProfileState.available(section: store.section, companionThread: store.isVeraThread(store.selectedID))
+        CompanionProfileState.available(section: store.section, companionThread: store.isCompanionThread(store.selectedID))
     }
     private var wideEnoughForWork: Bool { windowWidth >= OngoingWorkMetrics.minimumWindowWidth }
     private var shownDocument: WorkDocument? { chatSection ? store.shownWorkDocument(in: revealPane) : nil }
@@ -343,7 +378,7 @@ struct ChatPane: View {
     @EnvironmentObject var config: ConfigStore
     @Environment(\.isEnabled) private var enabled
     private var conversation: Conversation? {
-        if store.section == .vera { return store.conversations.first { $0.id == store.veraThreadID } }
+        if store.section == .companion { return store.conversations.first { $0.id == store.companionThreadID } }
         return store.selected
     }
     @State private var highlightedMessageID: UUID?
@@ -395,7 +430,7 @@ struct ChatPane: View {
             let before = follow(convo.id)
             var catchUp = false
             let after = follow(convo.id) { catchUp = $0.geometry(next) }
-            if store.isVeraThread(convo.id) {
+            if store.isCompanionThread(convo.id) {
                 if after.atLatest != before.atLatest {
                     transcriptContinuity.observe(nearBottom: after.atLatest, conversationID: convo.id)
                 }
@@ -412,7 +447,7 @@ struct ChatPane: View {
             }
         }
         .onScrollTargetVisibilityChange(idType: UUID.self, threshold: 0) { visible in
-            if store.isVeraThread(convo.id) {
+            if store.isCompanionThread(convo.id) {
                 transcriptContinuity.observe(visible: visible, ordered: convo.messages.map(\.id), conversationID: convo.id)
             }
         }
@@ -431,7 +466,7 @@ struct ChatPane: View {
             noteSeen(convo)
             followSend(convo.id)
             guard follow(convo.id).following else { return }
-            if store.isVeraThread(convo.id) || reduceMotion {
+            if store.isCompanionThread(convo.id) || reduceMotion {
                 proxy.scrollTo("bottom", anchor: .bottom)
             } else {
                 withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo("bottom", anchor: .bottom) }
@@ -481,7 +516,7 @@ struct ChatPane: View {
                                onRuleOffer: { blockID, answer, confirmed in
                                    store.answerRuleOffer(answer, messageID: msg.id, blockID: blockID, config: config, confirmed: confirmed)
                                },
-                               companionThread: store.isVeraThread(convo.id))
+                               companionThread: store.isCompanionThread(convo.id))
                         .companionTarget(msg.delivery?.isResult == true ? .message(msg.id) : nil)
                         .sendArrival(msg.id, send: store.composerSend)
                         .modifier(TranscriptHighlight(active: highlightedMessageID == msg.id && highlightVisible))
@@ -525,7 +560,7 @@ struct ChatPane: View {
 
     private func jumpToReply(_ conversationID: String, _ target: UUID, _ proxy: ScrollViewProxy) {
         follow(conversationID) { $0.jumpToReply() }
-        if store.isVeraThread(conversationID) { transcriptContinuity.follows(true, conversationID: conversationID) }
+        if store.isCompanionThread(conversationID) { transcriptContinuity.follows(true, conversationID: conversationID) }
         if reduceMotion { proxy.scrollTo(target, anchor: .top) }
         else { withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(target, anchor: .top) } }
         Task { @MainActor in
@@ -537,7 +572,7 @@ struct ChatPane: View {
 
     private func jumpToLatest(_ conversationID: String, _ proxy: ScrollViewProxy) {
         follow(conversationID) { $0.jumpToLatest() }
-        if store.isVeraThread(conversationID) { transcriptContinuity.follows(true, conversationID: conversationID) }
+        if store.isCompanionThread(conversationID) { transcriptContinuity.follows(true, conversationID: conversationID) }
         if reduceMotion { proxy.scrollTo("bottom", anchor: .bottom) }
         else { withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo("bottom", anchor: .bottom) } }
     }
@@ -547,7 +582,7 @@ struct ChatPane: View {
     }
 
     private func noteSeen(_ convo: Conversation) {
-        guard store.isVeraThread(convo.id) else { return }
+        guard store.isCompanionThread(convo.id) else { return }
         transcriptContinuity.seen(newest: store.withoutRunLines(convo).last?.id, answered: answeredReplies(convo).count, conversationID: convo.id)
     }
 
@@ -562,7 +597,7 @@ struct ChatPane: View {
         guard store.composerSend.conversationID == conversationID else { return }
         var taken = false
         follow(conversationID) { taken = $0.sent(store.composerSend.count) }
-        if taken, store.isVeraThread(conversationID) { transcriptContinuity.follows(true, conversationID: conversationID) }
+        if taken, store.isCompanionThread(conversationID) { transcriptContinuity.follows(true, conversationID: conversationID) }
     }
 
     private func revealPendingTask(_ proxy: ScrollViewProxy) {
@@ -615,15 +650,15 @@ struct ChatPane: View {
     }
 
     private func refreshCompanionOpening() {
-        if store.section == .vera {
+        if store.section == .companion {
             store.prepareCompanionThread()
-            if store.selectedID != store.veraThreadID { store.openVeraThread() }
-        } else if store.isVeraThread(conversation?.id) {
+            if store.selectedID != store.companionThreadID { store.openCompanionThread() }
+        } else if store.isCompanionThread(conversation?.id) {
             store.prepareCompanionOpening()
         }
     }
 
-    private var showsItsSection: Bool { companion.map { $0 == (store.section == .vera) } ?? true }
+    private var showsItsSection: Bool { companion.map { $0 == (store.section == .companion) } ?? true }
 
     private func revealPendingSource(_ proxy: ScrollViewProxy) {
         guard showsItsSection, store.revealBelongs(to: revealPane), let id = store.pendingHighlightMessageID,
@@ -649,7 +684,7 @@ struct ChatPane: View {
     private var showsNotice: Bool {
         if let notice = store.pendingSourceNotice, notice.conversationID == conversation?.id { return true }
         guard let convo = conversation, !convo.messages.isEmpty else { return false }
-        return store.isVeraThread(convo.id) ? store.companionConfigurationError != nil : store.focusedChatConfigurationError != nil
+        return store.isCompanionThread(convo.id) ? store.companionConfigurationError != nil : store.focusedChatConfigurationError != nil
     }
 
     var body: some View {
@@ -670,7 +705,7 @@ struct ChatPane: View {
                 .padding(.horizontal, 28).padding(.top, ConversationTopBarMetrics.clearance)
                 .accessibilityElement(children: .contain)
             }
-            if let convo = conversation, !convo.messages.isEmpty, store.isVeraThread(convo.id), let error = store.companionConfigurationError {
+            if let convo = conversation, !convo.messages.isEmpty, store.isCompanionThread(convo.id), let error = store.companionConfigurationError {
                 HStack(alignment: .top, spacing: 8) {
                     InterfaceIconView(icon: .warning, size: InterfaceIconSize.regular).foregroundStyle(Theme.textSecondary)
                     CompanionLineText(line: error.line).font(.system(size: 12)).foregroundStyle(Theme.textPrimary)
@@ -688,7 +723,7 @@ struct ChatPane: View {
                 .padding(.top, store.pendingSourceNotice?.conversationID == conversation?.id ? 10 : ConversationTopBarMetrics.clearance)
                 .accessibilityElement(children: .contain)
             }
-            if let convo = conversation, !convo.messages.isEmpty, !store.isVeraThread(convo.id), let error = store.focusedChatConfigurationError {
+            if let convo = conversation, !convo.messages.isEmpty, !store.isCompanionThread(convo.id), let error = store.focusedChatConfigurationError {
                 ChatNotice(text: error)
                     .padding(.top, store.pendingSourceNotice?.conversationID == conversation?.id ? 10 : ConversationTopBarMetrics.clearance)
             }
@@ -703,7 +738,7 @@ struct ChatPane: View {
                     .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: unseenReplies)
                     .task(id: convo.id) {
                         store.refreshPreferenceMarkers(conversationID: convo.id)
-                        let companion = store.isVeraThread(convo.id)
+                        let companion = store.isCompanionThread(convo.id)
                         let anchor = companion ? transcriptContinuity.begin(conversationID: convo.id, messages: convo.messages.map(\.id), answered: answeredReplies(convo).count) : nil
                         if !companion { transcriptContinuity.left() }
                         follow(convo.id) {
@@ -728,21 +763,21 @@ struct ChatPane: View {
                 }
                 ComposerField().padding(.horizontal, 28).padding(.bottom, 18).padding(.top, 6)
                     .frame(maxWidth: ConversationMetrics.columnWidth)
-            } else if store.section == .vera || store.isVeraThread(conversation?.id) {
+            } else if store.section == .companion || store.isCompanionThread(conversation?.id) {
                 CompanionOpeningView(error: store.companionOpeningErrorLine,
                                      needsConnection: store.repository != nil && !store.pendingProfileAvailable,
                                      canRetry: store.repository != nil,
                                      resume: store.companionConfigurationError?.lead == CompanionErrorCopy.loadLead ? {
                                          store.setDotState(.active)
-                                         store.openVeraThread()
+                                         store.openCompanionThread()
                                      } : nil) {
                     store.chatConfigurationError = nil
                     store.prepareCompanionThread()
-                    store.openVeraThread()
+                    store.openCompanionThread()
                 }
                 ComposerField().padding(.horizontal, 28).padding(.bottom, 18).padding(.top, 6)
                     .frame(maxWidth: ConversationMetrics.columnWidth)
-            } else if let convo = conversation, convo.isPersisted, !store.isVeraThread(convo.id) {
+            } else if let convo = conversation, convo.isPersisted, !store.isCompanionThread(convo.id) {
                 ChatLoadingSkeleton()
                     .task(id: convo.id) { store.showUnloadedConversation(convo.id) }
                 ComposerField().padding(.horizontal, 28).padding(.bottom, 18).padding(.top, 6)
@@ -753,7 +788,7 @@ struct ChatPane: View {
         }
         .padding(.top, showsNotice || conversation?.messages.isEmpty != false ? headerInset : 0)
         .background(Theme.conversationBackground)
-        .modifier(CompanionReactionReceiver(events: store.companionReactions, inThread: store.isVeraThread(conversation?.id)))
+        .modifier(CompanionReactionReceiver(events: store.companionReactions, inThread: store.isCompanionThread(conversation?.id)))
         .onChange(of: conversation?.id) {
             follow(conversation?.id ?? "")
         }
@@ -817,7 +852,7 @@ struct EmptyChatView: View {
 
     private var greeting: String {
         if project != nil { return "What should we work on?" }
-        if store.isVeraThread(store.selectedID) { return "What are we working on?" }
+        if store.isCompanionThread(store.selectedID) { return "What are we working on?" }
         let h = Calendar.current.component(.hour, from: Date())
         let part = h < 12 ? "morning" : (h < 18 ? "afternoon" : "evening")
         guard let name = config.ownerName else { return "Good \(part)" }
@@ -834,13 +869,13 @@ struct EmptyChatView: View {
             VStack(spacing: 22) {
                 HStack(spacing: 14) {
                     if project == nil {
-                        ConversationFigureView(figure: ConversationPresence.greetingFigure(companionThread: store.isVeraThread(store.selectedID)), size: 56)
+                        ConversationFigureView(figure: ConversationPresence.greetingFigure(companionThread: store.isCompanionThread(store.selectedID)), size: 56)
                     }
                     Text(greeting).font(.system(size: 28, weight: .semibold))
                         .foregroundStyle(Theme.warmTextPrimary)
                 }
                 ComposerField()
-                if let error = store.isVeraThread(store.selectedID) ? store.chatConfigurationErrorLine : store.focusedChatConfigurationError.map(CompanionLine.literal) {
+                if let error = store.isCompanionThread(store.selectedID) ? store.chatConfigurationErrorLine : store.focusedChatConfigurationError.map(CompanionLine.literal) {
                     Label { CompanionLineText(line: error) } icon: { InterfaceIconView(icon: .warning, size: InterfaceIconSize.small) }
                         .font(.system(size: 12)).foregroundStyle(Theme.textSecondary)
                 } else if store.isLive && project == nil {
@@ -848,7 +883,7 @@ struct EmptyChatView: View {
                 } else if !store.isLive {
                     Button { config.showOnboarding = true } label: {
                         Label {
-                            if store.isVeraThread(store.selectedID) {
+                            if store.isCompanionThread(store.selectedID) {
                                 CompanionNamedText(template: "{name} isn't connected. Set up the connection")
                             } else {
                                 Text("\(store.conversationAssistantLead) isn't connected. Set up the connection")
@@ -1470,7 +1505,7 @@ struct ArtifactChip: View {
     let artifact: Artifact
     var detail: String? = nil
 
-    static func displayTitle(_ artifact: Artifact) -> String {
+    nonisolated static func displayTitle(_ artifact: Artifact) -> String {
         let title = artifact.title.trimmingCharacters(in: .whitespacesAndNewlines)
         if !title.isEmpty { return title }
         switch artifact.type {
@@ -1518,6 +1553,7 @@ struct ComposerField: View {
     @EnvironmentObject var store: ChatStore
     @EnvironmentObject var config: ConfigStore
     @FocusState private var focused: Bool
+    @Environment(\.revealPane) private var pane
     @State private var editingProject: ProjectRecord?
     @State private var managingProjectFiles: ProjectRecord?
     @State private var dropTargeted = false
@@ -1567,7 +1603,7 @@ struct ComposerField: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if store.isVeraThread(store.selectedID) {
+            if store.isCompanionThread(store.selectedID) {
                 CompanionWorkingLine(work: store.companionBackgroundWork.conversationLine)
                     .padding(.horizontal, 22).padding(.bottom, 8)
             }
@@ -1735,15 +1771,16 @@ struct ComposerField: View {
         .overlay(RoundedRectangle(cornerRadius: ConversationMetrics.composerRadius, style: .continuous)
             .stroke(dropTargeted ? Theme.accent : Theme.cardStroke, lineWidth: dropTargeted ? 2 : 1))
         .composerSettle(store.composerSend)
-        .onAppear {
-            focused = true
-            installPasteMonitor()
-        }
+        .onAppear { installPasteMonitor() }
         .onDisappear {
             removePasteMonitor()
         }
         .modifier(CompanionComposerAttention(focused: focused, draft: store.draft, sent: store.composerSend.count))
-        .onChange(of: store.focusTick) { _, _ in focused = true }
+        .task(id: store.focusTick) {
+            await Task.yield()
+            guard !Task.isCancelled, pane == nil || store.activeWindow == nil || store.activeWindow == pane else { return }
+            focused = true
+        }
         .confirmationDialog(
             store.pendingSendDecision?.imageLimit == nil
                 ? "This model can't take images" : "Too many images for this model",

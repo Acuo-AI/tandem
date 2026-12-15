@@ -57,7 +57,7 @@ enum NativeSpokenAskCheck {
 extension ChatStore {
     func settleSpokenAsk(_ outcome: NativePreferenceCaptureOutcome, turn: NativeConversationTurn, text: String, typedHere: Bool,
                          unread: NativeAskFirstMark, held: NativeSpokenAskHeld? = nil) -> String? {
-        guard capturesPreferences, typedHere, isVeraThread(turn.conversationID) else { return nil }
+        guard capturesPreferences, typedHere, isCompanionThread(turn.conversationID) else { return nil }
         switch outcome {
         case .unavailable:
             unread.set()

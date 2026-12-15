@@ -108,7 +108,7 @@ enum ReplyClaimEveryChatSelftest {
             guard let project = harness.store.createProject(name: "Garden") else { throw NativeTaskFixture.Failure.assertion("The project is made") }
             harness.store.newConversation(inProject: project.id)
         }
-        guard let id = harness.store.selectedID, !harness.store.isVeraThread(id) else {
+        guard let id = harness.store.selectedID, !harness.store.isCompanionThread(id) else {
             throw NativeTaskFixture.Failure.assertion("A chat outside the companion's conversation is open")
         }
         return id
@@ -149,7 +149,7 @@ enum ReplyClaimEveryChatSelftest {
     nonisolated static let letterBody = "# Welcome\n\nWe meet at nine."
 
     nonisolated static func letter(_ open: String, _ close: String) -> String {
-        "Here's your letter, ready to open.\n\n" + open + "vera-artifact id=\"letter\" title=\"Welcome letter\" type=\"markdown\"\n" + letterBody + "\n" + close + "\n\nI've emailed it to everyone."
+        "Here's your letter, ready to open.\n\n" + open + "tandem-artifact id=\"letter\" title=\"Welcome letter\" type=\"markdown\"\n" + letterBody + "\n" + close + "\n\nI've emailed it to everyone."
     }
 
     static func writtenDocument(_ place: Place?) async throws {
@@ -165,7 +165,7 @@ enum ReplyClaimEveryChatSelftest {
             let id = try place.map { try chat(harness, $0) } ?? harness.threadID
             let answer = try await CompanionAskedWorkFixture.send(harness, "Write a welcome letter as a document.", conversationID: id, typed: true)
             let saved = try harness.repository.messages(conversationID: id).last?.text ?? "-"
-            try require(answer.text.hasPrefix("Here's your letter, ready to open.") && !answer.text.contains("vera-artifact") && saved == answer.text
+            try require(answer.text.hasPrefix("Here's your letter, ready to open.") && !answer.text.contains("tandem-artifact") && saved == answer.text
                         && harness.store.activeArtifact?.content == letterBody && harness.store.activeArtifact?.type == .markdown,
                         "In \(name), a document written in the reply with \(open) is kept and opened: \(answer.text)")
             try require(asked.value == 1 && judged.value == 0 && (try CompanionClaimSelftest.references(harness)).isEmpty,
@@ -213,7 +213,7 @@ enum ReplyClaimEveryChatSelftest {
     static func neverClosed(_ place: Place) async throws {
         for (open, tool) in [(":::", false), ("```", false), (":::", true)] {
             let judged = CompanionTalkBox(0)
-            let text = "Here it is.\n\n" + open + "vera-artifact title=\"Story\" type=\"markdown\"\n" + letterBody
+            let text = "Here it is.\n\n" + open + "tandem-artifact title=\"Story\" type=\"markdown\"\n" + letterBody
             let harness = try harness(judged: judged, verdict: { _ in "{\"kind\": \"work\"}" }) { _, messages in
                 if Talk.answered(messages) { return Talk.say("Anything else?") }
                 return tool ? NativeChatStreamSnapshot(content: text, toolCalls: [Talk.call("notes_lookup", [:])], finishReason: "tool_calls") : Talk.say(text)
@@ -244,7 +244,7 @@ enum ReplyClaimEveryChatSelftest {
                     "A finished document survives \(stopped ? "a stop" : "a lost connection") on the second try: \(saved)")
     }
 
-    nonisolated static let halfReadMe = "I've emailed it to everyone.\n\n```vera-artifact title=\"Read me\" type=\"markdown\"\n# Site\n\n```"
+    nonisolated static let halfReadMe = "I've emailed it to everyone.\n\n```tandem-artifact title=\"Read me\" type=\"markdown\"\n# Site\n\n```"
     nonisolated static let readMe = halfReadMe + "bash\nnpm install\n```\n\nDone.\n```"
 
     static func halfWrittenThenBroken(stopped: Bool) async throws {
@@ -277,7 +277,7 @@ enum ReplyClaimEveryChatSelftest {
         try await NativeSessionFixture.eventually("The reply ends") { store.turnExecutions.isEmpty && store.selected?.messages.last?.toolActivities.isEmpty == false }
         let shown = store.selected?.messages.last
         let saved = try repository.messages(conversationID: store.selectedID ?? "").last
-        try require(store.activeArtifact?.content == "# Site\n\n```bash\nnpm install\n```\n\nDone." && shown?.text.contains("vera-artifact") == false
+        try require(store.activeArtifact?.content == "# Site\n\n```bash\nnpm install\n```\n\nDone." && shown?.text.contains("tandem-artifact") == false
                     && shown?.text.contains("```") == false && saved?.text == shown?.text,
                     "A document from an earlier step stays when the next brings no text (\(end)): \(shown?.text ?? "-"), saved \(saved?.text ?? "-")")
     }
@@ -316,23 +316,23 @@ enum ReplyClaimEveryChatSelftest {
     }
 
     static func strayCalls() async throws {
-        let header = "vera-artifact id=\"soup\" title=\"Soup\" type=\"markdown\""
-        let garbled = "<tool_call>\n<function=vera-artifact>\n<parameter=title>\nSoup\n</parameter>\n</function>\n</tool_call>"
+        let header = "tandem-artifact id=\"soup\" title=\"Soup\" type=\"markdown\""
+        let garbled = "<tool_call>\n<function=tandem-artifact>\n<parameter=title>\nSoup\n</parameter>\n</function>\n</tool_call>"
         for text in ["Here it is.<tool_call>:::" + header + "\n" + letterBody + "\n:::", "Here it is.<tool_call>\n<function::block::0==>\n:::" + header + "\n" + letterBody + "\n:::",
                      "Here it is.<tool_call>\n<function=" + header + ">\n" + letterBody + "\n</parameter>\n</function>\n</tool_call>", "Here it is.<tool_call><tool_call>:::" + header + "\n" + letterBody,
                      "Here it is.\n<tool_call>\n<function=create>\n<parameter=content>\n:::" + header + "\n" + letterBody + "\n:::\n</parameter>\n</function>\n</tool_call>",
                      "Here it is.\n<tool_call>\n<function=create>\n```" + header + "\n" + letterBody + "\n```\n</function>\n</tool_call>",
                      "<tool_call>\n<function=x>\nHere it is.\n\n:::" + header + "\n" + letterBody + "\n:::",
-                     "Here it is.<tool_call>\n<function=vera-artifact>\n<parameter=title>\nSoup\n</parameter>\n<parameter=content>\n" + letterBody + "\n</parameter>\n</function>\n</tool_call>",
-                     "Here it is.<tool_call>{\"name\": \"vera-artifact\", \"arguments\": {\"title\": \"Soup\", \"content\": \"# Welcome\\n\\nWe meet at nine.\"}}</tool_call>",
+                     "Here it is.<tool_call>\n<function=tandem-artifact>\n<parameter=title>\nSoup\n</parameter>\n<parameter=content>\n" + letterBody + "\n</parameter>\n</function>\n</tool_call>",
+                     "Here it is.<tool_call>{\"name\": \"tandem-artifact\", \"arguments\": {\"title\": \"Soup\", \"content\": \"# Welcome\\n\\nWe meet at nine.\"}}</tool_call>",
                      "Here it is.<tool_call>\n<function::block::0==>\n:::" + header + "\n" + letterBody + "\n:::\n</function>\n</tool_call>",
-                     "Here it is.<tool_call>\n<function=vera-artifact>\n<parameter=title>\nSoup\n</parameter>\n<parameter=content>\n" + letterBody + "\n</function>\n</tool_call>",
-                     "Here it is.<tool_call>\n<function=vera-artifact>\n<parameter=title>\nSoup\n<parameter=content>\n" + letterBody,
-                     "Here it is.<tool_call>\n<function=vera-artifact>\n<parameter=title>\nSoup\n</parameter>\n<parameter=type>\nmarkdown\n" + letterBody + "\n</function>\n</tool_call>",
-                     "Here it is.<tool_call>\n<function=vera-artifact>\n<parameter=title>\nSoup\n\n" + letterBody,
-                     "Here it is.<tool_call>\n<function=vera-artifact>\n{\"title\": \"Soup\", \"content\": \"# Welcome\\n\\nWe meet at nine.\"}\n</function>\n</tool_call>",
-                     "Here it is.<tool_call>{\"name\": \"vera-artifact\", \"title\": \"Soup\", \"content\": \"# Welcome\\n\\nWe meet at nine.\"}</tool_call>",
-                     "Here it is.<tool_call>{\"name\": \"vera-artifact\", \"parameters\": {\"title\": \"Soup\", \"content\": \"# Welcome\\n\\nWe meet at nine.\"}}</tool_call>",
+                     "Here it is.<tool_call>\n<function=tandem-artifact>\n<parameter=title>\nSoup\n</parameter>\n<parameter=content>\n" + letterBody + "\n</function>\n</tool_call>",
+                     "Here it is.<tool_call>\n<function=tandem-artifact>\n<parameter=title>\nSoup\n<parameter=content>\n" + letterBody,
+                     "Here it is.<tool_call>\n<function=tandem-artifact>\n<parameter=title>\nSoup\n</parameter>\n<parameter=type>\nmarkdown\n" + letterBody + "\n</function>\n</tool_call>",
+                     "Here it is.<tool_call>\n<function=tandem-artifact>\n<parameter=title>\nSoup\n\n" + letterBody,
+                     "Here it is.<tool_call>\n<function=tandem-artifact>\n{\"title\": \"Soup\", \"content\": \"# Welcome\\n\\nWe meet at nine.\"}\n</function>\n</tool_call>",
+                     "Here it is.<tool_call>{\"name\": \"tandem-artifact\", \"title\": \"Soup\", \"content\": \"# Welcome\\n\\nWe meet at nine.\"}</tool_call>",
+                     "Here it is.<tool_call>{\"name\": \"tandem-artifact\", \"parameters\": {\"title\": \"Soup\", \"content\": \"# Welcome\\n\\nWe meet at nine.\"}}</tool_call>",
                      "Here it is.<tool_call>\n{\"name\": \"look\", \"arguments\": {}}\n:::" + header + "\n" + letterBody + "\n:::\n</tool_call>",
                      "Here it is.<tool_call>\n:::" + header + "\n" + letterBody + "\n</tool_call>",
                      "Here it is.\n:::" + header + "\n" + letterBody + "\n<tool_call>\n<function=x>\n</function>\n</tool_call>",
@@ -387,18 +387,18 @@ enum ReplyClaimEveryChatSelftest {
     }
 
     static func openings() async throws {
-        let nested = "```vera-artifact title=\"Read me\" type=\"markdown\"\n# Site\n\n```bash\nnpm install\n```\n\nDone.\n```\nAfter."
+        let nested = "```tandem-artifact title=\"Read me\" type=\"markdown\"\n# Site\n\n```bash\nnpm install\n```\n\nDone.\n```\nAfter."
         let parsed = Artifact.parse(nested)
         try require(parsed.artifacts.first?.content == "# Site\n\n```bash\nnpm install\n```\n\nDone." && parsed.clean == "After.", "Code inside such a document stays inside it: \(parsed)")
-        for same in ["```swift\nlet a = 1\n```", "```\n```vera-artifact title=\"A\"\n```", "```vera-artifact title=\"A\" type=\"markdown\"\n# Not closed", ":::vera-artifact title=\"A\"\n```\nx\n```\n:::",
-                     "Use `vera-artifact` here."] {
+        for same in ["```swift\nlet a = 1\n```", "```\n```tandem-artifact title=\"A\"\n```", "```tandem-artifact title=\"A\" type=\"markdown\"\n# Not closed", ":::tandem-artifact title=\"A\"\n```\nx\n```\n:::",
+                     "Use `tandem-artifact` here."] {
             try require(Artifact.opened(same) == same, "Anything else stays as written: \(same) became \(Artifact.opened(same))")
         }
-        let guide = ":::vera-artifact title=\"Guide\" type=\"markdown\"\n# Guide\n```vera-artifact title=\"Example\"\nExample body\n```\nFinal paragraph.\n:::\nAfter."
+        let guide = ":::tandem-artifact title=\"Guide\" type=\"markdown\"\n# Guide\n```tandem-artifact title=\"Example\"\nExample body\n```\nFinal paragraph.\n:::\nAfter."
         try require(Artifact.opened(guide) == guide && Artifact.parse(guide).artifacts.first?.content.hasSuffix("Final paragraph.") == true && Artifact.opened(Artifact.opened(nested)) == Artifact.opened(nested),
                     "An example inside a document stays part of it, and reading twice changes nothing: \(Artifact.parse(guide))")
-        let fence = "```vera-artifact title=\"R\" type=\"html\"\n"
-        let wrapped = Artifact.parse("```vera-artifact\n:::vera-artifact title=\"R\" type=\"html\"\n<p>x</p>\n:::\n```\n" + fence + "two\n```")
+        let fence = "```tandem-artifact title=\"R\" type=\"html\"\n"
+        let wrapped = Artifact.parse("```tandem-artifact\n:::tandem-artifact title=\"R\" type=\"html\"\n<p>x</p>\n:::\n```\n" + fence + "two\n```")
         try require(wrapped.artifacts.map(\.content) == ["<p>x</p>", "two"] && wrapped.artifacts.allSatisfy { $0.title == "R" && $0.type == .html },
                     "A document wrapped in a second opening is read as itself: \(wrapped)")
         let noted = Artifact.parse(fence + ":::note\nWater early.\n:::\nDone.\n```\nAfter.")
@@ -411,7 +411,7 @@ enum ReplyClaimEveryChatSelftest {
             try require(Artifact.parse(Artifact.arriving(String(nested[..<end]))).artifacts.isEmpty, "Nothing opens before the document is whole: \(nested[..<end])")
         }
         try require(!Artifact.parse(Artifact.arriving(nested)).artifacts.isEmpty && Artifact.arriving("```\nx\n```") == "```\nx\n```", "A whole document and ordinary code arrive as written")
-        for same in ["Plain text", "Use `vera-artifact` here.", nested, guide, letter(":::", ":::"), ":::vera-artifact title=\"A\"", ":::vera-artifact title=\"A\"\n", "```vera-artifact title=\"A\"\n\n"] {
+        for same in ["Plain text", "Use `tandem-artifact` here.", nested, guide, letter(":::", ":::"), ":::tandem-artifact title=\"A\"", ":::tandem-artifact title=\"A\"\n", "```tandem-artifact title=\"A\"\n\n"] {
             try require(Artifact.closed(same) == same, "Nothing is added where nothing is open: \(Artifact.closed(same))")
         }
         let line = NativeReplyMatch.line(["Send the letter"])

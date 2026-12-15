@@ -1,7 +1,6 @@
 import SwiftUI
 import Charts
 
-/// Native inline chart for a `vera:chart` block, themed to the app's dark palette + accent.
 struct ChartBlockView: View {
     let spec: ChartSpec
 
@@ -52,7 +51,6 @@ struct ChartBlockView: View {
     }
 }
 
-/// A row of big-number stat cards for a `vera:stats` block.
 struct StatCardsView: View {
     let cards: [StatCard]
     var body: some View {

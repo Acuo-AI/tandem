@@ -29,7 +29,7 @@ final class CompanionPresence: ObservableObject {
         let storeChanges = Publishers.MergeMany([
             store.$generating.map { _ in () }.eraseToAnyPublisher(),
             store.$selectedID.map { _ in () }.eraseToAnyPublisher(),
-            store.$veraThreadID.map { _ in () }.eraseToAnyPublisher(),
+            store.$companionThreadID.map { _ in () }.eraseToAnyPublisher(),
             store.$pendingToolConfirmation.map { _ in () }.eraseToAnyPublisher(),
             store.$turnConfirmations.map { _ in () }.eraseToAnyPublisher(),
             store.$conversationTurns.map { _ in () }.eraseToAnyPublisher(),
@@ -61,7 +61,7 @@ final class CompanionPresence: ObservableObject {
         let snapshot = Self.snapshot(store: store, appActive: appActive)
         let next = CompanionStateMapper.state(snapshot)
         if next != state { state = next }
-        for turn in store.conversationTurns where turn.conversationID == store.veraThreadID {
+        for turn in store.conversationTurns where turn.conversationID == store.companionThreadID {
             if let request = store.turnConfirmations[turn.assistantMessageID] {
                 store.companionReactions.question(.message(turn.assistantMessageID), id: request.id, initial: initial)
             }
@@ -72,14 +72,14 @@ final class CompanionPresence: ObservableObject {
     static func snapshot(store: ChatStore, appActive: Bool = true, voiceCapturing: Bool = false,
                          voicePlaying: Bool = false, voiceConversationID: String? = nil) -> CompanionStateSnapshot {
         var snapshot = CompanionStateSnapshot()
-        let threadID = store.veraThreadID
+        let threadID = store.companionThreadID
         let background = store.companionBackgroundWork
         snapshot.working = background.current?.kind
         let foreground = threadID != nil && store.turnExecutions.values.contains { $0.record.conversationID == threadID }
-        let legacyForeground = store.isVeraThread(store.selectedID) && TandemLogoPresence.selectedTurnRunning(store)
+        let legacyForeground = store.isCompanionThread(store.selectedID) && TandemLogoPresence.selectedTurnRunning(store)
         snapshot.foregroundGenerating = foreground || legacyForeground
         snapshot.decisionPending = background.needsAnswer > 0 || store.companionAwaitingApproval
-            || (store.isVeraThread(store.selectedID) && TandemLogoPresence.selectedDecisionPending(store))
+            || (store.isCompanionThread(store.selectedID) && TandemLogoPresence.selectedDecisionPending(store))
         snapshot.explicitlyResting = store.dotProfile.isPaused
         snapshot.appInactive = !appActive
         let companionVoice = threadID != nil && voiceConversationID == threadID

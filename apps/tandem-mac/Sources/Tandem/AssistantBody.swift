@@ -38,7 +38,7 @@ struct AssistantBody: View {
         showsActionRow(companionThread: companionThread) && state != .streaming
     }
 
-    static func writtenText(_ message: Message) -> String { NativeTaskDelivery.showsOnlyDocument(message) ? "" : message.text }
+    nonisolated static func writtenText(_ message: Message) -> String { NativeTaskDelivery.showsOnlyDocument(message) ? "" : message.text }
 
     private var parsed: (clean: String, calls: [ToolCall]) { ToolCallParser.parse(Self.writtenText(message)) }
 
@@ -50,7 +50,7 @@ struct AssistantBody: View {
 
     private func replyCitations(_ clean: String) -> ReplyCitations? { Self.replyCitations(clean, of: message, whole: whole) }
 
-    private static func replyCitations(_ clean: String, of message: Message, whole: Message? = nil) -> ReplyCitations? {
+    private nonisolated static func replyCitations(_ clean: String, of message: Message, whole: Message? = nil) -> ReplyCitations? {
         if message.delivery != nil { return nil }
         if !message.sources.isEmpty {
             let arriving = message.state == .streaming
@@ -85,7 +85,7 @@ struct AssistantBody: View {
         replyCitations(ToolCallParser.parse(writtenText(message)).clean, of: message)?.listed ?? []
     }
 
-    static func shownText(_ message: Message, whole: Message? = nil) -> String {
+    nonisolated static func shownText(_ message: Message, whole: Message? = nil) -> String {
         let clean = ToolCallParser.parse(writtenText(message)).clean
         return replyCitations(clean, of: message, whole: whole)?.body ?? clean
     }
@@ -104,7 +104,7 @@ struct AssistantBody: View {
         let display = cited?.body ?? clean
         if !display.isEmpty {
             VStack(alignment: .leading, spacing: 10) {
-                ForEach(VeraBlocks.segments(display)) { seg in
+                ForEach(TandemBlocks.segments(display)) { seg in
                     switch seg {
                     case .prose(_, let t):
                         if let cited { CitedText(resolved: ReplyWorkSaid.resolved(t, sources: cited.sources), style: .chat, oncePerSite: true) }
@@ -137,7 +137,7 @@ struct AssistantBody: View {
             VStack(alignment: .leading, spacing: 10) {
                 ForEach(groups) { ToolGroupChip(group: $0) }
                 if message.ask != nil {
-                    VeraAskCard(message: message, canAnswer: nativeActions && store.canSubmitChat, onAnswer: onAnswer)
+                    TandemAskCard(message: message, canAnswer: nativeActions && store.canSubmitChat, onAnswer: onAnswer)
                 }
                 ForEach(message.artifacts) { art in
                     Button { onOpenArtifact?(art) } label: { ArtifactChip(artifact: art) }

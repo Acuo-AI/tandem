@@ -5,7 +5,7 @@ import AppKit
 /// That accessor's search paths vary by toolchain — some emit one that probes only the app
 /// root and the machine-specific build directory, which fatalErrors in a packaged app built
 /// on another machine. This probes every real layout and degrades to nil instead of crashing.
-enum VeraResources {
+enum TandemResources {
     static let bundle: Bundle? = {
         let name = "Tandem_Tandem.bundle"
         let candidates = [
@@ -25,17 +25,17 @@ enum VeraResources {
 }
 
 enum Brand {
-    static let glyph: NSImage? = load("vera-mark")
-    static let icon: NSImage? = load("vera-icon")
+    static let glyph: NSImage? = load("tandem-mark")
+    static let icon: NSImage? = load("tandem-icon")
 
     private static func load(_ name: String) -> NSImage? {
-        guard let url = VeraResources.url(name, ext: "png"),
+        guard let url = TandemResources.url(name, ext: "png"),
               let img = NSImage(contentsOf: url) else { return nil }
         return img
     }
 }
 
-struct VeraMark: View {
+struct TandemMark: View {
     var size: CGFloat = 26
     var animated: Bool = false
     @StateObject private var controller = TandemMotionController()

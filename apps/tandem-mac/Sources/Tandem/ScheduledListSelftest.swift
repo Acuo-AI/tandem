@@ -244,16 +244,16 @@ enum ScheduledListSelftest {
         try require(store.latestScheduleMessage(watch.id, in: thread.id) == latest.id,
                     "The thread opens at the newest message that schedule triggered, not a later one from elsewhere")
         try require(store.latestScheduleMessage(quiet.id, in: thread.id) == nil, "A schedule that never ran gives no place to scroll, so the thread opens as usual")
-        store.ensureVeraThread()
-        guard let id = store.veraThreadID else { throw NativeTaskFixture.Failure.assertion("The companion thread exists") }
+        store.ensureCompanionThread()
+        guard let id = store.companionThreadID else { throw NativeTaskFixture.Failure.assertion("The companion thread exists") }
         if let index = store.conversations.firstIndex(where: { $0.id == id }) { store.conversations[index].messages = [first, latest, other] }
         store.openCompanionSchedule(watch.id)
-        try require(store.section == .vera && store.selectedID == id && store.pendingScrollMessageID == latest.id,
+        try require(store.section == .companion && store.selectedID == id && store.pendingScrollMessageID == latest.id,
                     "Clicking a companion schedule that ran opens the companion at its newest message")
         store.pendingScrollMessageID = nil
         store.section = .scheduled
         store.openCompanionSchedule(quiet.id)
-        try require(store.section == .vera && store.selectedID == id && store.pendingScrollMessageID == nil,
+        try require(store.section == .companion && store.selectedID == id && store.pendingScrollMessageID == nil,
                     "Clicking a companion schedule that never ran opens the companion the normal way")
     }
 
@@ -331,8 +331,8 @@ enum ScheduledListSelftest {
         try require(store.selectedScheduleID == nil, "Starting a new chat lets go of the schedule")
         store.section = .scheduled
         store.openSchedule(own.id)
-        store.ensureVeraThread()
-        guard let thread = store.veraThreadID else { throw NativeTaskFixture.Failure.assertion("The companion thread exists") }
+        store.ensureCompanionThread()
+        guard let thread = store.companionThreadID else { throw NativeTaskFixture.Failure.assertion("The companion thread exists") }
         store.selectedID = thread
         try require(store.selectedScheduleID == nil, "Opening the companion lets go of the schedule")
         let stop = WindowHistory.Stop(section: .scheduled, conversationID: garden.id, scheduleID: fresh.id)
@@ -425,7 +425,7 @@ enum ScheduledListSelftest {
         store.openSchedule(own.id)
         try require(ScheduledMain.shown(store) == .titleOnly("Garden"), "Selecting a schedule replaces it")
         store.scheduledTableChoices = ScheduledTableChoices(search: "garden", status: .paused, sort: .name)
-        store.section = .vera
+        store.section = .companion
         store.section = .scheduled
         try require(store.scheduledTableChoices == ScheduledTableChoices(search: "garden", status: .paused, sort: .name),
                     "The table's search, filter and sort survive leaving Scheduled, so Back returns to the same list")

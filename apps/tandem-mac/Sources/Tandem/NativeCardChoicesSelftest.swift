@@ -222,7 +222,7 @@ extension SelfTest {
 
     static func runNativeCardChoiceStore() async throws {
         let require = NativeTaskFixture.require
-        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("vera-card-\(UUID().uuidString)", isDirectory: true)
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("tandem-card-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }
         func answered(_ choice: NativeCardChoiceKind) async throws -> (ChatStore, String, Message?) {

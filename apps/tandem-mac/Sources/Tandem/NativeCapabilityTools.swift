@@ -271,10 +271,10 @@ enum NativeCapabilityTools {
     }
 
     static func descriptors(
-        _ declarations: [NativeToolDeclaration], veraAPIConfigured: Bool
+        _ declarations: [NativeToolDeclaration], tandemAPIConfigured: Bool
     ) -> [NativeChatToolDescriptor] {
         declarations.filter(\.enabled).map { declaration in
-            let available = !declaration.needsAPIBase || veraAPIConfigured
+            let available = !declaration.needsAPIBase || tandemAPIConfigured
             return NativeChatToolDescriptor(
                 id: declaration.id,
                 name: declaration.title,

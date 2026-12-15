@@ -1487,8 +1487,8 @@ extension SelfTest {
             _ = try await CompanionHandOffFixture.handOff(store, assignment: "   ")
             throw NativeTaskFixture.Failure.assertion("An empty assignment is refused")
         } catch NativeTaskError.invalidRequest {}
-        store.ensureVeraThread()
-        guard let threadID = store.veraThreadID else { throw NativeTaskFixture.Failure.assertion("The companion thread exists") }
+        store.ensureCompanionThread()
+        guard let threadID = store.companionThreadID else { throw NativeTaskFixture.Failure.assertion("The companion thread exists") }
         let before = try repository.messages(conversationID: threadID).count
         let started = try await CompanionHandOffFixture.handOff(store, assignment: "Water the north bed")
         try require(started.deliveryState != .rejected, "A valid assignment starts")

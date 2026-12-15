@@ -653,7 +653,7 @@ enum NativeChatHistoryBuilder {
                         toolCallID: activity.id))
                 }
             }
-            let spoken = VeraAsk.modelText(message.text, ask: message.ask)
+            let spoken = TandemAsk.modelText(message.text, ask: message.ask)
             if !spoken.isEmpty {
                 history.append(NativeChatMessage(role: "assistant", content: spoken))
             }
@@ -1066,8 +1066,7 @@ struct NativeToolLoop: Sendable {
                                     quietRounds += 1
                                     if correction.work { roundLimit = Self.maximumRounds + 1 }
                                     let withdrawn = history + [NativeChatMessage(role: "assistant", content: last.content)]
-                                    history = correction.work ? withdrawn + [NativeChatMessage(role: "user", content: correction.note)]
-                                        : NativeRequestShape.withOpeningInstruction(withdrawn, correction.note)
+                                    history = NativeRequestShape.withOpeningInstruction(correction.work ? history : withdrawn, correction.note)
                                     content = earlier
                                     continuation.yield(NativeToolTurnSnapshot(content: content, activities: activities))
                                     continue
@@ -1075,9 +1074,12 @@ struct NativeToolLoop: Sendable {
                                 if workRetried, !empty, !unfinished, activities.isEmpty, let promise {
                                     let again = try await promise.verdict(last.content)
                                     try Task.checkCancellation()
-                                    if again == .work || again == .promise {
+                                    switch again {
+                                    case .work, .promise, .change, .unsavedPreference, .unremovedPreference:
                                         continuation.yield(NativeToolTurnSnapshot(content: earlier, activities: activities))
                                         throw NativeNothingDone()
+                                    default:
+                                        break
                                     }
                                 }
                                 try Task.checkCancellation()
@@ -1118,8 +1120,7 @@ struct NativeToolLoop: Sendable {
                                             claimRetried = true
                                             quietRounds += 1
                                             roundLimit = Self.maximumRounds + 1
-                                            history = history + [NativeChatMessage(role: "assistant", content: last.content),
-                                                                 NativeChatMessage(role: "user", content: promise.workNote)]
+                                            history = NativeRequestShape.withOpeningInstruction(history, promise.workNote)
                                             content = earlier
                                             continuation.yield(NativeToolTurnSnapshot(content: content, activities: activities))
                                             continue

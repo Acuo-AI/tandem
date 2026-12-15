@@ -42,7 +42,7 @@ final class CompanionAskedWorkTransport: NativeChatTransport, @unchecked Sendabl
         if NativeCompanionClaim.isJudge(messages.first?.content), !lock.withLock({ judgeScripted }) {
             return NativeRequestAuthorizer.answered(NativeRequestAuthorizer.plainClaim(messages))
         }
-        let user = NativePreferenceBeside.said(messages.last(where: { $0.role == "user" && !$0.content.hasPrefix(NativeCompanionClaim.workCarryOnNote) })?.content ?? "")
+        let user = NativePreferenceBeside.said(messages.last(where: { $0.role == "user" })?.content ?? "")
         lock.withLock { captured.append(Record(user: user, messages: messages, tools: tools)) }
         guard let snapshot = reply(user, messages, tools) else {
             lock.withLock { held = true }
@@ -131,14 +131,14 @@ enum CompanionAskedWorkFixture {
             description: "Read the shared notes page", parameters: .object(["type": .string("object")]),
             confirmation: .none, timeout: .seconds(10), effect: .read, isAvailable: { true },
             execute: { _ in .object(["page": .string("Start work: \(seeds)")]) })
-        let store = ChatStore(veraAPI: VeraAPIClient(base: URL(string: "https://engine.test")!),
+        let store = ChatStore(tandemAPI: TandemAPIClient(base: URL(string: "https://engine.test")!),
             nativeConfig: NativeSessionFixture.config, nativeTransport: transport, repository: repository,
             nativeAssistantName: name, nativeEnabledToolIDs: enabled, nativeToolRegistry: NativeToolRegistry(definitions: [notes] + extra),
             nativeTaskClient: given ?? client, nativeSearchAvailable: { search }, artifactPersistenceEnabled: false)
         store.loadDotProfile()
         store.skipDotSetup()
-        store.ensureVeraThread()
-        guard let threadID = store.veraThreadID else { throw NativeTaskFixture.Failure.assertion("The companion conversation exists") }
+        store.ensureCompanionThread()
+        guard let threadID = store.companionThreadID else { throw NativeTaskFixture.Failure.assertion("The companion conversation exists") }
         return Harness(store: store, repository: repository, transport: transport, threadID: threadID, posts: posts)
     }
 

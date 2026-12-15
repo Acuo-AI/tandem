@@ -30,7 +30,7 @@ struct Permit: Sendable {
               let count = value["max_requests"].decimal else { throw Failure.unauthorized }
         let nowValue = Decimal(now.timeIntervalSince1970)
         try require(issued <= nowValue && issued >= nowValue - 300 && expiration > nowValue && expiration <= issued + 3600, .unauthorized)
-        try require(value["exclusive_test_owner"].boolean == true && value["budget_scope"].string == "vera-tests" && value["credential_access"].string == "noninteractive-once", .unauthorized)
+        try require(value["exclusive_test_owner"].boolean == true && value["budget_scope"].string == "tandem-tests" && value["credential_access"].string == "noninteractive-once", .unauthorized)
         try require(count >= 1 && count <= 12 && count == Decimal(NSDecimalNumber(decimal: count).intValue), .unauthorized)
         maxRequests = NSDecimalNumber(decimal: count).intValue
         profileID = profile

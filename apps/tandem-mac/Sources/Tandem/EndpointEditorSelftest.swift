@@ -10,11 +10,17 @@ final class EndpointEditorFixtureDisk {
 @MainActor
 extension SelfTest {
     static func runEndpointEditor() throws {
+        try checkSetupDiscovery()
         let require = NativeTaskFixture.require
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("endpoint-editor-" + UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
         let chat = ChatStore(nativeConfig: nil, nativeTransport: nil, repository: nil,
                              attachmentStore: NativeAttachmentStore(directory: directory))
+
+        let live = ChatStore(nativeConfig: NativeSessionFixture.config, nativeTransport: nil, repository: nil,
+                             attachmentStore: NativeAttachmentStore(directory: directory))
+        live.disconnectNativeChat()
+        try require(live.currentNativeConfig == nil, "A removed server cannot handle the next message")
 
         func makeConfig(_ disk: EndpointEditorFixtureDisk) -> ConfigStore {
             ConfigStore(credentialStore: NativeCredentialFixtureStore(), readConfiguration: { disk.contents },
@@ -39,6 +45,40 @@ extension SelfTest {
             let profiles = (written["native_chat"] as? [String: Any])?["profiles"] as? [Any] ?? []
             return written["model_base"] != nil || !profiles.isEmpty
         }
+
+        for address in ["", "https:///v1", "https://   /v1", "file:///v1", "https://models.example", "server/v1"] {
+            try require(!NativeChatSettings.validAddress(address), "Setup asks for a complete server address")
+        }
+        for address in [" https://models.example/api/v1 ", "http://localhost:8000/v1/"] {
+            try require(NativeChatSettings.validAddress(address), "Setup accepts local and hosted addresses")
+        }
+
+        let memoryDisk = EndpointEditorFixtureDisk()
+        let memory = makeConfig(memoryDisk)
+        try require(memory.nativeSettings.memory == .fresh, "Memory is off in a fresh setup")
+        memory.memoryBoolBinding(\.enabled).wrappedValue = true
+        host(NativeMemoryOnboardingEditor(), config: memory)
+        try memory.save()
+        let reloaded = makeConfig(memoryDisk)
+        var local = NativeMemorySettings.fresh
+        local.enabled = true
+        try require(reloaded.nativeSettings.memory == local && reloaded.nativeSettings.memoryEndpoint.baseURL.isEmpty,
+                    "The setup switch enables local recall without a second server or automatic suggestions")
+        reloaded.nativeSettings.memoryEndpoint.baseURL = "https://memory.example/v1"
+        reloaded.nativeSettings.memoryEndpoint.rerankModel = "rerank"
+        reloaded.updateMemory {
+            $0.embeddingsModel = "embeddings"
+            $0.extractionModel = "extraction"
+            $0.generateFromChats = true
+        }
+        let choices = reloaded.nativeSettings
+        host(NativeMemoryOnboardingEditor(), config: reloaded)
+        reloaded.memoryBoolBinding(\.enabled).wrappedValue = false
+        reloaded.memoryBoolBinding(\.enabled).wrappedValue = true
+        try reloaded.save()
+        let again = makeConfig(memoryDisk)
+        try require(again.nativeSettings.memory == choices.memory && again.nativeSettings.memoryEndpoint == choices.memoryEndpoint,
+                    "Returning to setup and toggling memory preserves advanced settings")
 
         let settingsDisk = EndpointEditorFixtureDisk()
         let settings = makeConfig(settingsDisk)
@@ -80,6 +120,25 @@ extension SelfTest {
         firstRun.skipOnboarding()
         try require(firstRun.nativeSettings.profiles.isEmpty && !firstRunDisk.writes.contains(where: hasEndpoint),
                     "Closing the first-run guide without an address writes no endpoint")
+
+        let singleDisk = EndpointEditorFixtureDisk()
+        let single = makeConfig(singleDisk)
+        single.addNativeProfileOnEntry()
+        try require(single.editingFirstServer, "Only the initial draft can omit the server picker")
+        single.activeProfileBinding(\.baseURL).wrappedValue = "https://models.example/v1"
+        single.cacheDiscoveredModels(["chat"])
+        single.discardUntouchedEntryProfile()
+        single.updateOnboarding(step: 1)
+        try require(!single.editingFirstServer, "Back offers Add after the address has been saved")
+        let returned = makeConfig(singleDisk)
+        returned.addNativeProfileOnEntry()
+        let original = returned.activeNativeProfile
+        try require(original?.name == NativeEndpointProfile.defaultName && !returned.editingFirstServer,
+                    "Resuming with one saved server keeps Add available even with a default label")
+        returned.addNativeProfile()
+        try require(returned.nativeSettings.profiles.count == 2 && returned.nativeSettings.profiles.first == original
+                    && returned.activeNativeProfile?.selectedModel == "" && returned.activeNativeAPIKey.isEmpty,
+                    "Another server starts separately from the saved server and its model")
 
         let typedDisk = EndpointEditorFixtureDisk()
         let typed = makeConfig(typedDisk)

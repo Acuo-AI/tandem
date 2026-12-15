@@ -134,8 +134,8 @@ enum NativeOutputCheckSelftest {
         "\u{2018}Don\u{2019}t stop!\u{2019}",
         "[Go!]: /guide\n\nRead [Go!] there",
         "\\(n! \(short) 1\\)",
-        ":::vera-artifact type=\"code\" language=\"swift\" title=\"A \(dash) B\"\nlet a = \u{27}x\u{27} // go \(dash) now! \(party)\n:::",
-        ":::vera-artifact type=\"html\" title=\"Page\"\n<p>Go \(dash) now! \(party)</p>\n:::",
+        ":::tandem-artifact type=\"code\" language=\"swift\" title=\"A \(dash) B\"\nlet a = \u{27}x\u{27} // go \(dash) now! \(party)\n:::",
+        ":::tandem-artifact type=\"html\" title=\"Page\"\n<p>Go \(dash) now! \(party)</p>\n:::",
     ]
 
     static func tables() throws {
@@ -173,7 +173,7 @@ enum NativeOutputCheckSelftest {
         }
         let quoted = NativeOutputCheck.corrected("| A | \"x \\| a\(short)b", rules: all, final: false)
         try require(!quoted.contains("a-b"), "An unfinished quotation in a cell waits, escaped pipe or not: \(quoted)")
-        for untouched in ["    | 3\(short)5 |", "```\n| 3\(short)5 |\n| --- |\n```", "> | 3\(short)5 |", ":::vera-artifact type=\"code\" language=\"text\" title=\"T\"\n| 3\(short)5 |\n:::"] {
+        for untouched in ["    | 3\(short)5 |", "```\n| 3\(short)5 |\n| --- |\n```", "> | 3\(short)5 |", ":::tandem-artifact type=\"code\" language=\"text\" title=\"T\"\n| 3\(short)5 |\n:::"] {
             try require(NativeOutputCheck.corrected(untouched, rules: all) == untouched, "A table inside code or a quoted block stays: \(untouched)")
         }
         try require(NativeOutputCheck.corrected(outer, rules: rules(["!"], emoji: true)) == outer, "Without a preference about dashes, a table stays as it is")
@@ -189,11 +189,11 @@ enum NativeOutputCheckSelftest {
             let fixed = NativeOutputCheck.corrected(same, rules: all)
             try require(fixed == same, "A sign that isn't punctuation stays: \(same) became \(fixed)")
         }
-        let marked = NativeOutputCheck.corrected(":::vera-artifact type=\"code\" language=\"markdown\" title=\"Plan\"\nStep \(dash) go!\n\n| A |\n| --- |\n| 3\(short)5 |\n:::", rules: all)
-        try require(marked == ":::vera-artifact type=\"code\" language=\"markdown\" title=\"Plan\"\nStep, go.\n\n| A |\n| --- |\n| 3-5 |\n:::",
+        let marked = NativeOutputCheck.corrected(":::tandem-artifact type=\"code\" language=\"markdown\" title=\"Plan\"\nStep \(dash) go!\n\n| A |\n| --- |\n| 3\(short)5 |\n:::", rules: all)
+        try require(marked == ":::tandem-artifact type=\"code\" language=\"markdown\" title=\"Plan\"\nStep, go.\n\n| A |\n| --- |\n| 3-5 |\n:::",
                     "A written document marked as code is corrected like any other: \(marked)")
-        let document = NativeOutputCheck.corrected(":::vera-artifact type=\"markdown\" title=\"A \(dash) B\"\nStep one \(dash) go!\n:::", rules: all)
-        try require(document == ":::vera-artifact type=\"markdown\" title=\"A \(dash) B\"\nStep one, go.\n:::", "A written document's text is corrected and its marker kept: \(document)")
+        let document = NativeOutputCheck.corrected(":::tandem-artifact type=\"markdown\" title=\"A \(dash) B\"\nStep one \(dash) go!\n:::", rules: all)
+        try require(document == ":::tandem-artifact type=\"markdown\" title=\"A \(dash) B\"\nStep one, go.\n:::", "A written document's text is corrected and its marker kept: \(document)")
     }
 
     static func unprotected(_ text: String) -> String {
@@ -229,7 +229,7 @@ enum NativeOutputCheckSelftest {
                         String(repeating: "\u{2018}a ", count: 6_000), String(repeating: "\u{201C}a ", count: 6_000), String(repeating: "$a ", count: 6_000),
                         String(repeating: "[a ", count: 6_000), String(repeating: "`a ", count: 6_000), String(repeating: "\\(a ", count: 6_000), String(repeating: "\\[a ", count: 6_000), String(repeating: "$$a ", count: 6_001), String(repeating: "a@b.", count: 4_000),
                         String(repeating: "a|b\n", count: 4_000), "| a |\n| - |\n" + String(repeating: "| \"a \u{201C}b `c | 3\(short)5 |\n", count: 1_000), String(repeating: "{a ", count: 6_000), String(repeating: "a! ", count: 6_000),
-                        String(repeating: "a", count: 16_000) + "@", String(repeating: ":::vera-artifact\n", count: 1_000)] {
+                        String(repeating: "a", count: 16_000) + "@", String(repeating: ":::tandem-artifact\n", count: 1_000)] {
             let took = clock.measure { _ = NativeOutputCheck.corrected(hostile, rules: all, final: false) }
             try require(took < .seconds(1), "Odd text is corrected without a stall: \(hostile.prefix(6)) took \(took)")
         }
@@ -307,7 +307,7 @@ enum NativeOutputCheckSelftest {
         }
 
         for stopped in [true, false] {
-            let note = NativeOutputStubTransport(":::vera-artifact id=\"note\" type=\"markdown\" title=\"Note\"\nGo!\n:::\nDone")
+            let note = NativeOutputStubTransport(":::tandem-artifact id=\"note\" type=\"markdown\" title=\"Note\"\nGo!\n:::\nDone")
             note.breaks = !stopped
             note.waits = stopped
             let (store, repository) = try chat(note, nil)

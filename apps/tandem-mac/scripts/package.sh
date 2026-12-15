@@ -8,7 +8,7 @@ NAME="Tandem"
 DISPLAY_NAME="Tandem"
 BUNDLE_NAME="Tandem"
 BUNDLE_ID="app.tandem.mac"
-LOGO="Sources/Tandem/Resources/vera-icon.png"
+LOGO="Sources/$NAME/Resources/tandem-icon.png"
 BUILD_DIR="build"
 
 python_supported() { "$1" -c 'import sys; sys.exit(0 if sys.version_info >= (3, 14) else 1)' 2>/dev/null; }
@@ -42,7 +42,7 @@ done
 iconutil -c icns "$ICONSET" -o "$BUILD_DIR/Tandem.icns"
 
 RUNTIME_STAGE="$(mktemp -d "$BUILD_DIR/.runtime.XXXXXX")"
-SEAL="Sources/Tandem/VeraPackagedRuntimeSeal.swift"
+SEAL="Sources/$NAME/TandemPackagedRuntimeSeal.swift"
 if [ -e "$SEAL" ]; then echo "A runtime package build is already staged" >&2; rmdir "$RUNTIME_STAGE"; exit 1; fi
 trap 'rm -rf "$RUNTIME_STAGE"; rm -f "$SEAL"' EXIT
 RUNTIME_ARGS=(--destination "$RUNTIME_STAGE/PiRuntime" --cache "${VERA_RUNTIME_CACHE:-$APP_ROOT/build/runtime-cache}" --seal-source "$SEAL")
@@ -84,6 +84,16 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>LSApplicationCategoryType</key><string>public.app-category.productivity</string>
   <key>NSLocationWhenInUseUsageDescription</key><string>Tandem uses your location when you ask for local weather.</string>
   <key>NSLocationUsageDescription</key><string>Tandem uses your location when you ask for local weather.</string>
+  <key>NSLocalNetworkUsageDescription</key><string>Tandem looks for model servers you can connect to on your network.</string>
+  <key>NSBonjourServices</key>
+  <array>
+    <string>_estia._tcp</string>
+    <string>_openai._tcp</string>
+    <string>_ollama._tcp</string>
+    <string>_llamacpp._tcp</string>
+    <string>_lmstudio._tcp</string>
+    <string>_llm-api._tcp</string>
+  </array>
   <key>NSRemindersFullAccessUsageDescription</key><string>Tandem reads and writes your Reminders lists.</string>
 </dict>
 </plist>

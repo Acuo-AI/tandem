@@ -1,7 +1,7 @@
 import Foundation
 import Darwin
 import GRDB
-import VeraAssistantUI
+import TandemAssistantUI
 
 @MainActor
 enum DataFolderMoveSelftest {

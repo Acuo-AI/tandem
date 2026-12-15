@@ -26,7 +26,7 @@ enum NativePresentationContract: String, CaseIterable, Sendable {
             return NativeContractText(name: "ask", version: 2, text: """
             Asking the user to choose
             When you need the user to choose between a small set of options, you may emit a fenced block:
-            ```vera:ask
+            ```tandem:ask
             {"question":"...","multiSelect":false,"options":[{"label":"short label","description":"one line"}]}
             ```
             Use 2-4 options, each with a brief description; set multiSelect true to allow multiple. The app renders tappable choices and posts the user's selection back as their next message. Use only at genuine forks; otherwise just ask in plain text.
@@ -35,7 +35,7 @@ enum NativePresentationContract: String, CaseIterable, Sendable {
             return NativeContractText(name: "artifacts", version: 2, text: """
             Artifacts on the canvas
             For substantial standalone documents, code files, HTML pages, SVG drawings, or Mermaid diagrams, emit them as a Canvas artifact so they open in an editable side panel:
-            :::vera-artifact id="short-stable-id" title="Human Title" type="html|svg|mermaid|code|markdown" language="swift"
+            :::tandem-artifact id="short-stable-id" title="Human Title" type="html|svg|mermaid|code|markdown" language="swift"
             <the raw content, may span many lines>
             :::
             Reuse the same id when revising an existing artifact so it updates in place. Use plain inline code blocks for short snippets; reserve artifacts for things worth a panel.
@@ -47,20 +47,20 @@ enum NativePresentationContract: String, CaseIterable, Sendable {
 
             Decide by the SHAPE of the data:
             - Comparing the same metrics across different ENTITIES (two players, two clubs) -> markdown table.
-            - Tracking ONE metric across an ordered SEQUENCE (seasons, months, years, steps) -> CHART, not a table. A single number moving over time is a chart. If you catch yourself listing a metric season-by-season or year-by-year (e.g. goals per season), that is a chart. Emit a vera:chart, do not put it in a table. Use a line for a continuous trend, bars for discrete periods.
+            - Tracking ONE metric across an ordered SEQUENCE (seasons, months, years, steps) -> CHART, not a table. A single number moving over time is a chart. If you catch yourself listing a metric season-by-season or year-by-year (e.g. goals per season), that is a chart. Emit a tandem:chart, do not put it in a table. Use a line for a continuous trend, bars for discrete periods.
 
             - Markdown table: the same 3+ metrics across 2+ entities. GitHub-flavored syntax, header row. (One or two stray numbers: just write the sentence.)
-            - Chart (a fenced ```vera:chart block): one metric across an ordered sequence:
-            ```vera:chart
+            - Chart (a fenced ```tandem:chart block): one metric across an ordered sequence:
+            ```tandem:chart
             {"type":"bar|line|groupedBar","title":"...","yLabel":"goals","series":[{"name":"Isak","points":[{"x":"23-24","y":21},{"x":"24-25","y":23}]}]}
             ```
-            - Stat cards (a fenced ```vera:stats block): 2-4 headline numbers worth pulling out:
-            ```vera:stats
+            - Stat cards (a fenced ```tandem:stats block): 2-4 headline numbers worth pulling out:
+            ```tandem:stats
             {"cards":[{"value":"23","label":"PL goals","sub":"34 games"},{"value":"7.30","label":"rating"}]}
             ```
 
             Worked example: a question about a value over time becomes a chart, NOT a bulleted list. If asked "how has X changed each year", you answer like this:
-            ```vera:chart
+            ```tandem:chart
             {"type":"bar","title":"Monthly active users","yLabel":"users","series":[{"name":"MAU","points":[{"x":"Jan","y":1200},{"x":"Feb","y":1850},{"x":"Mar","y":2600}]}]}
             ```
             Then one or two sentences interpreting it. Critically: even when you used tools to gather the numbers, you STILL emit the chart block afterward, never fall back to listing the values as a bold/bulleted prose list. Use only real values you have; keep the "so what" in the prose around it. For large or interactive things, use a Canvas artifact instead.

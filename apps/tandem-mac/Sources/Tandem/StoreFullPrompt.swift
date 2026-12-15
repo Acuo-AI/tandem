@@ -64,8 +64,8 @@ extension ChatStore {
     }
 
     func promptPreviewConversationID(companion: Bool) -> String {
-        if companion { return veraThreadID ?? UUID().uuidString }
-        if let selected = selectedID, !isVeraThread(selected), conversations.contains(where: { $0.id == selected }) { return selected }
+        if companion { return companionThreadID ?? UUID().uuidString }
+        if let selected = selectedID, !isCompanionThread(selected), conversations.contains(where: { $0.id == selected }) { return selected }
         return UUID().uuidString
     }
 

@@ -23,7 +23,7 @@ extension ChatStore {
     }
 
     func summaryAnchor(in conversation: Conversation, visible: [Message]) -> UUID? {
-        guard !isVeraThread(conversation.id), let checkpoint = chatCheckpoint(conversation.id),
+        guard !isCompanionThread(conversation.id), let checkpoint = chatCheckpoint(conversation.id),
               let last = conversation.messages.firstIndex(where: { $0.id == checkpoint.lastMessageID }) else { return nil }
         let shown = Set(visible.map(\.id))
         return conversation.messages[...last].last { shown.contains($0.id) }?.id
@@ -61,7 +61,7 @@ extension ChatStore {
     }
 
     func compactFromComposer(_ text: String) -> Bool {
-        guard let id = selectedID, !isVeraThread(id), attachments.isEmpty,
+        guard let id = selectedID, !isCompanionThread(id), attachments.isEmpty,
               let keep = NativeChatCompactor.keepWords(text) else { return false }
         compactChat(id, keep: keep)
         return true
@@ -69,7 +69,7 @@ extension ChatStore {
 
     @discardableResult
     func compactChat(_ id: String, keep: String?, decision: NativeChatCompactionPolicy.Decision? = nil) -> Task<Void, Never>? {
-        guard !isVeraThread(id) || decision != nil, !compactingChats.contains(id),
+        guard !isCompanionThread(id) || decision != nil, !compactingChats.contains(id),
               let conversation = conversations.first(where: { $0.id == id }) else { return nil }
         let asked = decision == nil
         if asked { compactionFailures.remove(id) }
@@ -107,7 +107,7 @@ extension ChatStore {
     func compactBeforeSend(turn: NativeConversationTurn, history: [NativeChatMessage],
                            measure: @Sendable ([NativeChatMessage]) -> NativeChatBudget) async throws -> [NativeChatMessage]? {
         let id = turn.conversationID
-        let quiet = isVeraThread(id)
+        let quiet = isCompanionThread(id)
         guard let context = compactionContexts[turn.id],
               let asked = context.build(context.messages).last, asked.role == "user" || quiet,
               let current = history.lastIndex(where: { $0.role == asked.role && $0.content == asked.content }) else { return nil }
@@ -172,7 +172,7 @@ extension ChatStore {
     }
 
     func noteChatBudget(_ budget: NativeChatBudget, conversationID: String) {
-        guard !isVeraThread(conversationID) else {
+        guard !isCompanionThread(conversationID) else {
             lastChatBudgets[conversationID] = budget.choosing(nil)
             return
         }
@@ -250,7 +250,7 @@ extension ChatStore {
     }
 
     func summaryStatus(_ conversationID: String) -> (text: String, working: Bool)? {
-        guard !isVeraThread(conversationID) else { return nil }
+        guard !isCompanionThread(conversationID) else { return nil }
         if compactingChats.contains(conversationID) { return (NativeChatCompactor.working, true) }
         if compactionFailures.contains(conversationID) { return (NativeChatCompactor.failed, false) }
         return nil

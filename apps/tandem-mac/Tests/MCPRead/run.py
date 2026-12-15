@@ -7,7 +7,7 @@ from pathlib import Path
 
 
 root = Path(__file__).resolve().parents[2]
-with tempfile.TemporaryDirectory(prefix='vera-mcp-read-test-') as temporary:
+with tempfile.TemporaryDirectory(prefix='tandem-mcp-read-test-') as temporary:
     repository = Path(temporary)
     package = repository / 'apps' / 'tandem-mac'
     package.mkdir(parents=True)

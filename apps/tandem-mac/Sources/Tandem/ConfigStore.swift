@@ -1,9 +1,5 @@
 import SwiftUI
 
-/// Reads and writes `~/.vera/config.json` — the single on-disk config the app and its clients
-/// share. Values are flat string keys; unknown keys in the file are preserved on save.
-/// Environment variables always win over file values at resolve time (the file is the editable
-/// layer underneath).
 enum ConfigFile {
     static var defaultURL: URL { AppLocations.current.configFile }
 
@@ -31,8 +27,17 @@ final class ConfigStore: ObservableObject {
     /// Raw file contents. String values are editable in Settings; unknown keys are preserved.
     @Published private(set) var raw: [String: Any]
     @Published var showOnboarding: Bool
+    @Published private(set) var serverRevision = UUID()
+    @Published private(set) var memoryServerRevision = UUID()
     @Published var nativeSettings: NativeChatSettings {
         didSet {
+            if oldValue.activeProfileID != nativeSettings.activeProfileID ||
+                oldValue.activeProfile?.baseURL != nativeSettings.activeProfile?.baseURL {
+                serverRevision = UUID()
+            }
+            if oldValue.memoryEndpoint.baseURL != nativeSettings.memoryEndpoint.baseURL {
+                memoryServerRevision = UUID()
+            }
             nativeMCP.setEnabled(nativeSettings.enabledToolIDs)
             if followsSavedProfiles { NativeSavedProfiles.follow(nativeSettings.profiles) }
         }
@@ -57,7 +62,11 @@ final class ConfigStore: ObservableObject {
     private var nativeMCPListAbsent = false
     private var nativeMCPListWritten = false
     static let tokenLost = "The change couldn't be saved, and the service's token couldn't be put back in your keychain. The service needs its token again."
-    @Published private var nativeAPIKeys: [String: String]
+    @Published private var nativeAPIKeys: [String: String] {
+        didSet {
+            if let id = nativeSettings.activeProfileID, oldValue[id] != nativeAPIKeys[id] { serverRevision = UUID() }
+        }
+    }
     @Published var visionBridgeAPIKey: String {
         didSet {
             if oldValue != visionBridgeAPIKey { queueCredential(visionBridgeAPIKey, for: Self.visionBridgeCredentialID) }
@@ -93,7 +102,10 @@ final class ConfigStore: ObservableObject {
     }
     @Published var memoryEndpointAPIKey: String {
         didSet {
-            if oldValue != memoryEndpointAPIKey { queueCredential(memoryEndpointAPIKey, for: Self.memoryCredentialID) }
+            if oldValue != memoryEndpointAPIKey {
+                memoryServerRevision = UUID()
+                queueCredential(memoryEndpointAPIKey, for: Self.memoryCredentialID)
+            }
         }
     }
 
@@ -172,9 +184,7 @@ final class ConfigStore: ObservableObject {
             try writeConfiguration(book.checked(value, over: readConfiguration()))
         }
         credentialError = unavailable.isEmpty ? nil : NativeCredentialError.read.localizedDescription
-        showOnboarding = !settings.hasValidConfiguration
-            && settings.onboardingState != .skipped
-            && settings.onboardingState != .complete
+        showOnboarding = settings.shouldOfferSetup(environment: ProcessInfo.processInfo.environment)
         if let profile = settings.activeProfile, keys[profile.id] == nil,
            let legacy = loaded["model_api_key"] as? String, !legacy.isEmpty {
             if unavailable.contains(profile.id) { blockedLegacyMigrationID = profile.id }
@@ -454,7 +464,13 @@ final class ConfigStore: ObservableObject {
         }
     }
 
+    func serviceAddress(_ key: String, environment: [String: String] = ProcessInfo.processInfo.environment) -> String {
+        if let name = Self.envNames[key], let value = SettingsEnvironment(environment)[name]?.value, !value.isEmpty { return value }
+        return self[key]
+    }
+
     func envOverride(_ key: String) -> SettingsEnvironmentValue? {
+        if activeNativeProfile?.nearby == true && ["model_base", "model", "model_api_key"].contains(key) { return nil }
         guard let name = Self.envNames[key] else { return nil }
         let environment = ProcessInfo.processInfo.environment
         guard SettingsEnvironment.olderNames[name] == nil else { return SettingsEnvironment(environment)[name] }
@@ -693,15 +709,15 @@ final class ConfigStore: ObservableObject {
     var nativeResolved: NativeChatConfig? {
         let env = SettingsEnvironment()
         let profile = nativeSettings.activeProfile
-        let rawBase = env["TANDEM_MODEL_BASE"]?.value.nilIfBlank ?? profile?.baseURL.nilIfBlank
-        let model = env["TANDEM_MODEL"]?.value.nilIfBlank ?? profile?.selectedModel.nilIfBlank
-        guard let rawBase,
+        let connection = nativeDiscoveryConfiguration
+        let rawBase = connection.baseURL.nilIfBlank
+        let model = envOverride("model")?.value.nilIfBlank ?? profile?.selectedModel.nilIfBlank
+        guard let rawBase, NativeChatSettings.validAddress(rawBase),
               let base = URL(string: rawBase),
               base.scheme == "http" || base.scheme == "https",
               base.lastPathComponent == "v1",
               let model else { return nil }
-        let apiKey = env["TANDEM_MODEL_API_KEY"]?.value.nilIfBlank
-            ?? profile.flatMap { nativeAPIKeys[$0.id]?.nilIfBlank }
+        let apiKey = connection.apiKey.nilIfBlank
         let kwargs = env["TANDEM_CHAT_TEMPLATE_KWARGS"]?.value.nilIfBlank
             ?? self["chat_template_kwargs"].nilIfBlank
         let capability = nativeSettings.resolveCapabilities(model: model).profile
@@ -760,6 +776,10 @@ final class ConfigStore: ObservableObject {
         Binding(
             get: { self.nativeSettings.memoryEndpoint[keyPath: keyPath] },
             set: { value in
+                if keyPath == \.baseURL && self.nativeSettings.memoryEndpoint.baseURL != value {
+                    self.nativeSettings.memoryEndpoint.discoveredModels = []
+                    self.nativeSettings.memoryEndpoint.lastDiscoveryAt = nil
+                }
                 self.nativeSettings.memoryEndpoint[keyPath: keyPath] = value
                 self.loadMemoryCredentialIfNeeded()
             })
@@ -800,7 +820,15 @@ final class ConfigStore: ObservableObject {
     func activeProfileBinding(_ keyPath: WritableKeyPath<NativeEndpointProfile, String>) -> Binding<String> {
         Binding(
             get: { self.activeNativeProfile?[keyPath: keyPath] ?? "" },
-            set: { value in self.updateActiveNativeProfile { $0[keyPath: keyPath] = value } })
+            set: { value in
+                self.updateActiveNativeProfile { profile in
+                    if keyPath == \.baseURL && profile.baseURL != value {
+                        profile.lastDiscoveryAt = nil
+                        profile.discoveredModels = []
+                    }
+                    profile[keyPath: keyPath] = value
+                }
+            })
     }
 
     func selectProfile(_ id: String) {
@@ -815,6 +843,25 @@ final class ConfigStore: ObservableObject {
         nativeSettings = updated
     }
 
+    var editingFirstServer: Bool {
+        guard let entryProfileID else { return false }
+        return nativeSettings.profiles.count == 1 && nativeSettings.activeProfileID == entryProfileID
+    }
+
+    func useNearbyServer(_ server: NearbyModelServer) {
+        if let active = activeNativeProfile, active.nearby == true, active.baseURL == server.address { return }
+        discardUntouchedEntryProfile()
+        var updated = nativeSettings
+        var profile = NativeEndpointProfile.empty()
+        profile.name = server.name
+        profile.baseURL = server.address
+        profile.nearby = true
+        updated.profiles.append(profile)
+        updated.activeProfileID = profile.id
+        if updated.profiles.count == 1 { entryProfileID = profile.id }
+        nativeSettings = updated
+    }
+
     func addNativeProfileOnEntry() {
         guard nativeSettings.profiles.isEmpty else { return }
         addNativeProfile()
@@ -825,7 +872,7 @@ final class ConfigStore: ObservableObject {
         guard let id = entryProfileID,
               let profile = nativeSettings.profiles.first(where: { $0.id == id }),
               profile.baseURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-              profile.name == NativeEndpointProfile.empty().name,
+              profile.name == NativeEndpointProfile.defaultName,
               (nativeAPIKeys[id] ?? "").isEmpty else { return nil }
         return id
     }
@@ -1107,12 +1154,21 @@ final class ConfigStore: ObservableObject {
 
     func beginOnboarding(at step: Int? = nil) {
         var updated = nativeSettings
-        let target = step ?? updated.onboardingStep
+        let target = step ?? updated.resumeStep()
         updated.onboardingState = .inProgress
         updated.onboardingStep = target
         nativeSettings = updated
         showOnboarding = true
         try? save()
+    }
+
+    func prepareModelSelection(environment: [String: String] = ProcessInfo.processInfo.environment) {
+        let connection = NativeChatConfigurationResolver.discovery(profile: activeNativeProfile, apiKey: "", environment: environment)
+        if NativeChatSettings.validAddress(connection.baseURL) {
+            if activeNativeProfile == nil { addNativeProfile() }
+            if entryProfileID == nativeSettings.activeProfileID { entryProfileID = nil }
+        }
+        discardUntouchedEntryProfile()
     }
 
     func updateOnboarding(step: Int) {
@@ -1141,8 +1197,8 @@ final class ConfigStore: ObservableObject {
         try? save()
     }
 
-    var veraAPIBase: URL? {
-        VeraAPIClient.resolvedBase()
+    var tandemAPIBase: URL? {
+        TandemAPIClient.resolvedBase()
     }
 
     var imageBase: URL? {
@@ -1214,7 +1270,7 @@ enum ConnectionTest {
         var errorDescription: String? { switch self { case .message(let m): return m } }
     }
 
-    static func models(base: String, apiKey: String) async throws -> [String] {
+    static func models(base: String, apiKey: String, nearby: Bool = false) async throws -> [String] {
         let trimmed = base.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let url = URL(string: trimmed),
               url.scheme == "http" || url.scheme == "https",
@@ -1226,6 +1282,11 @@ enum ConnectionTest {
             apiKey: apiKey.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty,
             model: "discovery",
             chatTemplateKwargs: nil)
+        if nearby {
+            let session = NearbyListSession.make()
+            defer { session.invalidateAndCancel() }
+            return try await NativeChatClient(config: config, session: session).discoverModels()
+        }
         return try await NativeChatClient(config: config).discoverModels()
     }
 

@@ -28,7 +28,7 @@ def get_xattr(path: Path, name: str) -> bytes:
 class ReplacementTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        cls.build = tempfile.TemporaryDirectory(prefix="vera-replacement-build-")
+        cls.build = tempfile.TemporaryDirectory(prefix="tandem-replacement-build-")
         cls.runner = Path(cls.build.name) / "replacement-tests"
         subprocess.run([
             "xcrun", "swiftc", "-swift-version", "6", "-target", f"{platform.machine()}-apple-macosx26.0", "-module-cache-path",
@@ -43,7 +43,7 @@ class ReplacementTests(unittest.TestCase):
         cls.build.cleanup()
 
     def setUp(self) -> None:
-        self.temp = tempfile.TemporaryDirectory(prefix="vera-replacement-fixture-")
+        self.temp = tempfile.TemporaryDirectory(prefix="tandem-replacement-fixture-")
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
         self.target = self.root / "User's Tandem.app"
@@ -74,18 +74,18 @@ class ReplacementTests(unittest.TestCase):
         return subprocess.check_output([str(self.runner), "inspect", str(receipt)], text=True).strip()
 
     def test_atomic_swap_retains_executable_rollback_and_xattrs(self) -> None:
-        set_xattr(self.target, "org.vera.test", b"old")
-        set_xattr(self.source, "org.vera.test", b"new")
-        set_xattr(self.source / "Contents/MacOS/Tandem", "org.vera.test", b"resource")
+        set_xattr(self.target, "org.tandem.test", b"old")
+        set_xattr(self.source, "org.tandem.test", b"new")
+        set_xattr(self.source / "Contents/MacOS/Tandem", "org.tandem.test", b"resource")
         result = self.run_fixture()
         self.assertEqual(result.returncode, 0, result.stderr)
         receipt = Path(result.stdout.strip())
         previous = receipt.parent / self.target.name
         self.assertEqual(self.output(), "new")
         self.assertEqual(self.output(previous), "old")
-        self.assertEqual(get_xattr(self.target, "org.vera.test"), b"new")
-        self.assertEqual(get_xattr(previous, "org.vera.test"), b"old")
-        self.assertEqual(get_xattr(self.target / "Contents/MacOS/Tandem", "org.vera.test"), b"resource")
+        self.assertEqual(get_xattr(self.target, "org.tandem.test"), b"new")
+        self.assertEqual(get_xattr(previous, "org.tandem.test"), b"old")
+        self.assertEqual(get_xattr(self.target / "Contents/MacOS/Tandem", "org.tandem.test"), b"resource")
         self.assertEqual(self.receipt_state(receipt), "installed")
 
     def test_legacy_executable_upgrade_and_rollback(self) -> None:
@@ -460,18 +460,18 @@ class ReplacementTests(unittest.TestCase):
                 else:
                     copied.write_bytes(entry.read_bytes())
                     copied.chmod(entry.stat().st_mode & 0o777)
-        set_xattr(self.target, "org.vera.test", b"previous")
-        set_xattr(self.source, "org.vera.test", b"candidate")
+        set_xattr(self.target, "org.tandem.test", b"previous")
+        set_xattr(self.source, "org.tandem.test", b"candidate")
         result = subprocess.run([str(self.runner), "real", str(self.source), str(self.target),
             version, "update", "unused", identifier], capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stderr)
         receipt = Path(result.stdout.strip())
-        self.assertEqual(get_xattr(self.target, "org.vera.test"), b"candidate")
+        self.assertEqual(get_xattr(self.target, "org.tandem.test"), b"candidate")
         rollback = subprocess.run([str(self.runner), "rollback", str(receipt)], capture_output=True, text=True)
         self.assertEqual(rollback.returncode, 0, rollback.stderr)
-        self.assertEqual(get_xattr(self.target, "org.vera.test"), b"previous")
+        self.assertEqual(get_xattr(self.target, "org.tandem.test"), b"previous")
         restored = Path(rollback.stdout.strip())
-        self.assertEqual(get_xattr(restored.parent / self.target.name, "org.vera.test"), b"candidate")
+        self.assertEqual(get_xattr(restored.parent / self.target.name, "org.tandem.test"), b"candidate")
         self.assertFalse(receipt.exists())
         self.assertEqual(self.rollback_folders(), [restored.parent])
         self.assertEqual(self.receipt_state(restored), "installed")

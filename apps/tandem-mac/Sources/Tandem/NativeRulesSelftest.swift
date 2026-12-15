@@ -150,7 +150,7 @@ extension SelfTest {
         try require(NativeConversationRules.decode(encodedRules) == conversation && NativeConversationRules.decode("junk").isEmpty && NativeConversationRules.encode(NativeConversationRules()) == nil, "Chat rules round-trip and empty rules store nothing")
 
         let manager = FileManager.default
-        let base = manager.temporaryDirectory.appendingPathComponent("vera-rules-\(UUID().uuidString)", isDirectory: true)
+        let base = manager.temporaryDirectory.appendingPathComponent("tandem-rules-\(UUID().uuidString)", isDirectory: true)
         let inside = base.appendingPathComponent("granted", isDirectory: true)
         let outside = base.appendingPathComponent("outside", isDirectory: true)
         try manager.createDirectory(at: inside.appendingPathComponent("sub"), withIntermediateDirectories: true)
@@ -549,10 +549,10 @@ extension SelfTest {
                                      writeConfiguration: { nameDisk.contents = $0; nameDisk.writes += 1 })
         let nameRepository = try LocalChatRepository(inMemory: true)
         let nameChat = ChatStore(nativeConfig: nil, nativeTransport: nil, repository: nameRepository)
-        nameChat.ensureVeraThread()
+        nameChat.ensureCompanionThread()
         nameChat.followSavedCompanionName(of: nameConfig)
         func savedTitle(_ chat: ChatStore, _ repository: LocalChatRepository) throws -> String? {
-            try repository.listConversations().first { $0.id == chat.veraThreadID }?.title
+            try repository.listConversations().first { $0.id == chat.companionThreadID }?.title
         }
         func screenIsClean(_ expectedSubject: String) throws {
             let strings = RulesCopy.screenStrings(name: nameChat.companionDisplayName)
@@ -607,7 +607,7 @@ extension SelfTest {
         defer { unsetenv("VERA_ASSISTANT_NAME") }
         let overriddenRepository = try LocalChatRepository(inMemory: true)
         let overridden = ChatStore(nativeConfig: nil, nativeTransport: nil, repository: overriddenRepository)
-        overridden.ensureVeraThread()
+        overridden.ensureCompanionThread()
         overridden.followSavedCompanionName(of: nameConfig)
         try require(try savedTitle(overridden, overriddenRepository) == "Orion", "A name from the environment titles the saved thread")
         var pickerRename = CompanionAppearanceDraft(name: "Orion", appearance: nameFake.load())

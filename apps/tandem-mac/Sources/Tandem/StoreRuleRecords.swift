@@ -29,7 +29,7 @@ extension ChatStore {
 
     func chatRulePlaces(for conversationID: String) -> RulePlaces {
         var places = RulePlaces()
-        if isVeraThread(conversationID) {
+        if isCompanionThread(conversationID) {
             places.companionThreadID = conversationID
             return places
         }
@@ -152,7 +152,7 @@ extension ChatStore {
         switch scope {
         case .everywhere: return true
         case .conversation(let id):
-            if conversations.contains(where: { $0.id == id }) || id == veraThreadID { return true }
+            if conversations.contains(where: { $0.id == id }) || id == companionThreadID { return true }
             return stored("conversations", id)
         case .project(let id):
             if projects.contains(where: { $0.id == id }) { return true }
@@ -190,11 +190,11 @@ extension ChatStore {
 
     func rulePlaces(for records: [NativeRuleRecord]) -> RulePlaces {
         var places = RulePlaces()
-        places.companionThreadID = veraThreadID
-        for conversation in conversations where conversation.id != veraThreadID { places.chats[conversation.id] = conversation.title }
+        places.companionThreadID = companionThreadID
+        for conversation in conversations where conversation.id != companionThreadID { places.chats[conversation.id] = conversation.title }
         for project in projects { places.projects[project.id] = project.name }
         for schedule in schedules { places.schedules[schedule.id] = schedule.title }
-        var entries = NativeChatToolCatalog.tools(veraAPIConfigured: true, imageConfigured: true, searchConfigured: true)
+        var entries = NativeChatToolCatalog.tools(tandemAPIConfigured: true, imageConfigured: true, searchConfigured: true)
             .map { (id: $0.id, title: $0.name, hints: [String]()) }
         for declaration in capabilityDeclarations {
             let host = URL(string: declaration.endpoint)?.host ?? ""

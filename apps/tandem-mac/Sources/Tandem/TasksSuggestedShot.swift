@@ -32,7 +32,7 @@ enum TasksSuggestedShot {
     }
 
     static func store(memoryOn: Bool) -> ChatStore {
-        let store = ChatStore(veraAPI: VeraAPIClient(base: OngoingWorkFixture.engineBase), nativeConfig: nil, nativeTransport: nil,
+        let store = ChatStore(tandemAPI: TandemAPIClient(base: OngoingWorkFixture.engineBase), nativeConfig: nil, nativeTransport: nil,
                               repository: try? LocalChatRepository(inMemory: true), nativeMemorySettings: memoryOn ? on : .fresh,
                               nativeTaskClient: .live)
         store.conversations.insert(Conversation(id: errands, title: "Weekend errands", messages: [], updatedAt: Date()), at: 0)

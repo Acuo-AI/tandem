@@ -104,7 +104,7 @@ extension ChatStore {
             newest = (started, order)
             work.current = current()
         }
-        let threadID = veraThreadID
+        let threadID = companionThreadID
         let owned = Set(schedules.filter(\.runsAsCompanion).map(\.id))
         let runs = scheduleRuns.values.flatMap { $0 }.filter { owned.contains($0.scheduleID) }
         let linked = Set(runs.compactMap { $0.taskReferenceID.flatMap(UUID.init(uuidString:)) })

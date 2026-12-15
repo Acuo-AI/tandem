@@ -12,7 +12,7 @@ enum NativeMCPTransportSelftest {
             try require(!NativeMCPProtocolVersions.accepts(unknown), "An unknown protocol version is refused: \(unknown)")
         }
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("vera-mcp-\(UUID().uuidString)")
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("tandem-mcp-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let portFile = directory.appendingPathComponent("port")
         let process = Process()

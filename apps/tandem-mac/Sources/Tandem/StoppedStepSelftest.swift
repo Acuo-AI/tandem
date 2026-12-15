@@ -145,7 +145,7 @@ extension SelfTest {
 
         let seeded = try CompanionLibraryKeepFixture.store(name: "Ada")
         defer { try? FileManager.default.removeItem(at: seeded.directory) }
-        guard let thread = seeded.store.veraThreadID else { throw NativeTaskFixture.Failure.assertion("The companion thread exists") }
+        guard let thread = seeded.store.companionThreadID else { throw NativeTaskFixture.Failure.assertion("The companion thread exists") }
         func record(_ shown: (reference: NativeTaskReference, card: NativeTaskCardPresentation, artifact: NativeResearchArtifact?, result: [String: Any])) throws {
             let request = try NativeResearchTaskRequest(dot: NativeCompanionTaskPayload(assignment: "Water the north bed", mode: "manual"))
             let work = try NativeTaskDeliverySelftest.work(seeded.repository, conversationID: thread, request: request)

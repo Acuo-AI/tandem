@@ -44,7 +44,7 @@ enum NativeMCPIntegrationFixture {
         let configuration = try NativeMCPServerConfiguration(id: UUID().uuidString, name: "Synthetic MCP service", endpoint: endpoint, readTools: ["fixture_read"], scopes: ["focused", "assistant", "worker"], authentication: authenticated ? .bearer : .none)
         let name = configuration.toolID("fixture_read")
         let manager = NativeMCPManager(servers: [configuration], enabled: [name])
-        await manager.connect(configuration.id, token: authenticated ? "vera-synthetic-bearer-proof-7GkN4" : nil)
+        await manager.connect(configuration.id, token: authenticated ? "tandem-synthetic-bearer-proof-7GkN4" : nil)
         try NativeMCPAuthoritySelftest.check(manager.servers[0].connected, "Shared SDK connection failed")
         let transport = NativeMCPChatFixture(name: manager.authority.offeredName(name), arguments: "{\"rows\":[{\"n\":1}]}")
         let repository = try LocalChatRepository(inMemory: true)
@@ -60,12 +60,12 @@ enum NativeMCPIntegrationFixture {
             await manager.disconnect(configuration.id)
         } catch { await manager.disconnect(configuration.id); throw error }
         if authenticated {
-            let marker = Data("vera-synthetic-bearer-proof-7GkN4".utf8)
+            let marker = Data("tandem-synthetic-bearer-proof-7GkN4".utf8)
             for catalog in transport.seen() {
                 for tool in catalog { try piCheck(try tool.parameters.piData().range(of: marker) == nil) }
             }
             for message in store.conversations.flatMap(\.messages) {
-                try piCheck(!message.text.contains("vera-synthetic-bearer-proof-7GkN4"))
+                try piCheck(!message.text.contains("tandem-synthetic-bearer-proof-7GkN4"))
             }
             guard let index = arguments.firstIndex(of: "--root") else { throw PiBrokerError.storage }
             try assertNoPersistedCredential(URL(fileURLWithPath: arguments[index + 1]), marker: marker)

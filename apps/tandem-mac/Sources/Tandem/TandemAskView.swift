@@ -1,8 +1,6 @@
 import SwiftUI
 
-/// Renders a Vera structured question as tappable option cards (single- or multi-select),
-/// with an "Other" free-text escape hatch. `onAnswer` is nil in render-only contexts (ShotView).
-struct VeraAskCard: View {
+struct TandemAskCard: View {
     let message: Message
     var canAnswer = true
     var onAnswer: ((UUID, [String], String) -> Void)? = nil
@@ -11,7 +9,7 @@ struct VeraAskCard: View {
     @State private var other: String = ""
     @State private var otherOpen = false
 
-    private var ask: VeraAsk { message.ask ?? VeraAsk(question: "", options: []) }
+    private var ask: TandemAsk { message.ask ?? TandemAsk(question: "", options: []) }
     private var canSubmit: Bool {
         canAnswer && (!selected.isEmpty || !other.trimmingCharacters(in: .whitespaces).isEmpty)
     }
@@ -52,7 +50,7 @@ struct VeraAskCard: View {
         multiSelect ? (on ? .checkboxOn : .checkboxOff) : (on ? .radioOn : .radioOff)
     }
 
-    private func optionRow(_ opt: VeraAskOption) -> some View {
+    private func optionRow(_ opt: TandemAskOption) -> some View {
         let on = selected.contains(opt.label)
         return Button { toggle(opt.label) } label: {
             HStack(alignment: .top, spacing: 10) {

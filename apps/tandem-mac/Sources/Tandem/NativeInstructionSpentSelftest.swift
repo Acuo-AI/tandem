@@ -250,7 +250,7 @@ enum NativeInstructionSpentFixture {
         let spentHere = NativeInstructionUseStore(database: companion.repository.database)
         let kept = UUID()
         try require(spentHere.take(kept, conversationID: companion.threadID, signature: "s", holder: "one"), "The companion conversation spends")
-        companion.store.discardVeraThread()
+        companion.store.discardCompanionThread()
         try require(!spentHere.used(kept, signature: "s", excluding: nil), "Starting the companion over removes its rows")
 
         let broken = NativeInstructionUseStore(database: try DatabaseQueue())

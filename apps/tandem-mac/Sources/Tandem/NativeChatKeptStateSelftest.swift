@@ -59,7 +59,7 @@ enum NativeChatKeptStateSelftest {
     static func request() throws {
         let repository = try LocalChatRepository(inMemory: true)
         let store = ChatStore(nativeConfig: nil, nativeTransport: nil, repository: repository)
-        store.ensureVeraThread()
+        store.ensureCompanionThread()
         var messages: [Message] = []
         for (index, text) in ["Sort the seed notes by month.", "Done, I wrote march.txt.", "Now the tools list.", "Here it is.", "What's left?"].enumerated() {
             messages.append(Message(role: index % 2 == 0 ? .user : .assistant, text: text))
@@ -113,7 +113,7 @@ enum NativeChatKeptStateSelftest {
         store.chatCheckpoints["garden"] = NativeChatCheckpoint(conversationID: "garden", lastMessageID: messages[3].id, summary: "Later talk.", createdAt: Date())
         let wider = store.summarizedRequest(messages, conversationID: "garden").summary ?? ""
         try require(wider.contains("notes/march.txt") && wider.contains("notes/recent.txt"), "when the summary reaches further, the changes from those replies are listed too")
-        if let thread = store.veraThreadID {
+        if let thread = store.companionThreadID {
             try require(store.keptChatState(through: messages[1].id, conversationID: thread) == nil, "a conversation that does not hold those messages gets nothing from them")
         }
     }

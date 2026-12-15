@@ -1127,7 +1127,7 @@ struct NativeMemoryShotSurface: View {
     var body: some View {
         HStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 14) {
-                HStack { VeraMark(size: 20); Text("Tandem").font(.system(size: 15, weight: .semibold)) }
+                HStack { TandemMark(size: 20); Text("Tandem").font(.system(size: 15, weight: .semibold)) }
                 ForEach(SidebarDestination.primary + SidebarDestination.secondary) { destination in
                     Label { Text(destination.title) } icon: { InterfaceIconView(icon: destination.glyph, size: InterfaceIconSize.regular) }
                         .foregroundStyle(destination == .memory ? Theme.accent : Theme.textPrimary)

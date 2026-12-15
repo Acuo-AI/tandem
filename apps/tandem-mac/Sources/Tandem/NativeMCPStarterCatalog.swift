@@ -110,7 +110,7 @@ struct NativeMCPStarterCatalog: Sendable {
     var skipped: [NativeMCPStarterSkip]
 
     static func bundled() throws -> NativeMCPStarterCatalog {
-        guard let url = VeraResources.url(resourceName, ext: "json") else {
+        guard let url = TandemResources.url(resourceName, ext: "json") else {
             throw NativeToolError.failed("The plugin catalogue is missing from this build.")
         }
         return try load(Data(contentsOf: url))

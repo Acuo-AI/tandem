@@ -61,7 +61,7 @@ enum NativeOutputCheck {
         "(?:\\d|\\)|(?<![\\p{L}\\p{N}'\u{2019}])\\p{L})!(?=[ \\t]+\\p{Ll}|[.,;:])",
     ].compactMap { try? NSRegularExpression(pattern: $0) }
 
-    private static let documents = try? NSRegularExpression(pattern: "(?m)^:::vera-artifact([^\\n]*)\\n([\\s\\S]*?)(?:\\n:::\\s*$|\\z)")
+    private static let documents = try? NSRegularExpression(pattern: "(?m)^:::\(ReplyMarker.prefixPattern)-artifact([^\\n]*)\\n([\\s\\S]*?)(?:\\n:::\\s*$|\\z)")
 
     static func protectedRanges(_ text: String) -> [NSRange] {
         let ns = text as NSString
@@ -335,7 +335,7 @@ extension ChatStore {
         let rules = nativePreferenceStore?.outputRules() ?? NativeOutputRules()
         guard execution.corrects || !rules.isEmpty else { return }
         let (afterArtifacts, artifacts) = Artifact.parse(NativeOutputCheck.corrected(written, rules: rules))
-        let (clean, ask) = VeraAsk.parse(afterArtifacts)
+        let (clean, ask) = TandemAsk.parse(afterArtifacts)
         message.text = clean
         message.artifacts = artifacts
         if message.ask == nil { message.ask = ask }

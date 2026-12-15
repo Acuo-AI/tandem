@@ -12,6 +12,8 @@ struct SettingsView: View {
             }
         }
         .frame(width: 860, height: 640)
+        .onChange(of: config.serverRevision) { _, _ in store.resetChatCheck() }
+        .onChange(of: config.activeNativeProfile?.selectedModel) { _, _ in store.resetChatCheck() }
     }
 
     @ViewBuilder private func page(_ tab: SettingsTab) -> some View {
@@ -65,11 +67,13 @@ extension SettingsTab {
 // MARK: - Tabs
 
 struct ConnectionTab: View {
+    @EnvironmentObject var store: ChatStore
     @EnvironmentObject var config: ConfigStore
     var body: some View {
         Form {
             Section {
                 NativeEndpointEditor()
+                NearbyModelPicker()
             } header: {
                 HStack(spacing: 6) {
                     Text("Saved endpoints")
@@ -77,6 +81,11 @@ struct ConnectionTab: View {
                 }
             }
             Section {
+                if let resolved = config.nativeResolved {
+                    Text(store.chatGuidance(for: resolved))
+                } else if NativeChatSettings.validAddress(config.activeNativeProfile?.baseURL ?? "") {
+                    Button("Choose a chat model") { store.settingsTab = .model }
+                }
                 Button("Resume setup guide") { config.beginOnboarding() }
             } header: {
                 HStack(spacing: 6) {
@@ -166,25 +175,31 @@ struct NativeEndpointEditor: View {
                     .font(.system(size: 12)).foregroundStyle(Theme.textSecondary)
                 Button("Add endpoint") { config.addNativeProfile() }
             } else {
-                HStack(spacing: 10) {
-                    Picker("Endpoint", selection: Binding(
-                        get: { config.nativeSettings.activeProfileID ?? "" },
-                        set: { config.selectProfile($0) })) {
-                        ForEach(config.nativeSettings.profiles) { profile in
-                            Text(profile.name).tag(profile.id)
+                if !addsOnEntry || !config.editingFirstServer {
+                    HStack(spacing: 10) {
+                        Picker(addsOnEntry ? "Server" : "Endpoint", selection: Binding(
+                            get: { config.nativeSettings.activeProfileID ?? "" },
+                            set: { config.selectProfile($0) })) {
+                            ForEach(config.nativeSettings.profiles) { profile in
+                                Text(addsOnEntry && profile.name == NativeEndpointProfile.defaultName
+                                     ? (URL(string: profile.baseURL)?.host ?? "New server") : profile.name).tag(profile.id)
+                            }
                         }
+                        Button("Add") { config.addNativeProfile() }
                     }
-                    Button("Add") { config.addNativeProfile() }
                 }
-                LabeledContent("Saved name") {
-                    TextField("", text: config.activeProfileBinding(\.name),
-                              prompt: Text(verbatim: ModelSettingsCopy.namePlaceholder))
-                        .labelsHidden().accessibilityLabel("Saved name").textFieldStyle(.roundedBorder).frame(maxWidth: 360)
+                if !addsOnEntry {
+                    LabeledContent("Saved name") {
+                        TextField("", text: config.activeProfileBinding(\.name),
+                                  prompt: Text(verbatim: ModelSettingsCopy.namePlaceholder))
+                            .labelsHidden().accessibilityLabel("Saved name").textFieldStyle(.roundedBorder).frame(maxWidth: 360)
+                    }
                 }
-                LabeledContent("Base URL") {
+                LabeledContent(addsOnEntry ? "Server address" : "Base URL") {
                     TextField("", text: config.activeProfileBinding(\.baseURL),
                               prompt: Text(verbatim: ModelSettingsCopy.baseURLPlaceholder))
-                        .labelsHidden().accessibilityLabel("Base URL").textFieldStyle(.roundedBorder).autocorrectionDisabled().frame(maxWidth: 360)
+                        .labelsHidden().accessibilityLabel(addsOnEntry ? "Server address" : "Base URL")
+                        .textFieldStyle(.roundedBorder).autocorrectionDisabled().frame(maxWidth: 360)
                 }
                 LabeledContent("API key") {
                     SecureField("", text: config.apiKeyBinding(),
@@ -207,8 +222,11 @@ struct NativeEndpointEditor: View {
 }
 
 struct NativeModelEditor: View {
+    @EnvironmentObject var store: ChatStore
+    var inSetup = false
     @EnvironmentObject var config: ConfigStore
     @State private var discovery: ModelDiscoveryState = .idle
+    @State private var request: Task<Void, Never>?
     @State private var choiceSaveFailure: String?
 
     private var profile: NativeEndpointProfile? { config.activeNativeProfile }
@@ -222,12 +240,17 @@ struct NativeModelEditor: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             if let profile {
-                Text("Endpoint: \(profile.name)")
-                    .font(.system(size: 12, weight: .medium))
-                Button(discovery == .loading ? ModelSettingsCopy.looking : "Refresh model list") { discover() }
+                if !inSetup {
+                    Text("Endpoint: \(profile.name)")
+                        .font(.system(size: 12, weight: .medium))
+                }
+                Button(discovery == .loading ? ModelSettingsCopy.looking : (inSetup && models.isEmpty ? "Load model list" : "Refresh model list")) { discover() }
                     .disabled(discovery == .loading)
                     .help(discovery == .idle && !models.isEmpty ? ModelSettingsCopy.savedListHelp : "")
                 discoveryMessage
+                if !inSetup && needsConnection {
+                    Button("Edit connection") { store.settingsTab = .connection }
+                }
                 if !profile.selectedModel.isEmpty {
                     VStack(alignment: .leading, spacing: 3) {
                         Text("Selected model").font(.system(size: 11, weight: .medium)).foregroundStyle(Theme.textSecondary)
@@ -246,8 +269,10 @@ struct NativeModelEditor: View {
                     .background(Theme.surface).clipShape(RoundedRectangle(cornerRadius: 8))
                 }
                 if models.isEmpty {
-                    Text("No cached models. Refresh to ask this endpoint for its model list.")
-                        .font(.system(size: 12)).foregroundStyle(Theme.textSecondary)
+                    if discovery == .idle && !inSetup {
+                        Text("Refresh the list to see which models this server offers.")
+                            .font(.system(size: 12)).foregroundStyle(Theme.textSecondary)
+                    }
                 } else {
                     VStack(spacing: 0) {
                         ForEach(models, id: \.self) { model in
@@ -273,12 +298,31 @@ struct NativeModelEditor: View {
             } else {
                 Text(ModelSettingsCopy.endpointFirst)
                     .font(.system(size: 12)).foregroundStyle(Theme.textSecondary)
+                if !inSetup {
+                    Button("Set up a server") { store.settingsTab = .connection }
+                }
             }
+        }
+        .onChange(of: config.serverRevision) { _, _ in
+            request?.cancel()
+            discovery = .idle
+            choiceSaveFailure = nil
+        }
+        .onDisappear {
+            request?.cancel()
+            if discovery == .loading { discovery = .idle }
+        }
+    }
+
+    private var needsConnection: Bool {
+        switch discovery {
+        case .idle, .models, .loading: false
+        default: true
         }
     }
 
     @ViewBuilder private var discoveryMessage: some View {
-        if let text = ModelSettingsCopy.discoveryMessage(discovery) {
+        if let text = ModelSettingsCopy.discoveryMessage(discovery, inSetup: inSetup) {
             switch discovery {
             case .idle:
                 EmptyView()
@@ -320,16 +364,25 @@ struct NativeModelEditor: View {
     }
 
     private func discover() {
-        guard profile != nil else { return }
+        guard let profile else { return }
+        request?.cancel()
+        let active = config.nativeDiscoveryConfiguration
+        let revision = config.serverRevision
         discovery = .loading
-        Task {
+        request = Task {
             do {
-                let active = config.nativeDiscoveryConfiguration
-                let values = try await ConnectionTest.models(base: active.baseURL, apiKey: active.apiKey)
+                let values = try await ConnectionTest.models(base: active.baseURL, apiKey: active.apiKey, nearby: profile.nearby == true)
+                guard !Task.isCancelled, revision == config.serverRevision else { return }
                 config.cacheDiscoveredModels(values)
                 discovery = values.isEmpty ? .empty : .models(values)
-                try? config.save()
+                do {
+                    try config.save()
+                    choiceSaveFailure = nil
+                } catch {
+                    choiceSaveFailure = ServicesSettingsCopy.saveFailure(error)
+                }
             } catch {
+                guard !Task.isCancelled, revision == config.serverRevision else { return }
                 discovery = ModelDiscoveryState.classify(error)
             }
         }
@@ -428,8 +481,8 @@ enum ModelSettingsCopy {
     static let endpointsTip = "API keys are kept in your Mac keychain. The address is the one your model server gives for its OpenAI-compatible API, usually ending in /v1."
     static let capabilitiesTip = "These describe what the chosen model can do. Tandem doesn't check them for you."
     static let visionBridgeTip = "If the chosen model can't read images, Tandem can send them to a second model that can and pass its description along. Without one, Tandem asks before sending a message without its attachment."
-    static let setupGuideTip = "You can run the guide again at any time. Your saved endpoints, prompt, tools and chat history stay in place."
-    static let setupNote = "API keys are saved in your Mac keychain. Use the OpenAI-compatible API root ending in /v1."
+    static let setupGuideTip = "You can return to setup at any time. Your saved servers, prompt, tools and chat history stay in place."
+    static let setupNote = "Only enter an API key if your server needs one. Tandem saves it in your Mac’s keychain."
     static let namePlaceholder = "Home model server"
     static let baseURLPlaceholder = "https://model-host.example/v1"
     static let visionBaseURLPlaceholder = "https://vision-host.example/v1"
@@ -443,11 +496,11 @@ enum ModelSettingsCopy {
     static let chooseModel = "Choose a model to see what it can do."
     static let looking = "Looking for models…"
     static let usesTools = "Can use tools"
-    static let empty = "The endpoint returned an empty model list. Check the server, then retry."
-    static let noUsableModels = "The server listed models, but none of them can be used."
-    static let authenticationFailed = "Authentication failed. Check the API key, save it, then retry."
-    static let networkFailed = "Tandem could not reach the endpoint. Check its URL and network connection, then retry."
-    static let malformed = "The endpoint returned a model response Tandem could not read."
+    static let empty = "This server has no models yet. Load a chat model on the server, then refresh the list."
+    static let noUsableModels = "Tandem couldn’t find model names in the list. Check the server or try another address."
+    static let authenticationFailed = "The server didn’t accept the API key. Check the key and try again."
+    static let networkFailed = "Can’t reach the server. Check the address and your network, then try again."
+    static let malformed = "Tandem couldn’t read the model list. Check that the server supports the OpenAI API and try again."
 
     static var fixedStrings: [String] {
         [endpointsTip, capabilitiesTip, visionBridgeTip, setupGuideTip, setupNote, namePlaceholder, baseURLPlaceholder, visionBaseURLPlaceholder,
@@ -460,7 +513,15 @@ enum ModelSettingsCopy {
         "Loaded \(count) model\(count == 1 ? "" : "s")"
     }
 
-    static func discoveryMessage(_ state: ModelDiscoveryState) -> String? {
+    static func discoveryMessage(_ state: ModelDiscoveryState, inSetup: Bool = false) -> String? {
+        if inSetup {
+            switch state {
+            case .authenticationFailed: return "The server didn’t accept the API key. Go back to check it, then try again."
+            case .networkFailed: return "Can’t reach the server. Check your network or go back to check the address."
+            case .failed: return "The server couldn’t provide a model list. Go back to check the address and API key."
+            default: break
+            }
+        }
         switch state {
         case .idle: return nil
         case .loading: return loading
@@ -544,7 +605,7 @@ enum SettingsToolsCopy {
     ) -> [NativeChatToolDescriptor] {
         let hidden = Set(declarations.filter { $0.needsAPIBase && !serverConnected }.map(\.id))
         return NativeChatToolCatalog.tools(
-            veraAPIConfigured: serverConnected, imageConfigured: imageConfigured,
+            tandemAPIConfigured: serverConnected, imageConfigured: imageConfigured,
             searchConfigured: searchConfigured, declarations: declarations)
             .filter { !hidden.contains($0.id) }
     }
@@ -557,7 +618,7 @@ struct NativeToolEditor: View {
     private var catalog: [NativeChatToolDescriptor] {
         SettingsToolsCopy.listed(
             declarations: config.capabilityTools.declarations,
-            serverConnected: config.veraAPIBase != nil,
+            serverConnected: config.tandemAPIBase != nil,
             imageConfigured: config.imageBase != nil,
             searchConfigured: config.searchBase != nil)
     }
@@ -665,6 +726,7 @@ struct MemoryEndpointEditor: View {
     @EnvironmentObject var store: ChatStore
     @State private var testing = false
     @State private var testResult: String?
+    @State private var check: Task<Void, Never>?
 
     var body: some View {
         HStack(spacing: 6) {
@@ -688,11 +750,12 @@ struct MemoryEndpointEditor: View {
             }
             Spacer(minLength: 0)
         }
-        Text(statusLine)
-            .font(.system(size: 11))
-            .foregroundStyle(statusColor)
-            .accessibilityLabel("\(MemorySettingsCopy.statusPrefix): \(statusLine)")
-            .task { await store.probeMemoryEndpoint() }
+        .onChange(of: config.memoryServerRevision) { _, _ in clearCheck() }
+        .onDisappear { clearCheck() }
+        if !config.nativeSettings.memoryEndpoint.isConfigured && config.memoryEndpointEnvironmentOverride == nil && testResult == nil {
+            Text("You can search approved memories on this Mac without a memory server.")
+                .font(.system(size: 11)).foregroundStyle(Theme.textSecondary)
+        }
         if let progress = store.memoryIndexingProgress {
             HStack(spacing: 8) {
                 ProgressView(value: Double(progress.completed), total: Double(max(progress.total, 1)))
@@ -702,42 +765,32 @@ struct MemoryEndpointEditor: View {
         }
     }
 
-    private var statusLine: String {
-        if !config.nativeSettings.memoryEndpoint.isConfigured && config.memoryEndpointEnvironmentOverride == nil {
-            return NativeMemoryEndpointStatus.notConfigured.label
-        }
-        return store.memoryEndpointStatus.label
-    }
-
-    private var statusColor: Color {
-        switch store.memoryEndpointStatus {
-        case .unreachable: .orange
-        case .connected: .green
-        default: Theme.textSecondary
-        }
+    private func clearCheck() {
+        check?.cancel()
+        testing = false
+        testResult = nil
     }
 
     private func test() {
+        clearCheck()
+        config.loadMemoryCredentialIfNeeded(retry: true)
+        guard let resolved = config.memoryEndpointResolved else {
+            testResult = MemorySettingsCopy.needsAddress
+            return
+        }
+        let revision = config.memoryServerRevision
         testing = true
-        testResult = nil
-        Task {
-            defer { testing = false }
-            config.loadMemoryCredentialIfNeeded(retry: true)
-            guard let resolved = config.memoryEndpointResolved else {
-                testResult = MemorySettingsCopy.needsAddress
-                return
-            }
+        check = Task {
             do {
                 let models = try await ConnectionTest.models(base: resolved.baseURL.absoluteString, apiKey: resolved.apiKey ?? "")
+                guard !Task.isCancelled, revision == config.memoryServerRevision else { return }
                 config.cacheMemoryModels(models)
-                try config.save()
-                store.updateNativeMemory(settings: config.nativeSettings.memory, service: config.nativeMemoryService)
-                _ = await store.probeMemoryEndpoint()
                 testResult = models.isEmpty ? MemorySettingsCopy.noModels : MemorySettingsCopy.found(models.count)
             } catch {
-                testResult = error.localizedDescription
-                _ = await store.probeMemoryEndpoint()
+                guard !Task.isCancelled, revision == config.memoryServerRevision else { return }
+                testResult = ModelSettingsCopy.discoveryMessage(.classify(error))
             }
+            testing = false
         }
     }
 }
@@ -843,8 +896,9 @@ struct ImageTab: View {
                 ConfigField(label: "ComfyUI URL", key: NativeImageTools.configKey, placeholder: "http://my-comfyui-host:8188",
                             tip: "The ComfyUI server that renders images. Leave it empty to turn image generation off.")
                 InlineTest(title: "Test ComfyUI") {
-                    try await ConnectionTest.http(base: config[NativeImageTools.configKey], path: "system_stats", label: "ComfyUI")
+                    try await SetupReadiness.imageServer(base: config.serviceAddress(NativeImageTools.configKey))
                 }
+                .id(config.serviceAddress(NativeImageTools.configKey))
                 Text("Images render with the Qwen Image 2.1 graph that ships with the app. The server needs that model's diffusion, text encoder and VAE files installed.")
                     .font(.system(size: 12)).foregroundStyle(Theme.textSecondary)
             }
@@ -859,10 +913,11 @@ struct ImageTab: View {
             }
         }
         .formStyle(.grouped)
+        .onChange(of: config.serviceAddress(NativeImageTools.configKey)) { _, _ in status = nil }
     }
 
     private func save() {
-        let configured = NativeImageTools.base(from: config[NativeImageTools.configKey]) != nil
+        let configured = NativeImageTools.base(from: config.serviceAddress(NativeImageTools.configKey)) != nil
         if configured, !config.nativeSettings.enabledToolIDs.contains(NativeImageTools.toolID) {
             config.setNativeTool(NativeImageTools.toolID, enabled: true)
         }
@@ -893,8 +948,9 @@ struct SearchTab: View {
                 ConfigField(label: "SearXNG URL", key: NativeWebSearch.configKey, placeholder: "http://my-search-host:8088",
                             tip: "The SearXNG instance that answers web searches. Leave it empty to turn web search and research off.")
                 InlineTest(title: "Test search") {
-                    try await ConnectionTest.search(base: config[NativeWebSearch.configKey])
+                    try await ConnectionTest.search(base: config.serviceAddress(NativeWebSearch.configKey))
                 }
+                .id(config.serviceAddress(NativeWebSearch.configKey))
                 Text(Self.pagesNote)
                     .font(.system(size: 12)).foregroundStyle(Theme.textSecondary)
             }
@@ -909,10 +965,11 @@ struct SearchTab: View {
             }
         }
         .formStyle(.grouped)
+        .onChange(of: config.serviceAddress(NativeWebSearch.configKey)) { _, _ in status = nil }
     }
 
     private func save() {
-        let configured = NativeWebSearch.base(from: config[NativeWebSearch.configKey]) != nil
+        let configured = NativeWebSearch.base(from: config.serviceAddress(NativeWebSearch.configKey)) != nil
         if configured {
             for id in [NativeWebTools.searchToolID, NativeWebTools.fetchToolID, NativeWebTools.researchToolID]
                 where !config.nativeSettings.enabledToolIDs.contains(id) {
@@ -1292,8 +1349,10 @@ private struct SaveSection: View {
             return
         }
         guard let resolved = config.nativeResolved else {
+            store.disconnectNativeChat()
             store.reloadCapabilityTools(config.capabilityTools.declarations)
-            status = ModelSettingsCopy.savedWithoutModel
+            status = NativeChatSettings.validAddress(config.activeNativeProfile?.baseURL ?? "")
+                ? "Saved. Choose a chat model in Model." : ModelSettingsCopy.savedWithoutModel
             return
         }
         store.adoptNative(

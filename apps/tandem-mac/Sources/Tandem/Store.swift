@@ -17,14 +17,14 @@ final class ChatStore: ObservableObject {
     @Published var memorySettingsNotice: String?
     @Published var classicChatRequest = 0
     @Published var draft: String = ""
-    @Published private(set) var veraThreadID: String?
+    @Published private(set) var companionThreadID: String?
     var lastFocusedConversationID: String?
     var drafts: [String: String] = [:]
-    nonisolated static let veraThreadOriginType = "assistant"
-    nonisolated static let veraThreadOriginID = "vera"
+    nonisolated static let companionThreadOriginType = "assistant"
+    nonisolated static let companionThreadOriginID = "vera"
     @Published var section: AppSection = .chat {
         didSet {
-            if oldValue == .vera, section != .vera { markCompanionSeen() }
+            if oldValue == .companion, section != .companion { markCompanionSeen() }
             if section != .tasks { selectedTaskID = nil }
         }
     }
@@ -165,8 +165,24 @@ final class ChatStore: ObservableObject {
     @Published var requestedArtifactID: String?
     @Published var pendingLibraryConversationID: String?
 
-    private var client: VeraAPIClient?
-    private var nativeConfig: NativeChatConfig?
+    private var client: TandemAPIClient?
+    @Published private(set) var chatCheck: SetupReadiness.Chat = .unchecked
+    private var chatRevision = UUID()
+    private var nativeConfig: NativeChatConfig? {
+        didSet {
+            if nativeConfig != oldValue { resetChatCheck() }
+        }
+    }
+
+    func resetChatCheck() {
+        chatRevision = UUID()
+        chatCheck = .unchecked
+    }
+
+    func chatGuidance(for config: NativeChatConfig) -> String {
+        guard config == nativeConfig else { return "Save this connection to use it in chat." }
+        return chatCheck.guidance
+    }
 
     func prepareModelContext() async {
         await NativeModelContext.shared.prepare(nativeConfig, transport: nativeTransport)
@@ -226,7 +242,7 @@ final class ChatStore: ObservableObject {
     var chatBudgetTimes: [String: Date] = [:]
 
     var contextReading: ChatContextReading? {
-        guard let id = selectedID, !isVeraThread(id), let budget = chatBudgets[id] else { return nil }
+        guard let id = selectedID, !isCompanionThread(id), let budget = chatBudgets[id] else { return nil }
         if let summarized = chatCheckpoints[id]?.createdAt, let measured = chatBudgetTimes[id], summarized > measured { return nil }
         return ChatContextReading(budget.choosing(compactAt), chosen: compactAt)
     }
@@ -367,7 +383,7 @@ final class ChatStore: ObservableObject {
     var currentNativeConfig: NativeChatConfig? { nativeConfig }
     var hasChatTransport: Bool { nativeTransport != nil }
 
-    init(veraAPI: VeraAPIClient? = nil,
+    init(tandemAPI: TandemAPIClient? = nil,
          nativeConfig: NativeChatConfig?, nativeTransport: (any NativeChatTransport)?,
          repository: (any ChatRepository)?, repositoryError: String? = nil,
          nativeTransportFactory: @escaping (NativeChatConfig) -> (any NativeChatTransport)? = { NativeChatClient.foreground(config: $0) },
@@ -412,7 +428,7 @@ final class ChatStore: ObservableObject {
         }
         nativeTaskLocalEngine = localEngine
         let nativeTaskClient = nativeTaskClient ?? localEngine?.client ?? .live
-        let taskEngine = NativeTaskEngineSelection(localEngine != nil ? NativeTaskLocalEngine.identity.base : veraAPI?.base)
+        let taskEngine = NativeTaskEngineSelection(localEngine != nil ? NativeTaskLocalEngine.identity.base : tandemAPI?.base)
         self.nativeTaskEngine = taskEngine
         self.nativeTaskTrackingClient = nativeTaskClient
         self.nativeTaskConfiguration = nativeTaskConfiguration
@@ -440,7 +456,7 @@ final class ChatStore: ObservableObject {
         } else {
             nativeTaskBroker = nil
         }
-        self.client = veraAPI
+        self.client = tandemAPI
         self.nativeConfig = nativeConfig
         self.nativeTransport = nativeTransport
         self.nativeTransportFactory = nativeTransportFactory
@@ -540,7 +556,7 @@ final class ChatStore: ObservableObject {
         let configStore = ConfigStore()
         let native = AppLocations.isHeadless ? nil : configStore.nativeResolved
         self.init(
-            veraAPI: VeraAPIClient.resolved(model: native?.model ?? ""),
+            tandemAPI: TandemAPIClient.resolved(model: native?.model ?? ""),
             nativeConfig: native,
             nativeTransport: native.map { NativeChatClient.foreground(config: $0) },
             repository: try? LocalChatRepository(inMemory: true),
@@ -555,7 +571,7 @@ final class ChatStore: ObservableObject {
         _ declarations: [NativeToolDeclaration],
         attachments: NativeAttachmentStore = NativeAttachmentStore()
     ) -> NativeToolRegistry {
-        let base: @Sendable () -> URL? = { VeraAPIClient.resolvedBase() }
+        let base: @Sendable () -> URL? = { TandemAPIClient.resolvedBase() }
         let imageBase: @Sendable () -> URL? = { NativeImageTools.resolvedBase() }
         return NativeToolRegistry(
             definitions: NativeRemindersTools.definitions(service: RemindersBridge.shared)
@@ -604,6 +620,13 @@ final class ChatStore: ObservableObject {
         continuation.resume(returning: approved)
     }
 
+    func disconnectNativeChat() {
+        nativeConfig = nil
+        nativeTransport = nil
+        client = nil
+        if nativeTaskLocalEngine == nil { nativeTaskEngine.set(nil) }
+    }
+
     func adoptNative(
         _ cfg: NativeChatConfig,
         systemPrompt: String = NativeChatSettings.defaultSystemPrompt,
@@ -631,7 +654,7 @@ final class ChatStore: ObservableObject {
         nativeMemoryService = memoryService
         if let rules { updateNativeRules(rules) }
         if let capabilityDeclarations { reloadCapabilityTools(capabilityDeclarations) }
-        client = VeraAPIClient.resolved(model: cfg.model)
+        client = TandemAPIClient.resolved(model: cfg.model)
         if nativeTaskLocalEngine == nil { nativeTaskEngine.set(client?.base) }
         chatConfigurationError = nil
         Task { await connect() }
@@ -658,7 +681,7 @@ final class ChatStore: ObservableObject {
         for convo in unsaved.reversed() where !conversations.contains(where: { $0.id == convo.id }) {
             conversations.insert(convo, at: 0)
         }
-        ensureVeraThread()
+        ensureCompanionThread()
         loadDotProfile()
         syncGrantSource()
         syncRuleSource()
@@ -684,7 +707,7 @@ final class ChatStore: ObservableObject {
         messageRatings[message.id] = sentiment
     }
 
-    func isVeraThread(_ id: String?) -> Bool { id != nil && id == veraThreadID }
+    func isCompanionThread(_ id: String?) -> Bool { id != nil && id == companionThreadID }
 
     func followSavedCompanionName(of config: ConfigStore) {
         config.onSaved = { [weak self, weak config] in
@@ -702,45 +725,45 @@ final class ChatStore: ObservableObject {
         let next = CompanionSubject(name).name
         if companionName != next { companionName = next }
         nativeWorkerIdentity.update(assistantName: next, ownerName: nativeOwnerName)
-        retitleVeraThread()
+        retitleCompanionThread()
     }
 
-    private func retitleVeraThread() {
-        guard let veraThreadID, let index = conversations.firstIndex(where: { $0.id == veraThreadID }),
+    private func retitleCompanionThread() {
+        guard let companionThreadID, let index = conversations.firstIndex(where: { $0.id == companionThreadID }),
               conversations[index].title != companion.threadTitle else { return }
         conversations[index].title = companion.threadTitle
         try? repository?.saveConversation(conversations[index])
     }
 
-    func ensureVeraThread() {
-        if let existing = conversations.first(where: { $0.originType == Self.veraThreadOriginType && $0.originID == Self.veraThreadOriginID }) {
-            veraThreadID = existing.id
-            retitleVeraThread()
+    func ensureCompanionThread() {
+        if let existing = conversations.first(where: { $0.originType == Self.companionThreadOriginType && $0.originID == Self.companionThreadOriginID }) {
+            companionThreadID = existing.id
+            retitleCompanionThread()
             return
         }
-        guard let repository else { veraThreadID = nil; return }
+        guard let repository else { companionThreadID = nil; return }
         var thread = Conversation(id: UUID().uuidString, title: companion.threadTitle, messages: [], updatedAt: Date(),
-                                  originType: Self.veraThreadOriginType, originID: Self.veraThreadOriginID)
+                                  originType: Self.companionThreadOriginType, originID: Self.companionThreadOriginID)
         do {
             try repository.saveConversation(thread)
             thread.isPersisted = true
             conversations.append(thread)
-            veraThreadID = thread.id
+            companionThreadID = thread.id
             resolveCompanionConfigurationError(CompanionErrorCopy.threadLead)
         } catch {
-            veraThreadID = nil
+            companionThreadID = nil
             reportCompanionConfigurationError(CompanionErrorCopy.threadLead, cause: error)
         }
     }
 
-    func openVeraThread() {
+    func openCompanionThread() {
         markCompanionSeen()
-        guard let veraThreadID else { section = .vera; return }
+        guard let companionThreadID else { section = .companion; return }
         stashDraft()
-        section = .vera
-        selectedID = veraThreadID
-        draft = drafts[veraThreadID] ?? ""
-        loadMessagesIfNeeded(veraThreadID)
+        section = .companion
+        selectedID = companionThreadID
+        draft = drafts[companionThreadID] ?? ""
+        loadMessagesIfNeeded(companionThreadID)
         prepareCompanionOpening()
         focusTick &+= 1
         revealWaitingCompanionWorkOnce()
@@ -768,16 +791,16 @@ final class ChatStore: ObservableObject {
     func select(_ id: String) {
         selectedScheduleID = nil
         pendingScrollMessageID = nil
-        if let current = selectedID, isVeraThread(current), !isVeraThread(id), section == .vera { markCompanionSeen() }
-        if isVeraThread(id) { markCompanionSeen() }
+        if let current = selectedID, isCompanionThread(current), !isCompanionThread(id), section == .companion { markCompanionSeen() }
+        if isCompanionThread(id) { markCompanionSeen() }
         stashDraft()
         if selectedID != id { pendingDocumentMessageID = nil }
-        section = isVeraThread(id) ? .vera : .chat
+        section = isCompanionThread(id) ? .companion : .chat
         selectedID = id
-        if !isVeraThread(id) { lastFocusedConversationID = id }
+        if !isCompanionThread(id) { lastFocusedConversationID = id }
         draft = drafts[id] ?? ""
         loadMessagesIfNeeded(id)
-        if isVeraThread(id) { revealWaitingCompanionWorkOnce() }
+        if isCompanionThread(id) { revealWaitingCompanionWorkOnce() }
     }
 
     func openSchedule(_ id: String) {
@@ -801,8 +824,8 @@ final class ChatStore: ObservableObject {
 
     func openCompanionSchedule(_ id: String) {
         clearScheduleNotice()
-        ensureVeraThread()
-        guard let thread = veraThreadID else { return }
+        ensureCompanionThread()
+        guard let thread = companionThreadID else { return }
         select(thread)
         pendingScrollMessageID = latestScheduleMessage(id, in: thread)
     }
@@ -1545,10 +1568,10 @@ final class ChatStore: ObservableObject {
                 user: user, assistant: assistant, conversationExcluded: conversationExcluded,
                 sensitiveHandling: live.sensitiveHandling) == .eligible else { return }
         let generation = dotResetGeneration
-        let wasVeraThread = source.map { isVeraThread($0.conversationID) } ?? false
+        let wasCompanionThread = source.map { isCompanionThread($0.conversationID) } ?? false
         let allowed = {
             self.nativeMemorySettings.enabled && self.nativeMemorySettings.generateFromChats
-                && self.memorySourceIsLive(source, generation: generation, wasVeraThread: wasVeraThread)
+                && self.memorySourceIsLive(source, generation: generation, wasCompanionThread: wasCompanionThread)
         }
         let projectID = resolveProject ? projectID ?? source.flatMap { projectForConversation($0.conversationID)?.id } : projectID
         do {
@@ -1665,7 +1688,7 @@ final class ChatStore: ObservableObject {
         stashDraft()
         section = .chat
         if let existing = conversations.first(where: {
-            $0.title == "New chat" && $0.messages.isEmpty && $0.projectID == nil && !isVeraThread($0.id)
+            $0.title == "New chat" && $0.messages.isEmpty && $0.projectID == nil && !isCompanionThread($0.id)
         }) {
             selectedID = existing.id
             draft = drafts[existing.id] ?? ""
@@ -1701,7 +1724,7 @@ final class ChatStore: ObservableObject {
         guard generatesConversationTitles, !titleGenerationInFlight.contains(conversationID),
               !titleGenerationAttempted.contains(conversationID),
               let conversation = conversations.first(where: { $0.id == conversationID }),
-              ConversationTitleGenerator.shouldGenerate(for: conversation, isAssistantThread: isVeraThread(conversationID)),
+              ConversationTitleGenerator.shouldGenerate(for: conversation, isAssistantThread: isCompanionThread(conversationID)),
               let transport = nativeTransport, let model = nativeConfig?.model, !model.isEmpty,
               let user = conversation.messages.first(where: { $0.role == .user && $0.contentType != .runOrigin }),
               let reply = conversation.messages.first(where: { $0.role == .assistant && $0.delivery == nil && $0.contentType != .runOrigin }) else { return }
@@ -1814,7 +1837,7 @@ final class ChatStore: ObservableObject {
         var seenIDs = Set<String>()
         let visible = conversations.filter {
             guard seenIDs.insert($0.id).inserted else { return false }
-            guard $0.id != veraThreadID else { return false }
+            guard $0.id != companionThreadID else { return false }
             return (!$0.messages.isEmpty || $0.isPersisted) && (q.isEmpty || $0.title.lowercased().contains(q))
         }
         let pinned = visible.filter { $0.pinned }.sorted { $0.updatedAt > $1.updatedAt }
@@ -1837,7 +1860,7 @@ final class ChatStore: ObservableObject {
     }
 
     func deleteConversation(_ id: String, confirmed: Bool = false) {
-        guard !isVeraThread(id) else { return }
+        guard !isCompanionThread(id) else { return }
         if !confirmed, !((try? artifactRepository?.artifactIDs(conversationID: id)) ?? []).isEmpty {
             requestDeleteConversation(id)
             return
@@ -1860,7 +1883,7 @@ final class ChatStore: ObservableObject {
         drafts.removeValue(forKey: id)
         if lastFocusedConversationID == id { lastFocusedConversationID = nil }
         if selectedID == id {
-            let candidates = conversations.filter { !isVeraThread($0.id) }
+            let candidates = conversations.filter { !isCompanionThread($0.id) }
             let next = idx.flatMap { candidates.indices.contains($0) ? candidates[$0] : candidates.last }
             selectedID = nil
             draft = ""
@@ -1885,8 +1908,8 @@ final class ChatStore: ObservableObject {
         }
     }
 
-    func discardVeraThread() {
-        guard let id = veraThreadID else { return }
+    func discardCompanionThread() {
+        guard let id = companionThreadID else { return }
         do {
             try purgeConversation(id)
         } catch {
@@ -1900,7 +1923,7 @@ final class ChatStore: ObservableObject {
             selectedID = nil
             draft = ""
         }
-        veraThreadID = nil
+        companionThreadID = nil
     }
 
     // MARK: - Attachments (composer)
@@ -1980,7 +2003,7 @@ final class ChatStore: ObservableObject {
     }
 
     private var companionReplies: [Message] {
-        guard let veraThreadID, let thread = conversations.first(where: { $0.id == veraThreadID }) else { return [] }
+        guard let companionThreadID, let thread = conversations.first(where: { $0.id == companionThreadID }) else { return [] }
         return thread.messages.filter { message in
             guard message.role == .assistant, message.state == .complete, message.contentType != .runOrigin else { return false }
             return message.delivery != nil ? TranscriptVisibility.shows(message) : !message.text.isEmpty || message.checkIn != nil
@@ -2014,7 +2037,7 @@ final class ChatStore: ObservableObject {
     }
 
     var mainWindowShowsCompanionThread: Bool {
-        guard let veraThreadID, selectedID == veraThreadID, section == .vera else { return false }
+        guard let companionThreadID, selectedID == companionThreadID, section == .companion else { return false }
         return NSApp.windows.contains { $0.isVisible && !($0 is NSPanel) && $0.identifier?.rawValue.hasPrefix("main") == true }
     }
 
@@ -2028,20 +2051,20 @@ final class ChatStore: ObservableObject {
     }
 
     var companionAwaitingApproval: Bool {
-        guard let veraThreadID else { return false }
-        return conversationTurns.contains { $0.conversationID == veraThreadID && turnConfirmations[$0.assistantMessageID] != nil }
+        guard let companionThreadID else { return false }
+        return conversationTurns.contains { $0.conversationID == companionThreadID && turnConfirmations[$0.assistantMessageID] != nil }
     }
 
     func prepareCompanionThread(askForName: Bool = true) {
-        ensureVeraThread()
-        if let veraThreadID { loadMessagesIfNeeded(veraThreadID) }
+        ensureCompanionThread()
+        if let companionThreadID { loadMessagesIfNeeded(companionThreadID) }
         prepareCompanionOpening(askForName: askForName)
     }
 
     @discardableResult
     func sendCompanion() -> Bool {
         prepareCompanionThread(askForName: false)
-        guard let veraThreadID else {
+        guard let companionThreadID else {
             reportCompanionPanelError(fallback: repositoryInitializationError ?? "Local history couldn't open")
             return false
         }
@@ -2061,7 +2084,7 @@ final class ChatStore: ObservableObject {
         default: note = nil
         }
         markCompanionSeen()
-        guard sendText(text, attachments: atts, routeNote: note, conversationID: veraThreadID, fromComposer: true) else {
+        guard sendText(text, attachments: atts, routeNote: note, conversationID: companionThreadID, fromComposer: true) else {
             reportCompanionPanelError(fallback: "The message couldn't send.")
             return false
         }
@@ -2188,7 +2211,6 @@ final class ChatStore: ObservableObject {
         pendingSendDecision = nil
     }
 
-    /// Record the user's answer to a Vera structured question and send it as their next turn.
     func submitAsk(messageID: UUID, selections: [String], other: String) {
         guard repository != nil else {
             chatConfigurationError = repositoryInitializationError ?? "Local history couldn't open"
@@ -2242,9 +2264,9 @@ final class ChatStore: ObservableObject {
         turn.dotContext = dotContext(for: id, requestText: fromComposer ? text : "")
         if fromComposer {
             turn.preferenceEligible = true
-            if isVeraThread(id) { composerSentTurns[turn.id] = companionTalkCapture() }
+            if isCompanionThread(id) { composerSentTurns[turn.id] = companionTalkCapture() }
         }
-        if isVeraThread(id) { turn.keptExchange = .calls }
+        if isCompanionThread(id) { turn.keptExchange = .calls }
         do {
             let answered = answering(pendingReply, conversationID: id)
             if let answered, let local = turnRepository as? LocalChatRepository {
@@ -2291,7 +2313,7 @@ final class ChatStore: ObservableObject {
         let replayable = nativeEnabledToolIDs.intersection(NativeTurnSafety.replayableIDs)
         var turn = NativeConversationTurn(id: UUID(), conversationID: conversation.id,
             userMessageID: user.id, assistantMessageID: reply.id, mode: conversation.mode,
-            profile: turnProfile(for: user.routeNote), enabledToolIDs: isVeraThread(conversation.id) ? dotToolIDs(base: replayable) : replayable,
+            profile: turnProfile(for: user.routeNote), enabledToolIDs: isCompanionThread(conversation.id) ? dotToolIDs(base: replayable) : replayable,
             persona: scopes.persona, userScope: scopes.userScope, instructions: scopes.instructions, projectName: scopes.projectName,
             grounding: conversation.grounding, memorySettings: nativeMemorySettings, createdAt: Date(),
             history: NativeTurnHistoryMessage.snapshot(Array(conversation.messages.prefix(ri - 1)), current: user))
@@ -2325,7 +2347,7 @@ final class ChatStore: ObservableObject {
     }
 
     var mentionCatalog: ComposerMentionCatalog {
-        let webAvailable = VeraAPIClient.resolvedBase() != nil
+        let webAvailable = TandemAPIClient.resolvedBase() != nil
         var items = [ComposerMentionCatalog.filesItem, ComposerMentionCatalog.folderItem]
             + ComposerMentionCatalog.builtIns(webAvailable: nativeSearchAvailable(), imageAvailable: NativeImageTools.resolvedBase() != nil)
             + capabilityDeclarations.map { ComposerMentionCatalog.capability($0, webAvailable: webAvailable) }
@@ -2348,7 +2370,7 @@ final class ChatStore: ObservableObject {
     func turnToolAuthority(for turn: NativeConversationTurn) -> (NativeTurnToolAuthority, Set<String>) {
         let text = turn.history.first(where: { $0.id == turn.userMessageID })?.text ?? ""
         let mentions = mentionedToolIDs(in: text)
-        return (NativeTurnToolAuthority(mentions: mentions, companion: isVeraThread(turn.conversationID)), turnConsentedToolIDs(conversationID: turn.conversationID, mentions: mentions))
+        return (NativeTurnToolAuthority(mentions: mentions, companion: isCompanionThread(turn.conversationID)), turnConsentedToolIDs(conversationID: turn.conversationID, mentions: mentions))
     }
 
     var enabledNativeToolIDs: Set<String> { nativeEnabledToolIDs.union(nativeMCP?.startedToolIDs ?? []) }
@@ -2386,7 +2408,7 @@ final class ChatStore: ObservableObject {
     func turnDispatchDenial(_ turn: NativeConversationTurn, activity: NativeToolActivity) -> NativeDispatchDenial? {
         guard turnOwned(turn) else { return .other }
         guard turn.profile == turnProfile(for: turn.history.last?.routeNote) else { return .turnedOff }
-        if isVeraThread(turn.conversationID), !NativeCompanionRouting.foregroundIDs.contains(activity.toolID) { return .other }
+        if isCompanionThread(turn.conversationID), !NativeCompanionRouting.foregroundIDs.contains(activity.toolID) { return .other }
         let (authority, consented) = turnToolAuthority(for: turn)
         var allowed = NativeScheduleTools.turnEnabledIDs(snapshot: turn.enabledToolIDs, consented: consented, authority: authority,
             hasEngine: nativeTaskEngine.base != nil, hasRepository: nativeTaskRepository != nil, hasStore: nativeScheduleStore != nil)
@@ -2415,7 +2437,7 @@ final class ChatStore: ObservableObject {
         }
         definitions.append(contentsOf: folderToolDefinitions(for: turn.conversationID, ledger: NativeFileChangeLedger(), alwaysAvailable: true))
         definitions.append(contentsOf: commandToolDefinitions(for: turn, decision: .ask, record: { _ in }, alwaysAvailable: true))
-        if let scheduleTool = scheduleToolDefinition(companionThread: isVeraThread(turn.conversationID),
+        if let scheduleTool = scheduleToolDefinition(companionThread: isCompanionThread(turn.conversationID),
                                                      projectID: projectForConversation(turn.conversationID)?.id) { definitions.append(scheduleTool) }
         if let profileTool { definitions.append(profileTool) }
         let registry = NativeToolRegistry(definitions: definitions)
@@ -2471,7 +2493,7 @@ final class ChatStore: ObservableObject {
                           includeTasks: Bool, prepareTasks: Bool, restrictions: NativeRestrictionCheck? = nil,
                           profileGate: NativeCompanionProfileGate? = nil) -> (registry: NativeToolRegistry, profileTool: NativeToolDefinition?) {
         let id = turn.conversationID
-        let companion = isVeraThread(id)
+        let companion = isCompanionThread(id)
         let sharedDefinitions = companion ? [] : nativeToolRegistry.definitions + (turn.mode == .continuous ? [] : (nativeMCP?.authority.definitions(scope: "focused") ?? []))
         var turnRegistry = NativeToolRegistry(definitions: sharedDefinitions)
         if let service = nativeTaskService, nativeTaskEngine.base != nil, includeTasks {
@@ -2487,7 +2509,7 @@ final class ChatStore: ObservableObject {
                 turnRegistry = NativeToolRegistry(definitions: sharedDefinitions + [
                     NativeTaskRestartCheck.checked(NativeTaskTools.definition(service: service, origin: origin, profile: profile,
                         searchAvailable: nativeSearchAvailable, allowedWorkerTypes: { workerTypes },
-                        general: isVeraThread(id) ? companionHandOff(said: typed.said, restrictions: restrictions, profile: profile) : nil,
+                        general: isCompanionThread(id) ? companionHandOff(said: typed.said, restrictions: restrictions, profile: profile) : nil,
                         refusals: handOffRefusals(said: typed.said, restrictions: restrictions),
                         onItsOwn: onItsOwnChecks(turn, said: typed.said),
                         documents: {
@@ -2504,7 +2526,7 @@ final class ChatStore: ObservableObject {
                 ])
             }
         }
-        if let scheduleTool = scheduleToolDefinition(companionThread: isVeraThread(id), projectID: projectForConversation(id)?.id) {
+        if let scheduleTool = scheduleToolDefinition(companionThread: isCompanionThread(id), projectID: projectForConversation(id)?.id) {
             turnRegistry = NativeToolRegistry(definitions: turnRegistry.definitions + [scheduleTool])
         }
         let folderConsented = nativeEnabledToolIDs.contains(NativeFolderTools.toolID)
@@ -2570,14 +2592,17 @@ final class ChatStore: ObservableObject {
                                        deadline: instructionCheckTimeout, observe: observe, record: record, room: room)
     }
 
+    var recallsMemory: Bool { nativeMemorySettings.enabled }
+
     func replyClaimCheck(_ turn: NativeConversationTurn, said: String, transport: any NativeChatTransport,
-                         model: String, spoken: NativeSpokenAskHeld? = nil, document: NativeDocumentAnswerHeld? = nil) -> NativeCompanionPromiseCheck? {
+                         model: String, spoken: NativeSpokenAskHeld? = nil, document: NativeDocumentAnswerHeld? = nil,
+                         remembered: NativeRememberedHeld? = nil) -> NativeCompanionPromiseCheck? {
         guard turn.companionEvent == nil else { return nil }
         let started = (try? nativeTaskRepository?.taskReferences(conversationID: turn.conversationID))??
             .contains { $0.origin.userMessageID == turn.userMessageID } ?? false
         guard !started else { return nil }
         var check = NativeCompanionPromiseCheck(assignment: said, judge: NativeRequestAuthorizer.chat(transport: transport, model: model))
-        check.startsWork = isVeraThread(turn.conversationID)
+        check.startsWork = isCompanionThread(turn.conversationID)
         let references = nativeTaskReferences
         check.earlier = turnLocation(turn).map { location in
             let before = Array(conversations[location.conversation].messages.prefix(location.user ?? location.reply))
@@ -2595,6 +2620,10 @@ final class ChatStore: ObservableObject {
         check.kept = { [weak self] in await self?.keptPreference(turn) }
         check.askFirstSaved = { spoken?.saved ?? [] }
         check.approved = { document?.ran ?? [] }
+        check.remembered = { [weak self] in
+            guard await self?.recallsMemory == true else { return [] }
+            return remembered?.lines ?? []
+        }
         check.answered = { document?.answered ?? false }
         return check
     }
@@ -2633,7 +2662,7 @@ final class ChatStore: ObservableObject {
             enabledToolIDs.remove(NativeCommandTools.toolID)
         }
         if profileTool && supportsTools { enabledToolIDs.insert(NativeCompanionProfileTools.toolID) }
-        if isVeraThread(turn.conversationID) { enabledToolIDs.formIntersection(NativeCompanionRouting.foregroundIDs) }
+        if isCompanionThread(turn.conversationID) { enabledToolIDs.formIntersection(NativeCompanionRouting.foregroundIDs) }
         return enabledToolIDs
     }
 
@@ -2661,6 +2690,7 @@ final class ChatStore: ObservableObject {
         let askFirst = NativeAskFirstMark()
         let spokenHeld = NativeSpokenAskHeld()
         let documentHeld = NativeDocumentAnswerHeld()
+        let rememberedHeld = NativeRememberedHeld()
         let profileGate = NativeCompanionProfileGate(typedHere: typedHere,
                                                      said: typed.said, earlier: companionTalkEarlier(turn), authorizer: authorizer)
         let built = turnToolRegistry(for: turn, typed: typed, grantsAvailable: !turnGrants.isEmpty,
@@ -2703,9 +2733,10 @@ final class ChatStore: ObservableObject {
             effects: chatEffectHook(for: turn, definitions: turnRegistry.definitions, typed: typed, askFirst: askFirst),
             window: { await NativeModelContext.window(base: contextBase, model: contextModel, ceiling: contextCeiling) },
             outputTokens: NativeTaskConfiguration.outputLimit(nativeConfig.options),
-            promise: replyClaimCheck(turn, said: text, transport: nativeTransport, model: nativeConfig.model, spoken: spokenHeld, document: documentHeld),
+            promise: replyClaimCheck(turn, said: text, transport: nativeTransport, model: nativeConfig.model, spoken: spokenHeld, document: documentHeld,
+                                    remembered: rememberedHeld),
             systemAccess: { [weak self] toolID, access in await self?.requestSystemAccess(for: toolID, access) })
-            .inCompanionThread(isVeraThread(turn.conversationID))
+            .inCompanionThread(isCompanionThread(turn.conversationID))
             .askingFirst(askFirst)
             .compactingAt(compactPoint)
         let capabilityProfile = ModelCapabilityCatalog.resolve(
@@ -2724,12 +2755,13 @@ final class ChatStore: ObservableObject {
         let scopes = ResolvedPromptScopes(persona: turn.persona, userScope: turn.userScope, instructions: turn.instructions)
         let persona = scopes.persona
         let ownerName = nativeOwnerName
-        let companionThread = isVeraThread(id)
+        let companionThread = isCompanionThread(id)
         let assistantName = companionThread ? companionName : nil
         let accessNotes = systemAccessNotes(turnRegistry, enabledIDs: enabledToolIDs)
         lastRequestTrace = NativeRequestTrace.make(
             model: nativeConfig.model, streaming: nativeConfig.streaming,
             options: nativeConfig.options, timestamp: Date())
+        let checkRevision = chatRevision
         turnExecutions[turn.id]?.task = Task {
             let revisionKey = turn.userMessageID.uuidString
             let revisionTarget = artifactRevisionTarget(messageID: revisionKey)
@@ -2835,6 +2867,10 @@ final class ChatStore: ObservableObject {
                 }
                 let admittedMemories = selectedMemories
                 if let transform = nativeMemorySelectionTransform { selectedMemories = transform(selectedMemories) }
+                rememberedHeld.hold(memorySettings.enabled && recallsMemory
+                    ? NativeCompanionClaim.citedEarlier(turnLocation(turn).map { Array(conversations[$0.conversation].messages.prefix($0.user ?? $0.reply)) } ?? [],
+                                                        records: memoryRecords)
+                        + NativeCompanionClaim.rememberedLines(selectedMemories) : [])
                 var contracts = NativePresentationContract.chatDefaults
                 if offeredTools.contains(where: { NativeWebTools.researchCapableIDs.contains($0.id) }) {
                     contracts.insert(.citations)
@@ -2930,7 +2966,7 @@ final class ChatStore: ObservableObject {
                             turnExecutions[turn.id]?.written = settled == nil ? content : nil
                             let shown = settled == nil ? NativeOutputCheck.corrected(content, rules: outputRules, final: false) : content
                             let (afterArt, arts) = Artifact.parse(shown)
-                            let (clean, ask) = VeraAsk.parse(afterArt)
+                            let (clean, ask) = TandemAsk.parse(afterArt)
                             conversations[i].messages[replyIndex].toolActivities = ReplyWorkModel.stamped(
                                 snapshot.activities, earlier: conversations[i].messages[replyIndex].toolActivities,
                                 before: conversations[i].messages[replyIndex].text, text: clean, now: Date())
@@ -2996,6 +3032,9 @@ final class ChatStore: ObservableObject {
                     try await finishTurnOffMain(turn, state: partialAnswer ? .interrupted : .complete,
                         message: finalMessage, ordinal: location.reply, updatedAt: completedAt)
                     guard let settled = turnLocation(turn) else { throw CancellationError() }
+                    if checkRevision == chatRevision, nativeConfig == self.nativeConfig, turn.companionEvent == nil {
+                        chatCheck = .outcome(streamed: streamedAny, text: finalMessage.text, partial: partialAnswer)
+                    }
                     let i = settled.conversation
                     let replyIndex = settled.reply
                     recordCanvasArtifacts(conversations[i].messages[replyIndex].artifacts, conversationID: id,
@@ -3024,6 +3063,10 @@ final class ChatStore: ObservableObject {
             } catch {
                 guard await turnCurrency(turn) == .current else { return }
                 setTurnStatus(nil, turn: turn)
+                if checkRevision == chatRevision, nativeConfig == self.nativeConfig, turn.companionEvent == nil,
+                   !Task.isCancelled, let result = SetupReadiness.Chat.failure(error) {
+                    chatCheck = result
+                }
                 if let rejection = ModelParameterRejectionClassifier.classify(
                     error: error, options: nativeConfig.options) {
                     parameterRejection = NativeParameterRejectionPrompt(

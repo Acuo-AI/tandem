@@ -297,7 +297,7 @@ def main() -> None:
     if args.seal_source:
         digest = file_hash(args.destination / 'manifest.json').hex()
         with args.seal_source.open('x') as output:
-            output.write('enum VeraPackagedRuntimeSeal { static let sha256 = "' + digest + '" }\n')
+            output.write('enum TandemPackagedRuntimeSeal { static let sha256 = "' + digest + '" }\n')
     print(json.dumps({'runtime': str(args.destination), 'files': len(manifest['files']), 'platform': manifest['platform'], 'scripts_executed': False}))
 
 

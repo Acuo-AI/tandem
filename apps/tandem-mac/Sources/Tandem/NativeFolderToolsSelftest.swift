@@ -29,7 +29,7 @@ extension SelfTest {
     static func runNativeFolderTools() async throws {
         let require = NativeTaskFixture.require
         let manager = FileManager.default
-        let base = manager.temporaryDirectory.appendingPathComponent("vera-folder-tools-\(UUID().uuidString)", isDirectory: true)
+        let base = manager.temporaryDirectory.appendingPathComponent("tandem-folder-tools-\(UUID().uuidString)", isDirectory: true)
         let inside = base.appendingPathComponent("granted", isDirectory: true)
         let outside = base.appendingPathComponent("outside", isDirectory: true)
         try manager.createDirectory(at: inside.appendingPathComponent("notes"), withIntermediateDirectories: true)
@@ -273,7 +273,7 @@ extension SelfTest {
         let registry = NativeToolRegistry(definitions: definitions)
         try require(registry.active(enabledIDs: [NativeFolderTools.toolID]).count == 8, "Tools are advertised with a grant")
         try require(ChatStore.builtInToolNames.isSuperset(of: NativeFolderTools.toolNames), "File tool names are reserved from capability tools")
-        let catalog = NativeChatToolCatalog.tools(veraAPIConfigured: false)
+        let catalog = NativeChatToolCatalog.tools(tandemAPIConfigured: false)
         try require(catalog.contains { $0.id == NativeFolderTools.toolID && $0.available }, "The Tools tab lists the file tools")
 
         let loopRounds: [[NativeChatStreamSnapshot]] = [
@@ -368,7 +368,7 @@ extension SelfTest {
         try require(switchedOff.contains("turned off") && !switchedOff.contains("connect") && !switchedOff.contains("service")
                     && !switchedOff.contains("project") && !switchedOff.contains("add"),
                     "with a folder already there, a switched-off note says only that it's turned off: \(switchedOff)")
-        let summaries = NativeChatToolCatalog.tools(veraAPIConfigured: false, imageConfigured: false, searchConfigured: false)
+        let summaries = NativeChatToolCatalog.tools(tandemAPIConfigured: false, imageConfigured: false, searchConfigured: false)
             .filter { [NativeFolderTools.toolID, NativeCommandTools.toolID].contains($0.id) }.map { $0.summary.lowercased() }
         try require(summaries.count == 2 && summaries.allSatisfy { !$0.contains("project") && !$0.contains("share") && !$0.contains("connect") },
                     "the file and command summaries the companion reads name no project and no sharing: \(summaries)")

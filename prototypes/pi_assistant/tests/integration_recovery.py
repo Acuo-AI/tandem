@@ -24,7 +24,7 @@ if evidence:
 def record_file(name, text):
     if evidence:
         (evidence / name).write_text(text)
-with tempfile.TemporaryDirectory(prefix='vera-combined-recovery-') as temporary:
+with tempfile.TemporaryDirectory(prefix='tandem-combined-recovery-') as temporary:
     root = Path(temporary)
     runtime_root = root / 'runtime'
     ui_root = root / 'ui'
@@ -36,7 +36,7 @@ with tempfile.TemporaryDirectory(prefix='vera-combined-recovery-') as temporary:
     endpoint = f'http://127.0.0.1:{port}'
     request = {key: str(uuid.uuid4()) for key in ('assistant_id', 'conversation_id', 'message_id')}
     request.update(text='/task Preserve this accepted work after interruption', mode='assistant')
-    state = {'assistantID': request['assistant_id'], 'assistant': {'id': request['conversation_id'], 'title': 'Vera', 'draft': request['text']}, 'conversations': [], 'pending': [request], 'decisions': {}, 'endpoint': endpoint}
+    state = {'assistantID': request['assistant_id'], 'assistant': {'id': request['conversation_id'], 'title': 'Companion', 'draft': request['text']}, 'conversations': [], 'pending': [request], 'decisions': {}, 'endpoint': endpoint}
     (ui_root / 'assistant-ui.json').write_text(json.dumps(state))
     launcher = root / 'slow_bridge.py'
     launcher.write_text('''import asyncio,json,shutil,sys
@@ -98,7 +98,7 @@ uvicorn.run(app,host='127.0.0.1',port=int(sys.argv[3]),access_log=False,log_leve
         ready(restarted)
         before = read('/tasks')['tasks']
         assert len(before) == 1 and before[0]['id'] == accepted['task_id']
-        binary = repo / 'prototypes/assistant-ui/.build/debug/VeraPrototype'
+        binary = repo / 'prototypes/assistant-ui/.build/debug/TandemPrototype'
         run = subprocess.run([str(binary), '--recovery-contract-test', '--data-root', str(ui_root), '--endpoint', endpoint, '--workspace-root', str(runtime_root / 'workspaces')], cwd=repo, text=True, capture_output=True, timeout=15)
         record_file('integrated-recovery-consumer.log', run.stdout + run.stderr)
         assert run.returncode == 0, run.stdout + run.stderr + bridge_log.read_text()

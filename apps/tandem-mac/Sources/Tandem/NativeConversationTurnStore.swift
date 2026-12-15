@@ -485,7 +485,7 @@ extension ChatStore {
         if reason == ReplyStatus.stopped, turn.mayHaveEffect {
             message.failure = ReplyStatus.stoppedAfterAction
         }
-        let sent: Set<String> = isVeraThread(turn.conversationID) ? [] : turnExecutions[turn.id]?.sentActions ?? []
+        let sent: Set<String> = isCompanionThread(turn.conversationID) ? [] : turnExecutions[turn.id]?.sentActions ?? []
         for index in message.toolActivities.indices where message.toolActivities[index].state == .pending {
             let canceled = toolCanceled || message.toolActivities[index].isCancelableRun
             if !canceled, sent.contains(message.toolActivities[index].id) { message.toolActivities[index].unconfirmed = true }

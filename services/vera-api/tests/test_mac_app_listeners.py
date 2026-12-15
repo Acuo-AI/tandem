@@ -40,6 +40,6 @@ def test_mac_app_opens_no_network_listener():
 def test_listener_guard_covers_the_mac_app():
     covered = {_relative(p) for p in _mac_app_sources()}
     assert "apps/tandem-mac/Sources/Tandem/RemindersBridge.swift" in covered
-    assert "apps/tandem-mac/Sources/Tandem/VeraApp.swift" in covered
+    assert "apps/tandem-mac/Sources/Tandem/TandemApp.swift" in covered
     for rel in LISTENER_ALLOWLIST:
         assert rel in covered

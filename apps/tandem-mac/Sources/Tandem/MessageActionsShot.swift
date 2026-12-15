@@ -13,7 +13,7 @@ enum MessageActionsShot {
     static func seed(_ store: ChatStore, view: String) -> MessageActionsModel {
         _ = NativeTaskDeliveryShot.seed(store, view: view == "message-actions-top" ? "result-two-at-once" : "result-message")
         let messages = store.selected?.messages ?? []
-        let conversationID = store.veraThreadID
+        let conversationID = store.companionThreadID
         let ask = messages.first { $0.role == .user }
         let answer = messages.first { $0.role == .assistant && $0.delivery == nil }
         let pressed: Message?
@@ -32,7 +32,7 @@ enum MessageActionsShot {
     }
 
     static func saveThread(_ store: ChatStore) {
-        guard let id = store.veraThreadID, let messages = store.conversations.first(where: { $0.id == id })?.messages else { return }
+        guard let id = store.companionThreadID, let messages = store.conversations.first(where: { $0.id == id })?.messages else { return }
         for (ordinal, message) in messages.enumerated() {
             try? store.repository?.saveMessage(message, conversationID: id, ordinal: ordinal)
         }
@@ -47,7 +47,7 @@ enum MessageActionsShot {
     }
 
     static func seedReply(_ store: ChatStore, answer: Message) {
-        guard let id = store.veraThreadID, let index = store.conversations.firstIndex(where: { $0.id == id }) else { return }
+        guard let id = store.companionThreadID, let index = store.conversations.firstIndex(where: { $0.id == id }) else { return }
         let start = (store.conversations[index].messages.last?.createdAt ?? Date()).addingTimeInterval(60)
         let ask = Message(role: .user, text: "Already been to the first one", createdAt: start)
         let reply = Message(role: .assistant, text: "Good to know. I'll leave it off next time.", createdAt: start.addingTimeInterval(3))
@@ -112,7 +112,7 @@ enum MessageActionsShot {
         let size = size(view)
         let model = seed(store, view: view)
         let config = ConfigStore(credentialStore: NativeCredentialFixtureStore(), readConfiguration: { [:] }, writeConfiguration: { _ in })
-        let content = ShotView(store: store, section: .vera, dotHeader: false, height: size.height,
+        let content = ShotView(store: store, section: .companion, dotHeader: false, height: size.height,
                                transcript: store.selected?.messages ?? [], width: size.width)
             .environment(\.renderSafe, true)
             .modifier(MessageActionsHost(model: model))

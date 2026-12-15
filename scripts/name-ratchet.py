@@ -6,7 +6,7 @@ import sys
 
 ROOTS = [
     "apps/tandem-mac/Sources/Tandem",
-    "prototypes/assistant-ui/Sources/VeraAssistantUI",
+    "prototypes/assistant-ui/Sources/TandemAssistantUI",
 ]
 PACKAGE_MANIFEST = "apps/tandem-mac/Package.swift"
 LOCAL_PACKAGE = re.compile(r'\.package\(\s*path:\s*"([^"]+)"')

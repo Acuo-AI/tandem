@@ -62,6 +62,7 @@ struct NativeCompanionPromiseCheck: Sendable {
     var earlier: [String] = []
     var saidEarlier: [String] = []
     var approved: @Sendable () -> [String] = { [] }
+    var remembered: @Sendable () async -> [String] = { [] }
     var answered: @Sendable () -> Bool = { false }
 
     var ran: [String] { earlier + approved() }
@@ -89,7 +90,8 @@ struct NativeCompanionPromiseCheck: Sendable {
         }
         let saved = NativeCompanionClaim.savedFromMessage(await askFirstSaved())
         guard let claimed = try await asked(NativeCompanionClaim.messages(said: assignment, reply: reply, earlier: ran, saidEarlier: saidEarlier,
-                                                                          saved: saved)).flatMap(NativeCompanionClaim.parse) else { return (.unknown, nil) }
+                                                                          saved: saved, remembered: NativeCompanionClaim.remembered(await remembered())))
+                                        .flatMap(NativeCompanionClaim.parse) else { return (.unknown, nil) }
         switch claimed.kind {
         case .outcome: return (.finished, nil)
         case .promise: return (.promise, claimed.place)
@@ -169,6 +171,15 @@ extension NativeCompanionRun {
         if checkpoint.carriedOn != true, !offered.isEmpty { return try carryOn(&checkpoint) }
         return try await conclude(&checkpoint, text: text, correction: try await correction(checkpoint, text: text), usedNoTool: true)
     }
+}
+
+final class NativeRememberedHeld: @unchecked Sendable {
+    private let lock = NSLock()
+    private var held: [String] = []
+
+    func hold(_ lines: [String]) { lock.withLock { held = lines } }
+
+    var lines: [String] { lock.withLock { held } }
 }
 
 final class NativeReceivedText: @unchecked Sendable {

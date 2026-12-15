@@ -205,7 +205,7 @@ extension ChatStore {
     static let originSeparator = " · "
 
     func artifactOriginLine(_ record: ArtifactRecord, lead: String = "", tail: String = "") -> CompanionLine {
-        let companion = isVeraThread(record.conversationID) || record.originTitle == CompanionSavedText.marker
+        let companion = isCompanionThread(record.conversationID) || record.originTitle == CompanionSavedText.marker
         guard companion, companionName != nil else {
             let label = artifactOriginLabel(record)
             if label.isEmpty { return .literal(lead + (tail.hasPrefix(Self.originSeparator) ? String(tail.dropFirst(Self.originSeparator.count)) : tail)) }
@@ -219,7 +219,7 @@ extension ChatStore {
     }
 
     func artifactOriginLabel(_ record: ArtifactRecord) -> String {
-        if let id = record.conversationID, isVeraThread(id) {
+        if let id = record.conversationID, isCompanionThread(id) {
             return ArtifactLibrarySelection.companionOriginLabel(name: companionName)
         }
         return ArtifactDateLabel.origin(record, companionName: companionName)
@@ -236,11 +236,13 @@ struct ArtifactsView: View {
     @State private var revising: ArtifactRecord?
     @State private var copies = CopyFeedback()
     private let shotLayout: LibraryLayout?
+    @Binding private var searchDocumentID: String?
 
     init(initialSelection: String? = nil, conversationFilter: String? = nil,
          initialFilter: ArtifactKindFilter = .all, initialSearch: String = "",
          initialExportNotice: ArtifactExportNotice? = nil, initialSort: LibrarySort = .lastOpened,
-         initialLayout: LibraryLayout? = nil) {
+         initialLayout: LibraryLayout? = nil, searchDocumentID: Binding<String?> = .constant(nil)) {
+        _searchDocumentID = searchDocumentID
         _state = State(initialValue: ArtifactLibrarySelection(
             selectedID: initialSelection, search: initialSearch, filter: initialFilter,
             conversationFilter: conversationFilter, openedID: initialSelection, sort: initialSort))
@@ -254,14 +256,14 @@ struct ArtifactsView: View {
 
     private var conversationFilterTitle: CompanionLine? {
         guard let conversationFilter = state.conversationFilter else { return nil }
-        if store.isVeraThread(conversationFilter) || state.holdsCompanionFilter {
+        if store.isCompanionThread(conversationFilter) || state.holdsCompanionFilter {
             return .named(ArtifactLibrarySelection.companionFilterTitle)
         }
         return store.conversations.first { $0.id == conversationFilter }.map { (conversation: Conversation) -> CompanionLine in .literal("From \(conversation.title)") }
     }
 
     private var browsed: [ArtifactRecord] {
-        state.browsed(store.artifactRecords, companionName: store.companionName, companionThreadID: store.veraThreadID, title: store.libraryTitle)
+        state.browsed(store.artifactRecords, companionName: store.companionName, companionThreadID: store.companionThreadID, title: store.libraryTitle)
     }
 
     private var opened: ArtifactRecord? {
@@ -305,21 +307,26 @@ struct ArtifactsView: View {
             consumeRequests()
             settle(store.artifactRecords)
         }
+        .onChange(of: searchDocumentID, initial: true) { _, id in
+            guard let id else { return }
+            openItem(id)
+            searchDocumentID = nil
+        }
         .onChange(of: store.requestedArtifactID) { _, _ in consumeRequests() }
         .onChange(of: store.pendingLibraryConversationID) { _, _ in consumeRequests() }
         .onChange(of: state.search) { _, _ in settle(store.artifactRecords) }
         .onChange(of: state.filter) { _, _ in settle(store.artifactRecords) }
         .onChange(of: state.conversationFilter) { _, _ in settle(store.artifactRecords) }
         .onChange(of: store.artifactRecords) { _, records in settle(records) }
-        .onChange(of: store.veraThreadID) { old, new in
+        .onChange(of: store.companionThreadID) { old, new in
             state.companionThreadChanged(from: old, to: new)
             state.reconcile(store.artifactRecords, companionName: store.companionName, companionThreadID: new)
         }
-        .onChange(of: store.companionName) { _, name in state.reconcile(store.artifactRecords, companionName: name, companionThreadID: store.veraThreadID) }
+        .onChange(of: store.companionName) { _, name in state.reconcile(store.artifactRecords, companionName: name, companionThreadID: store.companionThreadID) }
     }
 
     private func settle(_ records: [ArtifactRecord]) {
-        state.reconcile(records, companionName: store.companionName, companionThreadID: store.veraThreadID)
+        state.reconcile(records, companionName: store.companionName, companionThreadID: store.companionThreadID)
         if state.openedID != nil, state.opened(in: records) == nil { state.closeItem() }
     }
 
@@ -335,7 +342,7 @@ struct ArtifactsView: View {
         store.pendingLibraryConversationID = nil
         store.requestedArtifactID = nil
         state.apply(conversation: conversation, open: id, in: store.artifactRecords, companionName: store.companionName,
-                    companionThreadID: store.veraThreadID)
+                    companionThreadID: store.companionThreadID)
         if let id {
             openItem(id)
         } else {

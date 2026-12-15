@@ -99,7 +99,7 @@ final class UpdateChecker: ObservableObject {
         defer { installing = false }
         do {
             let tmp = FileManager.default.temporaryDirectory
-                .appendingPathComponent("vera-update-\(UUID().uuidString)", isDirectory: true)
+                .appendingPathComponent("tandem-update-\(UUID().uuidString)", isDirectory: true)
             try FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: false,
                                                     attributes: [.posixPermissions: 0o700])
             defer { try? FileManager.default.removeItem(at: tmp) }
@@ -125,7 +125,7 @@ final class UpdateChecker: ObservableObject {
             let relaunch = Process()
             relaunch.executableURL = URL(fileURLWithPath: "/bin/sh")
             relaunch.arguments = ["-c", "while /bin/kill -0 \"$1\" 2>/dev/null; do /bin/sleep 0.2; done; exec /usr/bin/open \"$2\"",
-                                  "vera-relaunch", String(ProcessInfo.processInfo.processIdentifier), installed.path]
+                                  "tandem-relaunch", String(ProcessInfo.processInfo.processIdentifier), installed.path]
             do {
                 try relaunch.run()
             } catch {

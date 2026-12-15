@@ -1,6 +1,6 @@
 # Isolated Pi assistant prototype
 
-This prototype embeds the official Pi agent-core SDK 1.0.4 in separate foreground and worker processes. Vera's existing Python TaskStore and Dispatcher own task identity, approval waits, cancellation, recovery and terminal state. It never mounts routes in the active engine or loads the native app's configuration.
+This prototype embeds the official Pi agent-core SDK 1.0.4 in separate foreground and worker processes. Tandem's existing Python TaskStore and Dispatcher own task identity, approval waits, cancellation, recovery and terminal state. It never mounts routes in the active engine or loads the native app's configuration.
 
 The runnable transports are the inline deterministic mock and an explicitly selected native-helper mock. Pi's actual agent loop, validated tool calls and subprocess boundary run in these tests, but the mock does not measure model quality or local MLX performance. Every background request edits the same synthetic addition example inside that task's private workspace. It is not a general coding service.
 
@@ -10,13 +10,13 @@ After `mise run pi-prototype-test` builds and checks the isolated dependencies a
 
 ```sh
 python prototypes/pi_assistant/launch.py --mock \
-  --data-root "$HOME/Library/Application Support/VeraPrototype/session-one" \
+  --data-root "$HOME/Library/Application Support/TandemPrototype/session-one" \
   --port 8769
 ```
 
-Use the same folder and port to reopen its identity, drafts and tasks. The folder must be private, owner-owned and free of symlink paths. A first run requires an empty folder; the launcher never clears existing state. It pre-binds the loopback port, verifies the exact bridge instance and workspace before starting the UI, and never connects to an existing service on a busy port. Closing the prototype window or stopping the launcher shuts down its owned runtime processes. It does not start or replace installed Vera.
+Use the same folder and port to reopen its identity, drafts and tasks. The folder must be private, owner-owned and free of symlink paths. A first run requires an empty folder; the launcher never clears existing state. It pre-binds the loopback port, verifies the exact bridge instance and workspace before starting the UI, and never connects to an existing service on a busy port. Closing the prototype window or stopping the launcher shuts down its owned runtime processes. It does not start or replace installed Tandem.
 
-The launcher is explicitly mock-only. In Vera, send `/task Check addition` to try an approval, a synthetic worker and its output; focused chats stay separate. **Test runtime** remains visible. For a headless actual-UI consumer check, add `--contract-test` and use a fresh session folder. This runs the existing approval, foreground reply, artifact, Stop and transcript checks without a visible window.
+The launcher is explicitly mock-only. In the prototype window, send `/task Check addition` to try an approval, a synthetic worker and its output; focused chats stay separate. **Test runtime** remains visible. For a headless actual-UI consumer check, add `--contract-test` and use a fresh session folder. This runs the existing approval, foreground reply, artifact, Stop and transcript checks without a visible window.
 
 If the launcher is killed abruptly, the bridge stops when its parent pipe closes. An already-open prototype window may remain disconnected; it retains the session lock, preventing another launcher from sharing its state. Close that window before reopening the same session. No automatic restart or message replay occurs.
 
@@ -26,10 +26,10 @@ Use the repository Python development environment with FastAPI, uvicorn, pytest 
 
 ```sh
 npm ci --ignore-scripts --no-audit --no-fund --prefix prototypes/pi_assistant
-python prototypes/pi_assistant/bridge.py --data-root /tmp/vera-pi-example --port 8769
+python prototypes/pi_assistant/bridge.py --data-root /tmp/tandem-pi-example --port 8769
 ```
 
-The bridge binds only `127.0.0.1`. Choose a fresh private data directory. The UI can use `http://127.0.0.1:8769` and explicitly grant `/tmp/vera-pi-example/workspaces` as its artifact root. Keep the mock transport label visible. No GUI launch is required.
+The bridge binds only `127.0.0.1`. Choose a fresh private data directory. The UI can use `http://127.0.0.1:8769` and explicitly grant `/tmp/tandem-pi-example/workspaces` as its artifact root. Keep the mock transport label visible. No GUI launch is required.
 
 ```sh
 mise run pi-prototype-test
@@ -46,7 +46,7 @@ A message beginning `/task ` delegates a synthetic background task. Other text p
 After building with `mise run pi-native-integration-test`, start a fresh bounded experiment with:
 
 ```sh
-python prototypes/pi_assistant/bridge.py --data-root /tmp/vera-native-pi-example --port 8769 --native-mock-helper prototypes/native-transport/.build/debug/VeraNativeTransport
+python prototypes/pi_assistant/bridge.py --data-root /tmp/tandem-native-pi-example --port 8769 --native-mock-helper prototypes/native-transport/.build/debug/TandemNativeTransport
 ```
 
 This runs Pi's actual SDK loops through private pipes to the Swift helper, whose credential and HTTP implementations are injected fixtures. Python and Node receive typed results and synthetic usage, never a credential. The HTTP capability stays labeled `transport:"mock"` and adds `transport_detail:"native-mock"`. There is no live transport flag or environment override in the bridge. Task payloads and results retain their selected transport, and changing it during recovery fails closed.
@@ -55,9 +55,9 @@ The native experiment allows two foreground invocations and one worker invocatio
 
 ## App-owned broker mock
 
-Run `mise run pi-app-broker-test` for the headless app-owned experiment. It builds the isolated Vera executable, injects a fixture model inside that process, and starts the Python runtime through owned private pipes. The test controller uses those pipes to authorize exact message/task, assistant, conversation, role, mode and disposable profile bindings. Python still owns task persistence, approvals, tools, effects and result delivery. No installed app, saved profile, credential, model HTTP client or paid provider is used.
+Run `mise run pi-app-broker-test` for the headless app-owned experiment. It builds the isolated Tandem executable, injects a fixture model inside that process, and starts the Python runtime through owned private pipes. The test controller uses those pipes to authorize exact message/task, assistant, conversation, role, mode and disposable profile bindings. Python still owns task persistence, approvals, tools, effects and result delivery. No installed app, saved profile, credential, model HTTP client or paid provider is used.
 
-The private entry point is `Vera --pi-broker-mock --root <private-experiment-directory> --repo <checkout> --python <absolute-python> --node <absolute-node> --port 0`. Both standard streams must be owned pipes, not a terminal. The test controller in `app_tests/test_app_broker.py` demonstrates this contract. It receives an ephemeral HTTP capability through the private bootstrap, never through arguments, environment or saved files. All routes require that capability, which expires after ten minutes. The existing standalone UI does not yet consume this new startup channel. Its mock launcher remains a separate test mode.
+The private entry point is `Tandem --pi-broker-mock --root <private-experiment-directory> --repo <checkout> --python <absolute-python> --node <absolute-node> --port 0`. Both standard streams must be owned pipes, not a terminal. The test controller in `app_tests/test_app_broker.py` demonstrates this contract. It receives an ephemeral HTTP capability through the private bootstrap, never through arguments, environment or saved files. All routes require that capability, which expires after ten minutes. The existing standalone UI does not yet consume this new startup channel. Its mock launcher remains a separate test mode.
 
 The app ledger retains completed model receipts and uncertain reservations across restart. It admits at most one foreground and one worker completion at a time, twelve calls total and four per message/task, within a synthetic one-dollar allowance. Cancellation, timeout, invalid output or uncertain persistence fences further calls. Duplicate completed requests return the validated saved receipt. Reopening preserves profile identity but grants no authority automatically. These are synthetic admission/accounting tests, not integration with a configured shared inference coordinator or the real paid-test spend ledger.
 
@@ -72,7 +72,7 @@ There is no general live assistant selector in this path. The prepared-provider 
 | GET `/assistant/capabilities` | `protocol_version`, `foreground`, `worker`, `computers:false`, `transport:"mock"`, `workspace_root` |
 | POST `/assistant/messages` | UUID `assistant_id`, `conversation_id`, `message_id`; `text`; `mode:"assistant"` or `"focused"`. Returns `message_id`, `reply_id`, `text`, `task_ids`. |
 | GET `/assistant/messages?conversation_id=...` | `messages` with stable `id`, `role`, `text`, `task_ids`. Clients upsert by identity. |
-| GET `/tasks` | Existing Vera paginated canonical snapshots. `limit` and `before` retain existing semantics. |
+| GET `/tasks` | Existing Tandem paginated canonical snapshots. `limit` and `before` retain existing semantics. |
 | GET `/tasks/events` | Existing SSE event IDs, `after` and `Last-Event-ID`. Reconcile canonical state after reconnect. |
 | POST `/tasks/{id}/cancel` | Existing durable cancellation, plus active adapter polling and process-group termination. |
 | POST `/tasks/{id}/decision` | `decision_id`, `idempotency_key`, `reply:{"approved":true}` or false. |
@@ -97,7 +97,7 @@ This is a single-user local test service. Browser origins and non-loopback Host 
 
 Official source: https://github.com/earendil-works/pi/tree/v1.0.4 . The audited tag resolves to `7c10bd4` (full revision in `dependency-audit.json`). Exact SDK package versions and all transitive integrity hashes are in package-lock.json. Installation disables lifecycle scripts. Provider factories and automatic credential discovery are not imported; the adapter supplies its own stream function and explicit tools. No Pi fork is needed.
 
-The separate `@earendil-works/pi-durable` package at that tag is explicitly experimental. It owns a different conversation/task schema, offers replay policies, and lacks cross-process storage ownership locking. Recovery of replay-safe tools can bypass initial approval hooks. Its SQLite defaults use NORMAL synchronization. It has not been installed, executed, or used to migrate Vera data. Replacing Vera persistence is unnecessary for this proof.
+The separate `@earendil-works/pi-durable` package at that tag is explicitly experimental. It owns a different conversation/task schema, offers replay policies, and lacks cross-process storage ownership locking. Recovery of replay-safe tools can bypass initial approval hooks. Its SQLite defaults use NORMAL synchronization. It has not been installed, executed, or used to migrate Tandem data. Replacing Tandem persistence is unnecessary for this proof.
 
 ## Cloud transport status
 
@@ -114,13 +114,13 @@ Build and run the headless workflow first:
 
 ```sh
 mise run mac-build pi-prototype-deps
-python prototypes/pi_assistant/candidate.py --mock --data-root /tmp/vera-app-candidate-check --contract-test
+python prototypes/pi_assistant/candidate.py --mock --data-root /tmp/tandem-app-candidate-check --contract-test
 ```
 
 To open its separate test window, use a fresh folder and omit `--contract-test`:
 
 ```sh
-python prototypes/pi_assistant/candidate.py --mock --data-root /tmp/vera-app-candidate-ui
+python prototypes/pi_assistant/candidate.py --mock --data-root /tmp/tandem-app-candidate-ui
 ```
 
 The direct executable opens one owned window with a minimum 1,140-point content width. Keyboard Send uses Command-Return; New Chat uses Command-N. Closing or quitting awaits runtime cleanup, including an interrupted startup. The app starts and stops its own authenticated loopback bridge. A persistent runtime identity permits a new ephemeral port on reopen. The selected-profile operation uses committed profile and credential state, excludes environment overrides, and checks the same binding around execution and receipt replay. The model receives no credential; Python and Node receive only typed requests, replies and explicit task authority. Worker authority follows a confirmed durable approval. Closing the window terminates owned runtime descendants.
@@ -147,7 +147,7 @@ Capabilities use `transport:"mock", transport_detail:"app-owned-provider-fixture
 
 ## Installed-app compatibility checkpoint
 
-`Vera --pi-checkpoint` is a single synthetic inference inside the ordinary app credential owner. It requires the installed `app.vera.mac` bundle, an exact certificate requirement supplied by the operator, a fresh isolated experiment root, the existing shared admission configuration and a pre-existing one-shot authorization in the cumulative test ledger. The app never creates or renews that authorization. Runtime arguments remain `--root`, `--repo`, `--python`, `--node`, `--port 0`; checkpoint arguments add `--ledger`, `--authorization` and `--certificate`. Use only an authorized ordinary app update preserving the existing identity and entitlements. No helper grant, credential export, signing-identity replacement or item ACL change is part of this path.
+`Tandem --pi-checkpoint` is a single synthetic inference inside the ordinary app credential owner. It requires the installed `app.tandem.mac` bundle, an exact certificate requirement supplied by the operator, a fresh isolated experiment root, the existing shared admission configuration and a pre-existing one-shot authorization in the cumulative test ledger. The app never creates or renews that authorization. Runtime arguments remain `--root`, `--repo`, `--python`, `--node`, `--port 0`; checkpoint arguments add `--ledger`, `--authorization` and `--certificate`. Use only an authorized ordinary app update preserving the existing identity and entitlements. No helper grant, credential export, signing-identity replacement or item ACL change is part of this path.
 
 The ledger authorization is consumed durably before reading only the selected credential. Keychain interaction is disabled for this checkpoint process, with a five-second credential deadline and a 110-second process deadline. A refusal stops the attempt. Configuration, history and existing task databases are not written. A separate stable lock and retained directory descriptor protect the shared ledger's atomic replacement, with file and directory synchronization. Unsafe ownership, links, writable ancestry, corrupt accounting, expired or already consumed authorization are rejected.
 

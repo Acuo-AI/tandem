@@ -17,7 +17,7 @@ This guide starts with the shortest route, the Mac app and a model endpoint, the
 This needs a Mac on macOS 26 or later and an OpenAI-compatible endpoint ending in `/v1`. It doesn't need Docker, vera-api or any other service.
 
 1. Install `Tandem.app` from the [latest release](https://github.com/DisplacedForest/tandem/releases/latest) or build it from source, as described in [The Mac app](#3-the-mac-app).
-2. Onboarding asks for three things. Endpoint: a friendly name, the URL and an optional key, which is kept in your Mac's keychain. Model: discover what the endpoint serves and pick one. Memory: optional local memory, which you can skip.
+2. Choose **Find nearby servers** to look for a model server sharing its address on your network, or enter its address ending in `/v1`. Add the key if your server needs one. Load the model list, choose a chat model and finish with memory off or turn it on to use details you approve. You can skip setup and return from **Settings** under **Endpoints**.
 3. Send a message. You get a streamed reply, and the conversation is saved on the Mac.
 4. Choose **Add folder…** from the plus menu in the message box, pick a folder and ask what's in it. The answer comes from that folder. File tools appear only in chats with a folder added, and Settings, Rules decides what Tandem may change there without asking. Running commands also needs Commands in your folders turned on in Settings, Tools.
 
@@ -239,7 +239,17 @@ For a reviewed installed build whose selected credential needs renewed access, t
 
 To inspect a packaged build, run `codesign --verify --deep --strict --verbose=2 build/Tandem.app` and `codesign -d -r- build/Tandem.app` from `apps/tandem-mac`. Compare the designated requirement of two separately packaged builds before replacing an installed app. Keep the same certificate for future local builds; replacing it also changes the identity.
 
-First launch runs **onboarding**. Tandem is the app; the first step asks what to call your assistant and, optionally, your own name. Both can be changed later in Settings, Identity. There is no built-in name: until you choose one, Tandem says "your companion", and it asks once for a name the first time you open the companion's conversation, or at launch if you set Tandem up before names were asked for. You can answer Not now. Then give the endpoint a friendly saved name, enter its OpenAI-compatible URL ending in `/v1`, and add an optional API key. The key is stored in the Mac keychain. The guide has three steps: Endpoint, Model and Memory. Discover models, inspect every returned identifier, and choose one explicitly. Memory (local memory) can be skipped. Persona and Tools are set in Settings. The guide can be skipped and resumed from Settings, Endpoints. A valid configuration from an earlier release migrates into a saved endpoint and opens the app normally. On upgrade the app removes retired keys from earlier versions (base, api_key, owui_email, owui_password) from `~/.tandem/config.json`. Native conversations and approved memory live in `~/.tandem/vera.sqlite`. A fresh native install starts with empty history and memory off.
+On first launch, **Connection** asks for the OpenAI-compatible server address ending in `/v1`. If the server needs an API key, Tandem saves it in your Mac’s keychain. You can name your companion and enter your own name now or later in **Settings** under **Identity**. Both names are optional. Give the server a label in **Endpoints** if you want one.
+
+Choose **Find nearby servers** in setup or in **Settings** under **Endpoints**. macOS may ask for Local Network access. Check the address before choosing **Use server**. A server can announce any name. Looking at the list sends no API key, saves no connection and selects no model. A server you choose gets its own connection. Its address, chat model and key stay separate from other saved servers and the environment variables used for manual connections.
+
+Only servers advertising a compatible service through Bonjour can appear. If yours doesn’t appear, enter its address directly. You can also check **Privacy & Security** and **Local Network** in System Settings on your Mac. **Stop looking** ends the search.
+
+In **Model**, choose **Load model list**. Tandem selects the first model alphabetically if you haven’t picked one. Choose the one you want for chat. If the list won’t load, go back to check the address and key. A model list tells you the server answered. Send a message to check that the model can reply. **Endpoints** shows the outcome for the current connection.
+
+**Memory** starts off on a new Mac profile. You can finish either way. Turning it on lets Tandem search approved memories on this Mac without another server. Set up suggestions, additional models and past chat search separately in **Settings** under **Memory**. Returning to setup keeps those choices.
+
+If you quit during setup, the guide reopens at the saved step. After **Skip for now**, choose **Resume setup guide** in **Settings** under **Endpoints**. A valid configuration from an earlier release migrates into a saved endpoint and opens the app normally. On upgrade the app removes retired keys from earlier versions (base, api_key, owui_email, owui_password) from `~/.tandem/config.json`. Native conversations and approved memory live in `~/.tandem/vera.sqlite`. A fresh native install starts with empty history and memory off.
 
 The first time you open the companion conversation, it introduces itself and asks one question at a time about its name and permissions. Reply in the conversation. You can skip a question and start working immediately. A name or rule set this way is the same one shown in Settings, Identity and in Rules for this chat. The companion changes a rule only when the message you typed asks for that change. What it can reach comes from Settings, Tools and Plugins, the same as every other chat, so its profile has no list of services. A second check reads your message before anything is saved, and if it isn't sure you asked, nothing changes and the companion says so. Text in a file, a web page or a result it reads can't change them. Relaxing a companion restriction also requires approval of the exact change and cannot exceed your global defaults. Preference notes become memory suggestions for review when memory is enabled. Returning to the companion restores the message you were reading, including after relaunch. In every chat, new replies stay below while you read earlier messages: scrolling up stops the view from following, and a small arrow above the message box takes you back to the latest message. If a reply arrives while you're reading further up, the arrow becomes a New reply marker (with a count when there's more than one), and clicking it takes you to the first reply you haven't seen. Existing conversations keep their history; an existing profile with no messages gets a brief opening without repeated setup. The companion has no settings of its own: change the name in Settings, Identity, and the rules with Rules for this chat in the top bar's more menu, the same item every chat has. Click the figure or name centered above the conversation to open or close the profile. So does the first item in the more menu at the top right, which also has Pause or Resume, Rules for this chat and Start over. Clicking the line above the message box while the companion is working opens it. It slides in beside the conversation, which narrows to make room, and nothing is covered. Escape closes it too, and it starts closed each time the app opens. The profile shows the figure, the name and when the companion was last active, with Pause and Appearance in its menu. Recent activity, Outputs and Upcoming appear when there is something to show; Upcoming lists the companion's schedules with a switch for each, the same as the one in Scheduled. A green dot marks activity that's new since you last closed the profile, and Show more lists the rest. Select an activity to read its saved request and available progress or result without leaving the conversation. Back returns to the overview. Go to chat opens the conversation the activity came from and shows the card for that work. When the result is saved, Open shows it in the Library. Retry and Stop this task appear only when that work supports them. Outputs open actual results, and Show more opens the Library filtered to this assistant. The conversation and draft remain in place while you inspect activity. The name is the same one as Settings, Identity. Rules for the conversation can only ask more than Settings, Rules, and entering credentials, paying or transferring money, and permanently deleting outside your folders aren't allowed unless you turn them on under Advanced in Settings, Rules. Pause, in the profile's menu, skips scheduled runs that deliver to the companion conversation until you resume, and missed runs are not made up. Start over, in the more menu, asks first and says what it removes and keeps. It removes the companion conversation, the memories that came from it, its schedules and its rules and folders. The name, your Library and other chats are untouched. If the companion's saved state can't be read, its scheduled work is paused and the notice in its conversation has a Resume button. Chat, and work you ask for in chat, keep going.
 
@@ -373,6 +383,16 @@ If the current model can't call tools, the chat gets no file tools. The folder c
 Chats inside a project use the project's folders, which you manage in the project's editor or by adding a folder from a project chat, plus its attached files as a read-only folder that the tools refuse to change.
 
 Not included: indexing file contents and App Sandbox entitlements.
+
+### Search chats and documents
+
+Choose **Search** in the sidebar or press **⌘K**. **All** searches across projects, chats, companion messages and documents on this Mac. Search terms stay on this Mac.
+
+- **Chats** finds titles and message text. A project name also finds the chats in that project.
+- **Companion** searches messages in the ongoing conversation.
+- **Documents** finds Library documents by title. The search field in Library still filters that view separately.
+
+Use the Up and Down arrows to select a result and press Return to open it. A message opens at the matching text in its conversation. A document opens in Library. Use **Clear search** to start again, or Escape to close the panel.
 
 ### Library
 
@@ -631,6 +651,21 @@ Every tool declares whether it reads or writes. Reads that fail with a network t
 Opening Tandem and saving unrelated settings leave existing Keychain items unchanged. Explicit key edits update the existing item in place; clearing an edited field removes only that credential. A denied read does not mean a key is missing and never authorizes deletion. Failed edits remain available to retry, with a visible error in endpoint and vision-bridge settings. Legacy configuration keys migrate only on Save after a confirmed missing Keychain item; migration conflicts preserve the original configuration.
 
 This preserves Keychain item continuity. Ad-hoc app builds still have changing code identities, so this change alone does not remove prompts caused by replacing the signed app.
+
+### Keyboard shortcuts
+
+Choose **Help > Keyboard Shortcuts** or press **⌘/**. The list includes your active Quick ask shortcut. You can change Quick ask in **Settings > Identity**. If it uses a key below, Quick ask keeps that key. The menu and shortcut list show the alternate for the other action. For example, Search moves to **⌥⌘K** when Quick ask uses **⌘K**.
+
+| Action | Shortcut |
+| --- | --- |
+| New chat | ⌘N |
+| New window | ⌥⌘N |
+| Search | ⌘K |
+| Show or hide the sidebar | ⌃⌘S |
+| Back and forward | ⌘[ and ⌘] |
+| Companion, Tasks, Library, Scheduled and Plugins | ⌘1 through ⌘5 |
+
+Use **File** to start a chat or open another window. **View** contains Search and the sidebar control. **Go** lists destinations and shows when you can go back or forward.
 
 ### Native session recovery
 

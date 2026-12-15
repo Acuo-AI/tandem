@@ -11,7 +11,7 @@ enum PromptIdentityShot {
         let store = ChatStore(nativeConfig: nil, nativeTransport: nil, repository: try? LocalChatRepository(inMemory: true),
                               nativeOwnerName: "Riley")
         store.adoptAssistantName(companionName)
-        store.ensureVeraThread()
+        store.ensureCompanionThread()
         if let library = store.promptLibrary {
             try? library.savePromptProfile(PromptProfile.fresh(name: "Default", scope: .persona, content: NativeChatSettings.defaultSystemPrompt))
             try? library.savePromptProfile(PromptProfile.fresh(name: "About me", scope: .user,

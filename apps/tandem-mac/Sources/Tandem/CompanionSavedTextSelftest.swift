@@ -64,7 +64,7 @@ enum CompanionSavedTextFixture {
     }
 
     static func libraryItems(_ store: ChatStore) -> String? {
-        guard let thread = store.veraThreadID else { return nil }
+        guard let thread = store.companionThreadID else { return nil }
         guard let repository = store.repository as? LocalChatRepository else { return nil }
         _ = try? NativeTaskDeliverySelftest.libraryDocument(repository, conversationID: thread, title: "Frost checklist",
                                                             report: "# Frost checklist\n\nCover the beds.")
@@ -670,8 +670,8 @@ extension SelfTest {
         let store = ChatStore(nativeConfig: nil, nativeTransport: nil, repository: repository,
                               nativeAssistantName: "Ada", attachmentStore: NativeAttachmentStore(directory: directory),
                               artifactPersistenceEnabled: false)
-        store.ensureVeraThread()
-        guard let thread = store.veraThreadID else { throw NativeTaskFixture.Failure.assertion("The companion thread exists") }
+        store.ensureCompanionThread()
+        guard let thread = store.companionThreadID else { throw NativeTaskFixture.Failure.assertion("The companion thread exists") }
         let waiting = try CompanionSavedTextFixture.reference(state: "needs_decision", conversationID: thread, decision: CompanionSavedTextFixture.approvalDecision())
         var finished: [NativeTaskReference] = []
         for key in ["handoff", "declined", "limit", "stop"] {
@@ -737,8 +737,8 @@ extension SelfTest {
         let store = ChatStore(nativeConfig: nil, nativeTransport: nil, repository: repository,
                               nativeAssistantName: "Ada", attachmentStore: NativeAttachmentStore(directory: directory),
                               artifactPersistenceEnabled: false)
-        store.ensureVeraThread()
-        guard let thread = store.veraThreadID else { throw NativeTaskFixture.Failure.assertion("The companion thread exists") }
+        store.ensureCompanionThread()
+        guard let thread = store.companionThreadID else { throw NativeTaskFixture.Failure.assertion("The companion thread exists") }
         let ordinary = Conversation(id: "saved-text-ordinary", title: "Greenhouse plan", messages: [], updatedAt: Date())
         try repository.saveConversation(ordinary)
         store.conversations.append(ordinary)

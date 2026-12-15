@@ -6,9 +6,9 @@ extension ChatStore {
     }
 
     var companionWorkReferencesAwaitingApproval: [NativeTaskReference] {
-        guard let veraThreadID else { return [] }
+        guard let companionThreadID else { return [] }
         return companionWorkReferences().filter { reference in
-            guard reference.origin.conversationID == veraThreadID, let snapshot = reference.snapshot,
+            guard reference.origin.conversationID == companionThreadID, let snapshot = reference.snapshot,
                   snapshot.state == .needsDecision, let decision = snapshot.decision else { return false }
             return decision.choices.contains(NativeCardChoiceKind.allowOnce.rawValue)
                 && decision.choices.contains(NativeCardChoiceKind.decline.rawValue)
@@ -20,8 +20,8 @@ extension ChatStore {
     var companionApprovalWaiting: Bool { companionAwaitingApproval || companionWorkAwaitingApproval != nil }
 
     var companionChatApprovalMessageID: UUID? {
-        guard let veraThreadID else { return nil }
-        return conversationTurns.first { $0.conversationID == veraThreadID && turnConfirmations[$0.assistantMessageID] != nil }?
+        guard let companionThreadID else { return nil }
+        return conversationTurns.first { $0.conversationID == companionThreadID && turnConfirmations[$0.assistantMessageID] != nil }?
             .assistantMessageID
     }
 

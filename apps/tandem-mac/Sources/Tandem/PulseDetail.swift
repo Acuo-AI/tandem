@@ -44,8 +44,6 @@ struct PulseArticleView: View {
 
 // MARK: - Body block model
 
-/// A rendered unit of a Pulse body: a paragraph (with trailing citation refs), an inline image, or a
-/// native presentation block (chart / stat cards) Vera emitted in the briefing.
 enum PulseBlock: Identifiable {
     case paragraph(id: Int, text: String, refs: [Int])
     case image(PulseInlineImage)
@@ -61,9 +59,6 @@ enum PulseBlock: Identifiable {
     }
 }
 
-/// Split a marker-stripped body into ordered blocks: native chart/stat-card blocks (vera:chart /
-/// vera:stats fences) first, then within each prose run, `[[img:n]]` image slots and paragraphs
-/// (each paragraph's `[n,m]` citation refs pulled out of the prose).
 func pulseBlocks(_ body: String, images: [PulseInlineImage]) -> [PulseBlock] {
     let imgByN = Dictionary(images.map { ($0.n, $0) }, uniquingKeysWith: { a, _ in a })
     var blocks: [PulseBlock] = []
@@ -90,7 +85,7 @@ func pulseBlocks(_ body: String, images: [PulseInlineImage]) -> [PulseBlock] {
         }
         if cursor < ns.length { addParas(ns.substring(from: cursor)) }
     }
-    for seg in VeraBlocks.segments(body) {
+    for seg in TandemBlocks.segments(body) {
         switch seg {
         case .prose(_, let text): emitProse(text)
         case .chart(_, let spec): blocks.append(.chart(id: seq, spec: spec)); seq += 1

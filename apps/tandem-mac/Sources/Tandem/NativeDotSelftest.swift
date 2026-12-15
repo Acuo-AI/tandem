@@ -3,7 +3,7 @@ import Foundation
 @MainActor
 extension SelfTest {
     static func runNativeDot() async throws {
-        let parent = FileManager.default.temporaryDirectory.appendingPathComponent("vera-dot-parent-\(UUID().uuidString)", isDirectory: true)
+        let parent = FileManager.default.temporaryDirectory.appendingPathComponent("tandem-dot-parent-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: parent, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: parent) }
         try await runNativeDot(within: parent)
@@ -13,7 +13,7 @@ extension SelfTest {
 
     private static func runNativeDot(within parent: URL) async throws {
         let require = NativeTaskFixture.require
-        let folder = parent.appendingPathComponent("vera-dot-\(UUID().uuidString)", isDirectory: true)
+        let folder = parent.appendingPathComponent("tandem-dot-\(UUID().uuidString)", isDirectory: true)
         defer { try? FileManager.default.removeItem(at: folder) }
         let url = folder.appendingPathComponent("vera.sqlite")
         let artifacts = folder.appendingPathComponent("artifacts", isDirectory: true)
@@ -46,38 +46,38 @@ extension SelfTest {
                     "Older or partial profile JSON still loads with defaults")
         store.setDotState(.active)
 
-        guard let veraID = store.veraThreadID else { throw NativeTaskFixture.Failure.assertion("The companion thread exists") }
+        guard let companionChatID = store.companionThreadID else { throw NativeTaskFixture.Failure.assertion("The companion thread exists") }
         let focused = Conversation(id: UUID().uuidString, title: "Seed catalog", messages: [], updatedAt: Date())
         try repository.saveConversation(focused)
         try repository.saveMessage(Message(role: .user, text: "Which seeds came in?"), conversationID: focused.id, ordinal: 0)
         try repository.saveMessage(Message(role: .assistant, text: "Tomatoes and basil."), conversationID: focused.id, ordinal: 1)
 
-        store.tightenConversationRule(.act, for: .commands, conversationID: veraID)
-        try require(store.conversationRules(for: veraID).choices[.commands] == nil
-                    && store.ruleResolver(for: veraID, requestText: "").choice(for: .commands) == .ask, "The companion thread cannot loosen past the global ask")
-        store.tightenConversationRule(.handOff, for: .commands, conversationID: veraID)
-        let rulesBefore = store.conversationRules(for: veraID)
-        store.tightenConversationRule(.handOff, for: .payments, conversationID: veraID)
-        store.tightenConversationRule(.act, for: .payments, conversationID: veraID)
-        let resolver = store.ruleResolver(for: veraID, requestText: "")
-        try require(store.conversationRules(for: veraID) == rulesBefore && store.conversationRules(for: veraID).choices[.payments] == nil,
+        store.tightenConversationRule(.act, for: .commands, conversationID: companionChatID)
+        try require(store.conversationRules(for: companionChatID).choices[.commands] == nil
+                    && store.ruleResolver(for: companionChatID, requestText: "").choice(for: .commands) == .ask, "The companion thread cannot loosen past the global ask")
+        store.tightenConversationRule(.handOff, for: .commands, conversationID: companionChatID)
+        let rulesBefore = store.conversationRules(for: companionChatID)
+        store.tightenConversationRule(.handOff, for: .payments, conversationID: companionChatID)
+        store.tightenConversationRule(.act, for: .payments, conversationID: companionChatID)
+        let resolver = store.ruleResolver(for: companionChatID, requestText: "")
+        try require(store.conversationRules(for: companionChatID) == rulesBefore && store.conversationRules(for: companionChatID).choices[.payments] == nil,
                     "Tightening a held floor class stores nothing")
         try require(resolver.choice(for: .commands) == .handOff && resolver.choice(for: .payments) == .handOff && resolver.decision(for: .payments) == .handOff,
                     "Tightening holds and payments stay handed off")
         try require(store.ruleResolver(for: focused.id, requestText: "").choice(for: .commands) == .ask, "Tightening the companion thread leaves other chats alone")
 
-        guard let dotContext = store.dotContext(for: veraID, requestText: "what's next?") else {
+        guard let dotContext = store.dotContext(for: companionChatID, requestText: "what's next?") else {
             throw NativeTaskFixture.Failure.assertion("The companion thread gets the standing context")
         }
         try require(!dotContext.lowercased().contains("goal") && dotContext.hasPrefix("You are the user's standing assistant.") && !dotContext.contains("Ada") && dotContext.contains("Run commands in your folders: Not allowed.")
                     && dotContext.contains("always handed to the user") && dotContext.contains(NativeDotContext.coordinatorNote)
                     && dotContext.count <= NativeDotContext.limit, "The standing context leaves the name to the session line and carries the coordinator role and the rules in effect")
         try require(store.dotContext(for: focused.id, requestText: "hi") == nil, "Focused chats never receive the standing context")
-        let veraPrompt = NativeContextAssembler.assemble(NativeContextInput(persona: "Persona", timestamp: Date(), timeZone: .current,
+        let companionContext = NativeContextAssembler.assemble(NativeContextInput(persona: "Persona", timestamp: Date(), timeZone: .current,
                                                                             assistantProfile: dotContext)).prompt
         let focusedPrompt = NativeContextAssembler.assemble(NativeContextInput(persona: "Persona", timestamp: Date(), timeZone: .current,
                                                                                assistantProfile: store.dotContext(for: focused.id, requestText: "hi"))).prompt
-        try require(veraPrompt.contains("Your standing role") && !focusedPrompt.contains("Your standing role"),
+        try require(companionContext.contains("Your standing role") && !focusedPrompt.contains("Your standing role"),
                     "Only the companion thread's prompt has the standing assistant section")
         let unnamed = NativeDotContext.render(resolver: resolver)
         try require(unnamed.hasPrefix("You are the user's standing assistant.") && unnamed.contains(NativeDotContext.coordinatorNote)
@@ -85,7 +85,7 @@ extension SelfTest {
 
         try require(store.dotToolIDs(base: ["a", "b"]) == ["a", "b"], "The companion gets every tool Settings allows")
 
-        try await checkTurnTools(store, veraID: veraID, focusedID: focused.id)
+        try await checkTurnTools(store, companionChatID: companionChatID, focusedID: focused.id)
 
         var paused = NativeDotProfile(state: .paused)
         try require(!paused.allowsScheduledRun(runsAsCompanion: true) && paused.allowsScheduledRun(runsAsCompanion: false), "Pause holds only the dot's schedules")
@@ -144,12 +144,12 @@ extension SelfTest {
         let second = Message(role: .assistant, text: "Noted.")
         let third = Message(role: .user, text: "And the hose leaks.")
         for (index, message) in [first, second, third].enumerated() {
-            try repository.saveMessage(message, conversationID: veraID, ordinal: index)
+            try repository.saveMessage(message, conversationID: companionChatID, ordinal: index)
         }
         let now = Date()
         let dotMemory = NativeMemoryRecord(id: "dot-memory", title: "Sticky vents", summary: "Greenhouse vents stick in the morning",
                                            details: ["The greenhouse vents stick in the morning"], group: .areas, category: .goal, bank: "home",
-                                           durability: .durable, expiry: nil, status: .approved, embedding: nil, sourceConversationID: veraID,
+                                           durability: .durable, expiry: nil, status: .approved, embedding: nil, sourceConversationID: companionChatID,
                                            sourceMessageID: first.id.uuidString, createdAt: now, updatedAt: now)
         let otherMemory = NativeMemoryRecord(id: "other-memory", title: "Seed order", summary: "Orders seeds in February",
                                              details: ["Orders seeds in February"], group: .areas, category: .goal, bank: "home",
@@ -159,7 +159,7 @@ extension SelfTest {
         try repository.saveMemory(otherMemory, decision: .accepted, note: "Fixture")
         let proposal = NativeMemoryProposal(id: "dot-proposal", kind: .create, title: "Leaky hose", summary: "The hose leaks",
                                             details: ["The garden hose leaks"], group: .areas, category: .goal, bank: "home",
-                                            durability: .durable, expiry: nil, targetIDs: [], sourceConversationID: veraID,
+                                            durability: .durable, expiry: nil, targetIDs: [], sourceConversationID: companionChatID,
                                             sourceMessageID: third.id.uuidString, createdAt: now, status: .pending)
         try repository.saveProposal(proposal)
         var dotDraft = NativeScheduleDraft()
@@ -177,7 +177,7 @@ extension SelfTest {
         store.artifactLibrary = [Artifact.mock()]
         let artifactsBefore = store.artifactLibrary
         let threadArtifact = try repository.recordArtifact(ArtifactDraft(
-            kind: .document, title: "Greenhouse note", conversationID: veraID, originTitle: "Ada", messageID: nil,
+            kind: .document, title: "Greenhouse note", conversationID: companionChatID, originTitle: "Ada", messageID: nil,
             sourceKey: "dot:note", data: Data("# Note".utf8), mime: "text/markdown", fileExtension: "md"), revising: nil)
         try require(!(try FileManager.default.contentsOfDirectory(atPath: artifacts.path)).isEmpty,
                     "The dot check writes its artifact file into its own scratch folder")
@@ -191,15 +191,15 @@ extension SelfTest {
                     && sentence.contains("its rules") == summary.rules && sentence.contains("folders") == summary.folders,
                     "The removal summary reads plainly: \(sentence)")
 
-        store.openVeraThread()
+        store.openCompanionThread()
         store.resetDot()
-        guard let freshID = store.veraThreadID else { throw NativeTaskFixture.Failure.assertion("A fresh companion thread exists after reset") }
-        try require(freshID != veraID && (try repository.messages(conversationID: freshID)).isEmpty
+        guard let freshID = store.companionThreadID else { throw NativeTaskFixture.Failure.assertion("A fresh companion thread exists after reset") }
+        try require(freshID != companionChatID && (try repository.messages(conversationID: freshID)).isEmpty
                     && store.companionOpeningError?.contains("Settings") == true
-                    && (try repository.messages(conversationID: veraID)).isEmpty,
+                    && (try repository.messages(conversationID: companionChatID)).isEmpty,
                     "An unconfigured reset keeps the fresh thread ready and explains how to connect")
-        try require(store.selectedID == freshID && store.section == .vera, "The fresh thread is selected when the old one was showing")
-        try require(store.conversations.filter { $0.originType == ChatStore.veraThreadOriginType && $0.originID == ChatStore.veraThreadOriginID }.count == 1,
+        try require(store.selectedID == freshID && store.section == .companion, "The fresh thread is selected when the old one was showing")
+        try require(store.conversations.filter { $0.originType == ChatStore.companionThreadOriginType && $0.originID == ChatStore.companionThreadOriginID }.count == 1,
                     "Exactly one companion thread remains")
         let memories = try repository.allMemories()
         try require(memories.first(where: { $0.id == "dot-memory" })?.status == .deleted
@@ -236,21 +236,21 @@ extension SelfTest {
             memorySettings: store.nativeMemorySettings, createdAt: Date(), history: [NativeTurnHistoryMessage(user)])
     }
 
-    private static func checkTurnTools(_ store: ChatStore, veraID: String, focusedID: String) async throws {
+    private static func checkTurnTools(_ store: ChatStore, companionChatID: String, focusedID: String) async throws {
         let require = NativeTaskFixture.require
         let search = NativeWebTools.searchToolID
         let mention = "@Search the web for greenhouse vents"
         store.updateNativeToolConsent(["a"])
-        let veraTools = store.turnToolAuthority(for: turn(store, conversationID: veraID, text: mention)).1
+        let companionTools = store.turnToolAuthority(for: turn(store, conversationID: companionChatID, text: mention)).1
         let focusedTools = store.turnToolAuthority(for: turn(store, conversationID: focusedID, text: mention)).1
-        try require(!veraTools.contains(search) && veraTools.contains("a"), "A mention cannot restore a tool that is off in Settings in the companion thread: \(veraTools)")
+        try require(!companionTools.contains(search) && companionTools.contains("a"), "A mention cannot restore a tool that is off in Settings in the companion thread: \(companionTools)")
         try require(focusedTools.contains(search), "Focused chats keep mention consent: \(focusedTools)")
         store.updateNativeToolConsent(["a", search])
-        let both = store.turnToolAuthority(for: turn(store, conversationID: veraID, text: mention)).1
+        let both = store.turnToolAuthority(for: turn(store, conversationID: companionChatID, text: mention)).1
         try require(both.contains(search), "A mention of a tool that is on and connected still counts: \(both)")
         store.updateNativeToolConsent([])
 
-        let legacy = turn(store, conversationID: veraID, text: "What's next for the greenhouse?")
+        let legacy = turn(store, conversationID: companionChatID, text: "What's next for the greenhouse?")
         try require(legacy.dotContext == nil, "The fixture turn predates the standing context")
         let replayed = store.turnDotContext(legacy)
         let prompt = NativeContextAssembler.assemble(NativeContextInput(persona: "Persona", timestamp: Date(), timeZone: .current,
@@ -368,8 +368,8 @@ extension SelfTest {
         draft.workerType = "document"
         draft.owner = .dot
         guard let schedule = store.createSchedule(draft) else { throw NativeTaskFixture.Failure.assertion("The liveness fixture schedule saves") }
-        store.ensureVeraThread()
-        guard let threadID = store.veraThreadID else { throw NativeTaskFixture.Failure.assertion("The liveness fixture has a companion thread") }
+        store.ensureCompanionThread()
+        guard let threadID = store.companionThreadID else { throw NativeTaskFixture.Failure.assertion("The liveness fixture has a companion thread") }
         let probe = NativeScheduleRun(scheduleID: schedule.id, scheduledFor: Date(), outcome: .running)
         let messagesBefore = try repository.messages(conversationID: threadID).count
         let pausedMidway = await store.fireSchedule(schedule, run: probe, bind: { _, _ in
@@ -434,8 +434,8 @@ extension SelfTest {
         let store = ChatStore(nativeConfig: nil, nativeTransport: nil, repository: repository, nativeAssistantName: "Ada",
                               nativeMemorySettings: settings, nativeMemoryService: service, artifactPersistenceEnabled: false)
         await store.connect()
-        store.ensureVeraThread()
-        guard let veraID = store.veraThreadID else { throw NativeTaskFixture.Failure.assertion("The extraction fixture has a companion thread") }
+        store.ensureCompanionThread()
+        guard let companionChatID = store.companionThreadID else { throw NativeTaskFixture.Failure.assertion("The extraction fixture has a companion thread") }
         let focused = Conversation(id: UUID().uuidString, title: "Seeds", messages: [], updatedAt: Date())
         try repository.saveConversation(focused)
         let reply = Message(role: .assistant, text: "Noted.")
@@ -448,9 +448,9 @@ extension SelfTest {
         await learn(focused.id)
         try require(try repository.pendingProposals().contains { $0.sourceConversationID == focused.id }, "A live chat's extraction is saved")
         service.onExtract = { store.resetDot() }
-        await learn(veraID)
-        try require(service.calls == 2 && store.veraThreadID != veraID, "The reset happened while extraction was in flight")
-        try require(try repository.pendingProposals().allSatisfy { $0.sourceConversationID != veraID },
+        await learn(companionChatID)
+        try require(service.calls == 2 && store.companionThreadID != companionChatID, "The reset happened while extraction was in flight")
+        try require(try repository.pendingProposals().allSatisfy { $0.sourceConversationID != companionChatID },
                     "An extraction started before start over is dropped")
         let gone = Conversation(id: UUID().uuidString, title: "Gone", messages: [], updatedAt: Date())
         try repository.saveConversation(gone)

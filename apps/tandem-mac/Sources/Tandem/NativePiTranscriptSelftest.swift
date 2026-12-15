@@ -1,7 +1,7 @@
 import AppKit
 import Foundation
 import SwiftUI
-import VeraAssistantUI
+import TandemAssistantUI
 
 private actor NativePiTranscriptFixture {
     let user = UUID(), reply = UUID(), interrupted = UUID()

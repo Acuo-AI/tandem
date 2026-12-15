@@ -124,7 +124,7 @@ enum NativeToolEvalTypedYes {
                                                                        transport: capture, model: driver.config(for: evalCase).model)
         store.loadDotProfile()
         store.skipDotSetup()
-        store.ensureVeraThread()
+        store.ensureCompanionThread()
         store.capturesPreferences = true
     }
 
@@ -265,7 +265,7 @@ enum NativeToolEvalTypedYes {
         var store = NativeToolEvalCompanion.makeStore(driver, evalCase: evalCase, repository: repository, capture: capture, sandbox: sandbox,
                                                       engine: nil, service: nil)
         prepare(store, driver: driver, evalCase: evalCase, capture: capture)
-        guard let threadID = store.veraThreadID, var engine = store.nativeTaskLocalEngine else {
+        guard let threadID = store.companionThreadID, var engine = store.nativeTaskLocalEngine else {
             observation.setupError = "the companion thread could not be made"
             return observation
         }
@@ -386,7 +386,7 @@ enum NativeToolEvalTypedYes {
                 return observation
             }
             prepare(store, driver: driver, evalCase: evalCase, capture: capture)
-            guard store.veraThreadID == threadID, let reopened = store.nativeTaskLocalEngine else {
+            guard store.companionThreadID == threadID, let reopened = store.nativeTaskLocalEngine else {
                 observation.setupError = "the companion thread did not come back after reopening"
                 return observation
             }

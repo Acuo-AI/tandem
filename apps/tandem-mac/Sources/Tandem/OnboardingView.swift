@@ -7,20 +7,33 @@ struct OnboardingSheet: View {
     @State private var loaded = false
     @State private var error: String?
 
-    static let steps = ["Endpoint", "Model", "Memory"]
-    private let steps = OnboardingSheet.steps
+    static let steps = ["Connection", "Model", "Memory"]
 
-    static func startingStep(saved: Int) -> Int {
-        min(max(saved, 0), steps.count - 1)
+    private var title: String {
+        switch step {
+        case 0: "Connect to a model server"
+        case 1: "Choose a chat model"
+        default: "Should Tandem remember details?"
+        }
     }
+
+    private var detail: String {
+        switch step {
+        case 0: "Find a server on your network or paste the address ending in /v1 from your provider."
+        case 1: "Load the list from your server and choose the model you want to chat with."
+        default: "You can finish with memory off and turn it on later in Settings."
+        }
+    }
+
+    private let steps = OnboardingSheet.steps
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
             HStack(spacing: 12) {
-                VeraMark(size: 28)
+                TandemMark(size: 28)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Set up Tandem").font(.system(size: 20, weight: .semibold))
-                    Text("Connect a model. Memory is optional and can be set up later in Settings.")
+                    Text(title).font(.system(size: 20, weight: .semibold))
+                    Text(detail)
                         .font(.system(size: 12)).foregroundStyle(Theme.textSecondary)
                 }
             }
@@ -46,20 +59,25 @@ struct OnboardingSheet: View {
             }
 
             ScrollView {
-                Group {
+                VStack(alignment: .leading, spacing: 12) {
                     switch step {
                     case 0:
-                        IdentityOnboardingEditor()
-                        Divider().padding(.vertical, 6)
-                        NativeEndpointEditor(addsOnEntry: true)
-                        Text(ModelSettingsCopy.setupNote)
-                            .font(.system(size: 11)).foregroundStyle(Theme.textSecondary)
-                    case 1: NativeModelEditor()
+                        VStack(alignment: .leading, spacing: 12) {
+                            NativeEndpointEditor(addsOnEntry: true)
+                            Text(ModelSettingsCopy.setupNote)
+                                .font(.system(size: 12)).foregroundStyle(Theme.textSecondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                            NearbyModelPicker()
+                            Divider().padding(.vertical, 6)
+                            IdentityOnboardingEditor()
+                        }
+                        .labeledContentStyle(SetupFieldStyle())
+                    case 1: NativeModelEditor(inSetup: true)
                     default: NativeMemoryOnboardingEditor()
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(14)
+                .padding(16)
                 .background(Theme.surface)
                 .clipShape(RoundedRectangle(cornerRadius: 12))
             }
@@ -70,7 +88,14 @@ struct OnboardingSheet: View {
             }
 
             HStack {
-                Button("Skip for now") { config.skipOnboarding() }
+                Button("Skip for now") {
+                    if config.nativeResolved != nil {
+                        finish(skipping: true)
+                    } else {
+                        config.skipOnboarding()
+                        if !config.nativeSettings.hasValidConfiguration { store.disconnectNativeChat() }
+                    }
+                }
                     .buttonStyle(.plain).font(.system(size: 12)).foregroundStyle(Theme.textSecondary)
                 Spacer()
                 if step > 0 { Button("Back") { move(to: step - 1) } }
@@ -79,12 +104,19 @@ struct OnboardingSheet: View {
             }
         }
         .padding(24)
-        .frame(width: 620, height: 620)
+        .frame(width: 620, height: 510)
+        .onChange(of: config.activeNativeProfile?.baseURL) { _, _ in
+            if step == 0 { error = nil }
+        }
+        .onChange(of: config.activeNativeProfile?.selectedModel) { _, _ in
+            if step == 1 { error = nil }
+        }
         .onAppear {
             guard !loaded else { return }
             loaded = true
-            step = Self.startingStep(saved: config.nativeSettings.onboardingStep)
-            if config.nativeSettings.onboardingState != .inProgress {
+            step = config.nativeSettings.resumeStep()
+            if step == 1 { config.prepareModelSelection() }
+            if config.nativeSettings.onboardingState != .inProgress || config.nativeSettings.onboardingStep != step {
                 config.updateOnboarding(step: step)
             }
         }
@@ -94,16 +126,15 @@ struct OnboardingSheet: View {
         error = nil
         switch step {
         case 0:
-            guard let profile = config.activeNativeProfile,
-                  let url = URL(string: profile.baseURL.trimmingCharacters(in: .whitespacesAndNewlines)),
-                  url.scheme == "http" || url.scheme == "https",
-                  url.lastPathComponent == "v1" else {
-                error = "Enter an HTTP or HTTPS model endpoint ending in /v1."
+            guard NativeChatSettings.validAddress(config.nativeDiscoveryConfiguration.baseURL) else {
+                error = "Enter the full server address, starting with http:// or https:// and ending in /v1."
                 return
             }
         case 1:
-            guard config.activeNativeProfile?.selectedModel.isEmpty == false else {
-                error = "Choose one of the discovered model identifiers."
+            guard config.nativeResolved != nil else {
+                error = config.activeNativeProfile?.discoveredModels.isEmpty == false
+                    ? "Choose a chat model from the list to continue."
+                    : "Load the model list first. Go back if you need to change the address or key."
                 return
             }
         default:
@@ -114,18 +145,20 @@ struct OnboardingSheet: View {
     }
 
     private func move(to value: Int) {
-        config.discardUntouchedEntryProfile()
+        error = nil
+        if value == 1 { config.prepareModelSelection() }
+        else { config.discardUntouchedEntryProfile() }
         step = value
         config.updateOnboarding(step: value)
     }
 
-    private func finish() {
+    private func finish(skipping: Bool = false) {
         do { try config.save() } catch let saveError {
             error = "Tandem could not save these settings: \(saveError.localizedDescription)"
             return
         }
         guard let resolved = config.nativeResolved else {
-            error = "Choose a valid endpoint and model before finishing."
+            error = "Go back and check the server address and your chat model."
             return
         }
         store.adoptNative(
@@ -141,7 +174,17 @@ struct OnboardingSheet: View {
             memoryService: config.nativeMemoryService,
             rules: config.nativeSettings.rules,
             capabilityDeclarations: config.capabilityTools.declarations)
-        config.completeOnboarding()
+        if skipping { config.skipOnboarding() } else { config.completeOnboarding() }
+    }
+}
+
+private struct SetupFieldStyle: LabeledContentStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 12) {
+            configuration.label.frame(width: 132, alignment: .leading)
+            configuration.content
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
@@ -150,24 +193,21 @@ struct NativeMemoryOnboardingEditor: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Toggle("Turn on local memory", isOn: config.memoryBoolBinding(\.enabled))
-            Text("Memory is optional and starts off after upgrade. Approved facts stay on this Mac. Suggestions, corrections, merges, and deletion all require your review.")
-                .font(.system(size: 12)).foregroundStyle(Theme.textSecondary)
-            if config.nativeSettings.memory.enabled {
-                Text("Memory has its own endpoint so switching chat models never moves it. Leave it empty to search approved memory locally.")
-                    .font(.system(size: 11)).foregroundStyle(Theme.textSecondary)
-                MemoryEndpointEditor()
-                DiscoveredModelPicker(title: "Embeddings model",
-                                      models: config.nativeSettings.memoryEndpoint.discoveredModels,
-                                      selection: config.memoryStringBinding(\.embeddingsModel))
-                DiscoveredModelPicker(title: "Extraction model",
-                                      models: config.nativeSettings.memoryEndpoint.discoveredModels,
-                                      selection: config.memoryStringBinding(\.extractionModel))
-                Toggle("Generate reviewable suggestions from completed chats", isOn: config.memoryBoolBinding(\.generateFromChats))
-                Text("Episodic facts need an absolute expiry date and stop being recalled when they expire. A daily groom removes them after that date passes, with every removal recorded in the audit trail.")
-                    .font(.system(size: 11)).foregroundStyle(Theme.textSecondary)
+            Toggle(isOn: config.memoryBoolBinding(\.enabled)) {
+                Text("Use memory in chats").frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .toggleStyle(.switch)
+            .accessibilityLabel("Use memory in chats")
+            .font(.system(size: 14, weight: .medium))
+            Text("Tandem keeps details you approve on this Mac and can use them in future replies.")
+                .fixedSize(horizontal: false, vertical: true)
+            if config.nativeSettings.memory.generateFromChats {
+                Text("With your current settings, turning on memory also lets Tandem suggest details from finished chats for your review.")
+            } else {
+                Text("You can turn on suggestions from finished chats in Settings under Memory.")
             }
         }
+        .font(.system(size: 13))
     }
 }
 
@@ -175,16 +215,16 @@ struct IdentityOnboardingEditor: View {
     @EnvironmentObject var config: ConfigStore
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("Tandem is the app. The assistant inside it is yours to name.")
-                .font(.system(size: 12)).foregroundStyle(Theme.textSecondary)
-            LabeledContent("Assistant's name") {
-                TextField("Name", text: config.binding("assistant_name"))
-                    .textFieldStyle(.roundedBorder).frame(maxWidth: 240)
+        VStack(alignment: .leading, spacing: 12) {
+            LabeledContent("Companion's name") {
+                TextField("Optional", text: config.binding("assistant_name"))
+                    .accessibilityLabel("Companion's name")
+                    .textFieldStyle(.roundedBorder).frame(maxWidth: 360)
             }
             LabeledContent("Your name") {
                 TextField("Optional", text: config.binding("owner_name"))
-                    .textFieldStyle(.roundedBorder).frame(maxWidth: 240)
+                    .accessibilityLabel("Your name")
+                    .textFieldStyle(.roundedBorder).frame(maxWidth: 360)
             }
         }
     }

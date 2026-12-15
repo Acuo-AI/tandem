@@ -30,7 +30,7 @@ extension ChatStore {
             }
             for post in posts {
                 noteDeliveredConversation(post)
-                companionReactions.delivered(post, thread: veraThreadID)
+                companionReactions.delivered(post, thread: companionThreadID)
                 delivered = true
             }
         }
@@ -111,7 +111,7 @@ extension ChatStore {
         } else if nativeTaskReferences.first(where: { $0.id == referenceID })?.snapshot?.state == .failed {
             return false
         }
-        if selectedID != conversationID || !(section == .chat || section == .vera) { select(conversationID) }
+        if selectedID != conversationID || !(section == .chat || section == .companion) { select(conversationID) }
         pendingHighlightMessageID = messageID
         return true
     }

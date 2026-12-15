@@ -3,7 +3,7 @@ import Darwin
 
 enum ProfileMetadataSelftest {
     static func run() throws {
-        let root = FileManager.default.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent("vera-profile-metadata-" + UUID().uuidString)
+        let root = FileManager.default.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent("tandem-profile-metadata-" + UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
         defer { try? FileManager.default.removeItem(at: root) }
         let directory = root.appendingPathComponent("settings")

@@ -8,17 +8,22 @@ enum SidebarSearchShot {
     static func render(view: String, to path: String, appearance: String) {
         let scheme: ColorScheme = appearance == "light" ? .light : .dark
         NSApplication.shared.appearance = NSAppearance(named: scheme == .light ? .aqua : .darkAqua)
-        let size = CGSize(width: VeraSidebar.expandedWidth, height: 620)
+        let size = CGSize(width: 600, height: 466)
         let store = ProjectShotFixture.store(variant: "projects").store
         store.section = .chat
         store.conversations.append(Conversation(id: "search-compost", title: "Compost ratios", messages: [Message(role: .user, text: "Ratios?")], updatedAt: Date()))
-        let config = ConfigStore(credentialStore: NativeCredentialFixtureStore(), readConfiguration: { [:] }, writeConfiguration: { _ in })
+        store.ensureCompanionThread()
+        if let index = store.conversations.firstIndex(where: { store.isCompanionThread($0.id) }) {
+            store.conversations[index].messages = [Message(role: .user, text: "When should I turn the compost this week?")]
+        }
+        store.conversations.append(Conversation(id: "mix", title: "Raised beds",
+                                                messages: [Message(role: .assistant, text: "Add a layer of compost before planting.")], updatedAt: Date()))
+        store.artifactRecords = [ArtifactRecord(id: "garden-guide", kind: .document, title: "Composting guide", createdAt: Date(),
+                                                updatedAt: Date(), versionCount: 1)]
         let words = view == "sidebar-search-none" ? "Desk checklist" : "Compost"
-        let hosting = NSHostingView(rootView: VeraSidebar(collapsed: .constant(false), search: .constant(words), onSelect: { _ in })
+        let hosting = NSHostingView(rootView: UnifiedSearchPanel(text: words, open: { _ in })
             .environment(\.renderSafe, true)
             .environmentObject(store)
-            .environmentObject(config)
-            .environmentObject(UpdateChecker())
             .frame(width: size.width, height: size.height)
             .background(Theme.bg)
             .environment(\.colorScheme, scheme))

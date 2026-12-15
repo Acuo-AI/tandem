@@ -502,7 +502,7 @@ enum NativeToolEvalReplyStates {
         } else {
             registry = NativeToolEvalRunner.registry()
         }
-        let store = ChatStore(veraAPI: driver.live ? nil : NativeToolEvalRunner.fixtureWorkBase.map { VeraAPIClient(base: $0) },
+        let store = ChatStore(tandemAPI: driver.live ? nil : NativeToolEvalRunner.fixtureWorkBase.map { TandemAPIClient(base: $0) },
                               nativeConfig: config, nativeTransport: capture, repository: repository,
                               nativeTransportFactory: { _ in capture },
                               nativeSystemPrompt: driver.setup.systemPrompt ?? NativeChatSettings.defaultSystemPrompt,

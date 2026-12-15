@@ -92,7 +92,7 @@ actor NativeMCPSDKConnection: NativeMCPConnection {
             var request = request
             request.setValue(identifier, forHTTPHeaderField: NativeMCPBoundedURLProtocol.marker)
             return request
-        }, logger: Logger(label: "vera.mcp.transport", factory: { _ in SwiftLogNoOpLogHandler() }))
+        }, logger: Logger(label: "tandem.mcp.transport", factory: { _ in SwiftLogNoOpLogHandler() }))
         let candidate = Client(name: "Tandem", version: "1", configuration: .strict)
         client = candidate
         authorizationObserver = authorization?.onInvalidation { [weak guardrail, weak candidate] in

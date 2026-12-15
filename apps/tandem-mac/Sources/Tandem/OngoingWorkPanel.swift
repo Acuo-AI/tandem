@@ -125,7 +125,7 @@ extension ChatStore {
             ownReveal(pane)
             return
         }
-        if selectedID != target || !(section == .chat || section == .vera) { select(target) }
+        if selectedID != target || !(section == .chat || section == .companion) { select(target) }
         pendingTaskReveal = reference.id.uuidString
         ownReveal(pane)
     }

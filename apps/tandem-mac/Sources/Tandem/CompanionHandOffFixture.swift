@@ -12,8 +12,8 @@ enum CompanionHandOffFixture {
         let profile = store.nativeTaskEnrollment ?? (try? store.nativeTaskConfiguration?.enroll(config: nativeConfig))
         let trimmed = assignment.trimmingCharacters(in: .whitespacesAndNewlines)
         let request = try ChatStore.companionRequest(trimmed, said: "")
-        store.ensureVeraThread()
-        guard let conversationID = store.veraThreadID else { throw NativeTaskFixture.Failure.assertion("The companion conversation exists") }
+        store.ensureCompanionThread()
+        guard let conversationID = store.companionThreadID else { throw NativeTaskFixture.Failure.assertion("The companion conversation exists") }
         let user = Message(role: .user, text: request.objective)
         let answer = Message(role: .assistant, text: reply, state: .complete, modelID: nativeConfig.model)
         let ordinal = try repository.messages(conversationID: conversationID).count

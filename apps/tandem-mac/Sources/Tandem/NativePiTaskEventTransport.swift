@@ -1,5 +1,5 @@
 import Foundation
-import VeraAssistantUI
+import TandemAssistantUI
 
 struct PiOwnedTaskEventConnection: Sendable {
     let events: AsyncThrowingStream<AssistantTaskEvent, Error>

@@ -34,7 +34,7 @@ enum SidebarDestination: String, CaseIterable, Identifiable {
     static let secondary: [SidebarDestination] = [.projects, .memory]
 
     func isRailSelected(section: AppSection) -> Bool {
-        if self == .chats { return [.chat, .vera, .projects].contains(section) }
+        if self == .chats { return [.chat, .companion, .projects].contains(section) }
         return isSelected(section: section)
     }
 

@@ -31,11 +31,14 @@ struct NativeEndpointProfile: Codable, Equatable, Identifiable, Sendable {
     var selectedModel: String
     var selectionBasis: ModelSelectionBasis?
     var lastDiscoveryAt: Date?
+    var nearby: Bool?
+
+    static let defaultName = "New endpoint"
 
     static func empty() -> NativeEndpointProfile {
         NativeEndpointProfile(
             id: UUID().uuidString,
-            name: "New endpoint",
+            name: defaultName,
             baseURL: "",
             discoveredModels: [],
             selectedModel: "",
@@ -55,7 +58,7 @@ enum NativeChatConfigurationResolver {
         apiKey: String,
         environment: [String: String]
     ) -> NativeDiscoveryConfiguration {
-        let env = SettingsEnvironment(environment)
+        let env = SettingsEnvironment(profile?.nearby == true ? [:] : environment)
         return NativeDiscoveryConfiguration(
             baseURL: env["TANDEM_MODEL_BASE"]?.value.nonblank ?? profile?.baseURL.nonblank ?? "",
             apiKey: env["TANDEM_MODEL_API_KEY"]?.value.nonblank ?? apiKey.nonblank ?? "")
@@ -118,14 +121,34 @@ struct NativeChatSettings: Codable, Equatable, Sendable {
         return profiles.first { $0.id == activeProfileID }
     }
 
+    static func validAddress(_ address: String) -> Bool {
+        let text = address.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let url = URL(string: text), let host = url.host, !host.isEmpty,
+              host.rangeOfCharacter(from: .whitespacesAndNewlines) == nil else { return false }
+        return (url.scheme == "http" || url.scheme == "https") && url.lastPathComponent == "v1"
+    }
+
+    static func startingStep(saved: Int) -> Int {
+        min(max(saved, 0), 2)
+    }
+
+    private func configuredStep(environment: [String: String]) -> Int {
+        let connection = NativeChatConfigurationResolver.discovery(profile: activeProfile, apiKey: "", environment: environment)
+        guard Self.validAddress(connection.baseURL) else { return 0 }
+        let override = activeProfile?.nearby == true ? nil : SettingsEnvironment(environment)["TANDEM_MODEL"]?.value.nonblank
+        return (override ?? activeProfile?.selectedModel.nonblank) == nil ? 1 : 2
+    }
+
+    func resumeStep(environment: [String: String] = ProcessInfo.processInfo.environment) -> Int {
+        min(Self.startingStep(saved: onboardingStep), configuredStep(environment: environment))
+    }
+
+    func shouldOfferSetup(environment: [String: String]) -> Bool {
+        onboardingState == .inProgress || (onboardingState == .notStarted && configuredStep(environment: environment) < 2)
+    }
+
     var hasValidConfiguration: Bool {
-        guard let profile = activeProfile else { return false }
-        let base = profile.baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
-        let model = profile.selectedModel.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let url = URL(string: base) else { return false }
-        return ["http", "https"].contains(url.scheme?.lowercased() ?? "")
-            && url.lastPathComponent == "v1"
-            && !model.isEmpty
+        configuredStep(environment: [:]) == 2
     }
 
     static func load(from raw: [String: Any]) -> NativeChatSettings {
@@ -338,17 +361,17 @@ struct NativeChatToolDescriptor: Identifiable, Equatable, Sendable {
 
 enum NativeChatToolCatalog {
     static var tools: [NativeChatToolDescriptor] {
-        tools(veraAPIConfigured: VeraAPIClient.resolvedBase() != nil,
+        tools(tandemAPIConfigured: TandemAPIClient.resolvedBase() != nil,
               imageConfigured: NativeImageTools.resolvedBase() != nil,
               searchConfigured: NativeWebSearch.resolvedBase() != nil)
     }
 
     static func tools(
-        veraAPIConfigured: Bool, imageConfigured: Bool = false, searchConfigured: Bool = false,
+        tandemAPIConfigured: Bool, imageConfigured: Bool = false, searchConfigured: Bool = false,
         declarations: [NativeToolDeclaration] = []
     ) -> [NativeChatToolDescriptor] {
         builtIn(imageConfigured: imageConfigured, searchConfigured: searchConfigured)
-            + NativeCapabilityTools.descriptors(declarations, veraAPIConfigured: veraAPIConfigured)
+            + NativeCapabilityTools.descriptors(declarations, tandemAPIConfigured: tandemAPIConfigured)
     }
 
     private static func builtIn(imageConfigured: Bool, searchConfigured: Bool) -> [NativeChatToolDescriptor] {

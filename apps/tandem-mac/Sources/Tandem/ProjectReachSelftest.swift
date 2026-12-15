@@ -40,8 +40,8 @@ enum ProjectReachSelftest {
         let store = ChatStore(nativeConfig: config, nativeTransport: ArtifactScriptTransport(), repository: repository,
                               nativeEnabledToolIDs: [NativeFolderTools.toolID, NativeCommandTools.toolID],
                               attachmentStore: NativeAttachmentStore(directory: artifacts), artifactPersistenceEnabled: false)
-        store.ensureVeraThread()
-        guard let companion = store.veraThreadID else { throw Failure(description: "Project reach: no companion conversation") }
+        store.ensureCompanionThread()
+        guard let companion = store.companionThreadID else { throw Failure(description: "Project reach: no companion conversation") }
         let emptyWork = store.companionWorkerContext()?.sharedFolders ?? [FolderGrant(path: "/missing")]
         try check(emptyWork.isEmpty && store.allProjectFolders.isEmpty, "with no folders anywhere, handed-off work has none")
         guard let garden = store.createProject(name: "Garden"), let house = store.createProject(name: "House") else {

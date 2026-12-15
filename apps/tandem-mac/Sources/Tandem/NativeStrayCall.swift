@@ -8,9 +8,9 @@ enum NativeStrayCall {
     private static func pattern(_ text: String) -> NSRegularExpression? { try? NSRegularExpression(pattern: text) }
 
     private static let marks = pattern("<tool_call>|</tool_call>|(?m)^[ \\t]*<function=[\\w.:-]+")
-    private static let documents = pattern("(?m)^:::vera-artifact[^\\n]*\\n[\\s\\S]*?\\n:::\\s*$")
-    private static let opening = pattern("(?m)(?:^|(?<=>))[ \\t]*(?::::|`{3,}[ \\t]*|~{3,}[ \\t]*)vera-artifact\\b")
-    private static let artifact = pattern("\\A<function=vera-artifact((?:[^>\"\\n]|\"[^\"\\n]*\")*)>?")
+    private static let documents = pattern("(?m)^:::\(ReplyMarker.prefixPattern)-artifact[^\\n]*\\n[\\s\\S]*?\\n:::\\s*$")
+    private static let opening = pattern("(?m)(?:^|(?<=>))[ \\t]*(?::::|`{3,}[ \\t]*|~{3,}[ \\t]*)\(ReplyMarker.prefixPattern)-artifact\\b")
+    private static let artifact = pattern("\\A<function=\(ReplyMarker.prefixPattern)-artifact((?:[^>\"\\n]|\"[^\"\\n]*\")*)>?")
     private static let parameter = pattern("<parameter=([\\w.:-]+)[^>\\n]*>([\\s\\S]*?)</parameter>")
     private static let looseParameter = pattern("<parameter=([\\w.:-]+)[^>\\n]*>([\\s\\S]*?)(?:</parameter>|(?=<parameter=)|(?=</function>)|(?=</tool_call>)|\\z)")
     private static let markup = pattern("</?(?:tool_call|function|parameter|invoke)[^>\\n]*>")
@@ -63,7 +63,7 @@ enum NativeStrayCall {
         let ns = body as NSString
         let lead = ns.length - (String(body.drop(while: \.isWhitespace)) as NSString).length
         let text = ns.substring(from: lead)
-        if arriving, last, ["<function", ":::vera-artifact", "{"].contains(where: { $0.hasPrefix(text) }) { return ("", ns.length) }
+        if arriving, last, (["<function", "{"] + ReplyMarker.artifactNames.map { ":::" + $0 }).contains(where: { $0.hasPrefix(text) }) { return ("", ns.length) }
         if json?.firstMatch(in: text, range: NSRange(location: 0, length: (text as NSString).length)) != nil {
             guard let close = balanced(text) else { return ("", arriving && last ? ns.length : 0) }
             let call = String(text[..<close])
@@ -116,12 +116,12 @@ enum NativeStrayCall {
     private static func written(_ heading: String, _ body: String) -> String {
         let lines = body.trimmingCharacters(in: .newlines).components(separatedBy: "\n").map { $0.trimmingCharacters(in: .whitespaces) == ":::" ? " " + $0 : $0 }
         guard lines.contains(where: { !$0.allSatisfy(\.isWhitespace) }) else { return "" }
-        return "\n\n:::vera-artifact " + heading + "\n" + lines.joined(separator: "\n") + "\n:::\n"
+        return "\n\n:::tandem-artifact " + heading + "\n" + lines.joined(separator: "\n") + "\n:::\n"
     }
 
     private static func writing(_ call: String) -> String? {
         guard let object = try? JSONSerialization.jsonObject(with: Data(call.utf8)) as? [String: Any], let name = object["name"] as? String else { return nil }
-        guard name == "vera-artifact" else { return "" }
+        guard ReplyMarker.artifactNames.contains(name) else { return "" }
         return document(fields(call) ?? [], "")
     }
 

@@ -269,7 +269,7 @@ enum IdleMeasureTools {
         let companionAt = now.addingTimeInterval(-Double(plan.conversations + 1) * 3600)
         let companion = UUID().uuidString
         try repository.saveConversation(Conversation(id: companion, title: "Companion", messages: [], updatedAt: companionAt,
-                                                     originType: ChatStore.veraThreadOriginType, originID: ChatStore.veraThreadOriginID))
+                                                     originType: ChatStore.companionThreadOriginType, originID: ChatStore.companionThreadOriginID))
         try replies(repository, conversationID: companion, count: plan.replies, label: 0, at: companionAt)
         let work = plan.items + plan.waiting + plan.undeliverable + plan.unprojected
         if chats.isEmpty && work > 0 {
@@ -446,11 +446,11 @@ enum IdleMeasureTools {
 
     static func show(_ store: ChatStore, companion: Bool) {
         if companion {
-            store.openVeraThread()
+            store.openCompanionThread()
             return
         }
         var chosen: (id: String, count: Int)?
-        for conversation in store.conversations.prefix(20) where !store.isVeraThread(conversation.id) {
+        for conversation in store.conversations.prefix(20) where !store.isCompanionThread(conversation.id) {
             store.loadMessagesIfNeeded(conversation.id)
             let count = store.conversations.first { $0.id == conversation.id }?.messages.count ?? 0
             if count > (chosen?.count ?? 0) { chosen = (conversation.id, count) }

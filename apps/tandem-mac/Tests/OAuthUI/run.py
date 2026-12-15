@@ -5,7 +5,7 @@ from pathlib import Path
 
 
 root = Path(__file__).resolve().parents[2]
-with tempfile.TemporaryDirectory(prefix='vera-oauth-ui-test-') as temporary:
+with tempfile.TemporaryDirectory(prefix='tandem-oauth-ui-test-') as temporary:
     repository = Path(temporary)
     package = repository / 'apps' / 'tandem-mac'
     package.mkdir(parents=True)

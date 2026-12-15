@@ -508,7 +508,7 @@ extension ChatStore {
 
     var sharedFolderRows: [SharedFolderRow] {
         let known = folderStates
-        return SharedFolderRows.rows(conversations: conversations, projects: projects, companionThreadID: veraThreadID, name: companionName,
+        return SharedFolderRows.rows(conversations: conversations, projects: projects, companionThreadID: companionThreadID, name: companionName,
                                      availability: { known[Self.folderStateKey($0)] ?? .usable })
     }
 

@@ -131,7 +131,7 @@ enum ConversationShot {
                                                              fixture.pieces(fixture.observed),
                                                              [NativeChatStreamSnapshot(content: "I've started the reading list. I'll let you know when it's ready.", toolCalls: [], finishReason: "stop")]])
         let config = NativeChatConfig(baseURL: URL(string: "https://model.example/v1")!, apiKey: nil, model: "local-model", chatTemplateKwargs: nil)
-        let store = ChatStore(veraAPI: VeraAPIClient(base: NativeTaskLocalEngine.identity.base), nativeConfig: config, nativeTransport: transport,
+        let store = ChatStore(tandemAPI: TandemAPIClient(base: NativeTaskLocalEngine.identity.base), nativeConfig: config, nativeTransport: transport,
                               repository: repository, nativeEnabledToolIDs: [NativeWebTools.researchToolID], nativeTaskClient: engine.client,
                               nativeSearchAvailable: { false }, artifactPersistenceEnabled: false)
         guard let projection = store.repository as? any NativeTaskProjectionRepository, let handoff = store.nativeTaskService else {

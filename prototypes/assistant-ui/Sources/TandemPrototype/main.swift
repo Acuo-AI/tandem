@@ -1,3 +1,3 @@
-import VeraAssistantUI
+import TandemAssistantUI
 
 await AssistantPrototypeCLI.run()

@@ -88,7 +88,7 @@ enum IdleMeasure {
         watching = store.objectWillChange.sink { _ in changes += 1 }
         Task {
             try? await Task.sleep(for: .seconds(context.settle))
-            if context.companion { store.section = .vera }
+            if context.companion { store.section = .companion }
             if context.companion { try? await Task.sleep(for: .seconds(5)) }
             let started = Date()
             let cpuStart = cpuSeconds()
@@ -177,7 +177,7 @@ enum IdleMeasure {
                     exit(4)
                 }
             }
-            VeraApp.main()
+            TandemApp.main()
         }
         NativeApplicationEntry.runAsync { await runHeadless() }
     }

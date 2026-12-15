@@ -931,8 +931,8 @@ enum NativePreferencesSelftest {
         try await send(store, "What should I cook tonight?", settled: 2, transport)
         try require(transport.classifierRequests == 2 && transport.checkRequests == 0, "An ordinary message sends one preference request and nothing more")
 
-        store.ensureVeraThread()
-        guard let thread = store.veraThreadID else { throw NativeTaskFixture.Failure.assertion("The companion conversation exists") }
+        store.ensureCompanionThread()
+        guard let thread = store.companionThreadID else { throw NativeTaskFixture.Failure.assertion("The companion conversation exists") }
         store.select(thread)
         transport.reply = #"{"remove": [1]}"#
         try NativeTaskFixture.require(store.sendText("Stop the metric thing", fromComposer: true), "The companion message sends")
@@ -1300,9 +1300,9 @@ enum NativePreferencesSelftest {
         defer { companion.conversationTurnLoop?.cancel() }
         companion.loadDotProfile()
         companion.skipDotSetup()
-        companion.ensureVeraThread()
-        guard let thread = companion.veraThreadID else { throw NativeTaskFixture.Failure.assertion("The companion conversation exists") }
-        companion.openVeraThread()
+        companion.ensureCompanionThread()
+        guard let thread = companion.companionThreadID else { throw NativeTaskFixture.Failure.assertion("The companion conversation exists") }
+        companion.openCompanionThread()
         try require(companion.sendText("What goes well with basil?", fromComposer: true), "The companion message sends")
         try await eventually("The companion turn settles") {
             companion.turnExecutions.isEmpty && !companionTransport.systemPrompts.isEmpty
@@ -1724,7 +1724,7 @@ enum NativePreferencesSelftest {
     }
 
     private static func storeMarkersAtStartup(_ require: (Bool, String) throws -> Void) async throws {
-        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("vera-preference-markers-\(UUID().uuidString)")
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("tandem-preference-markers-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: folder) }
         let file = folder.appendingPathComponent("chat.sqlite")
         let artifacts = folder.appendingPathComponent("artifacts")

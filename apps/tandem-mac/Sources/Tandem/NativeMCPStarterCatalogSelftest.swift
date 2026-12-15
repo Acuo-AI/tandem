@@ -17,9 +17,9 @@ enum NativeMCPStarterCatalogSelftest {
         try check(catalog.entries.allSatisfy { $0.sourceURL?.scheme == "https" && !$0.url.hasPrefix("http:") }, "every bundled address should be https")
         for entry in catalog.entries {
             let icon = (entry.icon ?? "") as NSString
-            try check(VeraResources.url(icon.deletingPathExtension, ext: icon.pathExtension) != nil, "\(entry.name) should have a bundled icon")
+            try check(TandemResources.url(icon.deletingPathExtension, ext: icon.pathExtension) != nil, "\(entry.name) should have a bundled icon")
         }
-        guard let file = VeraResources.url(NativeMCPStarterCatalog.resourceName, ext: "json"),
+        guard let file = TandemResources.url(NativeMCPStarterCatalog.resourceName, ext: "json"),
               let rows = (try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])?["entries"] as? [[String: Any]] else { throw Failure(description: "the list could not be read") }
         try check(rows.allSatisfy { !$0.keys.contains { $0.contains("tool") } }, "an entry should say nothing about tools")
         try check(catalog.matching(query: "", category: nil).count == 2, "empty query should match everything")

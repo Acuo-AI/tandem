@@ -292,8 +292,6 @@ enum NativeRulePromptSelftest {
         let rules = block(["Never email my landlord."])
         let system = NativeChatMessage(role: "system", content: "Base.\n\n" + rules)
         let claim = "Done, the seed list is in the Trash now."
-        let note = NativeChatMessage(role: "user", content: NativeCompanionClaim.workCarryOnNote)
-        let claimed = NativeChatMessage(role: "assistant", content: claim)
         func check(_ said: String) -> NativeCompanionPromiseCheck {
             NativeCompanionPromiseCheck(assignment: said, judge: { messages in
                 (messages.last?.content ?? "").contains("The reply:\n<<<\n" + claim + "\n>>>") ? "{\"kind\": \"work\"}" : "{\"kind\": \"outcome\"}"
@@ -320,24 +318,25 @@ enum NativeRulePromptSelftest {
         let said = "Move the old seed list to the Trash."
         let person = NativeChatMessage(role: "user", content: said)
         let opening = [system, NativeChatMessage(role: "user", content: old), NativeChatMessage(role: "assistant", content: old), person]
+        func noted(_ messages: [NativeChatMessage]) -> [NativeChatMessage] { NativeRequestShape.withOpeningInstruction(messages, NativeCompanionClaim.workCarryOnNote) }
         guard let room = stride(from: 200, through: 40_000, by: 10).first(where: { tokens in
-            !over(opening, tokens) && over(opening + [claimed, note], tokens) && !over([system, person, claimed, note], tokens)
+            !over(opening, tokens) && over(noted(opening), tokens) && !over(noted([system, person]), tokens)
         }) else { throw NativeTaskFixture.Failure.assertion("a room is found where only the extra ask needs trimming") }
         let (trimmed, failed) = try await run(opening, said: said, tokens: room)
         let ask = trimmed.histories.count == 2 ? trimmed.histories[1] : []
         try require(failed == nil && trimmed.histories.first?.count == opening.count
-                    && ask.map(\.role) == ["system", "user", "assistant", "user"] && ask[1].content == said && ask[2].content == claim
-                    && ask.last?.content == NativeCompanionClaim.workCarryOnNote && !ask.contains { $0.content == old },
+                    && ask.map(\.role) == ["system", "user"] && ask[1].content == said && ask[0].content.hasSuffix("\n\n" + NativeCompanionClaim.workCarryOnNote)
+                    && !ask.contains { $0.content == old || $0.content == claim },
                     "an extra ask over its room drops older history and keeps both the person's message and the note: \(ask.map(\.role)) at \(room)")
 
         let long = String(repeating: "Please sort every seed packet. ", count: 100)
         let big = NativeChatMessage(role: "user", content: long)
         guard let tight = stride(from: 200, through: 40_000, by: 10).first(where: { tokens in
-            !over([system, big], tokens) && over([system, big, claimed, note], tokens)
-        }), !over([system, note], tight) else { throw NativeTaskFixture.Failure.assertion("a room is found where the person's message and the note can't both fit") }
+            !over([system, big], tokens) && over(noted([system, big]), tokens)
+        }), !over(noted([system]), tight) else { throw NativeTaskFixture.Failure.assertion("a room is found where the person's message and the note can't both fit") }
         let (crowded, stopped) = try await run([system, big], said: long, tokens: tight)
         let noteAlone = crowded.histories.contains { request in
-            request.contains { $0.content == NativeCompanionClaim.workCarryOnNote } && !request.contains { $0.content == long }
+            request.contains { $0.content.contains(NativeCompanionClaim.workCarryOnNote) } && !request.contains { $0.content == long }
         }
         try require(!noteAlone && crowded.histories.count == 1 && stopped != nil,
                     "when the person's message and the note can't both fit, the note is never sent without the person's message: \(crowded.histories.map { $0.map(\.role) })")
@@ -369,8 +368,8 @@ enum NativeRulePromptSelftest {
                               nativeAssistantName: "Ada", artifactPersistenceEnabled: false)
         store.loadDotProfile()
         store.skipDotSetup()
-        store.ensureVeraThread()
-        store.openVeraThread()
+        store.ensureCompanionThread()
+        store.openCompanionThread()
         try require(store.addRuleRecord(record("Never email my landlord.")) != nil, "a rule saves")
         try NativeTaskFixture.require(store.sendText("Hello", fromComposer: true), "The companion message sends")
         try await NativePreferencesSelftest.eventually("The companion turn settles") {

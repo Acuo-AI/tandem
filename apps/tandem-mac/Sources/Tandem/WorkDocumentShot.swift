@@ -103,8 +103,8 @@ enum WorkDocumentShot {
             store.nativeTaskReferences = [reference]
             if companion {
                 store.conversations.insert(Conversation(id: conversationID, title: "Ada", messages: messages, updatedAt: start,
-                                                        originType: ChatStore.veraThreadOriginType, originID: ChatStore.veraThreadOriginID), at: 0)
-                store.ensureVeraThread()
+                                                        originType: ChatStore.companionThreadOriginType, originID: ChatStore.companionThreadOriginID), at: 0)
+                store.ensureCompanionThread()
             } else {
                 store.conversations.insert(Conversation(id: conversationID, title: "Raised beds", messages: messages, updatedAt: start), at: 0)
             }

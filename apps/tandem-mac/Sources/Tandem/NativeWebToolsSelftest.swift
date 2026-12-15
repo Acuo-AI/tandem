@@ -127,8 +127,8 @@ enum NativeWebToolsSelftest {
         let unconfigured = NativeToolRegistry(definitions: NativeWebTools.definitions(searchBase: { nil }, searchClient: client.search, fetchClient: client.fetch))
         try require(unconfigured.active(enabledIDs: ["web-search", "fetch-page"]).map(\.name) == ["fetch_page"], "search gating without a base")
         try require(NativeToolRegistry(definitions: tools).active(enabledIDs: ["web-search", "fetch-page"]).count == 2, "search gating with a base")
-        let catalogOff = NativeChatToolCatalog.tools(veraAPIConfigured: true, searchConfigured: false)
-        let catalogOn = NativeChatToolCatalog.tools(veraAPIConfigured: false, searchConfigured: true)
+        let catalogOff = NativeChatToolCatalog.tools(tandemAPIConfigured: true, searchConfigured: false)
+        let catalogOn = NativeChatToolCatalog.tools(tandemAPIConfigured: false, searchConfigured: true)
         try require(catalogOff.first(where: { $0.id == "web-search" })?.available == false
                     && catalogOn.first(where: { $0.id == "web-search" })?.available == true
                     && catalogOn.first(where: { $0.id == "fetch-page" })?.available == true

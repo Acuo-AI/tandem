@@ -124,7 +124,7 @@ extension ChatStore {
     }
 
     func companionWorkerTools() -> (tools: [NativeToolDefinition], enabled: Set<String>)? {
-        guard let threadID = veraThreadID else { return nil }
+        guard let threadID = companionThreadID else { return nil }
         var definitions = nativeSharedToolDefinitions
         let mcp = nativeMCP?.authority.definitions(scope: "worker") ?? []
         definitions.append(contentsOf: mcp)
@@ -157,13 +157,13 @@ extension ChatStore {
                                                                     tool: nativeMCP.authority.serviceTool(record).tool)
             }
         }
-        let catalog = NativeChatToolCatalog.tools(veraAPIConfigured: false, imageConfigured: NativeImageTools.resolvedBase() != nil,
+        let catalog = NativeChatToolCatalog.tools(tandemAPIConfigured: false, imageConfigured: NativeImageTools.resolvedBase() != nil,
                                                   searchConfigured: NativeWebSearch.resolvedBase() != nil, declarations: [])
         return NativeCompanionReach.build(tools: tools, memberships: memberships, catalog: catalog)
     }
 
     func companionWorkerContext() -> NativeCompanionWorkerContext? {
-        guard let threadID = veraThreadID, let reachable = companionWorkerTools() else { return nil }
+        guard let threadID = companionThreadID, let reachable = companionWorkerTools() else { return nil }
         let source = nativeGrantSource
         let tools = reachable.tools
         var context = NativeCompanionWorkerContext(assistantName: companionName, threadID: threadID, tools: tools)

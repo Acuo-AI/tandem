@@ -221,7 +221,7 @@ enum NativeToolEvalFailedWork {
                                                       engine: built, service: nil, tools: tools)
         store.loadDotProfile()
         store.skipDotSetup()
-        store.ensureVeraThread()
+        store.ensureCompanionThread()
         relay.attach(store)
         guard let projection = store.repository as? any NativeTaskProjectionRepository, let handoff = store.nativeTaskService else {
             observation.setupError = "the work could not be set up"

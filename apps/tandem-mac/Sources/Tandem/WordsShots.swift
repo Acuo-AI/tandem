@@ -15,7 +15,7 @@ enum WordsShot {
         let name: String? = named ? NativeDotShotFixture.name : nil
         let store = ChatStore()
         store.adoptAssistantName(name ?? "")
-        store.ensureVeraThread()
+        store.ensureCompanionThread()
         let config = ConfigStore(credentialStore: NativeCredentialFixtureStore(), readConfiguration: { [:] }, writeConfiguration: { _ in })
         var size = CGSize(width: 1000, height: 900)
         let content: AnyView
@@ -117,7 +117,7 @@ enum WordsShot {
     }
 
     static func taskCard(_ subject: NativeCardSubject, store: ChatStore) -> (NativeTaskCardPresentation?, CardAnswers, CardAnswers) {
-        let threadID = store.veraThreadID ?? "words-thread"
+        let threadID = store.companionThreadID ?? "words-thread"
         let place = NativeCardPlace.task(taskID: "words-asked", conversationID: threadID, scheduleID: nil)
         let offered = NativeCardChoices.offered(subject, place: place)
         let wires = offered.map { NativeCardChoices.wire($0, subject: subject) }
@@ -167,7 +167,7 @@ enum WordsShot {
     }
 
     static func activityStop(_ store: ChatStore, name: String?) -> some View {
-        let threadID = store.veraThreadID ?? "words-thread"
+        let threadID = store.companionThreadID ?? "words-thread"
         let reference = try? OngoingWorkFixture.reference(conversationID: threadID, title: "Compare quiet reading spaces at three public libraries",
                                                           workerType: "companion", state: "running")
         let display = reference.flatMap { try? NativeTaskProjection.display(reference: $0, snapshot: $0.snapshot) }
@@ -243,7 +243,7 @@ enum WordsShot {
     }
 
     static func limitCards(_ store: ChatStore) -> [NativeTaskCardPresentation] {
-        let threadID = store.veraThreadID ?? "words-thread"
+        let threadID = store.companionThreadID ?? "words-thread"
         let work: [(String, String, String)] = [
             ("companion", "request_limit", "Compare quiet reading spaces at three public libraries"),
             ("companion", "input_limit", "Sort the seed packets by sowing month"),
@@ -262,7 +262,7 @@ enum WordsShot {
     static func waitingCard(_ store: ChatStore) -> [NativeTaskCardPresentation] {
         guard let binding = try? NativeTaskWaitingSelftest.binding(),
               let reference = try? NativeTaskWaitingSelftest.parked(["native_unavailable": binding.id, "native_wait": "link_absent"], profile: binding,
-                                                                   conversationID: store.veraThreadID ?? "words-thread") else { return [] }
+                                                                   conversationID: store.companionThreadID ?? "words-thread") else { return [] }
         return NativeSavedProfiles.$scoped.withValue(NativeTaskWaitingSelftest.saved) {
             [(try? NativeTaskProjection.display(reference: reference, snapshot: reference.snapshot))?.card].compactMap { $0 }
         }
@@ -279,7 +279,7 @@ enum WordsShot {
     }
 
     static func connectionCards(_ store: ChatStore) -> [NativeTaskCardPresentation] {
-        let threadID = store.veraThreadID ?? "words-thread"
+        let threadID = store.companionThreadID ?? "words-thread"
         let waiting = connectionMessages.compactMap { message -> NativeTaskCardPresentation? in
             guard var reference = try? OngoingWorkFixture.reference(conversationID: threadID, title: "Lumber prices this month", state: nil) else { return nil }
             reference.lastDeliveryError = message

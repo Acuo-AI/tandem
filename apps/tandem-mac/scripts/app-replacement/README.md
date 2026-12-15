@@ -4,7 +4,7 @@ The updater and `deploy.sh` use `SafeAppReplacement.swift`. They copy a candidat
 
 Staging preserves the source or extracted bundle's extended attributes, including quarantine. The old app retains its attributes in the rollback directory. The installer does not change signing identities, Keychain access, trust settings or Gatekeeper policy. Different ad-hoc builds normally have different designated requirements and cannot replace each other through this path. Establishing a distribution signing identity is separate work.
 
-A successful replacement prints a `receipt.json` path beneath a private `.Vera-replacement-*` directory beside the installed app. That directory retains the previous bundle under its installed name. Receipts bind directory identities and SHA-256 manifests of file contents, names, types, link destinations and permissions. They distinguish a prepared copy from an installed replacement even if the installer is killed immediately after the exchange. In-place content changes invalidate a receipt. Inspection does not launch either app or modify installation state.
+A successful replacement prints a `receipt.json` path beneath a private `.Tandem-replacement-*` directory beside the installed app. That directory retains the previous bundle under its installed name. Receipts bind directory identities and SHA-256 manifests of file contents, names, types, link destinations and permissions. They distinguish a prepared copy from an installed replacement even if the installer is killed immediately after the exchange. In-place content changes invalidate a receipt. Inspection does not launch either app or modify installation state.
 
 Packaged apps include a standalone repair command. Inspection needs no compiler or checkout:
 
@@ -18,8 +18,8 @@ For development builds, compile the same command from the repository root:
 xcrun swiftc -swift-version 6 -target "$(uname -m)-apple-macosx26.0" \
   apps/tandem-mac/Sources/Tandem/SafeAppReplacement.swift \
   apps/tandem-mac/scripts/app-replacement/main.swift \
-  -o /tmp/vera-app-replacement
-/tmp/vera-app-replacement --inspect /path/to/receipt.json
+  -o /tmp/tandem-app-replacement
+/tmp/tandem-app-replacement --inspect /path/to/receipt.json
 ```
 
 To restore a retained app, quit Tandem and run:

@@ -143,8 +143,8 @@ enum MessageReactionsSelftest {
                               repository: repository, artifactPersistenceEnabled: false)
         store.loadDotProfile()
         store.skipDotSetup()
-        store.ensureVeraThread()
-        guard let threadID = store.veraThreadID else { throw NativeTaskFixture.Failure.assertion("The companion conversation exists") }
+        store.ensureCompanionThread()
+        guard let threadID = store.companionThreadID else { throw NativeTaskFixture.Failure.assertion("The companion conversation exists") }
         return (store, repository, threadID)
     }
 
@@ -305,8 +305,8 @@ enum MessageReactionsSelftest {
         store.loadDotProfile()
         store.skipDotSetup()
         store.adoptAssistantName(companionName)
-        store.ensureVeraThread()
-        guard let threadID = store.veraThreadID else { throw NativeTaskFixture.Failure.assertion("The companion conversation exists") }
+        store.ensureCompanionThread()
+        guard let threadID = store.companionThreadID else { throw NativeTaskFixture.Failure.assertion("The companion conversation exists") }
         store.newConversation()
         guard let id = store.selectedID, id != threadID else { throw NativeTaskFixture.Failure.assertion("The ordinary chat exists") }
         try require(store.sendText("Which room is quietest?"), "The ordinary chat accepts a message")

@@ -11,8 +11,8 @@ extension SelfTest {
         func texts(_ tools: [NativeChatToolDescriptor]) -> [String] {
             tools.flatMap { [$0.name, $0.summary, $0.setup] }
         }
-        let bare = NativeChatToolCatalog.tools(veraAPIConfigured: false, declarations: declarations)
-        let full = NativeChatToolCatalog.tools(veraAPIConfigured: true, imageConfigured: true, searchConfigured: true, declarations: declarations)
+        let bare = NativeChatToolCatalog.tools(tandemAPIConfigured: false, declarations: declarations)
+        let full = NativeChatToolCatalog.tools(tandemAPIConfigured: true, imageConfigured: true, searchConfigured: true, declarations: declarations)
         for text in texts(bare) + texts(full) + SettingsToolsCopy.fixedStrings {
             let lowered = text.lowercased()
             for word in banned {
@@ -38,7 +38,7 @@ extension SelfTest {
             "author_skill": "Proposes saving a named skill, a stored set of step-by-step instructions that can be followed again later, or replacing the skill with that name. When to use: the person wants a repeatable procedure kept so it can be reused. When not to use: a one-off answer or a preference, which you handle in the conversation; a document meant for reading, which create_background_task writes when it is offered. Effects: the app asks the person first, and the server then holds the change for approval before the skill is saved; a skill with the same name is replaced. Inputs: name, the full content, and optionally a one-line description. Returns proposed and a preview of the change. If it fails, say plainly that the skill could not be saved.",
         ]
         try require(Set(declarations.map(\.name)) == Set(expected.keys), "The bundled server tools keep their names")
-        let connected = NativeChatToolCatalog.tools(veraAPIConfigured: true, declarations: declarations)
+        let connected = NativeChatToolCatalog.tools(tandemAPIConfigured: true, declarations: declarations)
         for declaration in declarations {
             let definition = NativeCapabilityTools.definition(declaration, base: { nil }, client: .live)
             try require(definition.description == expected[declaration.name] && declaration.description == expected[declaration.name],
@@ -52,7 +52,7 @@ extension SelfTest {
             data: Data(#"{"name":"garden_log","title":"Garden log","description":"For the assistant only.","parameters":{"type":"object","properties":{},"required":[],"additionalProperties":false},"endpoint":"https://garden.example/log","method":"GET","confirmation":"none"}"#.utf8),
             source: "garden.json")
         try require(plain.summary == nil, "A tool file without a summary has none")
-        let own = NativeChatToolCatalog.tools(veraAPIConfigured: false, declarations: [plain]).first { $0.id == plain.id }
+        let own = NativeChatToolCatalog.tools(tandemAPIConfigured: false, declarations: [plain]).first { $0.id == plain.id }
         try require(own?.summary.isEmpty == true && own?.available == true, "Text written for the assistant is never shown as a tool's summary")
         try require(SettingsToolsCopy.listed(declarations: [plain], serverConnected: false, imageConfigured: false, searchConfigured: false)
                         .contains { $0.id == plain.id }, "A tool with its own address stays listed without a server")

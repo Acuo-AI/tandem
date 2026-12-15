@@ -6,7 +6,7 @@ from pathlib import Path
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description='Open the integrated Vera test candidate with an injected mock provider')
+    parser = argparse.ArgumentParser(description='Open the integrated Tandem test candidate with an injected mock provider')
     parser.add_argument('--mock', action='store_true', required=True)
     parser.add_argument('--data-root', type=Path, required=True)
     parser.add_argument('--contract-test', action='store_true')

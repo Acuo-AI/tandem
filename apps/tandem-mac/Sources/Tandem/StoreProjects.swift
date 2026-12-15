@@ -173,7 +173,7 @@ extension ChatStore {
     }
 
     func projectConversations(_ id: String) -> [Conversation] {
-        conversations.filter { $0.projectID == id && !isVeraThread($0.id) }.sorted { $0.updatedAt > $1.updatedAt }
+        conversations.filter { $0.projectID == id && !isCompanionThread($0.id) }.sorted { $0.updatedAt > $1.updatedAt }
     }
 
     func projectTaskReferences(_ id: String) -> [NativeTaskReference] {
@@ -187,7 +187,7 @@ extension ChatStore {
     }
 
     func moveConversation(_ conversationID: String, toProject projectID: String?) {
-        guard !isVeraThread(conversationID), let index = conversations.firstIndex(where: { $0.id == conversationID }) else { return }
+        guard !isCompanionThread(conversationID), let index = conversations.firstIndex(where: { $0.id == conversationID }) else { return }
         if let projectID, project(projectID) == nil { return }
         if conversations[index].isPersisted {
             do { try projectRepository?.setConversationProject(conversationID, projectID: projectID) }

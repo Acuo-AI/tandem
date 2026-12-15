@@ -9,7 +9,7 @@ cd "$APP_ROOT"
 
 APP="$APP_ROOT/build/Tandem.app"
 VERSION="$(cat "$APP_ROOT/../../VERSION" | tr -d '[:space:]')"
-WORK="$(mktemp -d "${TMPDIR:-/tmp}/vera-deploy.XXXXXXXX")"
+WORK="$(mktemp -d "${TMPDIR:-/tmp}/tandem-deploy.XXXXXXXX")"
 trap 'rm -rf "$WORK"' EXIT
 xcrun swiftc -swift-version 6 -target "$(uname -m)-apple-macosx26.0" "$APP_ROOT/Sources/Tandem/SafeAppReplacement.swift" \
   "$APP_ROOT/scripts/app-replacement/main.swift" -o "$WORK/app-replacement"
@@ -64,8 +64,8 @@ if ! ssh -o ConnectTimeout=5 -o BatchMode=yes -- "$HOST" true 2>/dev/null; then
 fi
 
 /usr/bin/ditto -c -k --sequesterRsrc --keepParent "$APP" "$WORK/Tandem.app.zip"
-REMOTE="$(ssh -- "$HOST" '/usr/bin/mktemp -d /tmp/vera-deploy.XXXXXXXX')"
-if [[ ! "$REMOTE" =~ ^/tmp/vera-deploy\.[a-zA-Z0-9]+$ ]]; then
+REMOTE="$(ssh -- "$HOST" '/usr/bin/mktemp -d /tmp/tandem-deploy.XXXXXXXX')"
+if [[ ! "$REMOTE" =~ ^/tmp/tandem-deploy\.[a-zA-Z0-9]+$ ]]; then
   printf '%s\n' 'Remote staging directory is invalid' >&2
   exit 1
 fi

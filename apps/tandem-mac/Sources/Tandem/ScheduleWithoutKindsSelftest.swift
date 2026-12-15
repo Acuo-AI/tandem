@@ -107,10 +107,10 @@ extension SelfTest {
             throw NativeTaskFixture.Failure.assertion("A companion schedule for the companion's conversation starts without search")
         }
         let ownChat = try scheduleStore.get(own.id)?.conversationID
-        try require(store.veraThreadID != nil && ownChat != nil && ownReference.origin.conversationID == ownChat
-                    && !store.isVeraThread(ownReference.origin.conversationID) && ownReference.request.workerType == NativeSchedule.companionWorkerType,
+        try require(store.companionThreadID != nil && ownChat != nil && ownReference.origin.conversationID == ownChat
+                    && !store.isCompanionThread(ownReference.origin.conversationID) && ownReference.request.workerType == NativeSchedule.companionWorkerType,
                     "Its run starts in its own chat, as the companion's work, and the companion's conversation exists")
-        try require(store.isVeraThread(sharedReference.origin.conversationID), "A schedule for the companion starts in the companion's conversation")
+        try require(store.isCompanionThread(sharedReference.origin.conversationID), "A schedule for the companion starts in the companion's conversation")
 
         let run = NativeScheduleRun(scheduleID: own.id, scheduledFor: Date(), startedAt: Date(), outcome: .running,
                                     conversationID: ownReference.origin.conversationID,
@@ -345,13 +345,13 @@ extension SelfTest {
             let store = ChatStore(nativeConfig: nil, nativeTransport: nil, repository: repository, nativeAssistantName: "Ada", artifactPersistenceEnabled: false)
             store.loadDotProfile()
             store.skipDotSetup()
-            store.ensureVeraThread()
+            store.ensureCompanionThread()
             store.nativeScheduleStore = scheduleStore
             store.reloadSchedules()
-            let threadBefore = try store.veraThreadID.map { try repository.messages(conversationID: $0).count } ?? 0
+            let threadBefore = try store.companionThreadID.map { try repository.messages(conversationID: $0).count } ?? 0
             let originBefore = try repository.messages(conversationID: origin.conversationID).count
             store.postScheduleCheckIns()
-            let threadMessages = try store.veraThreadID.map { try repository.messages(conversationID: $0) } ?? []
+            let threadMessages = try store.companionThreadID.map { try repository.messages(conversationID: $0) } ?? []
             let originMessages = try repository.messages(conversationID: origin.conversationID)
             let posted = threadMessages.count > threadBefore ? threadMessages.last.map { $0.checkIn.map { "check-in: " + $0.scheduleTitle } ?? $0.text } : nil
             return (posted, origin.conversationID, posted,
@@ -374,7 +374,7 @@ extension SelfTest {
                                   artifactPersistenceEnabled: false)
             store.loadDotProfile()
             store.skipDotSetup()
-            store.ensureVeraThread()
+            store.ensureCompanionThread()
             return store.companionWorkerContext()
         }
         let base = URL(string: "https://search.test")!
@@ -816,8 +816,8 @@ extension SelfTest {
                               attachmentStore: NativeAttachmentStore(directory: directory), artifactPersistenceEnabled: false)
         store.loadDotProfile()
         store.skipDotSetup()
-        store.ensureVeraThread()
-        guard let thread = store.veraThreadID else { throw NativeTaskFixture.Failure.assertion("The companion's conversation exists") }
+        store.ensureCompanionThread()
+        guard let thread = store.companionThreadID else { throw NativeTaskFixture.Failure.assertion("The companion's conversation exists") }
         let engine = try NativeTaskEngineIdentity(CardShot.engineURL)
         func made(_ request: NativeResearchTaskRequest, workerType: String) throws -> (chat: String, remote: String, reference: NativeTaskReference) {
             let origin = try NativeTaskFixture.origin(repository)
@@ -860,7 +860,7 @@ extension SelfTest {
         let outputs = store.companionOverviewModel().outputs.map(\.title)
         try require(outputs.contains("Bed note") && !outputs.contains("Heater comparison"), "The profile's outputs include it: \(outputs)")
         try require(store.resetDot(), "Start over completes")
-        guard let fresh = store.veraThreadID else { throw NativeTaskFixture.Failure.assertion("A fresh companion conversation opens") }
+        guard let fresh = store.companionThreadID else { throw NativeTaskFixture.Failure.assertion("A fresh companion conversation opens") }
         let saved = try repository.listArtifacts()
         let kept = saved.first { $0.title == "Bed note" }
         try require(kept != nil && kept?.conversationID == companion.chat && kept?.originTitle != CompanionSavedText.marker
@@ -870,11 +870,11 @@ extension SelfTest {
                                  attachmentStore: NativeAttachmentStore(directory: directory), artifactPersistenceEnabled: false)
         reopened.loadDotProfile()
         reopened.conversations = try repository.listConversations()
-        reopened.ensureVeraThread()
+        reopened.ensureCompanionThread()
         reopened.reloadArtifacts()
         var after = ArtifactLibrarySelection()
-        after.conversationFilter = reopened.veraThreadID ?? fresh
-        let afterShown = after.visible(reopened.artifactRecords, companionThreadID: reopened.veraThreadID ?? fresh).map(\.title)
+        after.conversationFilter = reopened.companionThreadID ?? fresh
+        let afterShown = after.visible(reopened.artifactRecords, companionThreadID: reopened.companionThreadID ?? fresh).map(\.title)
         let afterOutputs = reopened.companionOverviewModel().outputs.map(\.title)
         try require(!afterShown.contains("Bed note") && !afterOutputs.contains("Bed note"),
                     "The new companion's Library filter and outputs don't list it, after reopening from the database: \(afterShown) \(afterOutputs)")
@@ -924,8 +924,8 @@ extension SelfTest {
             let store = ChatStore(nativeConfig: nil, nativeTransport: nil, repository: repository, nativeAssistantName: "Ada", artifactPersistenceEnabled: false)
             store.loadDotProfile()
             store.skipDotSetup()
-            store.ensureVeraThread()
-            guard let thread = store.veraThreadID else { return nil }
+            store.ensureCompanionThread()
+            guard let thread = store.companionThreadID else { return nil }
             let user = Message(role: .user, text: "Check the frost")
             let reply = Message(role: .assistant, text: "", state: .streaming)
             try repository.saveMessage(user, conversationID: thread, ordinal: 0)

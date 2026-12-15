@@ -43,7 +43,7 @@ enum RefusalShot {
         NSApplication.shared.appearance = NSAppearance(named: scheme == .light ? .aqua : .darkAqua)
         let store = ChatStore()
         store.adoptAssistantName(named ? "Ada" : "")
-        store.ensureVeraThread()
+        store.ensureCompanionThread()
         store.conversations.insert(Conversation(id: chatID, title: "Greenhouse notes", messages: [], updatedAt: Date()), at: 0)
         let config = ConfigStore(credentialStore: NativeCredentialFixtureStore(), readConfiguration: { [:] }, writeConfiguration: { _ in })
         let size = CGSize(width: 760, height: ["refusal-command", "refusal-instructed-command", "refusal-slow-command"].contains(variant) ? 300 : 620)

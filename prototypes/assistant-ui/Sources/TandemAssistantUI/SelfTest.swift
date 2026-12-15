@@ -100,7 +100,7 @@ enum PrototypeSelfTest {
     }
 
     @MainActor static func run() async {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent("vera-ui-selftest-" + UUID().uuidString)
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("tandem-ui-selftest-" + UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         do {
             try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
