@@ -122,7 +122,7 @@ extension SelfTest {
         do { try tool.argumentValidator?(["action": .string(retiredWord), "value": .string("Grow tomatoes")]) } catch { validatorRefused = true }
         try require(validatorRefused, "The tool's argument check refuses the retired action")
 
-        store.adoptAssistantName("Wren")
+        store.adoptAssistantName("Test Companion")
         store.saveDotProfile { $0.setupCompleted = true }
         guard let raw = try await repository.database.read({ db in
             try String.fetchOne(db, sql: "SELECT profile_json FROM native_dot_profile WHERE id = ?", arguments: [NativeDotProfileStore.rowID])
@@ -369,10 +369,10 @@ extension SelfTest {
         }
         let old1 = activity("old-1", profile, round: 1, request: retiredRequest, result: #"{"result":"Profile updated."}"#)
         let old2 = activity("old-2", profile, round: 2, request: retiredRequest, result: #"{"result":"Profile updated."}"#)
-        let rename = activity("rename", profile, round: 2, request: #"{"action":"name","value":"Wren"}"#, result: #"{"result":"Name updated."}"#)
+        let rename = activity("rename", profile, round: 2, request: #"{"action":"name","value":"Test Companion"}"#, result: #"{"result":"Name updated."}"#)
         let garden = activity("garden", "garden_status", round: 2, request: #"{"bed":"north"}"#, result: #"{"beds":3}"#)
         let user = Message(role: .user, text: "Set things up for the spring.")
-        var assistant = Message(role: .assistant, text: "Done. I'm Wren now and the north bed looks fine.")
+        var assistant = Message(role: .assistant, text: "Done. I'm Test Companion now and the north bed looks fine.")
         assistant.toolActivities = [old1, old2, rename, garden]
         let later = Message(role: .user, text: "Thanks.")
         let history = NativeChatHistoryBuilder.build(messages: [user, assistant, later], systemPrompt: "")

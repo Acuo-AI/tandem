@@ -152,12 +152,12 @@ extension SelfTest {
         let fake = CompanionAppearanceFixtureStore()
         var draft = CompanionAppearanceDraft(name: "Juniper", appearance: fake.load())
         draft.appearance = CompanionAppearance(shape: .fold, color: .sky)
-        draft.name = "Wren"
+        draft.name = "Test Companion"
         try require(fake.saves == 0 && fake.stored == .default && pickerDisk.writes == 0 && pickerConfig["assistant_name"].isEmpty,
                     "Editing without saving changes nothing")
         try draft.commit(config: pickerConfig, store: fake)
         try require(fake.saves == 1 && fake.stored == CompanionAppearance(shape: .fold, color: .sky), "Saving writes the appearance once")
-        try require(pickerConfig["assistant_name"] == "Wren" && pickerDisk.contents["assistant_name"] as? String == "Wren"
+        try require(pickerConfig["assistant_name"] == "Test Companion" && pickerDisk.contents["assistant_name"] as? String == "Test Companion"
                     && pickerDisk.writes == 1, "Saving writes a changed name")
         let chat = CompanionShotFixture.store()
         chat.adoptAssistantName("Juniper")

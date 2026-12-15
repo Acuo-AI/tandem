@@ -104,7 +104,7 @@ enum ProjectFolderSelftest {
         try check(rulesItem(ConversationTopBarModel.chatMenu(looseChat, projects: store.projects, companionThread: false, stricter: true))?.title
                   == "Stricter rules for this chat", "a chat with stricter rules says so in its menu")
         for paused in [false, true] {
-            try check(rulesItem(ConversationTopBarModel.companionMenu(name: "Wren", profileOpen: false, paused: paused))?.title == "Rules for this chat",
+            try check(rulesItem(ConversationTopBarModel.companionMenu(name: "Test Companion", profileOpen: false, paused: paused))?.title == "Rules for this chat",
                       "the companion's conversation has Rules for this chat in its menu")
         }
         store.ensureVeraThread()

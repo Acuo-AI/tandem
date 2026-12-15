@@ -586,11 +586,11 @@ extension SelfTest {
                     "With no name there is no built-in one: the interface says your companion and the worker identity is empty")
         let nameFake = CompanionAppearanceFixtureStore()
         var renamed = CompanionAppearanceDraft(name: "", appearance: nameFake.load())
-        renamed.name = "Wren"
+        renamed.name = "Test Companion"
         try renamed.commit(config: nameConfig, store: nameFake, chat: nameChat)
-        try require(nameChat.companionDisplayName == "Wren", "Saving a name from Appearance updates the value")
+        try require(nameChat.companionDisplayName == "Test Companion", "Saving a name from Appearance updates the value")
         try identityMatchesMain()
-        try screenIsClean("Wren")
+        try screenIsClean("Test Companion")
         try require(DotProfileCopy.saveName("Fern", config: nameConfig, store: nameChat) == nil && nameChat.companionDisplayName == "Fern", "Saving a name from companion setup updates the value")
         try identityMatchesMain()
         try require(DotProfileCopy.saveName("", config: nameConfig, store: nameChat) == nil && nameChat.companionDisplayName == nil, "Clearing the name from companion setup returns to unnamed")

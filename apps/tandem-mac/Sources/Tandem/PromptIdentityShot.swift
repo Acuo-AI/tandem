@@ -4,7 +4,7 @@ import SwiftUI
 @MainActor
 enum PromptIdentityShot {
     static let views: Set<String> = ["preferences-add", "prompt-full-normal", "prompt-full-companion"]
-    static let companionName = "Wren"
+    static let companionName = "Test Companion"
     static let fixtureDate = Date(timeIntervalSince1970: 1_785_000_000)
 
     static func store() -> ChatStore {

@@ -108,9 +108,9 @@ enum IntegrationsPageSelftest {
     }
 
     private static func copy(_ require: (Bool, String) throws -> Void) throws {
-        let named = CompanionSentence.plain(IntegrationsPageModel.subtitle, name: "Wren")
+        let named = CompanionSentence.plain(IntegrationsPageModel.subtitle, name: "Test Companion")
         let unnamed = CompanionSentence.plain(IntegrationsPageModel.subtitle, name: nil)
-        try require(named.contains("Wren") && unnamed.contains(CompanionSentence.unnamedSubject), "The line under the title names the companion")
+        try require(named.contains("Test Companion") && unnamed.contains(CompanionSentence.unnamedSubject), "The line under the title names the companion")
         let shown = [named, unnamed, IntegrationsPageModel.noMatch, IntegrationsPageModel.emptyTitle, IntegrationsPageModel.installedTitle, IntegrationsPageModel.seeAll, IntegrationsPageModel.showFewer, IntegrationsPageModel.reconnect, IntegrationsPageModel.failed, IntegrationsPageModel.added, IntegrationsText.disconnectNote, IntegrationsText.removeQuestion("Example")]
             + IntegrationsPageModel.MenuAction.allCases.map(\.title) + IntegrationsTab.allCases.map(\.title)
         let banned = ["ver" + "a", "ta" + "sk", "back" + "ground", "work" + "er", "ag" + "ent", "she", "her", "he", "him", "his", "\u{2014}"]
