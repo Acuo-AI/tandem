@@ -8,6 +8,7 @@ final class ChatStore: ObservableObject {
     @Published var conversations: [Conversation] = []
     @Published var selectedID: String? {
         didSet {
+            if selectedID != oldValue { switchScreenshotDraft(from: oldValue) }
             if pendingSourceNotice?.conversationID != selectedID { pendingSourceNotice = nil }
             if selectedID != oldValue, let id = selectedScheduleID,
                schedules.first(where: { $0.id == id })?.conversationID != selectedID { selectedScheduleID = nil }
@@ -28,6 +29,7 @@ final class ChatStore: ObservableObject {
     }
     @Published var section: AppSection = .chat {
         didSet {
+            if section != oldValue { screenshotRevision = UUID() }
             if oldValue == .companion, section != .companion { markCompanionSeen() }
             if section != .tasks { selectedTaskID = nil }
         }
@@ -86,6 +88,8 @@ final class ChatStore: ObservableObject {
     @Published var focusTick: Int = 0         // bump to move the cursor into the composer
     @Published var attachments: [Attachment] = []   // pending composer attachments (images/docs)
     @Published var attachmentError: String?
+    private var screenshotDrafts: [String: [Attachment]] = [:]
+    private var screenshotRevision = UUID()
     @Published var companionDraft = ""
     @Published var companionAttachments: [Attachment] = []
     @Published var companionError: String? {
@@ -1903,6 +1907,12 @@ final class ChatStore: ObservableObject {
         let stored = (try? repository?.messages(conversationID: id)) ?? []
         let mirrored = (try? (repository as? LocalChatRepository)?.mirroredCardMessageIDs(originConversationID: id)) ?? []
         try repository?.deleteConversation(id)
+        for att in screenshotDrafts.removeValue(forKey: id) ?? [] {
+            if let record = att.nativeRecord { attachmentStore.remove(record) }
+        }
+        if selectedID == id {
+            for att in attachments where att.isScreenshot { removeAttachment(att.id) }
+        }
         if !mirrored.isEmpty {
             for index in conversations.indices { conversations[index].messages.removeAll { mirrored.contains($0.id) } }
         }
@@ -1944,6 +1954,55 @@ final class ChatStore: ObservableObject {
         let result = importPastedImages(images)
         attachments += result.attachments
         if let error = result.error { attachmentError = error }
+    }
+
+    private func switchScreenshotDraft(from previous: String?) {
+        screenshotRevision = UUID()
+        let pending = attachments.filter(\.isScreenshot)
+        if !pending.isEmpty || selectedID.flatMap({ screenshotDrafts[$0] }) != nil { pendingSendDecision = nil }
+        if !pending.isEmpty {
+            attachments.removeAll(where: \.isScreenshot)
+            if let previous, conversations.contains(where: { $0.id == previous }) {
+                screenshotDrafts[previous] = pending
+            } else {
+                for att in pending {
+                    if let record = att.nativeRecord { attachmentStore.remove(record) }
+                }
+            }
+        }
+        if let selectedID, let saved = screenshotDrafts.removeValue(forKey: selectedID) {
+            attachments += saved
+        }
+    }
+
+    func screenshotTarget(in window: UUID?) -> ScreenshotTarget? {
+        guard let selectedID, conversations.contains(where: { $0.id == selectedID }) else { return nil }
+        switch section {
+        case .chat, .companion: break
+        case .scheduled where shownScheduleChat?.id == selectedID: break
+        case .tasks where shownTaskChat?.conversationID == selectedID: break
+        default: return nil
+        }
+        if let window, closedWindows.contains(window) || (activeWindow != nil && activeWindow != window) { return nil }
+        return ScreenshotTarget(conversation: selectedID, revision: screenshotRevision, window: window, sent: composerSend.count)
+    }
+
+    func addScreenshot(_ screenshot: ScreenshotImage, to target: ScreenshotTarget) {
+        guard screenshotTarget(in: target.window) == target else { return }
+        do {
+            let record = try attachmentStore.save(data: screenshot.data, preferredName: "Screenshot")
+            let attachment = pendingAttachment(for: record, sourceURL: nil)
+            attachment.isScreenshot = true
+            attachments.append(attachment)
+            attachmentError = nil
+        } catch {
+            attachmentError = error.localizedDescription
+        }
+    }
+
+    func screenshotDestination(adding: Bool) -> String {
+        let count = attachments.filter { $0.nativeRecord?.isImage == true }.count + (adding ? 1 : 0)
+        return ScreenshotDestination.message(route: attachmentRoute(imageCount: count), chat: nativeConfig, bridge: effectiveBridgeConfig)
     }
 
     func addCompanionFiles(_ urls: [URL]) {
@@ -2241,6 +2300,10 @@ final class ChatStore: ObservableObject {
     ) -> Bool {
         guard let turnRepository, let repository else {
             chatConfigurationError = repositoryInitializationError ?? "Local history couldn't open"
+            return false
+        }
+        if atts.contains(where: \.isScreenshot), !isLive || !pendingProfileAvailable {
+            chatConfigurationError = "Connect a model in Settings, then send your draft again."
             return false
         }
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !atts.isEmpty,

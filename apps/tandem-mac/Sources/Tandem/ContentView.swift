@@ -1551,6 +1551,8 @@ struct ConversationResultRow: View {
 // MARK: - Composer
 
 struct ComposerField: View {
+    @State private var screenshotPicker: ScreenshotPicker?
+    @State private var screenshotReview: ScreenshotReview?
     @EnvironmentObject var store: ChatStore
     @EnvironmentObject var config: ConfigStore
     @FocusState private var focused: Bool
@@ -1636,6 +1638,19 @@ struct ComposerField: View {
         }
         .sheet(item: $editingProject) { ProjectEditor(project: $0) }
         .sheet(item: $managingProjectFiles) { ProjectFilesEditor(projectID: $0.id) }
+        .sheet(item: $screenshotReview) { review in
+            ScreenshotReviewSheet(image: review.screenshot.image,
+                                  destination: store.screenshotDestination(adding: true),
+                                  cancel: { screenshotReview = nil },
+                                  add: {
+                                      store.addScreenshot(review.screenshot, to: review.target)
+                                      screenshotReview = nil
+                                      focused = true
+                                  })
+        }
+        .onChange(of: store.screenshotTarget(in: pane)) { previous, _ in
+            if previous != nil { cancelScreenshot() }
+        }
     }
 
     private var composer: some View {
@@ -1676,6 +1691,12 @@ struct ComposerField: View {
             ComposerReplyBar()
             if !store.attachments.isEmpty {
                 AttachmentsBar(attachments: store.attachments, onRemove: { store.removeAttachment($0) })
+                if store.attachments.contains(where: \.isScreenshot) {
+                    Text(store.screenshotDestination(adding: false))
+                        .font(.callout).foregroundStyle(Theme.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.horizontal, 6)
+                }
             }
             if pickerVisible {
                 ComposerMentionList(sections: mentionSections, selection: mentionIndex,
@@ -1685,6 +1706,10 @@ struct ComposerField: View {
             HStack(alignment: .bottom, spacing: 8) {
                 Menu {
                     Button("Add files or photos") { pickFiles() }
+                    Menu("Take Screenshot") {
+                        Button("Window or Screen…") { takeScreenshot(.windowOrScreen) }
+                        Button("Selected Area…") { takeScreenshot(.area) }
+                    }
                     Button("Add folder…") { pickFolder() }
                     if let prompts = try? store.promptLibrary?.reusablePrompts(), !prompts.isEmpty {
                         Divider()
@@ -1702,7 +1727,7 @@ struct ComposerField: View {
                 .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
                 .frame(width: ComposerControlGlyph.sendSize, height: ComposerControlGlyph.sendSize)
                 .contentShape(Rectangle())
-                .help("Add files, add a folder, or insert a saved prompt")
+                .help("Add files, take a screenshot, add a folder, or insert a saved prompt")
                 .accessibilityLabel("Add attachments")
                 TextField("Message \(store.conversationAssistantName)", text: draft, axis: .vertical)
                     .textFieldStyle(.plain)
@@ -1774,6 +1799,7 @@ struct ComposerField: View {
         .composerSettle(store.composerSend)
         .onAppear { installPasteMonitor() }
         .onDisappear {
+            cancelScreenshot()
             removePasteMonitor()
         }
         .modifier(CompanionComposerAttention(focused: focused, draft: store.draft, sent: store.composerSend.count))
@@ -1825,6 +1851,28 @@ struct ComposerField: View {
         } message: {
             Text(store.folderToolsUnsupportedReason ?? "")
         }
+    }
+
+    private func takeScreenshot(_ source: ScreenshotPicker.Source) {
+        guard screenshotPicker == nil, let target = store.screenshotTarget(in: pane) else { return }
+        let picker = ScreenshotPicker()
+        screenshotPicker = picker
+        store.attachmentError = nil
+        picker.start(source) { result in
+            screenshotPicker = nil
+            guard store.screenshotTarget(in: pane) == target else { return }
+            switch result {
+            case .success(let screenshot?):
+                screenshotReview = ScreenshotReview(target: target, screenshot: screenshot)
+            case .success(nil): break
+            case .failure(let error): store.attachmentError = error.localizedDescription
+            }
+        }
+    }
+
+    private func cancelScreenshot() {
+        screenshotPicker?.cancel()
+        screenshotReview = nil
     }
 
     private func pickFolder() {

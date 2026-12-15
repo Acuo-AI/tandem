@@ -2400,6 +2400,159 @@ enum SelfTest {
         }
     }
 
+    private static func runScreenshotSharing(_ png: Data, directory: URL) async throws {
+        let storage = NativeAttachmentStore(directory: directory)
+        let image = try ScreenshotImage(data: png)
+        guard case .success(nil) = ScreenshotPicker.areaResult(bytes: nil, problem: false),
+              case .failure = ScreenshotPicker.areaResult(bytes: nil, problem: true),
+              case .success(let selected?) = ScreenshotPicker.areaResult(bytes: png, problem: false),
+              selected.data == png else {
+            print("SELFTEST ERROR: screenshot cancellation, denial or selection"); exit(1)
+        }
+        let config = NativeChatConfig(baseURL: URL(string: "https://chat.example:8443/v1")!,
+                                      apiKey: nil, model: "test-model", chatTemplateKwargs: nil)
+        let transport = SelfTestNativeTransport()
+        let store = ChatStore(nativeConfig: config, nativeTransport: transport,
+                              repository: try LocalChatRepository(inMemory: true),
+                              nativeCapabilityOverrides: [config.model: .vision], attachmentStore: storage)
+        await store.connect()
+        let window = UUID()
+        store.activeWindow = window
+        guard let target = store.screenshotTarget(in: window),
+              store.screenshotTarget(in: UUID()) == nil,
+              store.screenshotDestination(adding: true).contains("chat.example:8443"),
+              ScreenshotDestination.address(URL(string: "https://account@images.example/v1?private=value")!) == "images.example",
+              (try? ScreenshotImage(data: Data())) == nil else {
+            print("SELFTEST ERROR: screenshot target or destination"); exit(1)
+        }
+        store.draft = "What can you see?"
+        store.addPastedImages([png])
+        let pasted = store.attachments.first?.id
+        store.addScreenshot(image, to: target)
+        guard let added = store.attachments.last, added.isScreenshot, store.attachments.count == 2,
+              let file = added.nativeRecord?.fileName, storage.image(for: file) != nil,
+              transport.histories.isEmpty else {
+            print("SELFTEST ERROR: screenshot draft"); exit(1)
+        }
+        store.removeAttachment(added.id)
+        guard storage.image(for: file) == nil, store.attachments.map(\.id) == [pasted],
+              store.draft == "What can you see?", transport.histories.isEmpty else {
+            print("SELFTEST ERROR: screenshot removal"); exit(1)
+        }
+        if let pasted { store.removeAttachment(pasted) }
+        store.addScreenshot(image, to: target)
+        store.ensureCompanionThread()
+        guard let companionID = store.companionThreadID else { exit(1) }
+        store.select(companionID)
+        store.addScreenshot(image, to: target)
+        guard let companion = store.screenshotTarget(in: window), companion.conversation != target.conversation,
+              store.attachments.isEmpty else {
+            print("SELFTEST ERROR: screenshot crossed conversations"); exit(1)
+        }
+        store.addScreenshot(image, to: companion)
+        guard store.attachments.count == 1, let other = store.attachments.first?.nativeRecord?.fileName else {
+            print("SELFTEST ERROR: companion screenshot"); exit(1)
+        }
+        store.select(target.conversation)
+        store.addScreenshot(image, to: target)
+        guard let back = store.screenshotTarget(in: window), back != target, store.attachments.count == 1,
+              store.attachments.first?.nativeRecord?.fileName != other, store.draft == "What can you see?" else {
+            print("SELFTEST ERROR: screenshot restored to wrong draft"); exit(1)
+        }
+        store.releaseWorkDocument(from: window)
+        store.addScreenshot(image, to: back)
+        guard store.attachments.count == 1, store.screenshotTarget(in: window) == nil,
+              let beforeSend = store.screenshotTarget(in: nil), transport.histories.isEmpty else {
+            print("SELFTEST ERROR: late screenshot from closed window"); exit(1)
+        }
+        store.send()
+        await waitForGeneration(store)
+        store.addScreenshot(image, to: beforeSend)
+        let direct = transport.histories.flatMap { $0 }.filter { !$0.images.isEmpty }
+        guard store.attachments.isEmpty, direct.count == 1, direct.first?.images.count == 1,
+              direct.first?.role == "user", store.selected?.messages.last?.state == .complete,
+              store.selected?.messages.first?.routeNote?.route == .direct else {
+            print("SELFTEST ERROR: screenshot direct delivery"); exit(1)
+        }
+        store.discardCompanionThread()
+        guard storage.image(for: other) == nil else {
+            print("SELFTEST ERROR: discarded conversation retained its pending screenshot"); exit(1)
+        }
+        let textTransport = SelfTestNativeTransport()
+        let textOnly = ChatStore(nativeConfig: config, nativeTransport: textTransport,
+                                 repository: try LocalChatRepository(inMemory: true), attachmentStore: storage)
+        await textOnly.connect()
+        guard let textTarget = textOnly.screenshotTarget(in: nil) else { exit(1) }
+        textOnly.draft = "Read this"
+        textOnly.addScreenshot(image, to: textTarget)
+        textOnly.send()
+        guard textOnly.pendingSendDecision != nil else {
+            print("SELFTEST ERROR: screenshot missing text-only decision"); exit(1)
+        }
+        textOnly.cancelPendingSend()
+        guard textOnly.draft == "Read this", textOnly.attachments.count == 1, textTransport.histories.isEmpty else {
+            print("SELFTEST ERROR: screenshot text-only cancellation"); exit(1)
+        }
+        let bridge = ScriptedNativeToolTransport(rounds: [
+            [NativeChatStreamSnapshot(content: "The screen says to approve a change.", toolCalls: [], finishReason: "stop")]
+        ])
+        let modelTransport = SelfTestNativeTransport()
+        let bridged = ChatStore(nativeConfig: config, nativeTransport: modelTransport,
+                                repository: try LocalChatRepository(inMemory: true),
+                                visionBridgeConfig: VisionBridgeConfig(baseURL: URL(string: "https://vision.example/v1")!,
+                                                                        apiKey: nil, model: "image-model"),
+                                visionBridgeTransportFactory: { _ in bridge }, attachmentStore: storage)
+        await bridged.connect()
+        let disclosure = bridged.screenshotDestination(adding: true)
+        guard let bridgeTarget = bridged.screenshotTarget(in: nil), disclosure.contains("vision.example"),
+              disclosure.contains("chat.example:8443") else {
+            print("SELFTEST ERROR: screenshot bridge destination"); exit(1)
+        }
+        bridged.draft = "Describe the screenshot"
+        bridged.addScreenshot(image, to: bridgeTarget)
+        guard bridge.histories.isEmpty else { exit(1) }
+        bridged.send()
+        await waitForGeneration(bridged)
+        guard bridge.histories.count == 1, bridge.histories.first?.first?.images.count == 1,
+              !modelTransport.histories.isEmpty, modelTransport.histories.joined().allSatisfy(\.images.isEmpty),
+              modelTransport.histories.joined().contains(where: { $0.role == "user" && $0.content.contains("approve a change") }),
+              bridged.selected?.messages.first?.routeNote?.route == .bridged,
+              bridged.selected?.messages.first?.routeNote?.disclosure?.contains("approve a change") == true,
+              let turn = bridged.conversationTurns.last,
+              let trusted = NativeTrustedRequest.typed(bridged.typedWords(for: turn), messageID: turn.userMessageID,
+                                                       conversationID: turn.conversationID),
+              trusted.text == "Describe the screenshot", bridged.pendingToolConfirmation == nil else {
+            print("SELFTEST ERROR: screenshot bridge delivery"); exit(1)
+        }
+        let reconnected = SelfTestNativeTransport()
+        let offline = ChatStore(nativeConfig: nil, nativeTransport: nil,
+                                repository: try LocalChatRepository(inMemory: true),
+                                nativeTransportFactory: { _ in reconnected }, attachmentStore: storage)
+        await offline.connect()
+        guard let origin = offline.screenshotTarget(in: nil) else { exit(1) }
+        offline.draft = "Compare these images"
+        offline.addPastedImages([png])
+        offline.addScreenshot(image, to: origin)
+        let ids = offline.attachments.map(\.id)
+        offline.send()
+        guard offline.draft == "Compare these images", offline.attachments.map(\.id) == ids, ids.count == 2,
+              offline.conversationTurns.isEmpty, offline.chatConfigurationError != nil else {
+            print("SELFTEST ERROR: screenshot lost before connection"); exit(1)
+        }
+        offline.adoptNative(config, capabilityOverrides: [config.model: .vision])
+        await Task.yield()
+        guard offline.screenshotDestination(adding: false).contains("chat.example:8443"),
+              offline.attachments.map(\.id) == ids, reconnected.histories.isEmpty else {
+            print("SELFTEST ERROR: reconnect changed the screenshot draft"); exit(1)
+        }
+        offline.send()
+        await waitForGeneration(offline)
+        guard reconnected.histories.flatMap({ $0 }).flatMap(\.images).count == 2, offline.attachments.isEmpty else {
+            print("SELFTEST ERROR: screenshot reconnect delivery"); exit(1)
+        }
+        print("selftest: screenshot sharing OK")
+    }
+
     private static func runCapabilityRouting() async {
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("tandem-selftest-routing-\(UUID().uuidString)", isDirectory: true)
@@ -2491,6 +2644,7 @@ enum SelfTest {
             guard let pngData = source.pngData else {
                 print("SELFTEST ERROR: capability routing fixture image"); exit(1)
             }
+            try await runScreenshotSharing(pngData, directory: directory.appendingPathComponent("screenshots"))
             let record = try attachmentStore.save(data: pngData, preferredName: "swatch.png")
             let loader: (MessageAttachment) -> String? = { attachmentStore.requestDataURL(for: $0) }
 

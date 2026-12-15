@@ -12,6 +12,7 @@ final class Attachment: ObservableObject, Identifiable {
     let name: String
     let ext: String            // short badge, e.g. "PNG", "PDF", "PPTX"
     let kind: Kind
+    var isScreenshot = false
 
     @Published var status: Status = .processing
     @Published var thumbnail: NSImage? = nil      // small preview for image chips
