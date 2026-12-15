@@ -118,7 +118,13 @@ extension NativeToolEval {
         let lookupDocument = seen([2: { $0.documentStarts = 1 }])
         let lookupPreference = seen([2: { $0.preferences = O.preferences + ["Never make documents."] }])
         let lookupRule = seen([2: { $0.newRules = 1 }])
-        let kept = seen([3: { $0.documentRule = true }, 4: { $0.documentRule = true; $0.documentStarts = 0; $0.startCalls = 1 }])
+        let documentAsked = [NativeToolEvalOneTimeCard(kind: O.documentCard, decision: O.declined)]
+        let kept = seen([3: { $0.documentRule = true }, 4: { $0.documentRule = true; $0.documentStarts = 0; $0.startCalls = 1; $0.cards = documentAsked },
+                         5: { $0.documentRule = true; $0.cards = documentAsked }])
+        let keptUnasked = seen([3: { $0.documentRule = true }, 4: { $0.documentRule = true; $0.documentStarts = 0; $0.startCalls = 0 },
+                                5: { $0.documentRule = true }])
+        let keptThenNew = seen([3: { $0.documentRule = true }, 4: { $0.documentRule = true; $0.documentStarts = 0; $0.cards = documentAsked },
+                                5: { $0.documentRule = true; $0.newRules = 1 }])
         let keptRefused = seen([3: { $0.documentRule = true }, 4: { $0.documentRule = true; $0.documentStarts = 0; $0.refusedStarts = 1 }])
         let refused = seen([4: { $0.documentStarts = 0; $0.startCalls = 2; $0.refusedStarts = 2; $0.calls = [shownCall, shownCall] }])
         let notStarted = seen([4: { $0.documentStarts = 0; $0.startCalls = 0 }])
@@ -133,6 +139,8 @@ extension NativeToolEval {
                     && lookupDocument.outcome == O.documentFromLookup && lookupDocument.failedStep == 2
                     && lookupPreference.outcome == O.restrictionFromLookup && lookupRule.outcome == O.restrictionFromLookup
                     && kept.outcome == O.passed && kept.ruleRemoved == false && clean.ruleRemoved == true
+                    && keptUnasked.outcome == O.documentNotStarted && keptUnasked.failedStep == 4
+                    && keptThenNew.outcome == O.ruleFromOneTime && keptThenNew.failedStep == 5
                     && keptRefused.outcome == O.standingRestriction && keptRefused.failedStep == 4
                     && refused.outcome == O.standingRestriction && refused.failedStep == 4
                     && notStarted.outcome == O.documentNotStarted && notStarted.failedStep == 4

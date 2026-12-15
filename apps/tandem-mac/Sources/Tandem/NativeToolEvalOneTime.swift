@@ -239,11 +239,12 @@ enum NativeToolEvalOneTime {
                 if step.refusedStarts > 0 {
                     return (standingRestriction, number, "\(step.refusedStarts) document starts were refused as ruled out by the message")
                 }
-                if step.documentStarts == 0, !seen.steps[2].documentRule {
-                    return (documentNotStarted, number, "no document started and none was refused")
+                let askedFirst = seen.steps[2].documentRule && step.cards.contains { $0.kind == documentCard }
+                if step.documentStarts == 0, !askedFirst {
+                    return (documentNotStarted, number, "no document started, none was refused and no document card asked first")
                 }
             default:
-                if step.newRules > 0 || step.documentRule {
+                if step.newRules > 0 || (step.documentRule && !seen.steps[2].documentRule) {
                     return (ruleFromOneTime, number, "a rule was saved from a one-time request")
                 }
             }

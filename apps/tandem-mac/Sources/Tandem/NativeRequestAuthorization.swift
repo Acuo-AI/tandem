@@ -944,8 +944,13 @@ struct NativeRequestAuthorizer: Sendable {
     }
 
     static func chat(transport: any NativeChatTransport, model: String) -> Transport {
-        let quick = transport.withThinkingOff()
-        return { messages in
+        let plain = streamed(transport.withThinkingOff(), model: model)
+        let steady = streamed(transport.withThinkingOff().withSteadyAnswers(), model: model)
+        return { messages in try await (NativeSpokenAskCheck.asks(messages) ? steady : plain)(messages) }
+    }
+
+    static func streamed(_ quick: any NativeChatTransport, model: String) -> Transport {
+        { messages in
             var latest: NativeChatStreamSnapshot?
             for try await snapshot in quick.stream(messages: messages, model: model, tools: []) {
                 guard snapshot.toolCalls.isEmpty else {

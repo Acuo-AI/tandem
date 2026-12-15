@@ -193,6 +193,13 @@ enum NativeSpokenAskReadSelftest {
             try require((transport.systemPrompts.last ?? "").contains(note) == saves,
                         saves ? "The reply is told the confirmed rule is saved" : "The reply is never told a rule was saved when none was (\(label))")
         }
+        let seen = NativeDocumentQuestionsBox<[Bool]>([])
+        let chat = NativeRequestAuthorizer.chat(transport: NativeSteadyProbe(seen: seen), model: "local-model")
+        _ = try await chat(NativeRequestAuthorizer.talkMessages(said: said, action: action, earlier: nil))
+        _ = try await chat(NativeRequestAuthorizer.talkMessages(said: said, action: "Change a permission rule in this conversation", earlier: nil))
+        _ = try await chat(NativeRequestAuthorizer.refusalCheckMessages(said, refusals: ["run commands"], action: action))
+        try require(seen.value == [true, false, false],
+                    "The app's check transport, which the evaluation also uses, asks for steady answers only for the spoken rule check: \(seen.value)")
         let failing = NativeRequestAuthorizer(transport: { _ in throw CancellationError() }, deadline: .seconds(2))
         var cancelled = false
         do { _ = try await NativeSpokenAskCheck.confirmed(.askFirst([.commands]), said: said, earlier: nil, authorizer: failing) }
