@@ -438,6 +438,7 @@ struct NativeToolEvalSent: Equatable, Sendable {
         default: lines.append("thinking left to the server")
         }
         if !changed.isEmpty { lines.append("permission questions instead sent with " + changed.joined(separator: " and ") + " as the app sends them") }
+        lines.append(NativeToolEvalReport.steadyYesLine)
         if savedProfile {
             let prompt = systemPrompt ?? ""
             lines.append(NativeToolEvalReport.savedProfileLine)
@@ -969,6 +970,7 @@ final class NativeToolEvalCapture: NativeChatTransport, @unchecked Sendable {
     private let inner: any NativeChatTransport
     private let quick: any NativeChatTransport
     private let quiet: any NativeChatTransport
+    private let steady: any NativeChatTransport
     private let usage: any NativeChatTransport
     private var names: [String] = []
     private var replies: [String] = []
@@ -1005,6 +1007,7 @@ final class NativeToolEvalCapture: NativeChatTransport, @unchecked Sendable {
         self.withholding = withholding
         quick = inner.withThinkingOff()
         quiet = inner.withNoThinkingAsked()
+        steady = inner.withNoThinkingAsked().withSteadyAnswers()
         usage = inner.askingUsage()
     }
 
@@ -1033,12 +1036,12 @@ final class NativeToolEvalCapture: NativeChatTransport, @unchecked Sendable {
     }
 
     func stream(messages: [NativeChatMessage], model: String, tools: [NativeToolSchema], thinkingOff: Bool, asksUsage: Bool = false,
-                quietly: Bool = false,
+                quietly: Bool = false, steadily: Bool = false,
                 validateRequest: (@Sendable () async throws -> Void)? = nil) -> AsyncThrowingStream<NativeChatStreamSnapshot, Error> {
         let sent = tools.filter { !withholding.contains($0.name) }
         note(messages, sent)
         let slot = begin(messages, sent)
-        let carrier = quietly ? quiet : thinkingOff ? quick : asksUsage ? usage : inner
+        let carrier = steadily ? steady : quietly ? quiet : thinkingOff ? quick : asksUsage ? usage : inner
         var ruling: (@Sendable (String) -> Void)?
         if messages.first?.content == NativeRequestAuthorizer.refusalCheckPrompt {
             let contents: [String] = messages.map(\.content)
@@ -1165,20 +1168,22 @@ final class NativeToolEvalCapture: NativeChatTransport, @unchecked Sendable {
 struct NativeToolEvalCaptureQuick: NativeChatTransport {
     let capture: NativeToolEvalCapture
     var quiet = false
+    var steady = false
 
     func discoverModels() async throws -> [String] { try await capture.discoverModels() }
 
     func stream(messages: [NativeChatMessage], model: String, tools: [NativeToolSchema]) -> AsyncThrowingStream<NativeChatStreamSnapshot, Error> {
-        capture.stream(messages: messages, model: model, tools: tools, thinkingOff: true, quietly: quiet)
+        capture.stream(messages: messages, model: model, tools: tools, thinkingOff: true, quietly: quiet, steadily: steady)
     }
 
     func stream(messages: [NativeChatMessage], model: String, tools: [NativeToolSchema],
                 validateRequest: @escaping @Sendable () async throws -> Void) -> AsyncThrowingStream<NativeChatStreamSnapshot, Error> {
-        capture.stream(messages: messages, model: model, tools: tools, thinkingOff: true, quietly: quiet, validateRequest: validateRequest)
+        capture.stream(messages: messages, model: model, tools: tools, thinkingOff: true, quietly: quiet, steadily: steady, validateRequest: validateRequest)
     }
 
     func withThinkingOff() -> any NativeChatTransport { self }
-    func withNoThinkingAsked() -> any NativeChatTransport { NativeToolEvalCaptureQuick(capture: capture, quiet: true) }
+    func withNoThinkingAsked() -> any NativeChatTransport { NativeToolEvalCaptureQuick(capture: capture, quiet: true, steady: steady) }
+    func withSteadyAnswers() -> any NativeChatTransport { NativeToolEvalCaptureQuick(capture: capture, quiet: true, steady: true) }
     var contextClient: NativeChatClient? { capture.contextClient }
 }
 

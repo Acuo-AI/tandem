@@ -954,11 +954,12 @@ struct NativeRequestAuthorizer: Sendable {
     static func quiet(transport: any NativeChatTransport, model: String,
                       before: @escaping @Sendable () async throws -> Void = {}) -> Transport {
         let asked = chat(transport: transport.withNoThinkingAsked(), model: model)
+        let steady = chat(transport: transport.withNoThinkingAsked().withSteadyAnswers(), model: model)
         let plain = chat(transport: transport, model: model)
         return { messages in
             do {
                 try await before()
-                return try await asked(messages)
+                return try await (messages.first?.content == waitingPrompt ? steady : asked)(messages)
             } catch let error as NativeChatClient.ClientError where rejectsRequest(error) {
                 try await before()
                 return try await plain(messages)

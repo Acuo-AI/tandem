@@ -1213,6 +1213,7 @@ struct NativeToolEvalReport: Codable, Equatable, Sendable {
     }
 
     static let savedProfileLine = "saved profile used"
+    static let steadyYesLine = "the check that reads a typed yes to a waiting question sent with temperature 0 as the app sends it"
     static let keepHere = "This run used a saved profile. Keep this report and its transcripts on this machine: never put them in Git, a pull request, an issue or CI. The saved text is cleaned out of them as a second layer, not as a guarantee."
 
     static let differences = [

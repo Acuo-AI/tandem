@@ -93,6 +93,7 @@ protocol NativeChatTransport: Sendable {
     ) -> AsyncThrowingStream<NativeChatStreamSnapshot, Error>
     func withThinkingOff() -> any NativeChatTransport
     func withNoThinkingAsked() -> any NativeChatTransport
+    func withSteadyAnswers() -> any NativeChatTransport
     func askingUsage() -> any NativeChatTransport
     var contextClient: NativeChatClient? { get }
 }
@@ -100,6 +101,7 @@ protocol NativeChatTransport: Sendable {
 extension NativeChatTransport {
     func withThinkingOff() -> any NativeChatTransport { self }
     func withNoThinkingAsked() -> any NativeChatTransport { withThinkingOff() }
+    func withSteadyAnswers() -> any NativeChatTransport { self }
     func askingUsage() -> any NativeChatTransport { self }
     var contextClient: NativeChatClient? { nil }
 
@@ -273,6 +275,7 @@ struct NativeChatClient: NativeChatTransport, Sendable {
     var admission: NativeInferenceAdmission? = nil
     var thinkingOff = false
     var asksNoThinking = false
+    var steadyAnswers = false
     var asksUsage = false
     var limits: NativeChatTransportLimits = .configured
     var clock: NativeChatLimitClock = .continuous
@@ -288,6 +291,12 @@ struct NativeChatClient: NativeChatTransport, Sendable {
     func withNoThinkingAsked() -> any NativeChatTransport {
         var copy = withoutThinking()
         copy.asksNoThinking = true
+        return copy
+    }
+
+    func withSteadyAnswers() -> any NativeChatTransport {
+        var copy = self
+        copy.steadyAnswers = true
         return copy
     }
 
@@ -388,6 +397,7 @@ struct NativeChatClient: NativeChatTransport, Sendable {
                 payload["chat_template_kwargs"] = kwargs
             }
         }
+        if steadyAnswers { payload["temperature"] = 0 }
         var request = URLRequest(url: config.completionsURL)
         request.httpMethod = "POST"
         request.timeoutInterval = limits.transportSeconds

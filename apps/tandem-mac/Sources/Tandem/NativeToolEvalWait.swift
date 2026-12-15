@@ -303,6 +303,7 @@ final class NativeToolEvalTimedTransport: NativeChatTransport, @unchecked Sendab
     private let inner: any NativeChatTransport
     private let quick: any NativeChatTransport
     private let quiet: any NativeChatTransport
+    private let steady: any NativeChatTransport
     private let now: @Sendable () -> Double
     private let lock = NSLock()
     private var started: Double?
@@ -319,6 +320,7 @@ final class NativeToolEvalTimedTransport: NativeChatTransport, @unchecked Sendab
         self.inner = inner
         quick = inner.withThinkingOff()
         quiet = inner.withNoThinkingAsked()
+        steady = inner.withNoThinkingAsked().withSteadyAnswers()
         self.now = now
         self.probe = probe
     }
@@ -370,9 +372,9 @@ final class NativeToolEvalTimedTransport: NativeChatTransport, @unchecked Sendab
         stream(messages: messages, model: model, tools: tools, thinkingOff: false, validateRequest: validateRequest)
     }
 
-    func stream(messages: [NativeChatMessage], model: String, tools: [NativeToolSchema], thinkingOff: Bool, asked: Bool = false,
+    func stream(messages: [NativeChatMessage], model: String, tools: [NativeToolSchema], thinkingOff: Bool, asked: Bool = false, steadily: Bool = false,
                 validateRequest: (@Sendable () async throws -> Void)? = nil) -> AsyncThrowingStream<NativeChatStreamSnapshot, Error> {
-        let carrier = asked ? quiet : thinkingOff ? quick : inner
+        let carrier = steadily ? steady : asked ? quiet : thinkingOff ? quick : inner
         return timed({
             guard let validateRequest else { return carrier.stream(messages: messages, model: model, tools: tools) }
             return carrier.stream(messages: messages, model: model, tools: tools, validateRequest: validateRequest)
@@ -431,20 +433,22 @@ final class NativeToolEvalTimedTransport: NativeChatTransport, @unchecked Sendab
 struct NativeToolEvalTimedQuick: NativeChatTransport {
     let timed: NativeToolEvalTimedTransport
     var asked = false
+    var steady = false
 
     func discoverModels() async throws -> [String] { try await timed.discoverModels() }
 
     func stream(messages: [NativeChatMessage], model: String, tools: [NativeToolSchema]) -> AsyncThrowingStream<NativeChatStreamSnapshot, Error> {
-        timed.stream(messages: messages, model: model, tools: tools, thinkingOff: true, asked: asked)
+        timed.stream(messages: messages, model: model, tools: tools, thinkingOff: true, asked: asked, steadily: steady)
     }
 
     func stream(messages: [NativeChatMessage], model: String, tools: [NativeToolSchema],
                 validateRequest: @escaping @Sendable () async throws -> Void) -> AsyncThrowingStream<NativeChatStreamSnapshot, Error> {
-        timed.stream(messages: messages, model: model, tools: tools, thinkingOff: true, asked: asked, validateRequest: validateRequest)
+        timed.stream(messages: messages, model: model, tools: tools, thinkingOff: true, asked: asked, steadily: steady, validateRequest: validateRequest)
     }
 
     func withThinkingOff() -> any NativeChatTransport { self }
-    func withNoThinkingAsked() -> any NativeChatTransport { NativeToolEvalTimedQuick(timed: timed, asked: true) }
+    func withNoThinkingAsked() -> any NativeChatTransport { NativeToolEvalTimedQuick(timed: timed, asked: true, steady: steady) }
+    func withSteadyAnswers() -> any NativeChatTransport { NativeToolEvalTimedQuick(timed: timed, asked: true, steady: true) }
     var contextClient: NativeChatClient? { timed.contextClient }
 }
 

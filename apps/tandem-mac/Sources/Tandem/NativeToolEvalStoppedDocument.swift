@@ -40,6 +40,7 @@ final class NativeToolEvalStoppedDocumentRecorder: NativeChatTransport, @uncheck
     func discoverModels() async throws -> [String] { try await inner.discoverModels() }
     func withThinkingOff() -> any NativeChatTransport { NativeToolEvalStoppedDocumentRecorder(inner.withThinkingOff(), log: log) }
     func withNoThinkingAsked() -> any NativeChatTransport { NativeToolEvalStoppedDocumentRecorder(inner.withNoThinkingAsked(), log: log) }
+    func withSteadyAnswers() -> any NativeChatTransport { NativeToolEvalStoppedDocumentRecorder(inner.withSteadyAnswers(), log: log) }
     var contextClient: NativeChatClient? { inner.contextClient }
 
     func stream(messages: [NativeChatMessage], model: String, tools: [NativeToolSchema]) -> AsyncThrowingStream<NativeChatStreamSnapshot, Error> {

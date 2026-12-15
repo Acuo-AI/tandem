@@ -21,6 +21,8 @@ enum NativeOlderOfferYesSelftest {
             counter.bump()
         }
         try notes(require)
+        try steadyRequest(require)
+        try await steadyRouting(require)
         try await relaunched(require)
         try await showing(require)
         try await claimedOffer(require)
@@ -93,6 +95,30 @@ enum NativeOlderOfferYesSelftest {
                     "The added line is a fact from the app, not words for the reply")
     }
 
+    static func steadyRequest(_ require: Require) throws {
+        let client = NativeChatClient(config: NativeSessionFixture.config)
+        let messages = [NativeChatMessage(role: "user", content: "yes")]
+        func temperature(_ transport: any NativeChatTransport) throws -> Any? {
+            guard let chat = transport as? NativeChatClient, let body = try chat.request(messages: messages, model: "local-model").httpBody,
+                  let object = try JSONSerialization.jsonObject(with: body) as? [String: Any] else { throw Questions.fail("The request is built") }
+            return object["temperature"]
+        }
+        try require((try temperature(client.withNoThinkingAsked().withSteadyAnswers()) as? Int) == 0,
+                    "A steady request asks for temperature 0")
+        try require(try temperature(client.withNoThinkingAsked()) == nil && (try temperature(client)) == nil,
+                    "Other requests send no temperature of their own")
+    }
+
+    static func steadyRouting(_ require: Require) async throws {
+        let seen = NativeDocumentQuestionsBox<[Bool]>([])
+        let quiet = NativeRequestAuthorizer.quiet(transport: NativeSteadyProbe(seen: seen), model: "local-model")
+        _ = try await quiet(NativeRequestAuthorizer.waitingMessages(said: "yes", question: "Write the document \"Mint\""))
+        _ = try await quiet(NativeRequestAuthorizer.talkMessages(said: "yes", action: "Write the document \"Mint\"", earlier: nil))
+        _ = try await quiet([NativeChatMessage(role: "system", content: NativeRequestAuthorizer.restrictionPrompt),
+                             NativeChatMessage(role: "user", content: "yes")])
+        try require(seen.value == [true, false, false], "Only the check that reads a yes to a waiting question asks for steady answers: \(seen.value)")
+    }
+
     static func relaunched(_ require: Require) async throws {
         let first = try harness()
         defer { first.store.conversationTurnLoop?.cancel() }
@@ -102,7 +128,7 @@ enum NativeOlderOfferYesSelftest {
         guard let hold = try Questions.holds(first).waiting().first else { throw Questions.fail("The question is kept") }
         Questions.drop(first)
         try NativeTypedYesReplySelftest.closeAsAfterQuit(first, reply: reply)
-        let again = try Questions.reopen(first, reply: reply())
+        let again = try Questions.reopen(first, reply: Self.reply())
         defer { again.store.conversationTurnLoop?.cancel() }
         try Questions.loaded(again, first.threadID)
         try require(again.store.restoredDocumentQuestions[reply] != nil, "After reopening, the question is shown again")
@@ -149,4 +175,24 @@ enum NativeOlderOfferYesSelftest {
                     "With no question waiting, a yes to an offer can still start it")
         try require(try Rule.references(harness).count == 1, "That offer starts once")
     }
+}
+
+struct NativeSteadyProbe: NativeChatTransport {
+    let seen: NativeDocumentQuestionsBox<[Bool]>
+    var steady = false
+
+    func discoverModels() async throws -> [String] { ["local-model"] }
+
+    func stream(messages: [NativeChatMessage], model: String, tools: [NativeToolSchema]) -> AsyncThrowingStream<NativeChatStreamSnapshot, Error> {
+        seen.value.append(steady)
+        return NativeRequestAuthorizer.answered(NativeDocumentQuestionsSelftest.authorized)
+    }
+
+    func stream(messages: [NativeChatMessage], model: String, tools: [NativeToolSchema],
+                validateRequest: @escaping @Sendable () async throws -> Void) -> AsyncThrowingStream<NativeChatStreamSnapshot, Error> {
+        stream(messages: messages, model: model, tools: tools)
+    }
+
+    func withThinkingOff() -> any NativeChatTransport { self }
+    func withSteadyAnswers() -> any NativeChatTransport { NativeSteadyProbe(seen: seen, steady: true) }
 }
