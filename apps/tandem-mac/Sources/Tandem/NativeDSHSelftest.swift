@@ -81,6 +81,7 @@ enum NativeDSHSelftest {
         try await CompanionDelegationSelftest.run()
         try NativeDSHRuntimePathsSelftest.run()
         try await NativeCompanionRelaunchSelftest.run()
+        try await NativeSlipsInARowSelftest.run()
         try require(NativeDSHWorker.defaultOutputTokens(contextTokens: 32768) == 16384, "Small contexts retain input capacity")
         try require(NativeDSHWorker.defaultOutputTokens(contextTokens: 262144) == 65536, "Large contexts retain the full output allowance")
         try require(NativeDSHWorker.generationAttempt(String(repeating: "a", count: 70), nonce: NativeCompanionCheckpoint.freshAttempt()).count == 32, "Renewed authorization requests fit the generation key contract")

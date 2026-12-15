@@ -5,7 +5,9 @@ enum SidebarSearchSelftest {
         if !value { throw NativeTaskFixture.Failure.assertion("Sidebar search: " + message) }
     }
 
-    static func run() throws {
+    @MainActor static func run() throws {
+        try require(SidebarRoundButtonStyle.size == ConversationTopBarMetrics.height,
+                    "Search and new chat match the companion controls")
         try require(SidebarSearch.showsProjects(query: "", projects: 0) && SidebarSearch.showsProjects(query: "   ", projects: 0)
                     && !SidebarSearch.nothingMatched(query: "", projects: 0, chats: 0),
                     "with no search the sidebar is as it was, even with no chats at all")

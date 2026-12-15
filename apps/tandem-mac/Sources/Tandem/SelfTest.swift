@@ -632,6 +632,7 @@ enum SelfTest {
         do { try await NativeRulePromptSelftest.run() } catch { print("SELFTEST ERROR: rules in requests \(error)"); exit(1) }
         do { try NativeInterruptedHistorySelftest.run() } catch { print("SELFTEST ERROR: interrupted reply kept \(error)"); exit(1) }
         do { try await NativeStoppedWorkHistorySelftest.run() } catch { print("SELFTEST ERROR: stopped work told as stopped \(error)"); exit(1) }
+        do { try await NativeTaskRestartCheckSelftest.run() } catch { print("SELFTEST ERROR: stopped work restart check \(error)"); exit(1) }
         do { try SidebarSearchSelftest.run() } catch { print("SELFTEST ERROR: sidebar search \(error)"); exit(1) }
         do { try SettingsIconsSelftest.run() } catch { print("SELFTEST ERROR: settings icons \(error)"); exit(1) }
         do { try CompanionUnreadCopySelftest.run() } catch { print("SELFTEST ERROR: quick ask new replies \(error)"); exit(1) }
@@ -666,6 +667,7 @@ enum SelfTest {
         do { try await NativeDocumentQuestionsSelftest.run() } catch { print("SELFTEST ERROR: document questions after reopening and typed answers \(error)"); exit(1) }
         do { try await NativeTypedYesReplySelftest.run() } catch { print("SELFTEST ERROR: the reply after a typed yes or a decline \(error)"); exit(1) }
         do { try await NativeShowingCardYesSelftest.run() } catch { print("SELFTEST ERROR: a typed yes with the card showing \(error)"); exit(1) }
+        do { try await NativeOlderOfferYesSelftest.run() } catch { print("SELFTEST ERROR: a typed yes with an older offer in the chat \(error)"); exit(1) }
         do { try await NativeAskFirstCardSelftest.run() } catch { print("SELFTEST ERROR: the card asks under an ask first rule \(error)"); exit(1) }
         do { try await LibraryTitleSelftest.run() } catch { print("SELFTEST ERROR: Library titles and previews \(error)"); exit(1) }
         do { try await runNativeMemoryRetrieval() } catch { print("SELFTEST ERROR: native memory retrieval \(error)"); exit(1) }

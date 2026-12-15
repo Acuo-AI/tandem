@@ -2,7 +2,6 @@ import SwiftUI
 
 @MainActor
 enum ConversationTopBarMetrics {
-    static let fade: CGFloat = 84
     static let top: CGFloat = WindowStripMetrics.controlTop
     static let edge: CGFloat = CompanionProfileMetrics.edge
     static let height: CGFloat = SidebarRoundButtonStyle.size
@@ -10,6 +9,23 @@ enum ConversationTopBarMetrics {
     static let gap: CGFloat = 8
     static let transcriptTop: CGFloat = 16
     static let clearance: CGFloat = 16
+    static let figure: CGFloat = 72
+    static let overlap: CGFloat = 16
+    static let pillHeight: CGFloat = 28
+    static let controlsWidth = edge + 2 * height + gap
+
+    static func inset(companion: Bool) -> CGFloat {
+        companion ? top + figure + pillHeight - overlap + 8 : WindowStripMetrics.height
+    }
+
+    static func stacksControls(column: CGFloat) -> Bool {
+        column < 2 * (controlsWidth + gap) + figure
+    }
+
+    static func nameWidth(column: CGFloat) -> CGFloat {
+        let margin = stacksControls(column: column) ? edge : controlsWidth + gap
+        return min(240, max(figure, column - 2 * margin))
+    }
 }
 
 enum ConversationTopBarAction: Hashable, Sendable {
@@ -176,6 +192,77 @@ enum ConversationTopBarModel {
     }
 }
 
+extension EnvironmentValues {
+    @Entry var conversationInset: CGFloat = 0
+}
+
+extension View {
+    @MainActor func conversationHeader(companion: Bool = false, stacked: Bool = false, @ViewBuilder bar: () -> some View) -> some View {
+        let inset = ConversationTopBarMetrics.inset(companion: companion) + (stacked ? WindowStripMetrics.height : 0)
+        return environment(\.conversationInset, inset)
+            .overlay(alignment: .top) {
+                bar()
+                    .frame(maxWidth: .infinity, minHeight: inset, alignment: .top)
+                    .background(alignment: .top) {
+                        ConversationHeaderFade().frame(height: inset + ConversationTopBarMetrics.transcriptTop)
+                    }
+                    .accessibilitySortPriority(1)
+            }
+    }
+}
+
+private struct ConversationHeaderFade: View {
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
+    var body: some View {
+        ZStack {
+            if !reduceTransparency {
+                Rectangle().fill(.ultraThinMaterial)
+            }
+            Theme.conversationBackground.opacity(reduceTransparency ? 1 : 0.84)
+        }
+        .mask(LinearGradient(stops: [.init(color: .black, location: 0),
+                                     .init(color: .black, location: 0.55),
+                                     .init(color: .clear, location: 1)],
+                             startPoint: .top, endPoint: .bottom))
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
+struct ConversationTitleMenu<Items: View>: View {
+    @Environment(\.renderSafe) private var renderSafe
+    let title: String
+    @ViewBuilder let items: () -> Items
+
+    var body: some View {
+        if renderSafe {
+            label
+        } else {
+            Menu(content: items) { label }
+                .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
+                .accessibilityLabel(title)
+                .help(title)
+        }
+    }
+
+    private var label: some View {
+        HStack(spacing: 5) {
+            Text(title)
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(Theme.warmTextPrimary)
+                .lineLimit(1).truncationMode(.tail)
+            InterfaceIconView(icon: .expand, size: 12)
+                .foregroundStyle(Theme.textSecondary)
+                .accessibilityHidden(true)
+        }
+        .frame(height: ConversationTopBarMetrics.height)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(title)
+    }
+}
+
 struct ConversationTopBar: View {
     @EnvironmentObject var store: ChatStore
     @EnvironmentObject var config: ConfigStore
@@ -186,6 +273,9 @@ struct ConversationTopBar: View {
     var profile: Binding<CompanionProfileState>? = nil
     var fixed: CompanionOverviewModel? = nil
     var conversation: Conversation? = nil
+    var onBack: (() -> Void)?
+    var stacked = false
+    private typealias Look = ConversationTopBarMetrics
     @State private var renaming = false
     @State private var renameTarget: ConversationTopBarTarget?
     @State private var renameText = ""
@@ -196,21 +286,22 @@ struct ConversationTopBar: View {
     @State private var moreHovering = false
     @State private var tasksHovering = false
 
-    private var companion: Bool { profile != nil }
+    private var companion: Bool { profile != nil && onBack == nil }
     private var mention: String { fixed?.mention ?? store.companion.inline }
     private var profileOpen: Bool { profile?.wrappedValue.isOpen ?? false }
     private var tasksOpen: Bool { profile?.wrappedValue.tasksOpen ?? false }
     private var paused: Bool { fixed?.paused ?? store.isDotPaused }
     private var chatTitle: String? {
-        ConversationTopBarModel.chatTitle(conversation, companionThread: store.isVeraThread(conversation?.id))
+        if profile != nil, onBack != nil { return store.companion.threadTitle }
+        return ConversationTopBarModel.chatTitle(conversation, companionThread: store.isVeraThread(conversation?.id))
     }
 
-    private var rulesConversationID: String? { companion ? store.veraThreadID : conversation?.id }
+    private var rulesConversationID: String? { profile != nil ? store.veraThreadID : conversation?.id }
 
     private var stricter: Bool { rulesConversationID.map { !store.conversationRules(for: $0).isEmpty } ?? false }
 
     private var items: [ConversationTopBarMenuItem] {
-        if companion { return ConversationTopBarModel.companionMenu(name: mention, profileOpen: profileOpen, paused: paused, stricter: stricter) }
+        if profile != nil { return ConversationTopBarModel.companionMenu(name: mention, profileOpen: profileOpen, paused: paused, stricter: stricter) }
         return ConversationTopBarModel.chatMenu(conversation, projects: store.projects,
                                                 companionThread: store.isVeraThread(conversation?.id), stricter: stricter)
     }
@@ -221,20 +312,33 @@ struct ConversationTopBar: View {
     }
 
     var body: some View {
-        HStack(spacing: ConversationTopBarMetrics.gap) {
-            Color.clear.frame(width: max(0, leadingClearance - ConversationTopBarMetrics.edge),
-                              height: ConversationTopBarMetrics.height)
-            pill
-            Spacer(minLength: 0)
-            if ConversationTopBarModel.showsTasks(companion: companion) { slot { tasksButton } }
-            slot { moreButton }
+        ZStack(alignment: .top) {
+            if companion {
+                GeometryReader { proxy in
+                    profileButton
+                        .frame(maxWidth: Look.nameWidth(column: proxy.size.width))
+                        .frame(maxWidth: .infinity)
+                }
+                .frame(height: Look.figure + Look.pillHeight - Look.overlap)
+                .padding(.top, stacked ? WindowStripMetrics.height : 0)
+            }
+            HStack(spacing: Look.gap) {
+                if let onBack {
+                    TasksBackButton(label: TasksChat.backLabel, action: onBack)
+                        .fixedSize()
+                }
+                if !companion, let chatTitle {
+                    ConversationTitleMenu(title: chatTitle) { menuContents(items) }
+                }
+                Spacer(minLength: 0)
+                if ConversationTopBarModel.showsTasks(companion: companion) { slot { tasksButton } }
+                slot { moreButton }
+            }
+            .padding(.leading, max(Look.edge, leadingClearance))
+            .padding(.trailing, Look.edge)
         }
-        .padding(.horizontal, ConversationTopBarMetrics.edge)
-        .padding(.top, ConversationTopBarMetrics.top)
-        .padding(.bottom, 8)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.conversationBackground)
-        .opacity(messageActions?.open == nil ? 1 : 0)
+        .padding(.top, Look.top)
+        .opacity(messageActions?.open == nil ? 1 : 0.55)
         .alert("Rename chat", isPresented: $renaming, presenting: renameTarget) { target in
             TextField("Title", text: $renameText)
             Button("Rename") { target.rename(to: renameText, in: store) }
@@ -259,45 +363,30 @@ struct ConversationTopBar: View {
         InterfaceIconView(icon: icon, size: ConversationTopBarMetrics.iconSize)
     }
 
-    private func staticRound(_ icon: InterfaceIcon) -> some View {
-        roundIcon(icon)
-            .foregroundStyle(Theme.textPrimary)
-            .frame(width: SidebarRoundButtonStyle.size, height: SidebarRoundButtonStyle.size)
-            .background(Circle().fill(CompanionTileStyle.fill(selected: false, hovering: false, pressed: false)))
-    }
-
-    @ViewBuilder private var pill: some View {
-        if companion {
-            let title = ConversationTopBarModel.pillTitle(name: mention, profileOpen: profileOpen)
-            if renderSafe {
-                companionPillLabel
-                    .accessibilityLabel(title)
-            } else {
-                Button(action: toggleProfile) { companionPillLabel }
-                    .buttonStyle(.plain)
-                    .help(title).accessibilityLabel(title)
-            }
-        } else if let chatTitle {
-            Text(chatTitle)
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(Theme.warmTextPrimary)
-                .lineLimit(1).truncationMode(.tail)
-                .frame(height: ConversationTopBarMetrics.height)
-                .help(chatTitle)
-                .accessibilityAddTraits(.isHeader)
+    @ViewBuilder private var profileButton: some View {
+        let title = ConversationTopBarModel.pillTitle(name: mention, profileOpen: profileOpen)
+        if renderSafe {
+            companionPillLabel.accessibilityLabel(title)
+        } else {
+            Button(action: toggleProfile) { companionPillLabel }
+                .buttonStyle(.plain)
+                .help(title).accessibilityLabel(title)
         }
     }
 
     private var companionPillLabel: some View {
-        HStack(spacing: 8) {
-            CompanionAvatar(size: 22)
+        VStack(spacing: -Look.overlap) {
+            CompanionAvatar(size: Look.figure, reactionHost: .header)
+                .frame(width: Look.figure, height: Look.figure)
+                .accessibilityHidden(true)
             CompanionNamedText(template: CompanionSentence.placeholder)
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(Theme.warmTextPrimary)
                 .lineLimit(1).truncationMode(.tail)
+                .padding(.horizontal, 12)
+                .frame(height: Look.pillHeight)
+                .background(Capsule().fill(CompanionTileStyle.fill(selected: profileOpen, hovering: false, pressed: false)))
         }
-        .padding(.trailing, 8)
-        .frame(height: ConversationTopBarMetrics.height)
         .contentShape(Rectangle())
     }
 
@@ -305,7 +394,7 @@ struct ConversationTopBar: View {
         let items = items
         if !items.isEmpty {
             if renderSafe {
-                staticRound(.more).accessibilityLabel(ConversationTopBarModel.moreTitle)
+                moreLabel.accessibilityLabel(ConversationTopBarModel.moreTitle)
             } else {
                 Menu { menuContents(items) } label: { moreLabel }
                     .menuStyle(.button).buttonStyle(.plain)
@@ -345,10 +434,14 @@ struct ConversationTopBar: View {
     }
 
     private var moreLabel: some View {
-        roundIcon(.more)
-            .foregroundStyle(Theme.textPrimary)
+        InterfaceIconView(icon: .more, size: companion ? Look.iconSize : WindowStripMetrics.glyphSize)
+            .foregroundStyle(companion || moreHovering ? Theme.textPrimary : Theme.textSecondary)
             .frame(width: SidebarRoundButtonStyle.size, height: SidebarRoundButtonStyle.size)
-            .background(Circle().fill(CompanionTileStyle.fill(selected: false, hovering: moreHovering, pressed: false)))
+            .background {
+                if companion {
+                    Circle().fill(CompanionTileStyle.fill(selected: false, hovering: moreHovering, pressed: false))
+                }
+            }
             .contentShape(Circle())
             .accessibilityHidden(false)
     }

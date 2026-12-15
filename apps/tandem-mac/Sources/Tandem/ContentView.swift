@@ -58,10 +58,8 @@ struct ContentView: View {
                     case .vera:
                         CompanionProfileLayout(state: $companionProfile, shown: companionThread) { ChatPane(companion: true) }
                     case .chat:
-                        VStack(spacing: 0) {
-                            ConversationTopBar(conversation: store.selected)
-                            ChatPane(companion: false)
-                        }
+                        ChatPane(companion: false)
+                            .conversationHeader { ConversationTopBar(conversation: store.selected) }
                     case .memory: MemoryView()
                     case .scheduled: ScheduledMain()
                     case .tasks: TasksMain()
@@ -74,6 +72,7 @@ struct ContentView: View {
                 .modifier(WindowStripPane(conversation: chatSection || store.section == .scheduled || store.section == .tasks))
                 .environment(\.conversationSidebar, ConversationSidebarControl(collapsed: !sidebarWide, fullScreen: fullScreen) { sidebarCollapsed.toggle() })
                 .disabled(documentFills)
+                .environment(\.companionHostVisibleOverride, documentFills ? false : nil)
                 .accessibilityHidden(documentFills)
                 .overlay {
                     if documentFills, let document {
@@ -339,6 +338,7 @@ enum TranscriptRevealTiming {
 
 struct ChatPane: View {
     var companion: Bool? = nil
+    @Environment(\.conversationInset) private var headerInset
     @EnvironmentObject var store: ChatStore
     @EnvironmentObject var config: ConfigStore
     @Environment(\.isEnabled) private var enabled
@@ -482,6 +482,7 @@ struct ChatPane: View {
                                    store.answerRuleOffer(answer, messageID: msg.id, blockID: blockID, config: config, confirmed: confirmed)
                                },
                                companionThread: store.isVeraThread(convo.id))
+                        .companionTarget(msg.delivery?.isResult == true ? .message(msg.id) : nil)
                         .sendArrival(msg.id, send: store.composerSend)
                         .modifier(TranscriptHighlight(active: highlightedMessageID == msg.id && highlightVisible))
                         .id(msg.id)
@@ -647,8 +648,8 @@ struct ChatPane: View {
 
     private var showsNotice: Bool {
         if let notice = store.pendingSourceNotice, notice.conversationID == conversation?.id { return true }
-        guard let convo = conversation, !convo.messages.isEmpty, store.isVeraThread(convo.id) else { return false }
-        return store.companionConfigurationError != nil
+        guard let convo = conversation, !convo.messages.isEmpty else { return false }
+        return store.isVeraThread(convo.id) ? store.companionConfigurationError != nil : store.focusedChatConfigurationError != nil
     }
 
     var body: some View {
@@ -694,6 +695,9 @@ struct ChatPane: View {
             if let convo = conversation, !convo.messages.isEmpty {
                 ScrollViewReader { proxy in
                     followedTranscript(convo, proxy)
+                    .scrollClipDisabled(!showsNotice)
+                    .padding(.top, showsNotice ? 0 : headerInset)
+                    .clipped()
                     .overlay(alignment: .bottom) { transcriptControl(convo.id, proxy) }
                     .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: showsJump)
                     .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: unseenReplies)
@@ -747,7 +751,9 @@ struct ChatPane: View {
                 EmptyChatView()
             }
         }
+        .padding(.top, showsNotice || conversation?.messages.isEmpty != false ? headerInset : 0)
         .background(Theme.conversationBackground)
+        .modifier(CompanionReactionReceiver(events: store.companionReactions, inThread: store.isVeraThread(conversation?.id)))
         .onChange(of: conversation?.id) {
             follow(conversation?.id ?? "")
         }
@@ -1115,6 +1121,7 @@ struct MessageRow: View {
                                 onDecision: { onToolDecision?($0 ? .allowOnce : .decline, nil) },
                                 onChoice: { onToolDecision?($0, $1) }, onPicked: onToolPicked,
                                 companionThread: true)
+                                .companionTarget(.message(message.id))
                         } else if let status = NativeTaskTranscript.companionStatus(in: message, awaitingDecision: false) {
                             HStack(spacing: 12) {
                                 Text(status).font(.system(size: ConversationMetrics.bodySize))
@@ -1735,7 +1742,7 @@ struct ComposerField: View {
         .onDisappear {
             removePasteMonitor()
         }
-        .modifier(CompanionComposerAttention(focused: focused, draft: store.draft))
+        .modifier(CompanionComposerAttention(focused: focused, draft: store.draft, sent: store.composerSend.count))
         .onChange(of: store.focusTick) { _, _ in focused = true }
         .confirmationDialog(
             store.pendingSendDecision?.imageLimit == nil

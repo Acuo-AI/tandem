@@ -8,6 +8,7 @@ final class CompanionPresence: ObservableObject {
     private weak var store: ChatStore?
     private var subscriptions: Set<AnyCancellable> = []
     private var appActive = true
+    private var initial = true
 
     init(store: ChatStore) {
         self.store = store
@@ -46,6 +47,7 @@ final class CompanionPresence: ObservableObject {
 
     func stop() {
         subscriptions.removeAll()
+        initial = true
         state = .ready
     }
 
@@ -59,6 +61,12 @@ final class CompanionPresence: ObservableObject {
         let snapshot = Self.snapshot(store: store, appActive: appActive)
         let next = CompanionStateMapper.state(snapshot)
         if next != state { state = next }
+        for turn in store.conversationTurns where turn.conversationID == store.veraThreadID {
+            if let request = store.turnConfirmations[turn.assistantMessageID] {
+                store.companionReactions.question(.message(turn.assistantMessageID), id: request.id, initial: initial)
+            }
+        }
+        initial = false
     }
 
     static func snapshot(store: ChatStore, appActive: Bool = true, voiceCapturing: Bool = false,

@@ -286,6 +286,7 @@ final class ChatStore: ObservableObject {
     @Published var grantConsentTick = 0
     @Published var openWorkDocument: OpenWorkDocument?
     var workDocumentCache: WorkDocumentCache?
+    let companionReactions = CompanionReactionEvents()
     var knownTaskReferences: Set<UUID>?
     var closedWindows: Set<UUID> = []
     var activeWindow: UUID?
@@ -2482,8 +2483,9 @@ final class ChatStore: ObservableObject {
                 let workerTypes = turnToolAuthority(for: turn).0.allowedWorkerTypes
                 let documentRules = nativeRuleSource
                 let documentSaid = typed.said
+                let stoppedKinds = NativeTaskRestartCheck.stoppedKinds(nativeTaskReferences, conversationID: id, current: turn.userMessageID)
                 turnRegistry = NativeToolRegistry(definitions: sharedDefinitions + [
-                    NativeTaskTools.definition(service: service, origin: origin, profile: profile,
+                    NativeTaskRestartCheck.checked(NativeTaskTools.definition(service: service, origin: origin, profile: profile,
                         searchAvailable: nativeSearchAvailable, allowedWorkerTypes: { workerTypes },
                         general: isVeraThread(id) ? companionHandOff(said: typed.said, restrictions: restrictions, profile: profile) : nil,
                         refusals: handOffRefusals(said: typed.said, restrictions: restrictions),
@@ -2498,7 +2500,7 @@ final class ChatStore: ObservableObject {
                         didSave: { [weak self] reference in
                             await self?.reloadNativeTaskReferences()
                             await self?.linkDocumentHold(reference)
-                        }),
+                        }), stopped: stoppedKinds),
                 ])
             }
         }
@@ -2593,6 +2595,7 @@ final class ChatStore: ObservableObject {
         check.kept = { [weak self] in await self?.keptPreference(turn) }
         check.askFirstSaved = { spoken?.saved ?? [] }
         check.approved = { document?.ran ?? [] }
+        check.answered = { document?.answered ?? false }
         return check
     }
 
@@ -2723,7 +2726,6 @@ final class ChatStore: ObservableObject {
         let ownerName = nativeOwnerName
         let companionThread = isVeraThread(id)
         let assistantName = companionThread ? companionName : nil
-        let activeTools = turnRegistry.active(enabledIDs: enabledToolIDs)
         let accessNotes = systemAccessNotes(turnRegistry, enabledIDs: enabledToolIDs)
         lastRequestTrace = NativeRequestTrace.make(
             model: nativeConfig.model, streaming: nativeConfig.streaming,
@@ -2805,6 +2807,8 @@ final class ChatStore: ObservableObject {
                                                                   said: typed.said, authorizer: authorizer)
                 documentHeld.hold(documentAnswer)
                 let previousReply = NativeDocumentQuestionNote.beside(documentAnswer, previousReply: interruptedReply, directlyBefore: directlyBefore)
+                let answerToolIDs = documentAnswer == nil ? enabledToolIDs : enabledToolIDs.subtracting([NativeTaskTools.toolID])
+                let offeredTools = turnRegistry.active(enabledIDs: answerToolIDs)
                 try await ensureTurnCurrent(turn)
                 var selectedMemories: [NativeMemoryRanked] = []
                 let retrieval = await retrieveApprovedMemory(text, history: turn.history.filter { $0.id != turn.userMessageID },
@@ -2832,7 +2836,7 @@ final class ChatStore: ObservableObject {
                 let admittedMemories = selectedMemories
                 if let transform = nativeMemorySelectionTransform { selectedMemories = transform(selectedMemories) }
                 var contracts = NativePresentationContract.chatDefaults
-                if activeTools.contains(where: { NativeWebTools.researchCapableIDs.contains($0.id) }) {
+                if offeredTools.contains(where: { NativeWebTools.researchCapableIDs.contains($0.id) }) {
                     contracts.insert(.citations)
                 }
                 if groundingAssembly != nil || !selectedMemories.isEmpty { contracts.insert(.citations) }
@@ -2849,7 +2853,7 @@ final class ChatStore: ObservableObject {
                     timestamp: Date(), timeZone: .current,
                     ownerName: ownerName, assistantName: assistantName, companionThread: companionThread, memories: selectedMemories,
                     knowledgeGrounding: groundingAssembly?.block ?? "",
-                    capabilities: capabilityProfile, tools: activeTools,
+                    capabilities: capabilityProfile, tools: offeredTools,
                     contracts: contracts,
                     unavailableNotes: (NativeImageTools.resolvedBase() == nil ? [NativeImageTools.unavailableNote] : [])
                         + (NativeWebSearch.resolvedBase() == nil ? [NativeWebSearch.unavailableNote] : [])
@@ -2913,7 +2917,7 @@ final class ChatStore: ObservableObject {
                 while true {
                     do {
                         for try await snapshot in ruledLoop.stream(
-                            messages: history, model: nativeConfig.model, enabledToolIDs: enabledToolIDs
+                            messages: history, model: nativeConfig.model, enabledToolIDs: answerToolIDs
                         ) {
                             if !snapshot.content.isEmpty || !snapshot.activities.isEmpty { streamedAny = true }
                             try await ensureTurnCurrent(turn)

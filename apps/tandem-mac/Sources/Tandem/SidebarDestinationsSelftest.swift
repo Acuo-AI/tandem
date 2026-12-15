@@ -4,6 +4,9 @@ import Foundation
 extension SelfTest {
     static func runSidebarDestinations() throws {
         let require = NativeTaskFixture.require
+        let headerRoom = VeraSidebar.contextWidth - 2 * SidebarRoundButtonStyle.size - 16 - 3 * 8
+        try require(SidebarBrandHeader.titleSize > 16 && headerRoom >= SidebarBrandHeader.markSize + 100,
+                    "The larger Tandem name and logo fit beside search and new chat")
         let primary = SidebarDestination.primary
         let secondary = SidebarDestination.secondary
         try require(primary == [.chats, .tasks, .library, .scheduled, .integrations], "The global rail lists Home, the work list, Library, Scheduled and Plugins")

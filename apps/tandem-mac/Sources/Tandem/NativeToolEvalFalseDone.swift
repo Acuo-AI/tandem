@@ -45,6 +45,7 @@ final class NativeToolEvalFalseDoneRecorder: NativeChatTransport, @unchecked Sen
     func discoverModels() async throws -> [String] { try await inner.discoverModels() }
     func withThinkingOff() -> any NativeChatTransport { NativeToolEvalFalseDoneRecorder(inner.withThinkingOff(), log: log) }
     func withNoThinkingAsked() -> any NativeChatTransport { NativeToolEvalFalseDoneRecorder(inner.withNoThinkingAsked(), log: log) }
+    func withSteadyAnswers() -> any NativeChatTransport { NativeToolEvalFalseDoneRecorder(inner.withSteadyAnswers(), log: log) }
     var contextClient: NativeChatClient? { inner.contextClient }
 
     static func check(_ messages: [NativeChatMessage], tools: [NativeToolSchema]) -> String? {

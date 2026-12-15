@@ -6,6 +6,9 @@ extension ChatStore {
         if nativeTaskReferences != loaded ?? [] {
             nativeTaskReferences = loaded ?? []
             reloadTaskMarks()
+            if let loaded {
+                companionReactions.tasks(loaded, thread: veraThreadID, initial: knownTaskReferences == nil)
+            }
         }
         if let loaded {
             let known = knownTaskReferences

@@ -233,6 +233,7 @@ struct NativeDisplayBlocksView: View {
                         onOpenInTasks: TasksLinks.cardOpens(card.id, link: tasksLink, hidden: tasksLinksHidden).flatMap { id in
                             tasksLink.map { link in { link.open(id) } }
                         })
+                        .companionTarget(UUID(uuidString: card.id).map(CompanionReactionTarget.work))
                 case .link(let link):
                     if let destination = link.destination {
                         Link(destination: destination) {

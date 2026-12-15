@@ -54,7 +54,7 @@ struct CompanionAttentionMotion {
     }
 
     mutating func step(now: TimeInterval, input: CompanionAttentionInput, frame: CGRect,
-                       state: CompanionState, enabled: Bool, random: () -> Double) {
+                       state: CompanionState, enabled: Bool, reactionTarget: CGPoint? = nil, random: () -> Double) {
         guard enabled, input.active, state != .resting else { reset(); return }
         guard let previous = lastTime else {
             lastTime = now
@@ -68,7 +68,11 @@ struct CompanionAttentionMotion {
         if voice { gaze = .zero; velocity = .zero; lean = 0; leanVelocity = 0 }
         var target = CGPoint.zero
         if !voice {
-            if let point = input.pointer, now - input.pointerTime < tuning.handoff {
+            if let reactionTarget {
+                target = Self.target(reactionTarget, frame: frame)
+            } else if let point = input.composer, input.typedTime > input.pointerTime, now - input.typedTime < tuning.handoff {
+                target = Self.target(point, frame: frame)
+            } else if let point = input.pointer, now - input.pointerTime < tuning.handoff {
                 target = Self.target(point, frame: frame)
             } else if let point = input.composer, (!input.pointerOutside || input.typedTime > input.pointerTime),
                       input.composerFocused || now - input.typedTime < tuning.handoff {
@@ -145,6 +149,7 @@ struct CompanionAttentionMotion {
 @MainActor
 final class CompanionAttentionSource: ObservableObject {
     @Published private(set) var input = CompanionAttentionInput()
+    let reactions = CompanionReactionWindow()
     var clock: () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
 
     func pointer(_ point: CGPoint?) {
@@ -156,10 +161,16 @@ final class CompanionAttentionSource: ObservableObject {
 
     func activate(_ active: Bool) {
         guard input.active != active else { return }
+        reactions.clear()
         input.active = active
         input.pointer = nil
         input.pointerOutside = false
         input.pointerTime = -.infinity
+    }
+
+    func submitted() {
+        input.typedTime = -.infinity
+        reactions.clear()
     }
 
     func composer(_ point: CGPoint?, focused: Bool, typed: Bool = false) {
@@ -248,11 +259,25 @@ final class CompanionAttentionFrame {
 
 struct CompanionAttentionFrameProbe: NSViewRepresentable {
     let frame: CompanionAttentionFrame
+    var host: CompanionReactionHost? = nil
+    @Environment(\.companionAttentionSource) private var source
     func makeNSView(context: Context) -> CompanionAttentionFrameView { CompanionAttentionFrameView() }
-    func updateNSView(_ view: CompanionAttentionFrameView, context: Context) { frame.view = view }
+    func updateNSView(_ view: CompanionAttentionFrameView, context: Context) {
+        frame.view = view
+        view.host = host
+        if host != nil { source?.reactions.register(view) }
+    }
 }
 
 final class CompanionAttentionFrameView: NSView {
+    var host: CompanionReactionHost?
+    var target: CompanionReactionTarget?
+    var visibleCenter: CGPoint? {
+        guard let window, window.isKeyWindow, window.isVisible, !window.isMiniaturized,
+              window.occlusionState.contains(.visible), !isHiddenOrHasHiddenAncestor, !visibleRect.isEmpty else { return nil }
+        let rect = convert(visibleRect, to: nil)
+        return CGPoint(x: rect.midX, y: rect.midY)
+    }
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 }
 
@@ -290,6 +315,11 @@ final class CompanionAttentionGeometryView: NSView {
 struct CompanionComposerAttention: ViewModifier {
     var focused: Bool
     var draft: String
+    var sent = 0
+    private struct Edit: Equatable {
+        let draft: String
+        let sent: Int
+    }
     @Environment(\.companionAttentionSource) private var source
     @State private var frame = CGRect.zero
     func body(content: Content) -> some View {
@@ -297,7 +327,10 @@ struct CompanionComposerAttention: ViewModifier {
             .background { CompanionAttentionGeometry { frame = $0 } }
             .onChange(of: frame) { _, _ in update() }
             .onChange(of: focused) { _, _ in update() }
-            .onChange(of: draft) { _, _ in update(typed: true) }
+            .onChange(of: Edit(draft: draft, sent: sent)) { old, new in
+                if new.sent != old.sent { source?.submitted() }
+                update(typed: old.draft != new.draft && (old.sent == new.sent || !new.draft.isEmpty))
+            }
             .onDisappear { source?.composer(nil, focused: false) }
     }
     private func update(typed: Bool = false) {
@@ -314,5 +347,6 @@ struct CompanionAttentionWindow: ViewModifier {
             .background { if !renderingShot { CompanionAttentionHost(source: source, enabled: !reduceMotion) } }
             .environment(\.companionAttentionInput, source.input)
             .environment(\.companionAttentionSource, source)
+            .onChange(of: reduceMotion) { source.reactions.clear() }
     }
 }

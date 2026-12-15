@@ -55,7 +55,7 @@ enum PromptIdentitySelftest {
         for companionThread in [false, true] {
             let assembled = NativeContextAssembler.assemble(NativeContextInput(
                 persona: "You are a helpful assistant.", timestamp: fixed, timeZone: zone, ownerName: "Riley",
-                assistantName: companionThread ? "Wren" : nil, companionThread: companionThread))
+                assistantName: companionThread ? "Test Companion" : nil, companionThread: companionThread))
             try require(occurrences(rule, in: assembled.prompt) == 1, "Every chat is told once that a missing service can be added in Plugins")
             let policy = assembled.sections.first { $0.name == "policy" }
             try require(policy?.content.contains(rule) == true && policy?.truncated == false, "The rule fits in the policy section")
@@ -67,13 +67,13 @@ enum PromptIdentitySelftest {
     static func naming(_ require: (Bool, String) throws -> Void) throws {
         let persona = "You are " + builtIn + ", a helpful assistant."
         let ordinary = NativeContextAssembler.assemble(NativeContextInput(
-            persona: persona, timestamp: fixed, timeZone: zone, ownerName: "Riley", assistantName: "Wren")).prompt
-        try require(!ordinary.contains("Your name is") && !ordinary.contains("Wren"), "Normal chat is never told a name")
+            persona: persona, timestamp: fixed, timeZone: zone, ownerName: "Riley", assistantName: "Test Companion")).prompt
+        try require(!ordinary.contains("Your name is") && !ordinary.contains("Test Companion"), "Normal chat is never told a name")
         try require(occurrences(NativeContextAssembler.unnamedRule, in: ordinary) == 1, "Normal chat is told it has no personal name")
         let companion = NativeContextAssembler.assemble(NativeContextInput(
-            persona: persona, timestamp: fixed, timeZone: zone, ownerName: "Riley", assistantName: "Wren", companionThread: true)).prompt
-        try require(occurrences("Your name is Wren.", in: companion) == 1, "The companion is told its name exactly once")
-        try require(companion.contains(NativeContextAssembler.namedRule("Wren")) && !companion.contains(NativeContextAssembler.unnamedRule),
+            persona: persona, timestamp: fixed, timeZone: zone, ownerName: "Riley", assistantName: "Test Companion", companionThread: true)).prompt
+        try require(occurrences("Your name is Test Companion.", in: companion) == 1, "The companion is told its name exactly once")
+        try require(companion.contains(NativeContextAssembler.namedRule("Test Companion")) && !companion.contains(NativeContextAssembler.unnamedRule),
                     "The companion's name overrides any other name in the prompt")
         let unnamed = NativeContextAssembler.assemble(NativeContextInput(
             persona: persona, timestamp: fixed, timeZone: zone, assistantName: "  ", companionThread: true)).prompt
@@ -107,7 +107,7 @@ enum PromptIdentitySelftest {
     static func fixtureStore(transport: (any NativeChatTransport)? = nil) throws -> ChatStore {
         let store = ChatStore(nativeConfig: transport == nil ? nil : NativeSessionFixture.config, nativeTransport: transport,
                               repository: try LocalChatRepository(inMemory: true), nativeOwnerName: "Riley",
-                              nativeAssistantName: "Wren", artifactPersistenceEnabled: false)
+                              nativeAssistantName: "Test Companion", artifactPersistenceEnabled: false)
         store.ensureVeraThread()
         if let library = store.promptLibrary {
             let persona = PromptProfile.fresh(name: "Default", scope: .persona, content: "You are " + builtIn + ". Be plain.")
@@ -148,7 +148,7 @@ enum PromptIdentitySelftest {
             let editable = FullPromptSheet.blocks(preview.parts).compactMap(\.destination)
             try require(editable == [.persona, .userContext, .preferences], "Persona, user context and preferences can be edited from the view")
             if companion {
-                try require(occurrences("Your name is Wren.", in: preview.text) == 1 && occurrences("Wren", in: preview.text) == 1
+                try require(occurrences("Your name is Test Companion.", in: preview.text) == 1 && occurrences("Test Companion", in: preview.text) == 1
                             && titles.contains("Standing role"),
                             "The companion view names the companion once and shows its standing role")
             } else {
