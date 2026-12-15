@@ -87,6 +87,7 @@ extension SelfTest {
         source.activate(false)
         try require(source.input.pointer == nil, "Deactivation discards pointer position")
         try runCompanionFigureScrolling()
+        try CompanionReactionSelftest.run()
         print("  companion attention OK (coordinates, springs, handoff, cooldown, voice priority, motion reset, eye containment, clock, scrolling)")
     }
 

@@ -376,7 +376,7 @@ struct ConversationTopBar: View {
 
     private var companionPillLabel: some View {
         VStack(spacing: -Look.overlap) {
-            CompanionAvatar(size: Look.figure)
+            CompanionAvatar(size: Look.figure, reactionHost: .header)
                 .frame(width: Look.figure, height: Look.figure)
                 .accessibilityHidden(true)
             CompanionNamedText(template: CompanionSentence.placeholder)
