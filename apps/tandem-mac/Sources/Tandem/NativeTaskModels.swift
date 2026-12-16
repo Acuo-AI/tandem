@@ -562,9 +562,10 @@ struct NativeTaskAdmissionBinding: Codable, Equatable, Hashable, Sendable {
     var outputTokens: Int? = nil
     var reasoning: Bool? = nil
     var contextTokens: Int? = nil
+    var planner: NativePlannerBinding? = nil
 
     private enum CodingKeys: String, CodingKey {
-        case id, reasoning
+        case id, reasoning, planner
         case admissionBase = "admission_base"
         case enrollmentDigest = "enrollment_digest"
         case outputTokens = "output_tokens"
@@ -612,6 +613,8 @@ struct NativeTaskProfileBinding: Codable, Equatable, Hashable, Sendable {
     var reasoning: Bool? = nil
     var outputLimit: Int? = nil
     var contextTokens: Int? = nil
+    var roles: NativeModelRoles? = nil
+    var planner: NativePlannerBinding? = nil
 
     init(id: String, profileID: String, provider: NativeTaskEngineIdentity, savedModel: String,
          executionModel: String, limits: NativeTaskGenerationLimits, requiresCredential: Bool = false, reasoning: Bool? = nil,

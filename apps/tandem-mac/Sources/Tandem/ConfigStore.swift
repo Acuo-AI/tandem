@@ -39,15 +39,26 @@ final class ConfigStore: ObservableObject {
                 memoryServerRevision = UUID()
             }
             nativeMCP.setEnabled(nativeSettings.enabledToolIDs)
-            if followsSavedProfiles { NativeSavedProfiles.follow(nativeSettings.profiles) }
         }
     }
     private var followsSavedProfiles = false
+    private weak var profileChat: ChatStore?
 
-    func followSavedProfiles() {
+    func followSavedProfiles(in chat: ChatStore? = nil) {
         followsSavedProfiles = true
-        NativeSavedProfiles.follow(nativeSettings.profiles)
+        profileChat = chat
+        publishSavedProfiles()
     }
+
+    private func publishSavedProfiles(_ saved: [String: Any]? = nil) {
+        guard followsSavedProfiles else { return }
+        NativeSavedProfiles.follow(NativeSavedProfiles(profiles: piCommittedSettings.profiles, roles: piCommittedSettings.modelRoles))
+        guard let profileChat, let saved else { return }
+        let key = piCommittedSettings.activeProfileID.flatMap { piCommittedCredentials[$0] ?? legacyCredentials[$0] }
+        let resolved = resolvedChat(piCommittedSettings, key: key, template: saved["chat_template_kwargs"] as? String)
+        profileChat.applySavedModel(resolved, overrides: piCommittedSettings.capabilityOverrides)
+    }
+
     let nativeMCP: NativeMCPManager
     private let nativeMCPAddresses: NativeMCPAddressBook
     private let nativeMCPAsking: NativeCredentialAsking
@@ -547,6 +558,7 @@ final class ConfigStore: ObservableObject {
         piCommittedCredentials = savedCredentials
         piCommitValid = true
         raw = merged
+        publishSavedProfiles(merged)
         capabilityTools = NativeCapabilityTools.catalog(reservedNames: ChatStore.builtInToolNames)
         onSaved?()
     }
@@ -704,24 +716,29 @@ final class ConfigStore: ObservableObject {
     }
 
     var nativeResolved: NativeChatConfig? {
+        resolvedChat(nativeSettings, key: activeNativeAPIKey, template: self["chat_template_kwargs"])
+    }
+
+    private func resolvedChat(_ settings: NativeChatSettings, key: String?, template: String?) -> NativeChatConfig? {
         let env = SettingsEnvironment()
-        let profile = nativeSettings.activeProfile
-        let connection = nativeDiscoveryConfiguration
+        let profile = settings.activeProfile
+        let connection = NativeChatConfigurationResolver.discovery(
+            profile: profile, apiKey: key ?? "", environment: ProcessInfo.processInfo.environment)
         let rawBase = connection.baseURL.nilIfBlank
-        let model = envOverride("model")?.value.nilIfBlank ?? profile?.selectedModel.nilIfBlank
+        let override = profile?.nearby == true ? nil : env["TANDEM_MODEL"]?.value.nilIfBlank
+        let model = override ?? profile?.selectedModel.nilIfBlank
         guard let rawBase, NativeChatSettings.validAddress(rawBase),
               let base = URL(string: rawBase),
               base.scheme == "http" || base.scheme == "https",
               base.lastPathComponent == "v1",
               let model else { return nil }
         let apiKey = connection.apiKey.nilIfBlank
-        let kwargs = env["TANDEM_CHAT_TEMPLATE_KWARGS"]?.value.nilIfBlank
-            ?? self["chat_template_kwargs"].nilIfBlank
-        let capability = nativeSettings.resolveCapabilities(model: model).profile
+        let kwargs = env["TANDEM_CHAT_TEMPLATE_KWARGS"]?.value.nilIfBlank ?? template?.nilIfBlank
+        let capability = settings.resolveCapabilities(model: model).profile
         let options = NativeChatRequestOptions.resolve(
-            overrides: nativeSettings.parameterOverrides(profileID: profile?.id, model: model),
+            overrides: settings.parameterOverrides(profileID: profile?.id, model: model),
             profile: capability,
-            savedTemplateKwargs: self["chat_template_kwargs"].nilIfBlank,
+            savedTemplateKwargs: template?.nilIfBlank,
             environmentTemplateKwargs: env["TANDEM_CHAT_TEMPLATE_KWARGS"]?.value.nilIfBlank)
         return NativeChatConfig(
             baseURL: base, apiKey: apiKey, model: model, chatTemplateKwargs: kwargs,
@@ -741,10 +758,36 @@ final class ConfigStore: ObservableObject {
             environment: ProcessInfo.processInfo.environment)
     }
 
+    var savedModelSettings: NativeChatSettings {
+        piCommittedSettings
+    }
+
+    func modelNeedsKey(_ id: String) -> Bool {
+        unavailableCredentials.contains(id) || piCommittedCredentials[id]?.nilIfBlank != nil
+    }
+
     var visionBridgeResolved: VisionBridgeConfig? {
-        VisionBridgeConfig.resolve(
+        imageConfiguration(nativeSettings, keys: nativeAPIKeys, bridgeKey: visionBridgeAPIKey)
+    }
+
+    var savedImageConfiguration: VisionBridgeConfig? {
+        imageConfiguration(piCommittedSettings, keys: piCommittedCredentials, bridgeKey: piCommittedCredentials[Self.visionBridgeCredentialID])
+    }
+
+    private func imageConfiguration(_ nativeSettings: NativeChatSettings, keys: [String: String], bridgeKey: String?) -> VisionBridgeConfig? {
+        if let image = nativeSettings.modelRoles.images {
+            guard image.available(in: nativeSettings.profiles), !unavailableCredentials.contains(image.profileID),
+                  nativeSettings.resolveCapabilities(model: image.model).profile.acceptsImages else { return nil }
+            let capability = nativeSettings.resolveCapabilities(model: image.model).profile
+            let options = NativeChatRequestOptions.resolve(
+                overrides: nativeSettings.parameterOverrides(profileID: image.profileID, model: image.model),
+                profile: capability, savedTemplateKwargs: nil, environmentTemplateKwargs: nil)
+            return VisionBridgeConfig(baseURL: image.provider.base, apiKey: keys[image.profileID]?.nilIfBlank,
+                                      model: image.model, streaming: capability.supportsStreaming && (options.streamingOverride ?? true))
+        }
+        return VisionBridgeConfig.resolve(
             settings: nativeSettings.visionBridge,
-            apiKey: visionBridgeAPIKey,
+            apiKey: bridgeKey,
             environment: ProcessInfo.processInfo.environment)
     }
 
@@ -929,13 +972,15 @@ final class ConfigStore: ObservableObject {
         }
         disk["pi_profile_revisions"] = revisions
         try writeConfiguration(disk)
+        var committed = piCommittedSettings
+        committed.activeProfileID = id
+        committed.selectModel(model, basis: .user)
+        committed.activeProfileID = piCommittedSettings.activeProfileID
+        piCommittedSettings = committed
         var current = Self.choosing(model, profile: id, in: raw) ?? raw
         current["pi_profile_revisions"] = revisions
         raw = current
-        let committedActive = piCommittedSettings.activeProfileID
-        piCommittedSettings.activeProfileID = id
-        piCommittedSettings.selectModel(model, basis: .user)
-        piCommittedSettings.activeProfileID = committedActive
+        publishSavedProfiles(disk)
     }
 
     static func choosing(_ model: String, profile id: String, in configuration: [String: Any]) -> [String: Any]? {

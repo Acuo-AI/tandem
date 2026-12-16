@@ -46,6 +46,7 @@ final class TaskReplyCauseWire: URLProtocol, @unchecked Sendable {
         case "tools": return (200, choice("", finish: "tool_calls",
                                           calls: [["id": "call-1", "type": "function", "function": ["name": "lookup", "arguments": "{}"]]]))
         case "empty": return (200, choice(" \n ", finish: "stop"))
+        case "unauthorized": return (401, Data("{}".utf8))
         case "unreadable": return (200, Data("not a reply".utf8))
         case "error": return (200, (try? JSONSerialization.data(withJSONObject: ["error": ["message": "Upstream failed", "code": 500]])) ?? Data())
         case "large": return (200, choice(String(repeating: "a", count: NativeTaskGenerationCompletion.maximumBytes + 1), finish: "stop"))

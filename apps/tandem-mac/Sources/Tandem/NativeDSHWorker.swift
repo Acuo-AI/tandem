@@ -232,7 +232,7 @@ enum NativeDSHWorker {
             environment.modelObserved?(messages, completion)
             return completion
         }
-        let run = NativeCompanionRun(task: task, dot: dot, context: context, environment: environment, model: wrappedModel, needsReport: checkpoint.needsReport == true)
+        let run = NativeCompanionRun(task: task, dot: dot, context: context, environment: environment, model: wrappedModel, needsReport: checkpoint.needsReport == true, workPlan: checkpoint.workPlan)
         let prior = checkpoint
         let states = NativeDSHStateStore(database: environment.tasks.database)
         let snapshot: NativeTaskPlainJSON?
@@ -259,6 +259,7 @@ enum NativeDSHWorker {
                 return try run.progress(checkpoint)
             }
             if checkpoint.finishing == true, prior.finishing != true { return try run.progress(checkpoint) }
+            if let planned = try await run.plan(&checkpoint) { return planned }
             let closing = checkpoint.finishing == true
             let contextTokens = payload.nativeBinding?.contextTokens ?? assumedContextTokens
             let outputTokens = payload.nativeBinding?.outputTokens ?? defaultOutputTokens(contextTokens: contextTokens)

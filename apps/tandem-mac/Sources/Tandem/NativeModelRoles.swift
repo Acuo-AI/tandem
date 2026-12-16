@@ -1,0 +1,169 @@
+import Foundation
+
+struct NativeModelChoice: Codable, Hashable, Sendable {
+    let profileID: String
+    let model: String
+    let provider: NativeTaskEngineIdentity
+
+    init?(_ profile: NativeEndpointProfile, model: String) {
+        guard !profile.id.isEmpty, !model.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              let url = URL(string: profile.baseURL), let identity = try? NativeTaskEngineIdentity(url) else { return nil }
+        profileID = profile.id
+        self.model = model
+        provider = identity
+    }
+
+    var destination: String {
+        model + " · " + provider.base.absoluteString
+    }
+
+    func available(in profiles: [NativeEndpointProfile]) -> Bool {
+        guard let profile = profiles.first(where: { $0.id == profileID }),
+              Self(profile, model: model) == self else { return false }
+        return profile.selectedModel == model || profile.discoveredModels.contains(model)
+    }
+}
+
+struct NativeModelRoles: Codable, Equatable, Hashable, Sendable {
+    var planner: NativeModelChoice?
+    var execution: NativeModelChoice?
+    var images: NativeModelChoice?
+
+    var work: NativeModelRoles? {
+        guard planner != nil || execution != nil else { return nil }
+        return NativeModelRoles(planner: planner, execution: execution)
+    }
+
+    var fingerprint: String {
+        (try? nativeTaskEncoded(self)).map(nativeTaskDigest) ?? ""
+    }
+
+    static func plans(_ phase: String) -> Bool { phase == "plan" || phase == "outline" }
+}
+
+extension NativeChatSettings {
+    var modelChoices: [NativeModelChoice] {
+        profiles.flatMap { profile in
+            Set(profile.discoveredModels + [profile.selectedModel]).sorted().compactMap {
+                NativeModelChoice(profile, model: $0)
+            }
+        }
+    }
+}
+
+struct NativePlannerBinding: Codable, Equatable, Hashable, Sendable {
+    let base: URL
+    let contextTokens: Int?
+    let outputTokens: Int?
+    let requiresCredential: Bool
+}
+
+extension NativeTaskProfileBinding {
+    func routed(phase: String) -> NativeTaskProfileBinding {
+        guard NativeModelRoles.plans(phase), let selection = roles?.planner, let planner else { return self }
+        return NativeTaskProfileBinding(id: id, profileID: selection.profileID, provider: selection.provider,
+            savedModel: selection.model, executionModel: selection.model, limits: limits, requiresCredential: planner.requiresCredential,
+            outputLimit: planner.outputTokens, contextTokens: planner.contextTokens)
+    }
+}
+
+extension NativeTaskConfiguration {
+    func check(_ binding: NativeTaskProfileBinding, job: NativeTaskGenerationJob) throws {
+        guard matches(binding) else { throw NativeTaskGenerationFailure(code: "profile_changed") }
+        guard binding.roles != nil else { return }
+        let target = binding.routed(phase: job.phase)
+        if binding.planner != nil && NativeModelRoles.plans(job.phase) {
+            guard job.tools == nil, job.toolChoice == nil,
+                  job.messages.allSatisfy({ ["user", "system"].contains($0.role) && $0.toolCalls == nil && $0.toolCallID == nil }) else {
+                throw NativeTaskGenerationFailure(code: "provider_response")
+            }
+        }
+        if let tools = job.tools, !tools.isEmpty {
+            guard !NativeModelRoles.plans(job.phase) else { throw NativeTaskGenerationFailure(code: "provider_response") }
+            guard settings().resolveCapabilities(model: target.executionModel).profile.supportsTools else {
+                throw NativeTaskGenerationFailure(code: NativeTaskWorkerFailures.toolsDisabled)
+            }
+        }
+        let size = NativeModelContext.shared.tokens(base: target.provider.base, model: target.executionModel)
+        let current = options(profileID: target.profileID, model: target.executionModel)
+        let limit = [size, current.contextCeiling].compactMap { $0 }.filter { $0 > 0 }.min()
+        if let limit, try NativeTaskGenerationJob.wireBytes(job.messages, tools: job.tools) > NativeToolResultBudget.promptRoom(limit, Self.outputLimit(current)) {
+            throw NativeTaskGenerationFailure(code: "input_limit")
+        }
+    }
+
+    func complete(_ binding: NativeTaskProfileBinding, job: NativeTaskGenerationJob,
+                  protocolClasses: [AnyClass] = []) async throws -> NativeTaskGenerationCompletion {
+        try check(binding, job: job)
+        let destination = binding.routed(phase: job.phase)
+        let config = try await load(binding, phase: job.phase)
+        let previous = NativeTaskSendGate.admit
+        let gate: @Sendable () async throws -> Void = {
+            try await previous?()
+            try Task.checkCancellation()
+            try await self.check(binding, job: job)
+        }
+        if binding.roles != nil {
+            try await gate()
+            let settings = URLSessionConfiguration.ephemeral
+            if !protocolClasses.isEmpty { settings.protocolClasses = protocolClasses + (settings.protocolClasses ?? []) }
+            let session = OutboundGuard.session(configuration: settings, delegate: nil, delegateQueue: nil)
+            defer { session.finishTasksAndInvalidate() }
+            await NativeModelContext.shared.prepare(config, transport: NativeChatClient(config: config, session: session))
+        }
+        return try await NativeTaskSendGate.$admit.withValue(gate) {
+            try await NativeTaskProvider.completion(config: config, binding: destination, job: job, protocolClasses: protocolClasses)
+        }
+    }
+}
+
+extension ChatStore {
+    static let imageModelUnavailable = "Choose an available image model in Settings."
+    static let workModelUnavailable = "Choose an available model for planning or doing the work in Settings."
+}
+
+extension NativeCompanionRun {
+    private func planningMessages(_ planner: NativePlannerBinding) throws -> [NativeTaskGenerationMessage] {
+        let rules = try ruleInstructions()
+        let constraints = NativeAskedRequest.kept(assignment: dot.assignment, refusals: dot.refusals)
+        let preferences = NativePreferencePrompt.section(environment.preferences())
+        let instructions = "Propose a short plan for the current assignment. Include dependencies and how to check the result. Respect the user's limits. Do not take actions, ask for tools or claim anything has been done."
+        let system = [rules.summary, rules.saved, constraints, preferences, instructions].compactMap { $0 }.joined(separator: "\n\n")
+        let messages = [NativeTaskGenerationMessage(role: "system", content: system),
+                        NativeTaskGenerationMessage(role: "user", content: dot.assignment + askedSection)]
+        guard rules.saved == nil || NativeRulePrompt.fits(messages, contextTokens: planner.contextTokens, outputTokens: planner.outputTokens) else {
+            throw NativeTaskGenerationFailure(code: NativeRulePrompt.tooLargeCode)
+        }
+        return messages
+    }
+
+    func plan(_ checkpoint: inout NativeCompanionCheckpoint) async throws -> NativeTaskStepResult? {
+        guard checkpoint.rounds == 0, checkpoint.workPlan == nil, checkpoint.finishing != true, checkpoint.pending == nil,
+              checkpoint.transcript.isEmpty, let planner = NativeTaskGenerationExchange.binding(of: task)?.planner else { return nil }
+        try Task.checkCancellation()
+        let messages = try planningMessages(planner)
+        let refresh: @Sendable ([NativeTaskGenerationMessage]) throws -> [NativeTaskGenerationMessage] = { _ in
+            try planningMessages(planner)
+        }
+        let result = try await NativeTaskRequestPreparation.$prepare.withValue(refresh) {
+            try await model("plan", checkpoint.attempt, 0, messages, nil, "none")
+        }
+        try Task.checkCancellation()
+        let text = result.content.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard result.finishReason == "stop", result.toolCalls.isEmpty, !text.isEmpty, !NativeDSHWorker.containsUnexecutedCall(text) else {
+            throw NativeTaskGenerationFailure(code: "provider_response")
+        }
+        checkpoint.workPlan = text
+        return try progress(checkpoint)
+    }
+}
+
+extension NativeTaskAdmissionBinding {
+    func forPhase(_ phase: String) -> NativeTaskAdmissionBinding {
+        guard NativeModelRoles.plans(phase), let planner else { return self }
+        var copy = self
+        copy.contextTokens = planner.contextTokens
+        copy.outputTokens = planner.outputTokens
+        return copy
+    }
+}

@@ -229,7 +229,8 @@ enum NativeTaskWorkerFailures {
     static let lastTryUnsavedMessage = noAnswerLead + " The last try ended before its answer was saved. Try this step again?"
     static let conflictMessage = "This step conflicts with an earlier try."
 
-    static let unsafeToRetryCodes: Set<String> = ["previous_request_uncertain", "canceled", "provider_auth", "credential_unavailable"]
+    static let toolsDisabled = "tools_disabled"
+    static let unsafeToRetryCodes: Set<String> = ["previous_request_uncertain", "canceled", "provider_auth", "credential_unavailable", toolsDisabled]
     static let automaticRetryNote = noAnswerLead + " Trying once more."
 
     static let replyCodes: Set<String> = ["response_cut_short", "response_finish", "response_tool_calls", "response_empty",
@@ -256,12 +257,13 @@ enum NativeTaskWorkerFailures {
     static let rulesUnreadableMessage = "Your saved rules couldn't be read, so nothing was sent to the model. Try this step again?"
     static let rulesTooLargeMessage = "Your saved rules and this step don't fit in the model's context, so nothing was sent. Remove a rule or use a model with a longer context, then try this step again?"
     static let credentialUnreadableMessage = "Tandem couldn't read the saved key for this model. Check it in Settings, then try this step again?"
+    static let toolsDisabledMessage = "This step needs tools. Turn on “Can use tools” for the work model in Settings. To switch models, start a new request."
 
     static let replySentences = [sectionCutShortMessage, sectionEmptyMessage, sectionUnusableMessage,
                                  stepCutShortMessage, stepEmptyMessage, stepUnusableMessage, outlineCutShortMessage, modelChangedMessage, shorterSectionNote,
                                  credentialUnreadableMessage, askingAgainNote, splittingNote, sectionUnusableAgainMessage, sectionTooLongMessage,
                                  planUnusableMessage, planTooLongMessage, notesUnusableMessage, planGrewMessage,
-                                 rulesUnreadableMessage, rulesTooLargeMessage]
+                                 rulesUnreadableMessage, rulesTooLargeMessage, toolsDisabledMessage]
 
     static func retriesAutomatically(_ code: String) -> Bool {
         !terminalCodes.contains(code) && !unsafeToRetryCodes.contains(code) && code != "response_cut_short" && code != NativeRulePrompt.tooLargeCode
@@ -281,6 +283,7 @@ enum NativeTaskWorkerFailures {
         case "provider_auth": return "The saved model credential was not accepted."
         case "provider_quota": return "The model provider has no usage left."
         case "credential_unavailable": return credentialUnreadableMessage
+        case toolsDisabled: return toolsDisabledMessage
         case "previous_request_uncertain": return lastTryUnsavedMessage
         case NativeRulePrompt.unavailableCode: return rulesUnreadableMessage
         case NativeRulePrompt.tooLargeCode: return rulesTooLargeMessage

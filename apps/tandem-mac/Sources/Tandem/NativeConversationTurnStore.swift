@@ -65,14 +65,21 @@ extension ChatStore {
         let identity = profileID ?? (config?.apiKey?.isEmpty == false ? Self.turnProcessIdentity : "direct")
         let api = nativeTaskEngine.base.map { NativeConversationTurn.fingerprint(NativeChatConfig(
             baseURL: $0, apiKey: nil, model: "capabilities", chatTemplateKwargs: nil)) } ?? "no-capabilities"
-        return [NativeConversationTurn.fingerprint(config), identity, api].joined(separator: ":")
+        let profile = [NativeConversationTurn.fingerprint(config), identity, api].joined(separator: ":")
+        guard let roles = nativeTaskConfiguration?.settings().modelRoles.work else { return profile }
+        return profile + ":work:" + roles.fingerprint
     }
 
     func turnProfile(for route: MessageRouteNote?) -> String {
-        guard route?.route == .bridged, let bridge = effectiveBridgeConfig else { return currentTurnProfile }
+        var profile = currentTurnProfile
+        if let route, route.route != .withheld, let images = nativeTaskConfiguration?.settings().modelRoles.images {
+            profile += ":images:" + NativeModelRoles(images: images).fingerprint
+        }
+        guard route?.route == .bridged, let bridge = effectiveBridgeConfig else { return profile }
         let binding = NativeConversationTurn.fingerprint(NativeChatConfig(baseURL: bridge.baseURL, apiKey: nil,
             model: bridge.model, chatTemplateKwargs: nil))
-        return currentTurnProfile + ":bridge:" + binding + (bridge.apiKey?.isEmpty == false ? Self.turnProcessIdentity : "")
+        let sessionKey = imageSelection == nil && bridge.apiKey?.isEmpty == false
+        return profile + ":bridge:" + binding + (sessionKey ? Self.turnProcessIdentity : "")
     }
 
     var pendingProfileAvailable: Bool { currentNativeConfig != nil }

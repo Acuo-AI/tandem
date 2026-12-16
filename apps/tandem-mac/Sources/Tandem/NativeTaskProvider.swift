@@ -45,7 +45,7 @@ struct NativeTaskProvider {
         options.kwargs = config.options.kwargs
         let bounded = NativeChatConfig(baseURL: binding.provider.base, apiKey: config.apiKey,
             model: binding.executionModel, chatTemplateKwargs: config.chatTemplateKwargs,
-            streaming: true, options: options)
+            streaming: config.streaming, options: options)
         let client = NativeChatClient(config: bounded, admission: nil)
         guard limits.valid, let phase = NativeTaskTransportTiming.Phase(jobPhase: job.phase) else {
             throw NativeTaskGenerationFailure(code: "provider_response")

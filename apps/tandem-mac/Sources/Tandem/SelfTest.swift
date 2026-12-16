@@ -437,6 +437,10 @@ enum SelfTest {
                 print("SELFTEST ERROR: live image \(error)"); exit(1)
             }
         }
+        if ProcessInfo.processInfo.environment["TANDEM_MODEL_ROLES_SELFTEST"] == "1" {
+            do { await runCapabilityRouting(); try await NativeModelRolesSelftest.run(); print("MODEL ROLES SELFTEST OK"); exit(0) }
+            catch { print("MODEL ROLES SELFTEST FAILED: \(error)"); exit(1) }
+        }
         if ProcessInfo.processInfo.environment["TANDEM_TASK_ENGINE_SELFTEST"] == "1" {
             do { try await runTaskEngine(); print("NATIVE TASK ENGINE SELFTEST OK"); exit(0) }
             catch { print("NATIVE TASK ENGINE SELFTEST FAILED: \(error)"); exit(1) }
@@ -2783,6 +2787,49 @@ enum SelfTest {
             let config = NativeChatConfig(
                 baseURL: URL(string: "https://model.example/v1")!,
                 apiKey: nil, model: "plain-text-model", chatTemplateKwargs: nil)
+            let local = NativeChatConfig(baseURL: URL(string: "https://local.example/v1")!,
+                apiKey: nil, model: "vision", chatTemplateKwargs: nil)
+            let remote = NativeChatConfig(baseURL: URL(string: "https://other.example/v1")!,
+                apiKey: nil, model: "vision", chatTemplateKwargs: nil)
+            try await NativeModelRolesSelftest.liveSelection(attachments: attachmentStore, record: record)
+            let switchedRepository = try LocalChatRepository(inMemory: true)
+            let localTransport = SelfTestNativeTransport()
+            let localStore = ChatStore(nativeConfig: local, nativeTransport: localTransport, repository: switchedRepository,
+                                       nativeCapabilityOverrides: ["vision": .vision], attachmentStore: attachmentStore)
+            await localStore.connect()
+            let original = Attachment(url: attachmentStore.url(for: record.fileName ?? "")!)
+            original.nativeRecord = record
+            localStore.draft = "What color is the square?"
+            localStore.attachments = [original]
+            localStore.send()
+            await waitForGeneration(localStore)
+            localStore.sendText("Look again")
+            await waitForGeneration(localStore)
+            guard localTransport.histories.last?.flatMap(\.images).count == 1, let savedChat = localStore.selectedID else {
+                print("SELFTEST ERROR: follow-up lost its image on the same connection"); exit(1)
+            }
+            let switchedTransport = SelfTestNativeTransport()
+            let saved = NativeModelRolesSelftest.Fixture()
+            saved.settings.profiles[0].baseURL = remote.baseURL.absoluteString
+            saved.settings.profiles[0].selectedModel = remote.model
+            saved.settings.profiles[3].baseURL = local.baseURL.absoluteString
+            saved.settings.profiles[3].selectedModel = local.model
+            saved.settings.modelRoles.images = NativeModelChoice(saved.settings.profiles[3], model: local.model)
+            saved.settings.capabilityOverrides["vision"] = .vision
+            let switched = ChatStore(nativeConfig: remote, nativeTransport: switchedTransport, repository: switchedRepository,
+                                     nativeCapabilityOverrides: ["vision": .vision],
+                                     visionBridgeConfig: VisionBridgeConfig(baseURL: local.baseURL, apiKey: nil, model: local.model),
+                                     attachmentStore: attachmentStore,
+                                     nativeTaskConfiguration: NativeTaskConfiguration(settings: { saved.settings }))
+            await switched.connect()
+            switched.selectedID = savedChat
+            switched.sendText("Summarize our conversation")
+            await waitForGeneration(switched)
+            guard let history = switchedTransport.histories.last, history.flatMap(\.images) == localTransport.histories.last?.flatMap(\.images),
+                  history.contains(where: { $0.content.contains("What color is the square?") }),
+                  try switchedRepository.messages(conversationID: savedChat).first?.attachments.count == 1 else {
+                print("SELFTEST ERROR: switching chat models lost an earlier image or its message"); exit(1)
+            }
             let decisionTransport = SelfTestNativeTransport()
             let decisionStore = ChatStore(
                 nativeConfig: config, nativeTransport: decisionTransport,
@@ -2890,6 +2937,10 @@ enum SelfTest {
             }
 
             let failingBridge = InterruptedNativeToolTransport()
+            let secondTry = CompanionTalkBox(false)
+            let recoveredBridge = ScriptedNativeToolTransport(rounds: [
+                [NativeChatStreamSnapshot(content: "Orange.", toolCalls: [], finishReason: "stop")]
+            ])
             let failStoreRepository = try LocalChatRepository(inMemory: true)
             let failModelTransport = SelfTestNativeTransport()
             let failStore = ChatStore(
@@ -2897,7 +2948,10 @@ enum SelfTest {
                 repository: failStoreRepository,
                 visionBridgeConfig: VisionBridgeConfig(
                     baseURL: URL(string: "https://vision.example/v1")!, apiKey: nil, model: "vl-model"),
-                visionBridgeTransportFactory: { _ in failingBridge },
+                visionBridgeTransportFactory: { _ in
+                    if secondTry.value { return recoveredBridge }
+                    return failingBridge
+                },
                 attachmentStore: attachmentStore)
             await failStore.connect()
             let failPending = Attachment(url: attachmentStore.url(for: record.fileName ?? "")!)
@@ -2908,7 +2962,7 @@ enum SelfTest {
             await waitForGeneration(failStore)
             guard let failUser = failStore.selected?.messages.first,
                   failUser.text == "Try the bridge",
-                  failUser.routeNote == nil,
+                  failUser.routeNote?.route == .bridged, failUser.routeNote?.disclosure == nil,
                   failUser.attachments.count == 1,
                   let failReply = failStore.selected?.messages.last,
                   failReply.state == .interrupted,
@@ -2918,6 +2972,14 @@ enum SelfTest {
                   let failID = failStore.selected?.id,
                   try failStoreRepository.messages(conversationID: failID).first?.text == "Try the bridge" else {
                 print("SELFTEST ERROR: bridge failure preserved the turn"); exit(1)
+            }
+            secondTry.value = true
+            failStore.retryAnswer(failReply.id)
+            await waitForGeneration(failStore)
+            guard failStore.selected?.messages.last?.state == .complete, recoveredBridge.histories.count == 1,
+                  failModelTransport.histories.count == 1,
+                  failStore.selected?.messages.first?.routeNote?.disclosure?.contains("Orange.") == true else {
+                print("SELFTEST ERROR: retry lost the image choice"); exit(1)
             }
 
             let toolService = SelfTestRemindersService()
@@ -4220,7 +4282,7 @@ enum SelfTest {
         }
     }
 
-    private static func waitForGeneration(_ store: ChatStore) async {
+    static func waitForGeneration(_ store: ChatStore) async {
         for _ in 0..<100 where store.generating || store.isSchedulingTurns || !store.turnExecutions.isEmpty
             || store.conversationTurns.contains(where: { $0.state == .pending || $0.state == .running }) {
             try? await Task.sleep(nanoseconds: 10_000_000)
@@ -4585,7 +4647,7 @@ enum SelfTestGroup {
         "\"TANDEM_ATTENTION_SELFTEST\"", "\"TANDEM_ASKED_WORK_SELFTEST\"", "\"TANDEM_TALK_CONTROL_SELFTEST\"",
         "\"TANDEM_RULES_WORDING_SELFTEST\"", "\"TANDEM_OUTPUT_CHECK_SELFTEST\"", "\"TANDEM_COMPANION_CLAIMS_SELFTEST\"", "\"TANDEM_HUNG_GENERATION_SELFTEST\"", "\"TANDEM_RULE_ASK_SELFTEST\"", "\"TANDEM_COMPANION_WORK_ASIDE_SELFTEST\"",
         "\"TANDEM_PROJECT_CONTEXT_SELFTEST\"", "\"TANDEM_TASK_TRANSPORT_FIXTURE\"", "\"TANDEM_MEMORY_LIVE_BASE\"",
-        "\"TANDEM_IMAGE_LIVE_BASE\"", "\"TANDEM_TASK_ENGINE_SELFTEST\"", "\"TANDEM_SHELL_SELFTEST\"",
+        "\"TANDEM_IMAGE_LIVE_BASE\"", "\"TANDEM_MODEL_ROLES_SELFTEST\"", "\"TANDEM_TASK_ENGINE_SELFTEST\"", "\"TANDEM_SHELL_SELFTEST\"",
         "\"TANDEM_CREDENTIAL_SELFTEST\"", "\"TANDEM_SESSION_RESTART_FIXTURE\"", "\"TANDEM_SESSION_HTTP_FIXTURE\"",
         "\"TANDEM_SESSION_SELFTEST\"", "\"TANDEM_TASK_SELFTEST_CONFIG\"", "\"TANDEM_DOCUMENT_UNCAPPED_SELFTEST\"", "\"TANDEM_DOCUMENT_LENGTH_SELFTEST\"", "\"TANDEM_DOCUMENT_TIGHTEN_SELFTEST\"",
         "\"TANDEM_PROMISE_SELFTEST\"", "\"TANDEM_PROMISE_CARRY_ON_SELFTEST\"", "\"TANDEM_MEMORY_STATES_SELFTEST\"",

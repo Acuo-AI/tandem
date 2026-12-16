@@ -90,6 +90,7 @@ struct NativeChatSettings: Codable, Equatable, Sendable {
     var parameterOverrides: [String: [String: ModelParameterOverrides]]
     var rules: NativeRules = .defaults
     var compactAt: Int? = nil
+    var modelRoles = NativeModelRoles()
 
     static var fresh: NativeChatSettings {
         NativeChatSettings(
@@ -189,7 +190,7 @@ struct NativeChatSettings: Codable, Equatable, Sendable {
     enum CodingKeys: String, CodingKey {
         case version, profiles, activeProfileID, systemPrompt, activePersonaID, enabledToolIDs
         case onboardingState, onboardingStep, memory, memoryEndpoint, capabilityOverrides, visionBridge
-        case parameterOverrides, rules, compactAt
+        case parameterOverrides, rules, compactAt, modelRoles
     }
 
     init(
@@ -236,6 +237,7 @@ struct NativeChatSettings: Codable, Equatable, Sendable {
         parameterOverrides = try values.decodeIfPresent(
             [String: [String: ModelParameterOverrides]].self, forKey: .parameterOverrides) ?? [:]
         rules = (try? values.decodeIfPresent(NativeRules.self, forKey: .rules)) ?? .defaults
+        modelRoles = try values.decodeIfPresent(NativeModelRoles.self, forKey: .modelRoles) ?? NativeModelRoles()
         compactAt = (try? values.decodeIfPresent(Int.self, forKey: .compactAt)).flatMap { $0 > 0 ? $0 : nil }
     }
 

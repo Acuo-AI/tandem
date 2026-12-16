@@ -99,6 +99,7 @@ struct VisionBridgeConfig: Equatable, Sendable {
     let baseURL: URL
     let apiKey: String?
     let model: String
+    var streaming = true
 
     func isSameEndpoint(as config: NativeChatConfig) -> Bool {
         model == config.model
@@ -194,7 +195,7 @@ struct VisionBridge: Sendable {
         self.model = config.model
         self.transport = transport ?? NativeChatClient.foreground(config: NativeChatConfig(
             baseURL: config.baseURL, apiKey: config.apiKey, model: config.model,
-            chatTemplateKwargs: nil))
+            chatTemplateKwargs: nil, streaming: config.streaming))
     }
 
     func describe(name: String, dataURL: String) async throws -> String {
