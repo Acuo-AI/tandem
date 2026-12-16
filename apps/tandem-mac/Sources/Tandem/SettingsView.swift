@@ -1038,7 +1038,6 @@ struct ImageTab: View {
 
 struct SearchTab: View {
     static let savedOn = "Saved. Ask to search the web or start research in any chat."
-    static let pagesNote = "Searches run from this Mac against your own search server. Research also reads the pages it finds."
 
     @EnvironmentObject var config: ConfigStore
     @EnvironmentObject var store: ChatStore
@@ -1058,8 +1057,6 @@ struct SearchTab: View {
                     try await ConnectionTest.search(base: config.serviceAddress(NativeWebSearch.configKey))
                 }
                 .id(config.serviceAddress(NativeWebSearch.configKey))
-                Text(Self.pagesNote)
-                    .font(.system(size: 12)).foregroundStyle(Theme.textSecondary)
             }
             Section {
                 HStack(spacing: 10) {
