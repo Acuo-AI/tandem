@@ -19,12 +19,17 @@ struct NativeWebSearchClient: Sendable {
         var request = URLRequest(url: url)
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         let (bytes, response) = try await session.bytes(for: request)
+        return try await read(bytes, status: (response as? HTTPURLResponse)?.statusCode ?? 0)
+    }
+
+    static func read(_ bytes: some AsyncSequence<UInt8, any Error>, status: Int) async throws -> (Data, Int) {
+        guard (200..<300).contains(status) else { return (Data(), status) }
         var data = Data()
         for try await byte in bytes {
             data.append(byte)
             if data.count > NativeWebSearch.maximumResponseBytes { break }
         }
-        return (data, (response as? HTTPURLResponse)?.statusCode ?? 0)
+        return (data, status)
     }
 }
 
@@ -77,7 +82,7 @@ enum NativeWebSearch {
         } catch let error as NativeToolError {
             throw error
         } catch {
-            throw NativeToolError.failed("The search server could not be reached: \(error.localizedDescription)")
+            throw NativeToolTransientFailure.network(error, detail: "The search server could not be reached: \(error.localizedDescription)")
         }
         guard (200..<300).contains(status) else {
             throw NativeToolError.failed("The search server answered HTTP \(status)")

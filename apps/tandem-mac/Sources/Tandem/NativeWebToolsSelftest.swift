@@ -1,4 +1,6 @@
 import Foundation
+import Network
+import dnssd
 
 final class NativeWebFixtureClient: @unchecked Sendable {
     struct Page: Sendable {
@@ -33,6 +35,7 @@ final class NativeWebFixtureClient: @unchecked Sendable {
         pages[url] = page
     }
 
+    var pageCount: Int { lock.withLock { pageRequests.count } }
     var searchCount: Int { lock.lock(); defer { lock.unlock() }; return searchRequests.count }
     var lastSearch: URL? { lock.lock(); defer { lock.unlock() }; return searchRequests.last }
     var lastPage: URL? { lock.lock(); defer { lock.unlock() }; return pageRequests.last }
@@ -115,7 +118,101 @@ enum NativeWebToolsSelftest {
     <p>The river rose two feet overnight.</p></body></html>
     """
 
+    static func interruptedResponses() async throws {
+        for status in [403, 429, 503] {
+            let interrupted = AsyncThrowingStream<UInt8, Error> { continuation in
+                continuation.finish(throwing: URLError(.networkConnectionLost))
+            }
+            let (body, code) = try await NativeWebSearchClient.read(interrupted, status: status)
+            try require(body.isEmpty && code == status, "Search keeps the HTTP error without waiting for a broken body")
+            var reader = NativePageTransport.Reader()
+            try require(try !reader.append(Data("HTTP/1.1 103 Early Hints\r\n\r\nHTTP/1.1 \(status) Error\r\nContent-Length: 400\r\n\r".utf8)), "Incomplete headers need more data")
+            try require(try reader.append(Data("\n".utf8)), "A page refusal is final even if its body never arrives")
+        }
+        let interrupted = AsyncThrowingStream<UInt8, Error> { continuation in
+            continuation.finish(throwing: URLError(.networkConnectionLost))
+        }
+        do {
+            _ = try await NativeWebSearchClient.read(interrupted, status: 200)
+            throw NativeTaskFixture.Failure.assertion("A successful search needs a body")
+        } catch let error as URLError where error.code == .networkConnectionLost {}
+        for head in ["302 Found\r\nLocation: http://localhost/", "200 OK\r\nContent-Type: image/png", "200 OK\r\nContent-Length: 0"] {
+            var reader = NativePageTransport.Reader()
+            try require(try reader.append(Data("HTTP/1.1 \(head)\r\n\r\n".utf8)), "A redirect, unsupported type or empty reply needs no more bytes")
+        }
+        var sized = NativePageTransport.Reader()
+        try require(try !sized.append(Data("HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nhel".utf8)), "An incomplete body needs more bytes")
+        try require(try sized.append(Data("lo".utf8)), "A complete page must not wait for the connection to close")
+        var chunked = NativePageTransport.Reader()
+        for piece in ["HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n", "2\r\nok\r", "\n3\r\nab", "c\r\n0\r"] {
+            try require(try !chunked.append(Data(piece.utf8)), "Split chunks need more bytes")
+        }
+        try require(try chunked.append(Data("\n\r\n".utf8)), "A complete chunked page must not wait for the connection to close")
+    }
+
+    static func transportFailures() async throws {
+        try await interruptedResponses()
+        let client = NativeWebFixtureClient()
+        let url = "https://garden.example/guide"
+        let retryable: [Error] = [
+            URLError(.cannotConnectToHost), URLError(.networkConnectionLost), URLError(.timedOut), URLError(.notConnectedToInternet),
+            NativePageFetch.resolutionError(EAI_AGAIN), NWError.posix(.ECONNRESET), NWError.posix(.ETIMEDOUT),
+            NWError.posix(.ENETUNREACH), NWError.posix(.ECONNREFUSED), NWError.dns(DNSServiceErrorType(kDNSServiceErr_Transient)), NativePageTransport.deadline,
+        ]
+        let terminal: [Error] = [
+            NativePageFetch.resolutionError(EAI_NONAME), NWError.posix(.EACCES), NWError.dns(DNSServiceErrorType(kDNSServiceErr_NoSuchRecord)),
+            NativeToolError.failed("The page did not return an HTTP response"), URLError(.badURL),
+        ]
+        for (errors, expected) in [(retryable, true), (terminal, false)] {
+            for error in errors {
+                client.fail(with: error)
+                do {
+                    _ = try await NativePageFetch.fetch(url, client: client.fetch)
+                    throw NativeTaskFixture.Failure.assertion("A failed transport cannot return a page")
+                } catch let failure as NativeTaskFixture.Failure { throw failure }
+                catch {
+                    try require(NativeCompanionWorker.transient(error) == expected, "The page reader preserves the transport failure category")
+                    if expected { try require(error.localizedDescription.contains("page"), "The failure still describes the operation") }
+                }
+            }
+        }
+        do {
+            _ = try NativePageTransport.validatedAddress([])
+            throw NativeTaskFixture.Failure.assertion("A missing address cannot be pinned")
+        } catch let error as URLError {
+            try require(NativeCompanionWorker.transient(error), "An empty resolver reply can be retried")
+        }
+        do {
+            _ = try NativePageTransport.validatedAddress(["93.184.216.34", "127.0.0.1"])
+            throw NativeTaskFixture.Failure.assertion("A mixed address set cannot be pinned")
+        } catch let error as NativeToolError {
+            try require(!NativeCompanionWorker.transient(error), "Mixed answers are denied without retry")
+        }
+        client.fail(with: nil)
+        client.respond(json: "<html>")
+        do {
+            _ = try await NativeWebSearch.search(base: URL(string: "https://search.example")!, query: "garden", client: client.search)
+            throw NativeTaskFixture.Failure.assertion("Invalid search results cannot succeed")
+        } catch let error as NativeToolError { try require(!NativeCompanionWorker.transient(error), "Invalid results stay terminal") }
+        for page in [NativeWebFixtureClient.Page(contentType: "image/png", body: "image"), .init(body: "redirect", finalURL: "http://localhost/")] {
+            client.page(url, page)
+            do {
+                _ = try await NativePageFetch.fetch(url, client: client.fetch)
+                throw NativeTaskFixture.Failure.assertion("Invalid page results cannot succeed")
+            } catch let error as NativeToolError { try require(!NativeCompanionWorker.transient(error), "Rejected responses stay terminal") }
+        }
+        let contacted = client.pageCount
+        for input in ["not a URL", "http://localhost/"] {
+            do {
+                _ = try await NativePageFetch.fetch(input, client: client.fetch)
+                throw NativeTaskFixture.Failure.assertion("An invalid address cannot succeed")
+            } catch let error as NativeToolError { try require(!NativeCompanionWorker.transient(error), "Rejected addresses stay terminal") }
+        }
+        try require(client.pageCount == contacted, "The page client never contacts an invalid address")
+    }
+
     static func run() async throws {
+        try await transportFailures()
         let client = NativeWebFixtureClient()
         let base = URL(string: "http://search.example:8088/prefix/")!
         let tools = NativeWebTools.definitions(searchBase: { base }, searchClient: client.search, fetchClient: client.fetch)

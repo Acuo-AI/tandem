@@ -2,8 +2,21 @@ import Foundation
 import CryptoKit
 import os
 
-struct NativeToolTransientFailure: Error, Equatable, Sendable {
+struct NativeToolTransientFailure: LocalizedError, Equatable, Sendable {
     let detail: String
+    var errorDescription: String? { detail }
+
+    static func retryable(_ error: Error) -> Bool {
+        if error is NativeToolTransientFailure { return true }
+        guard let url = error as? URLError else { return false }
+        return [.timedOut, .networkConnectionLost, .cannotConnectToHost, .notConnectedToInternet, .dnsLookupFailed].contains(url.code)
+    }
+
+    static func network(_ error: Error, detail: String) -> Error {
+        if error is CancellationError { return error }
+        if retryable(error) { return NativeToolTransientFailure(detail: detail) }
+        return NativeToolError.failed(detail)
+    }
 }
 
 struct NativeToolRefusal: Error, LocalizedError, Equatable, Sendable {
@@ -763,11 +776,7 @@ enum NativeCompanionWorker {
     }
 
     static func transient(_ error: Error) -> Bool {
-        if error is NativeToolTransientFailure || error is NativeCompanionDeadline { return true }
-        if let url = error as? URLError {
-            return [.timedOut, .networkConnectionLost, .cannotConnectToHost, .notConnectedToInternet, .dnsLookupFailed].contains(url.code)
-        }
-        return false
+        error is NativeCompanionDeadline || NativeToolTransientFailure.retryable(error)
     }
 
     static let trustsBoundaryMarks = false
@@ -1896,9 +1905,10 @@ struct NativeCompanionRun {
                     checkpoint.answer(call, NativeCompanionWorker.message(detail))
                     return
                 }
-                if heldProbe() { throw CancellationError() }
+                if haltProbe() { throw CancellationError() }
                 try await environment.pause(NativeCompanionWorker.readRetryDelays[attempt])
-                if heldProbe() { throw CancellationError() }
+                try Task.checkCancellation()
+                if haltProbe() { throw CancellationError() }
                 attempt += 1
             }
         }

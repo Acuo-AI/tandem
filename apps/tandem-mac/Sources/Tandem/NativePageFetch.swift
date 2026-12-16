@@ -46,20 +46,26 @@ enum NativePageFetch {
         return url
     }
 
-    static func resolvedAddresses(_ host: String) -> [String] {
+    static func resolutionError(_ code: Int32) -> URLError {
+        URLError(code == EAI_AGAIN ? .dnsLookupFailed : .cannotFindHost)
+    }
+
+    static func resolvedAddresses(_ host: String) throws -> [String] {
         var hints = addrinfo()
         hints.ai_family = AF_UNSPEC
         hints.ai_socktype = SOCK_STREAM
         var list: UnsafeMutablePointer<addrinfo>?
-        guard getaddrinfo(host, nil, &hints, &list) == 0, let first = list else { return [] }
+        let status = getaddrinfo(host, nil, &hints, &list)
+        guard status == 0 else { throw resolutionError(status) }
+        guard let first = list else { throw URLError(.dnsLookupFailed) }
         defer { freeaddrinfo(first) }
         var addresses: [String] = []
         var cursor: UnsafeMutablePointer<addrinfo>? = first
         while let entry = cursor {
             var buffer = [CChar](repeating: 0, count: Int(NI_MAXHOST))
-            if getnameinfo(entry.pointee.ai_addr, entry.pointee.ai_addrlen, &buffer, socklen_t(buffer.count), nil, 0, NI_NUMERICHOST) == 0 {
-                addresses.append(String(cString: buffer))
-            }
+            let status = getnameinfo(entry.pointee.ai_addr, entry.pointee.ai_addrlen, &buffer, socklen_t(buffer.count), nil, 0, NI_NUMERICHOST)
+            guard status == 0 else { throw resolutionError(status) }
+            addresses.append(String(cString: buffer))
             cursor = entry.pointee.ai_next
         }
         return addresses
@@ -69,7 +75,7 @@ enum NativePageFetch {
         if hostIsPrivate(host) { return true }
         var bare = host.lowercased()
         if bare.hasPrefix("["), bare.hasSuffix("]") { bare = String(bare.dropFirst().dropLast()) }
-        let addresses = resolvedAddresses(bare)
+        guard let addresses = try? resolvedAddresses(bare) else { return true }
         return addresses.isEmpty || addresses.contains(where: hostIsPrivate)
     }
 
@@ -134,7 +140,7 @@ enum NativePageFetch {
         } catch let error as NativeToolError {
             throw error
         } catch {
-            throw NativeToolError.failed("The page could not be fetched: \(error.localizedDescription)")
+            throw NativeToolTransientFailure.network(NativePageTransport.cause(error), detail: "The page could not be fetched: \(error.localizedDescription)")
         }
         guard (200..<300).contains(response.status) else {
             throw NativeToolError.failed("The page answered HTTP \(response.status)")
