@@ -2,16 +2,27 @@ import Foundation
 import SwiftUI
 
 struct NearbyModelServer: Equatable, Identifiable {
+    enum Kind {
+        case chat, image
+
+        var types: [String] {
+            switch self {
+            case .chat: NearbyModelServer.types
+            case .image: ["_comfyui._tcp."]
+            }
+        }
+    }
+
     static let types = ["_estia._tcp.", "_openai._tcp.", "_ollama._tcp.", "_llamacpp._tcp.", "_lmstudio._tcp.", "_llm-api._tcp."]
     let name: String
     let address: String
     var id: String { address }
 
-    init?(name: String, type: String, host: String, port: Int, txt: [String: String]) {
+    init?(name: String, type: String, host: String, port: Int, txt: [String: String], kind: Kind = .chat) {
         let type = type.lowercased()
         let host = (host.hasSuffix(".") ? String(host.dropLast()) : host).lowercased()
         let labels = host.split(separator: ".", omittingEmptySubsequences: false)
-        guard Self.types.contains(type), (1...65535).contains(port),
+        guard kind.types.contains(type), (1...65535).contains(port),
               labels.count > 1, labels.last == "local",
               labels.allSatisfy({ label in
                   (1...63).contains(label.count) && label.first != "-" && label.last != "-" &&
@@ -22,10 +33,10 @@ struct NearbyModelServer: Equatable, Identifiable {
                   ["openai", "openai-chat-completions", "chat-completions"].contains(txt["api"]?.lowercased() ?? "") else { return nil }
         }
         let scheme = txt["scheme"]?.lowercased() ?? "http"
-        let base = txt["base"] ?? txt["path"] ?? "/v1"
+        let base = txt["base"] ?? txt["path"] ?? (kind == .chat ? "/v1" : "/")
         let path = base.hasSuffix("/") ? String(base.dropLast()) : base
-        guard scheme == "http" || scheme == "https", path.hasPrefix("/"), path.hasSuffix("/v1"),
-              !path.contains("//"), !path.split(separator: "/").contains(where: { $0 == ".." || $0 == "." }),
+        guard scheme == "http" || scheme == "https", base.hasPrefix("/"), !base.contains("//"),
+              kind == .image || path.hasSuffix("/v1"), !path.split(separator: "/").contains(where: { $0 == ".." || $0 == "." }),
               path.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || "/-_.~".contains($0)) }) else { return nil }
         let title = name.filter { !$0.isNewline && !$0.unicodeScalars.contains(where: { $0.properties.isBidiControl }) }
             .trimmingCharacters(in: .whitespacesAndNewlines)
@@ -44,11 +55,14 @@ final class NearbyModelBrowser: NSObject, ObservableObject, @preconcurrency NetS
     private var resolved: [ObjectIdentifier: NearbyModelServer] = [:]
     private var reminder: Task<Void, Never>?
 
-    func start() {
+    private var kind = NearbyModelServer.Kind.chat
+
+    func start(_ kind: NearbyModelServer.Kind = .chat) {
         stop()
+        self.kind = kind
         guard OutboundGuard.policy == .open else { return }
         browsing = true
-        for type in NearbyModelServer.types {
+        for type in kind.types {
             let browser = NetServiceBrowser()
             browsers.append(browser)
             browser.delegate = self
@@ -110,7 +124,7 @@ final class NearbyModelBrowser: NSObject, ObservableObject, @preconcurrency NetS
                 txt[key.lowercased()] = String(data: value, encoding: .utf8)
             }
         }
-        guard let server = NearbyModelServer(name: sender.name, type: sender.type, host: host, port: sender.port, txt: txt) else { return }
+        guard let server = NearbyModelServer(name: sender.name, type: sender.type, host: host, port: sender.port, txt: txt, kind: kind) else { return }
         resolved[ObjectIdentifier(sender)] = server
         refresh()
         message = nil
@@ -131,24 +145,29 @@ final class NearbyModelBrowser: NSObject, ObservableObject, @preconcurrency NetS
 struct NearbyModelPicker: View {
     @EnvironmentObject private var config: ConfigStore
     @StateObject private var browser = NearbyModelBrowser()
+    var imageSelection: ((NearbyModelServer) -> Void)?
+    var preview: [NearbyModelServer] = []
+
+    private var images: Bool { imageSelection != nil }
+    private var servers: [NearbyModelServer] { preview.isEmpty ? browser.servers : preview }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                if browser.browsing {
+                if browser.browsing || !preview.isEmpty {
                     Button("Stop looking") { browser.stop() }
-                    if browser.message != nil { Button("Try again") { browser.start() } }
+                    if browser.message != nil { Button("Try again") { browser.start(images ? .image : .chat) } }
                 } else {
-                    Button("Find nearby servers") { browser.start() }
+                    Button("Find nearby servers") { browser.start(images ? .image : .chat) }
                 }
             }
-            if browser.browsing {
+            if browser.browsing || !preview.isEmpty {
                 if let message = browser.message {
                     Text(message).foregroundStyle(Theme.textSecondary)
-                } else if browser.servers.isEmpty {
-                    Text("Looking for model servers on your network…").foregroundStyle(Theme.textSecondary)
+                } else if servers.isEmpty {
+                    Text(images ? "Looking for image servers…" : "Looking for model servers on your network…").foregroundStyle(Theme.textSecondary)
                 }
-                ForEach(browser.servers) { server in
+                ForEach(servers) { server in
                     HStack(spacing: 10) {
                         VStack(alignment: .leading, spacing: 3) {
                             Text(verbatim: server.name).fontWeight(.medium)
@@ -156,7 +175,8 @@ struct NearbyModelPicker: View {
                         }
                         Spacer(minLength: 6)
                         Button("Use server") {
-                            config.useNearbyServer(server)
+                            if let imageSelection { imageSelection(server) }
+                            else { config.useNearbyServer(server) }
                             browser.stop()
                         }
                         .accessibilityLabel("Use \(server.name) at \(server.address)")

@@ -89,6 +89,8 @@ Add `--chat-wait` to that command to measure something else with the same endpoi
 
 `mise run domain-state-test` checks typed memory projections, source-backed review, SQLite migration/restoration, privacy and shared native/Pi retrieval using synthetic local data.
 
+For the image discovery checks, run `TANDEM_SETTINGS_ENVIRONMENT_SELFTEST=1 .build/debug/Tandem --selftest --exercise-image-discovery` from `apps/tandem-mac` after building. This checks the service records, current graph, server metadata, missing components and canceled checks with fixtures. The `settings-tab-image-nearby-window` capture shows a temporary server choice. Use a disposable profile to check an advertised server and a manually entered address. Neither check should submit a prompt or change the chat endpoint.
+
 The Mac setup tests use disposable profiles and a test keychain. For a local discovery walkthrough, advertise a test server on the Mac’s local-only Bonjour interface, open **Find nearby servers** and verify that removing the advertisement removes the row. The browser recognizes `_estia._tcp`, `_openai._tcp`, `_ollama._tcp`, `_llamacpp._tcp` and `_lmstudio._tcp`. It also reads `_llm-api._tcp` records that declare a compatible chat API, scheme and path. A service type is a hint. Check the actual model list and a real reply separately. A server that only listens on a port needs manual entry.
 
 Run `TANDEM_CHAT_COMPACTION_SELFTEST=1 .build/debug/Tandem --selftest` from `apps/tandem-mac` for request fitting, pending rule sources and recovery after a failed summary. Use `--view chat-recovery` or `--view companion-recovery` with `--shot` to see where to review omitted messages.

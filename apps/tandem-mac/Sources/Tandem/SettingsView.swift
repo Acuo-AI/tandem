@@ -896,22 +896,105 @@ struct NativeMemorySettingsTab: View {
     }
 }
 
+@MainActor
+final class ImageServerCheck: ObservableObject {
+    @Published private(set) var result: Result<String, Error>?
+    @Published private(set) var job: Task<Void, Never>?
+    private(set) var address: String?
+
+    func stop() {
+        job?.cancel()
+        job = nil
+        address = nil
+        result = nil
+    }
+
+    func start(_ base: String, check: @escaping @Sendable (String) async throws -> String = SetupReadiness.imageServer) {
+        stop()
+        address = base
+        job = Task { [weak self] in
+            let value: Result<String, Error>
+            do { value = .success(try await check(base)) }
+            catch { value = .failure(error) }
+            guard !Task.isCancelled else { return }
+            self?.result = value
+            self?.job = nil
+        }
+    }
+}
+
+@MainActor
+struct ImageServerDraft {
+    var value: String?
+
+    func address(in config: ConfigStore) -> String {
+        if let override = config.envOverride(NativeImageTools.configKey), !override.value.isEmpty { return override.value }
+        return value ?? config[NativeImageTools.configKey]
+    }
+
+    func save(in config: ConfigStore) throws -> Bool {
+        let key = NativeImageTools.configKey
+        let previous = config[key]
+        let enabled = config.nativeSettings.enabledToolIDs.contains(NativeImageTools.toolID)
+        let configured = NativeImageTools.base(from: address(in: config)) != nil
+        if let value { config[key] = value }
+        if configured && !enabled { config.setNativeTool(NativeImageTools.toolID, enabled: true) }
+        do { try config.save() } catch {
+            config[key] = previous
+            if configured && !enabled { config.setNativeTool(NativeImageTools.toolID, enabled: false) }
+            throw error
+        }
+        return configured
+    }
+}
+
 struct ImageTab: View {
     @EnvironmentObject var config: ConfigStore
     @EnvironmentObject var store: ChatStore
     @State private var status: String?
+    @StateObject private var check = ImageServerCheck()
+    var preview: [NearbyModelServer] = []
+
+    @State private var draft = ImageServerDraft()
+
+    private var address: String { draft.address(in: config) }
 
     var body: some View {
         Form {
             Section("Image generation") {
                 ConfigField(label: "ComfyUI URL", key: NativeImageTools.configKey, placeholder: "http://my-comfyui-host:8188",
-                            tip: "The ComfyUI server that renders images. Leave it empty to turn image generation off.")
-                InlineTest(title: "Test ComfyUI") {
-                    try await SetupReadiness.imageServer(base: config.serviceAddress(NativeImageTools.configKey))
+                            tip: "The ComfyUI server that renders images. Leave it empty to turn image generation off.",
+                            draft: Binding(get: { draft.value ?? config[NativeImageTools.configKey] }, set: { draft.value = $0 }))
+                if config.envOverride(NativeImageTools.configKey) == nil {
+                    NearbyModelPicker(imageSelection: { server in
+                        draft.value = server.address
+                        check.start(server.address)
+                    }, preview: preview)
                 }
-                .id(config.serviceAddress(NativeImageTools.configKey))
-                Text("Images render with the Qwen Image 2.1 graph that ships with the app. The server needs that model's diffusion, text encoder and VAE files installed.")
-                    .font(.system(size: 12)).foregroundStyle(Theme.textSecondary)
+                HStack(spacing: 10) {
+                    if check.job != nil {
+                        ProgressView().controlSize(.small)
+                        Button("Stop checking") { check.stop() }
+                    } else {
+                        Button("Check workflow") { check.start(address) }
+                    }
+                    if address == check.address {
+                        switch check.result {
+                        case .success(let text):
+                            Label { Text(text) } icon: { InterfaceIconView(icon: .done, size: InterfaceIconSize.small) }
+                                .font(.system(size: 12)).foregroundStyle(.green)
+                        case .failure(let error):
+                            Label { Text(error.localizedDescription) } icon: { InterfaceIconView(icon: .failed, size: InterfaceIconSize.small) }
+                                .font(.system(size: 12)).foregroundStyle(.red)
+                        case nil: EmptyView()
+                        }
+                    }
+                    Spacer(minLength: 0)
+                }
+                if check.result == nil {
+                    Text("Requires Qwen Image 2.1 on the image server.")
+                        .font(.system(size: 12)).foregroundStyle(Theme.textSecondary)
+                }
             }
             Section {
                 HStack(spacing: 10) {
@@ -924,15 +1007,19 @@ struct ImageTab: View {
             }
         }
         .formStyle(.grouped)
-        .onChange(of: config.serviceAddress(NativeImageTools.configKey)) { _, _ in status = nil }
+        .onChange(of: address) { _, value in
+            status = nil
+            if check.address != value { check.stop() }
+        }
+        .onDisappear { check.stop() }
     }
 
     private func save() {
-        let configured = NativeImageTools.base(from: config.serviceAddress(NativeImageTools.configKey)) != nil
-        if configured, !config.nativeSettings.enabledToolIDs.contains(NativeImageTools.toolID) {
-            config.setNativeTool(NativeImageTools.toolID, enabled: true)
-        }
-        do { try config.save() } catch {
+        let configured: Bool
+        do {
+            configured = try draft.save(in: config)
+            draft.value = nil
+        } catch {
             status = ServicesSettingsCopy.saveFailure(error)
             return
         }
@@ -1288,13 +1375,14 @@ private struct ConfigField: View {
     var secure = false
     var placeholder = ""
     var tip = ""
+    var draft: Binding<String>?
 
     var body: some View {
         HStack(spacing: 6) {
             if secure {
                 SecureField(label, text: config.binding(key), prompt: Text(placeholder))
             } else {
-                TextField(label, text: config.binding(key), prompt: Text(placeholder))
+                TextField(label, text: draft ?? config.binding(key), prompt: Text(placeholder))
                     .autocorrectionDisabled()
             }
             if let env = config.envOverride(key) {

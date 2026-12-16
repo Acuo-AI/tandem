@@ -80,6 +80,10 @@ enum SettingsTabShot {
         case "memory": content = AnyView(NativeMemorySettingsTab())
         case "tools": content = AnyView(NativeToolsTab())
         case "image": content = AnyView(ImageTab())
+        case "image-nearby":
+            guard let server = NearbyModelServer(name: "Studio", type: "_comfyui._tcp.", host: "studio.local.", port: 8188,
+                                                 txt: [:], kind: .image) else { exit(1) }
+            content = AnyView(ImageTab(preview: [server]))
         case "search", "file-search": content = AnyView(SearchTab())
         case "passage", "passage-changed":
             let source = PassageCatalog.Location(title: "Pond pump manual.pdf", page: 8,

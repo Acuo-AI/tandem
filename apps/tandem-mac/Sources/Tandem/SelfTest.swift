@@ -335,7 +335,14 @@ enum SelfTest {
             exit(0)
         }
         if ProcessInfo.processInfo.environment["TANDEM_SETTINGS_ENVIRONMENT_SELFTEST"] == "1" {
-            do { try runSettingsEnvironment(); print("SETTINGS ENVIRONMENT SELFTEST OK") }
+            do {
+                try runSettingsEnvironment()
+                if CommandLine.arguments.contains("--exercise-image-discovery") {
+                    try checkSetupDiscovery()
+                    try await ImageWorkflowCheckSelftest.run()
+                }
+                print("SETTINGS ENVIRONMENT SELFTEST OK")
+            }
             catch { print("SETTINGS ENVIRONMENT SELFTEST FAILED: \(error)"); exit(1) }
             exit(0)
         }

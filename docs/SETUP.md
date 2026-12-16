@@ -27,7 +27,7 @@ What the optional pieces add:
 |---|---|
 | Web search and research in chat | A SearXNG URL in Settings, Search |
 | Reading a page you link in chat | Nothing extra. Turn on Read web pages in Settings, Tools |
-| Image generation | A ComfyUI URL in Settings, Image |
+| Image generation | Find a server or enter its ComfyUI address in Settings, Image |
 | Apple Reminders in chat | Nothing extra. Turn on Apple Reminders in Settings, Tools and allow access when macOS asks |
 | Tools from other services, such as Home Assistant or GitHub | That service's tool server, added in Plugins |
 | A recurring check, such as whether your devices are online | A schedule you make in Scheduled. It uses the services you've allowed. Connecting a service never creates one |
@@ -257,6 +257,10 @@ On first launch, **Connection** asks for the OpenAI-compatible server address en
 Choose **Find nearby servers** in setup or in **Settings** under **Endpoints**. macOS may ask for Local Network access. Check the address before choosing **Use server**. A server can announce any name. Looking at the list sends no API key, saves no connection and selects no model. A server you choose gets its own connection. Its address, chat model and key stay separate from other saved servers and the environment variables used for manual connections.
 
 Only servers advertising a compatible service through Bonjour can appear. If yours doesn’t appear, enter its address directly. You can also check **Privacy & Security** and **Local Network** in System Settings on your Mac. **Stop looking** ends the search.
+
+For images, open **Settings** and choose **Image**. **Find nearby servers** looks for ComfyUI announcements. Check the address, then choose **Use server**. Tandem fills in the address and checks the server's reported nodes and model files against its Qwen Image 2.1 workflow. You can also paste a URL and choose **Check workflow**. Neither action submits a prompt or starts a render. Choose **Save** to keep your choice. A successful check cannot confirm how much memory is available to render an image.
+
+A running ComfyUI server may need a separate Bonjour announcement. To announce an existing server from the Mac running it, use `dns-sd -R "Studio" _comfyui._tcp local. 8188` with its actual port. Stop the announcement with Control-C. On Linux with Avahi, the equivalent is `avahi-publish-service "Studio" _comfyui._tcp 8188`. Use the optional TXT fields `scheme=https` and `path=/draw` when they match your deployment. Announcing an address doesn't change who can reach the server. Announce only a service you intend to share. A server listening on localhost alone can't accept requests from other computers.
 
 In **Model**, choose **Load model list**. Tandem selects the first model alphabetically if you haven’t picked one. Choose the one you want for chat. If the list won’t load, go back to check the address and key. A model list tells you the server answered. Send a message to check that the model can reply. **Endpoints** shows the outcome for the current connection.
 
