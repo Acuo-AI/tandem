@@ -950,6 +950,7 @@ struct SearchTab: View {
 
     var body: some View {
         Form {
+            PassageSettings()
             Section("Web search") {
                 ConfigField(label: "SearXNG URL", key: NativeWebSearch.configKey, placeholder: "http://my-search-host:8088",
                             tip: "The SearXNG instance that answers web searches. Leave it empty to turn web search and research off.")

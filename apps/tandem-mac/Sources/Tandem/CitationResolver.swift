@@ -780,15 +780,18 @@ extension CitationResolver {
         let body = withoutWrittenList(text, sources: sources, arriving: arriving)
         var listed = cited(body, sources: sources)
         if listed.isEmpty, body != text { listed = cited(text, sources: sources) }
-        let memories = sources.filter { source in
-            NativeMemoryCitation.recordID(source.url) != nil && !listed.contains { $0.n == source.n }
+        func local(_ source: PulseSource) -> Bool {
+            NativeMemoryCitation.recordID(source.url) != nil || source.url.hasPrefix(PassageCatalog.prefix)
         }
-        guard listed.isEmpty else { return (body, listed + memories) }
-        guard !memories.isEmpty else { return (text, []) }
+        let supplied = sources.filter { source in
+            local(source) && !listed.contains { $0.n == source.n }
+        }
+        guard listed.isEmpty else { return (body, listed + supplied) }
+        guard !supplied.isEmpty else { return (text, []) }
         let written = body == text ? [] : sources.filter { source in
-            NativeMemoryCitation.recordID(source.url) == nil && named(source, in: text) && !named(source, in: body)
+            !local(source) && named(source, in: text) && !named(source, in: body)
         }
-        return (body, written + memories)
+        return (body, written + supplied)
     }
 
     static func named(_ source: PulseSource, in text: String) -> Bool {

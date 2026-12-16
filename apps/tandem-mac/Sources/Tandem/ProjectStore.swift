@@ -205,7 +205,7 @@ extension LocalChatRepository: ProjectRepository {
         return compose(suffix)
     }
 
-    private static func fetchProject(_ id: String, db: Database) throws -> ProjectRecord? {
+    static func fetchProject(_ id: String, db: Database) throws -> ProjectRecord? {
         try Row.fetchOne(db, sql: """
             SELECT id, name, instructions, grants_json, files_json, created_at, updated_at
             FROM projects
@@ -232,6 +232,7 @@ extension LocalChatRepository: ProjectRepository {
                 project.createdAt.timeIntervalSince1970,
                 updatedAt.timeIntervalSince1970,
             ])
+        try PassageCatalog.retain(PassageScope.project(project), files: project.files, db: db)
     }
 
     private static func encodeFiles(_ files: [ProjectFile]) -> String? {

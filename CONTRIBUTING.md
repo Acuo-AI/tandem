@@ -45,6 +45,8 @@ docs/                          setup, memory, tool and integration guides
 
 ## Running tests
 
+For project file search, run `TANDEM_PROJECT_CONTEXT_SELFTEST=1 .build/debug/Tandem --selftest` from `apps/tandem-mac` after building. The fixtures use disposable files and a recorded chat response. Check the sent excerpts, a same-named file in a different project, attachment access, edits, reopening citations, folder revocation and independent embedding consent.
+
 Run `TANDEM_MODEL_ROLES_SELFTEST=1 .build/debug/Tandem --selftest` after building the Mac app to check saved destinations. Two disposable local servers inspect requests and credentials. The native and DSH cases count planning passes and executed actions. These checks use scripted answers and do not measure model quality.
 
 `mise run dsh-test` tests the pinned DSH plugins, compaction, incremental checkpoints, receipt recovery and protocol failures. The Mac self-tests compare outgoing tool allowances with admitted calls, and the API suite checks both OpenAI and Hermes prompts. `mise run native-dsh-test` builds the Mac app and verifies the runtime through Tandem permission decisions, effect recovery and cancellation. Both are part of `mise run check`. Runtime changes should extend the supported plugin composition and keep tool authority in the app. See [the runtime contract](services/dsh-runtime/README.md).

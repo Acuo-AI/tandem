@@ -128,7 +128,9 @@ Choose **Save project note** from a project chat’s menu to draft a Markdown no
 
 A chat opened inside a project receives its current project name on each request and follows the project's instructions, applied after your persona and before the chat's own instructions. It can read and edit files in the project's folders, and a folder you add in a project chat is added to the project for every chat in it. Attached files can be read through the file tools as a read-only folder, and the tools refuse to change them and say so. A conversation belongs to at most one project. From the chat list, **Move to project** and **Remove from project** change membership, and the next turn gains or loses the project context.
 
-Memory can be scoped too. Facts suggested from a conversation inside a project are tagged with that project, and recall inside the project puts those facts ahead of shared ones within the usual limits. Outside the project, recall works as it always has. The Memory Library can filter by project and shows which project a fact came from. See [Project scope](docs/NATIVE_MEMORY.md#project-scope) for the details. Projects don't index the contents of attached files, and they can't be shared, templated or nested.
+Memory can be scoped too. Facts suggested from a conversation inside a project are tagged with that project, and recall inside the project puts those facts ahead of shared ones within the usual limits. Outside the project, recall works as it always has. The Memory Library can filter by project and shows which project a fact came from. See [Project scope](docs/NATIVE_MEMORY.md#project-scope) for the details. Projects can't be shared, templated or nested.
+
+In **Settings > Search**, choose which project files, folders or chat attachments to search. Ask a question without knowing the filename and open a source in the reply to check the passage. Text search runs on your Mac with personal memory off. [File search](docs/SETUP.md#file-search) explains what goes to a model and how to remove the index.
 
 ### Connected services
 

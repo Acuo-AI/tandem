@@ -33,8 +33,17 @@ enum SettingsTabShot {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("settings-tab-shot-" + UUID().uuidString)
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: directory) }
-        let store = ChatStore(nativeConfig: nil, nativeTransport: nil, repository: nil,
+        let passageViews = ["file-search", "passage", "passage-changed"]
+        let local = passageViews.contains(tab)
+            ? try? LocalChatRepository(inMemory: true, artifactDirectory: directory, projectsDirectory: directory) : nil
+        let store = ChatStore(nativeConfig: nil, nativeTransport: nil, repository: local,
                               attachmentStore: NativeAttachmentStore(directory: directory))
+        if let local, let project = store.createProject(name: "Garden") {
+            let folder = directory.appendingPathComponent("Maintenance notes")
+            try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            store.addProjectFolder(project.id, url: folder)
+            try? PassageCatalog(repository: local).set(PassageScope.project(project)[0], enabled: true)
+        }
         var seed: [String: Any] = [:]
         if filled {
             setenv("TANDEM_API_BASE", "http://my-api-host:8089", 1)
@@ -55,7 +64,9 @@ enum SettingsTabShot {
         let companion = CompanionCoordinator(store: store, config: config)
         let presence = TandemLogoPresence(store: store)
         let height: CGFloat = ["model", "memory", "tools", "persona"].contains(tab) ? 1500 : 760
-        let size = NSSize(width: 860, height: window ? 640 : height)
+        let size = tab == "passage" || tab == "passage-changed"
+            ? NSSize(width: 540, height: tab == "passage" ? 360 : 124)
+            : NSSize(width: 860, height: window ? 640 : height)
         NSApplication.shared.appearance = NSAppearance(named: scheme == .light ? .aqua : .darkAqua)
         let content: AnyView
         switch tab {
@@ -65,7 +76,14 @@ enum SettingsTabShot {
         case "memory": content = AnyView(NativeMemorySettingsTab())
         case "tools": content = AnyView(NativeToolsTab())
         case "image": content = AnyView(ImageTab())
-        case "search": content = AnyView(SearchTab())
+        case "search", "file-search": content = AnyView(SearchTab())
+        case "passage", "passage-changed":
+            let source = PassageCatalog.Location(title: "Pond pump manual.pdf", page: 8,
+                passage: "Rinse the filter in a bucket of pond water. Keep the foam wet until you put it back in the housing.",
+                path: directory.appendingPathComponent("Pond pump manual.pdf"),
+                before: "Cleaning the filter\n\nDisconnect the pump and lift it out of the water. Release the two clips on the filter housing and slide the foam out.\n\n",
+                after: "\n\nClose both clips. Set the pump back in the pond and check the flow after you reconnect it.")
+            content = AnyView(PassageSheet(inspection: PassageInspection(id: "manual", chat: "pond", original: tab == "passage" ? source : nil)))
         case "identity": content = AnyView(IdentityTab())
         case "about": content = AnyView(AboutTab())
         default: exit(1)

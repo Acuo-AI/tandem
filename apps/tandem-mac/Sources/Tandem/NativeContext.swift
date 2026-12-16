@@ -89,6 +89,7 @@ struct NativeContextInput: Sendable {
     var memories: [NativeMemoryRanked]
     var worldModel: String
     var knowledgeGrounding: String
+    var filePassages = ""
     var capabilities: ModelCapabilityProfile
     var tools: [NativeToolDefinition]
     var contracts: Set<NativePresentationContract>
@@ -182,6 +183,7 @@ enum NativeContextAssembler {
         static let memory = 4_800
         static let world = 4_800
         static let knowledge = 6_000
+        static let filePassages = 6_000
         static let tools = 6_000
         static let unavailable = 800
         static let contract = 3_200
@@ -189,7 +191,7 @@ enum NativeContextAssembler {
 
     static var totalBudget: Int {
         Caps.policy + Caps.persona + Caps.user + Caps.preferences + Caps.conversation + Caps.project + Caps.assistant + Caps.session
-            + Caps.memory + Caps.world + Caps.knowledge + Caps.tools + Caps.unavailable
+            + Caps.memory + Caps.world + Caps.knowledge + Caps.filePassages + Caps.tools + Caps.unavailable
             + NativePresentationContract.allCases.count * Caps.contract
     }
 
@@ -221,6 +223,7 @@ enum NativeContextAssembler {
         }
         add("world", input.worldModel, cap: Caps.world)
         add("knowledge", knowledgeSection(input.knowledgeGrounding), cap: Caps.knowledge)
+        add("passages", input.filePassages, cap: Caps.filePassages)
         if input.capabilities.supportsTools, !input.tools.isEmpty {
             add("tools", toolsSection(input.tools), cap: Caps.tools)
         }

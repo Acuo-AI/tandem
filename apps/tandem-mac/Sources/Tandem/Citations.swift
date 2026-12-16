@@ -1,11 +1,20 @@
 import SwiftUI
 import AppKit
 
+private struct PassageSourceActionKey: EnvironmentKey {
+    static let defaultValue: (@MainActor (String) -> Void)? = nil
+}
+
 private struct MemorySourceActionKey: EnvironmentKey {
     static let defaultValue: (@MainActor (String) -> Void)? = nil
 }
 
 extension EnvironmentValues {
+    var inspectPassageSource: (@MainActor (String) -> Void)? {
+        get { self[PassageSourceActionKey.self] }
+        set { self[PassageSourceActionKey.self] = newValue }
+    }
+
     var inspectMemorySource: (@MainActor (String) -> Void)? {
         get { self[MemorySourceActionKey.self] }
         set { self[MemorySourceActionKey.self] = newValue }
@@ -39,6 +48,7 @@ func sourceIsLinked(_ url: String) -> Bool {
 }
 
 struct CitationChip: View {
+    @Environment(\.inspectPassageSource) private var inspectPassage
     @Environment(\.inspectMemorySource) private var inspectMemory
     let source: PulseSource
 
@@ -65,6 +75,12 @@ struct CitationChip: View {
             }
         } else if NativeMemoryCitation.recordID(source.url) != nil, let inspectMemory {
             Button { inspectMemory(source.url) } label: {
+                label(source.title, favicon: false)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(spokenName)
+        } else if source.url.hasPrefix(PassageCatalog.prefix), let inspectPassage {
+            Button { inspectPassage(source.url) } label: {
                 label(source.title, favicon: false)
             }
             .buttonStyle(.plain)
@@ -141,6 +157,7 @@ struct SourcesRow: View {
 }
 
 private struct SourceListRow: View {
+    @Environment(\.inspectPassageSource) private var inspectPassage
     @Environment(\.inspectMemorySource) private var inspectMemory
     let source: PulseSource
     let numbered: Bool
@@ -162,6 +179,10 @@ private struct SourceListRow: View {
                 .help(name)
         } else if NativeMemoryCitation.recordID(source.url) != nil, let inspectMemory {
             Button { inspectMemory(source.url) } label: { content }
+                .buttonStyle(.plain)
+                .accessibilityLabel(name)
+        } else if source.url.hasPrefix(PassageCatalog.prefix), let inspectPassage {
+            Button { inspectPassage(source.url) } label: { content }
                 .buttonStyle(.plain)
                 .accessibilityLabel(name)
         } else {
