@@ -1553,6 +1553,7 @@ struct ConversationResultRow: View {
 struct ComposerField: View {
     @State private var screenshotPicker: ScreenshotPicker?
     @State private var screenshotReview: ScreenshotReview?
+    @State private var windowSelection: WindowGuideConsent?
     @EnvironmentObject var store: ChatStore
     @EnvironmentObject var config: ConfigStore
     @FocusState private var focused: Bool
@@ -1648,13 +1649,28 @@ struct ComposerField: View {
                                       focused = true
                                   })
         }
-        .onChange(of: store.screenshotTarget(in: pane)) { previous, _ in
+        .sheet(item: $windowSelection) { selected in
+            WindowShareSheet(title: selected.choice.title, destination: store.windowDestination(selected.route), cancel: { windowSelection = nil }) {
+                windowSelection = nil
+                store.startWindowSharing(selected)
+            }
+        }
+        .onChange(of: store.screenshotTarget(in: pane)) { previous, next in
             if previous != nil { cancelScreenshot() }
+            if let session = store.sharedWindow, session.origin.window == pane, next?.revision != session.origin.revision {
+                store.endWindowSharing()
+            }
+        }
+        .onChange(of: store.windowGuideRoute) { _, route in
+            if let session = store.sharedWindow, session.route != route { store.endWindowSharing() }
         }
     }
 
     private var composer: some View {
         VStack(alignment: .leading, spacing: 8) {
+            if let session = store.sharedWindow, session.origin.window == pane {
+                WindowShareBar(title: session.title, destination: store.windowDestination(session.route), stop: store.endWindowSharing)
+            }
             if let error = store.attachmentError {
                 HStack(spacing: 6) {
                     InterfaceIconView(icon: .warning, size: InterfaceIconSize.small)
@@ -1709,6 +1725,11 @@ struct ComposerField: View {
                     Menu("Take Screenshot") {
                         Button("Window or Screen…") { takeScreenshot(.windowOrScreen) }
                         Button("Selected Area…") { takeScreenshot(.area) }
+                    }
+                    if store.sharedWindow == nil {
+                        Button("Share Window…") { chooseWindow() }
+                    } else {
+                        Button("Stop Sharing") { store.endWindowSharing() }
                     }
                     Button("Add folder…") { pickFolder() }
                     if let prompts = try? store.promptLibrary?.reusablePrompts(), !prompts.isEmpty {
@@ -1853,6 +1874,27 @@ struct ComposerField: View {
         }
     }
 
+    private func chooseWindow() {
+        guard screenshotPicker == nil, let origin = store.screenshotTarget(in: pane) else { return }
+        guard let route = store.windowGuideRoute else {
+            store.attachmentError = store.isLive ? WindowGuidance.needsVision : "Connect a model in Settings to share a window."
+            return
+        }
+        let picker = ScreenshotPicker()
+        screenshotPicker = picker
+        store.attachmentError = nil
+        picker.chooseWindow { result in
+            screenshotPicker = nil
+            guard store.screenshotTarget(in: pane) == origin else { return }
+            switch result {
+            case .success(let choice?):
+                windowSelection = WindowGuideConsent(choice: choice, origin: origin, route: route)
+            case .success(nil): break
+            case .failure(let error): store.attachmentError = error.localizedDescription
+            }
+        }
+    }
+
     private func takeScreenshot(_ source: ScreenshotPicker.Source) {
         guard screenshotPicker == nil, let target = store.screenshotTarget(in: pane) else { return }
         let picker = ScreenshotPicker()
@@ -1872,6 +1914,7 @@ struct ComposerField: View {
 
     private func cancelScreenshot() {
         screenshotPicker?.cancel()
+        windowSelection = nil
         screenshotReview = nil
     }
 

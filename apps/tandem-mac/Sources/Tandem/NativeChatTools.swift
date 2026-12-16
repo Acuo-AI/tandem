@@ -687,7 +687,7 @@ enum NativeChatHistoryBuilder {
         return result
     }
 
-    private static func capped(_ history: [NativeChatMessage], limit: Int) -> [NativeChatMessage] {
+    static func capped(_ history: [NativeChatMessage], limit: Int) -> [NativeChatMessage] {
         var total = history.reduce(0) { $0 + $1.images.count }
         guard total > limit else { return history }
         var result = history

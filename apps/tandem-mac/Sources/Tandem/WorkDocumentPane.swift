@@ -158,6 +158,7 @@ extension ChatStore {
     func closeWorkDocument() { openWorkDocument = nil }
 
     func releaseWorkDocument(from window: UUID) {
+        if sharedWindow?.origin.window == window { endWindowSharing() }
         closedWindows.insert(window)
         if activeWindow == window { activeWindow = nil }
         if openWorkDocument?.pane == window { openWorkDocument = nil }

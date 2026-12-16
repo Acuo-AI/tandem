@@ -105,6 +105,8 @@ struct NativeConversationTurn: Codable, Sendable, Identifiable {
     var claims: Int?
     var keptExchange: NativeKeptExchange? = .text
     var documentAnswer: NativeDocumentQuestionAnswer?
+    var sharedWindow: SharedWindowReference?
+    var sharedWindowID: UUID? { sharedWindow?.id }
 
     static func processBirth(_ pid: Int32) -> String? {
         var info = kinfo_proc()
@@ -163,7 +165,7 @@ protocol NativeConversationTurnRepository: Sendable {
     func stopTurn(_ id: UUID, attempt: UUID?, message: Message, ordinal: Int) throws -> [UUID]
     func completeTurn(_ id: UUID, attempt: UUID?, state: NativeConversationTurn.State, message: Message, ordinal: Int, updatedAt: Date) throws
     func releaseTurn(_ id: UUID, attempt: UUID) throws
-    func retryTurn(_ id: UUID, profile: String) throws
+    func retryTurn(_ id: UUID, profile: String, sharing: SharedWindowReference?) throws
 }
 
 extension NativeConversationTurnRepository {
@@ -508,7 +510,7 @@ extension LocalChatRepository: NativeConversationTurnRepository {
         }
     }
 
-    func retryTurn(_ id: UUID, profile: String) throws {
+    func retryTurn(_ id: UUID, profile: String, sharing: SharedWindowReference? = nil) throws {
         try database.write { db in
             guard var turn = try Self.readTurn(id, db: db), turn.state == .interrupted || turn.state == .stopped else { return }
             guard !turn.mayHaveEffect else {
@@ -516,6 +518,12 @@ extension LocalChatRepository: NativeConversationTurnRepository {
             }
             guard turn.profile == profile else {
                 throw NativeToolError.failed("This answer was saved with different settings. Send a new message to use the current settings.")
+            }
+            if let previous = turn.sharedWindow {
+                guard let sharing, previous.source == sharing.source else {
+                    throw NativeToolError.failed(WindowGuidance.retry)
+                }
+                turn.sharedWindow = sharing
             }
             let count = try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM native_conversation_turns WHERE state='pending'") ?? 0
             guard count < NativeConversationTurn.maximumPending else {

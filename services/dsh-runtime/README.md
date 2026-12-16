@@ -60,6 +60,12 @@ Run `mise run dsh-test` to compare model-visible history and original receipts a
 
 This first adapter supports text and structured tool calls. Image and file content blocks fail explicitly until a host-mediated representation is added. Host inference context limits and wire limits still apply. Model responses are bounded to 4 MiB, saved results to 6 MB, and task snapshots to 8 MB. Long final answers are retained without the previous 40,000-character report clipping. Oversized output fails explicitly. Progress text is shortened separately from the saved answer.
 
+## Window guidance
+
+The foreground Mac host sends `window_guidance` with a single opaque observation ID. The runtime requests a model response for that ID with no tools. The host checks the live window, frame, permissions and selected route before inference and again before using the answer. The response carries words and optional bounds relative to the top left of the image. Bounds must fit within the unit square.
+
+The runtime returns `guidance` for the same observation. This exchange creates no task snapshot. Pixels and service credentials stay out of the runtime protocol. The host discards stale answers and ends the exchange when sharing stops.
+
 ## Extending the runtime
 
 Add DSH behavior through explicit imports and registered plugins. Tool additions belong in the host's schema and authority implementation. A new plugin must not introduce direct filesystem access, shell execution, credential discovery, or network inference outside the host bridges. Keep the pinned versions and lockfile aligned when upgrading DSH, then rerun the contract tests for resumed effects, cancellation, malformed calls, and compaction.

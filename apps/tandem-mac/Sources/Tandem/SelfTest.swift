@@ -319,6 +319,11 @@ enum SelfTest {
             catch { print("TABLE EDGE FADE SELFTEST FAILED: \(error)"); exit(1) }
             exit(0)
         }
+        if ProcessInfo.processInfo.environment["TANDEM_WINDOW_GUIDANCE_SELFTEST"] == "1" {
+            do { try await WindowGuidanceSelftest.run() }
+            catch { print("WINDOW GUIDANCE SELFTEST FAILED: \(error)"); exit(1) }
+            exit(0)
+        }
         if ProcessInfo.processInfo.environment["TANDEM_LOADING_MOTION_SELFTEST"] == "1" {
             do { try runLoadingMotion(); print("LOADING MOTION SELFTEST OK") }
             catch { print("LOADING MOTION SELFTEST FAILED: \(error)"); exit(1) }
@@ -2645,6 +2650,7 @@ enum SelfTest {
                 print("SELFTEST ERROR: capability routing fixture image"); exit(1)
             }
             try await runScreenshotSharing(pngData, directory: directory.appendingPathComponent("screenshots"))
+            try await WindowGuidanceSelftest.run()
             let record = try attachmentStore.save(data: pngData, preferredName: "swatch.png")
             let loader: (MessageAttachment) -> String? = { attachmentStore.requestDataURL(for: $0) }
 
@@ -4589,7 +4595,7 @@ enum SelfTestGroup {
         "\"TANDEM_PROMISE_SELFTEST\"", "\"TANDEM_PROMISE_CARRY_ON_SELFTEST\"", "\"TANDEM_MEMORY_STATES_SELFTEST\"",
         "\"TANDEM_REPLY_STOP_SELFTEST\"",
         "\"TANDEM_CHAT_COMPACTION_SELFTEST\"", "\"TANDEM_SCHEDULED_RUN_SEND_SELFTEST\"", "\"TANDEM_SCHEDULED_RUN_LINES_SELFTEST\"",
-        "\"TANDEM_LOADING_MOTION_SELFTEST\"", "\"TANDEM_TABLE_EDGE_FADE_SELFTEST\"", "\"TANDEM_COPY_FEEDBACK_SELFTEST\"", "\"TANDEM_SETTINGS_ENVIRONMENT_SELFTEST\"",
+        "\"TANDEM_WINDOW_GUIDANCE_SELFTEST\"", "\"TANDEM_LOADING_MOTION_SELFTEST\"", "\"TANDEM_TABLE_EDGE_FADE_SELFTEST\"", "\"TANDEM_COPY_FEEDBACK_SELFTEST\"", "\"TANDEM_SETTINGS_ENVIRONMENT_SELFTEST\"",
     ]
 
     static var dispatchSettings: [String] {

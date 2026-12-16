@@ -6,16 +6,21 @@ enum ComposerShot {
     static func render(view: String, to path: String, appearance: String) {
         let scheme: ColorScheme = appearance == "light" ? .light : .dark
         let reviewing = view.contains("screenshot-review")
-        let size = reviewing ? NSSize(width: 620, height: 464) : NSSize(width: view.hasSuffix("narrow") ? 380 : 1000, height: view.contains("project") ? 620 : 320)
+        let size = reviewing ? NSSize(width: 620, height: 464)
+            : view.contains("confirm") ? NSSize(width: 440, height: 240)
+            : NSSize(width: view.hasSuffix("narrow") ? 380 : 1000, height: view.contains("project") ? 620 : 320)
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("composer-shot-" + UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
+        let guidance = view.contains("sharing")
         let capture = view.contains("screenshot")
-        let repository = view.contains("companion") || capture ? try? LocalChatRepository(inMemory: true) : nil
+        let repository = view.contains("companion") || capture || guidance ? try? LocalChatRepository(inMemory: true) : nil
         let chat = NativeChatConfig(baseURL: URL(string: "https://chat.example/v1")!, apiKey: nil,
                                     model: "chat", chatTemplateKwargs: nil)
         let bridge = VisionBridgeConfig(baseURL: URL(string: "https://images.example/v1")!, apiKey: nil, model: "vision")
+        var profile = view.contains("bridge") ? ModelCapabilityProfile.textOnly : .vision
+        if capture && guidance && profile.acceptsImages { profile.maxImagesPerRequest = 1 }
         let store = ChatStore(nativeConfig: capture ? chat : nil, nativeTransport: nil, repository: repository,
-                              nativeCapabilityOverrides: ["chat": view.contains("bridge") ? .textOnly : .vision],
+                              nativeCapabilityOverrides: ["chat": profile],
                               visionBridgeConfig: capture ? bridge : nil,
                               attachmentStore: NativeAttachmentStore(directory: directory))
         store.newConversation()
@@ -57,8 +62,15 @@ enum ComposerShot {
                 store.draft = "What’s taking up the most space?"
             }
         }
+        let route = SharedWindowRoute(chat: chat, vision: view.contains("bridge") ? bridge : nil)
+        if guidance, let target = store.screenshotTarget(in: nil) {
+            store.sharedWindow = SharedWindow(origin: target, route: route, title: "Garden plan", windowID: 1, processID: getpid())
+            store.draft = "How do I freeze the first row?"
+        }
         let hosting = NSHostingView(rootView: Group {
-            if let preview {
+            if guidance && view.contains("confirm") {
+                WindowShareSheet(title: "Garden plan", destination: store.windowDestination(route), cancel: {}, share: {})
+            } else if let preview {
                 ScreenshotReviewSheet(image: preview, issue: store.screenshotIssue(adding: true),
                                       cancel: {}, add: {})
             } else if view.contains("project-empty") { EmptyChatView() }

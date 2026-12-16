@@ -398,6 +398,9 @@ extension ChatStore {
     }
 
     private func pendingTurnFailure(_ turn: NativeConversationTurn) -> String? {
+        if let sharing = turn.sharedWindowID, !sharingIsCurrent(sharing, in: turn.conversationID) {
+            return WindowGuidance.stopped
+        }
         let missing = turn.history.filter { $0.routeNote?.route != .withheld }.flatMap(\.attachments).contains {
             $0.isImage && attachmentStore.requestDataURL(for: $0) == nil
         }
@@ -543,8 +546,13 @@ extension ChatStore {
             chatConfigurationError = "Check whether the earlier action completed, then send a new message. It won't be replayed automatically."
             return
         }
+        var sharing: SharedWindowReference?
+        if turn.sharedWindow != nil, let session = sharedWindow, sharingIsCurrent(session.id, in: turn.conversationID) {
+            sharing = session.reference
+        }
         do {
-            try turnRepository?.retryTurn(turn.id, profile: turnProfile(for: turn.history.last?.routeNote))
+            try turnRepository?.retryTurn(turn.id, profile: turnProfile(for: turn.history.last?.routeNote), sharing: sharing)
+            if chatConfigurationError == WindowGuidance.retry { chatConfigurationError = nil }
             forgetDocumentQuestion(messageID)
             conversations[location.conversation].messages[location.reply].state = .streaming
             conversations[location.conversation].messages[location.reply].failure = nil

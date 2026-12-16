@@ -158,6 +158,8 @@ Session checks use injected model transports and isolated local databases. Run `
 
 Use `--view composer-screenshot-review-bridge` for the screenshot preview and `--view composer-screenshot-narrow` for the draft. These use a generated test image without requesting screen access. To check real capture, select a disposable window, try a display containing only test data and select a region. Check cancellation and keyboard removal. With a working model, neither the preview nor the draft should show a server address or routing explanation.
 
+For live guidance, use `--view composer-sharing-confirm` and `--view composer-sharing-bridge-narrow`. Run `TANDEM_WINDOW_GUIDANCE_SELFTEST=1 .build/debug/Tandem --selftest` from the Mac app directory to check the image route, delayed answers, movement, cancellation and access loss with synthetic views. For a manual check, share one test window, ask where a control is, move the window and scroll. Confirm the highlight lets clicks through. Stop sharing while a reply is pending and verify no further frames reach the destination.
+
 Credential lifecycle checks inject both Keychain operations and configuration I/O. Run `TANDEM_CREDENTIAL_SELFTEST=1 .build/debug/Tandem --selftest` from `apps/tandem-mac` for the focused mock suite. It covers unchanged saves, denied reads, explicit edits/removal, retry after failure, and guarded legacy migration without accessing real credentials or configuration.
 
 Native MCP changes must pass `mise run native-mcp-test` and `mise run check`. Tests use synthetic loopback servers. Live service setup, credential grants and built-in adapter removal require their own qualification and parity evidence.
