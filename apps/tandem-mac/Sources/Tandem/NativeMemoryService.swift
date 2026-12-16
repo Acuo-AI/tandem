@@ -145,7 +145,7 @@ enum NativeMemoryExtractionPolicy {
         if assistant.failure != nil { return .failed }
         if assistant.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
            !assistant.toolActivities.isEmpty { return .toolOnly }
-        if assistant.sources.contains(where: { KnowledgeGrounding.groundedSourceURLs.contains($0.url) }) {
+        if assistant.sources.contains(where: { KnowledgeGrounding.groundedSourceURLs.contains($0.url) || $0.url.hasPrefix(PassageCatalog.prefix) }) {
             return .grounded
         }
         return .eligible

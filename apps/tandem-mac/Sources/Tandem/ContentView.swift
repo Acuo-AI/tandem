@@ -171,6 +171,8 @@ struct ContentView: View {
             if shown != nil { companionProfile.close(now: Date()) }
         }
         .environment(\.inspectMemorySource, { store.inspectMemoryCitation($0) })
+        .environment(\.inspectPassageSource, { store.inspectPassage($0) })
+        .sheet(item: $store.inspectedPassage) { PassageSheet(inspection: $0).environmentObject(store) }
         .sheet(item: $store.inspectedMemory) { MemoryDetailView(memory: $0, citedRevision: store.inspectedMemoryRevision, trace: store.inspectedMemoryTrace) }
         .sheet(isPresented: $config.showOnboarding) { OnboardingSheet() }
         .confirmationDialog(

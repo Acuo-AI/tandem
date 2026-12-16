@@ -323,6 +323,7 @@ final class LocalChatRepository: ChatRepository, NativeMemoryRepository, NativeP
         }
         migrator.registerMigration("projectNotes") { db in try ProjectNote.migrate(db) }
         migrator.registerMigration("chatHistoryLoss") { db in try NativeHistoryLoss.migrate(db) }
+        migrator.registerMigration("projectPassages") { db in try PassageCatalog.migrate(db) }
         return migrator
     }
 
@@ -504,6 +505,7 @@ final class LocalChatRepository: ChatRepository, NativeMemoryRepository, NativeP
                     NativeConversationRules.encode(conversation.rules),
                     conversation.projectID,
                 ])
+            try PassageCatalog.retain(PassageScope.chat(conversation.id, grants: conversation.grants), db: db)
     }
 
     func saveMessage(_ message: Message, conversationID: String, ordinal: Int) throws {

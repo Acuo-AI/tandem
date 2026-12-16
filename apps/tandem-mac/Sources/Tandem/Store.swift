@@ -51,6 +51,8 @@ final class ChatStore: ObservableObject {
     var nativeTurnToolTransform: ((NativeToolDefinition) -> NativeToolDefinition)?
     private var reloadingNativeMemory = false
     @Published var memoryProposals: [NativeMemoryProposal] = []
+    @Published var inspectedPassage: PassageInspection?
+    private var turnPassages: [UUID: KnowledgeGrounding.Assembly] = [:]
     @Published var inspectedMemoryRevision: Int?
     @Published var inspectedMemory: NativeMemoryRecord?
     @Published var memoryServiceState: NativeMemoryServiceState = .off
@@ -2844,8 +2846,29 @@ final class ChatStore: ObservableObject {
         catch { return false }
     }
 
+    private func currentPassageBlock(_ text: String, turn: NativeConversationTurn, memoryEnabled: Bool) async throws -> String {
+        let key = turn.attempt ?? turn.id
+        guard let assembly = turnPassages[key] else { return "" }
+        guard !assembly.sources.isEmpty, let local = repository as? LocalChatRepository else { return assembly.block }
+        let catalog = PassageCatalog(repository: local)
+        if await catalog.current(assembly.sources, in: turn.conversationID, through: turn.passageBoundary) { return assembly.block }
+        try await ensureTurnCurrent(turn)
+        let fresh = await filePassages(text, turn: turn, memoryEnabled: memoryEnabled)
+        try await ensureTurnCurrent(turn)
+        guard let location = turnLocation(turn) else { throw CancellationError() }
+        turnPassages[key] = fresh
+        let other = conversations[location.conversation].messages[location.reply].sources.filter { !$0.url.hasPrefix(PassageCatalog.prefix) }
+        conversations[location.conversation].messages[location.reply].sources = (fresh?.sources ?? []) + other
+        return fresh?.block ?? ""
+    }
+
     private func turnMemoryIsCurrent(_ turn: NativeConversationTurn) async -> Bool {
         guard await turnCurrency(turn) == .current else { return false }
+        if let passages = turnPassages[turn.attempt ?? turn.id]?.sources, !passages.isEmpty {
+            guard let local = repository as? LocalChatRepository,
+                  await PassageCatalog(repository: local).authorized(passages, in: turn.conversationID, through: turn.passageBoundary),
+                  await turnCurrency(turn) == .current else { return false }
+        }
         if let notes = turnNotes[turn.attempt ?? turn.id] {
             guard let local = repository as? LocalChatRepository,
                   let current = try? local.noteContext(turn.conversationID), notes == current else { return false }
@@ -3174,6 +3197,7 @@ final class ChatStore: ObservableObject {
             let revisionNote = revisionTarget.flatMap { artifactRevisionNote(target: $0) }
             defer {
                 turnNotes[turn.attempt ?? turn.id] = nil
+                turnPassages[turn.attempt ?? turn.id] = nil
                 turnMemorySelections[turn.attempt ?? turn.id] = nil
                 finishTurnExecution(turn)
             }
@@ -3257,7 +3281,10 @@ final class ChatStore: ObservableObject {
                                                              projectID: projectForConversation(id)?.id)
                 selectedMemories = retrieval.selected
                 if let trace = retrieval.trace { memoryRetrievalTraces[id] = trace }
-                var groundingAssembly: KnowledgeGrounding.Assembly?
+                let passageMemoryEnabled = memorySettings.enabled
+                let groundingAssembly = await filePassages(text, turn: turn, memoryEnabled: passageMemoryEnabled)
+                try await ensureTurnCurrent(turn)
+                turnPassages[turn.attempt ?? turn.id] = groundingAssembly
                 if !nativeMemorySettings.enabled {
                     selectedMemories = []
                 } else if let local = repository as? LocalChatRepository {
@@ -3291,13 +3318,13 @@ final class ChatStore: ObservableObject {
                 }
                 let preferences = activePreferenceStatements()
                 let preferenceNote = spokenAskNote ?? currentPreferenceNote(preferenceOutcome, turn: turn)
-                var materials = [groundingAssembly?.block ?? ""]
+                var projectNotes = ""
                 if let project = turn.noteProjectID, let local = repository as? LocalChatRepository {
                     let notes = try await Task.detached { try local.noteContext(id) }.value
                     try await ensureTurnCurrent(turn)
                     if !notes.isEmpty && notes.allSatisfy({ $0.project == project }) {
                         turnNotes[turn.attempt ?? turn.id] = notes
-                        materials.append(ProjectNote.context(notes))
+                        projectNotes = ProjectNote.context(notes)
                     }
                 }
                 let contextInput = NativeContextInput(
@@ -3305,8 +3332,7 @@ final class ChatStore: ObservableObject {
                     conversationInstructions: scopes.instructions, projectName: turn.projectName,
                     timestamp: Date(), timeZone: .current,
                     ownerName: ownerName, assistantName: assistantName, companionThread: companionThread, memories: selectedMemories,
-                    knowledgeGrounding: materials.filter { !$0.isEmpty }.joined(separator: "\n\n"),
-                    capabilities: capabilityProfile, tools: offeredTools,
+                    knowledgeGrounding: projectNotes, capabilities: capabilityProfile, tools: offeredTools,
                     contracts: contracts,
                     unavailableNotes: (NativeImageTools.resolvedBase() == nil ? [NativeImageTools.unavailableNote] : [])
                         + (NativeWebSearch.resolvedBase() == nil ? [NativeWebSearch.unavailableNote] : [])
@@ -3322,8 +3348,9 @@ final class ChatStore: ObservableObject {
                 let talkSection = talk?.section
                 let eventInstruction = turn.companionEvent?.instruction
                 let waitingNote = waitingCheckInNote(conversationID: id)
-                let composeSystem: @Sendable (String?, [String]) -> String = { rules, preferences in
+                let composeSystem: @Sendable (String?, [String], String) -> String = { rules, preferences, passages in
                     var input = contextInput
+                    input.filePassages = passages
                     input.rules = rules
                     input.preferences = preferences
                     return NativeSystemPrompt.compose(
@@ -3340,13 +3367,15 @@ final class ChatStore: ObservableObject {
                 }
                 let openingRules: String?
                 do { openingRules = try readRules() } catch { throw NativeChatClient.ClientError.server(NativeRulePrompt.unavailableMessage) }
-                let systemPrompt = composeSystem(openingRules, preferences)
+                let systemPrompt = composeSystem(openingRules, preferences, groundingAssembly?.block ?? "")
                 let required = waitingRuleSources(id).intersection(turnMessages.map(\.id))
                 let ruledLoop = toolLoop.preserving(required) { [weak self] missing in
                     await self?.reportHistoryFit(missing, turn: turn)
-                }.refreshing {
+                }.refreshing { [weak self] in
+                    guard let self else { throw CancellationError() }
+                    let passages = try await self.currentPassageBlock(text, turn: turn, memoryEnabled: passageMemoryEnabled)
                     let rules = try readRules()
-                    return (composeSystem(rules, stepPreferences.next()), rules?.utf8.count ?? 0)
+                    return (composeSystem(rules, stepPreferences.next(), passages), rules?.utf8.count ?? 0)
                 }.besideRequest { stepPreferences.latest }.placed(chatRulePlaces(for: id)).compacting { [weak self] history, measure in
                     try await self?.compactBeforeSend(turn: turn, history: history, beside: previousReply, measure: measure)
                 }.measuring { [weak self] budget in
@@ -3424,7 +3453,7 @@ final class ChatStore: ObservableObject {
                             let lifted = NativeResearchSources.lift(snapshot.activities)
                             if !lifted.isEmpty {
                                 conversations[i].messages[replyIndex].sources =
-                                    NativeMemoryCitation.merging(lifted, grounding: groundingAssembly?.sources ?? [], memories: selectedMemories)
+                                    NativeMemoryCitation.merging(lifted, grounding: turnPassages[turn.attempt ?? turn.id]?.sources ?? [], memories: selectedMemories)
                             }
                             if let latest = arts.last,
                                latest.id != activeArtifact?.id || latest.content != activeArtifact?.content {

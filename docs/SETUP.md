@@ -407,7 +407,15 @@ If the current model can't call tools, the chat gets no file tools. The folder c
 
 Chats inside a project use the project's folders, which you manage in the project's editor or by adding a folder from a project chat, plus its attached files as a read-only folder that the tools refuse to change.
 
-Not included: indexing file contents and App Sandbox entitlements.
+### File search
+
+In **Settings > Search**, choose a project or chat and switch on the sources you want indexed. A project's files and folders are available in its chats. Attachments stay in the chat where you added them. If you choose **Send without the attachments**, file search skips those attachments. The existing file controls work independently.
+
+Ask about the contents, or name a file or folder to narrow the search. For example, add a pump manual and a folder of maintenance notes. Ask how to clean the filter and when you last did it. The selected chat model receives relevant excerpts with the question. Select a citation to read the passage in context. **Show in Finder** reveals the original.
+
+Tandem searches text, PDFs with text and text recognized in images on this Mac. It updates the local index on demand. A file that changed, moved or lost access is checked again before use. An old citation can become unavailable. The index can't restore a missing original. Switch a source off to remove its index without changing the files. Switch it back on to rebuild it on the next search.
+
+Local text search works with personal memory off. With memory and an embedding model configured, you can separately allow semantic search for a source. This sends the question and passages from that source to your embedding service. Turning personal memory off stops those calls. Changing embedding models requires a new selection. If you replace a folder, choose whether to index the new folder and whether to send its passages.
 
 ### Search chats and documents
 
