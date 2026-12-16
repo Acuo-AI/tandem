@@ -283,11 +283,23 @@ enum NativeHistorySelftest {
         store.conversations[0].messages[3].displayBlocks = try repository.appendDisplayBlock(.ruleOffer(card), messageID: source) ?? []
         try require(store.waitingRuleSources(id).contains(earlier.id), "The earlier request now has a pending rule")
         let followUp = "Where is that menu?"
+        let previous = store.selected?.messages.last
         store.draft = followUp
         store.send()
-        try await NativeSessionFixture.eventually("The live question settles") { !store.generating }
-        try require(store.selected?.messages.last?.failure == NativeHistoryFit.tooLarge && store.draft == followUp && chat.histories.count == before,
-                    "A pending source that cannot fit restores the question and prevents a partial chat answer")
+        guard let reply = store.selected?.messages.last, reply.role == .assistant, reply.id != previous?.id,
+              let turn = store.conversationTurns.first(where: { $0.assistantMessageID == reply.id }) else {
+            throw NativeTaskFixture.Failure.assertion("The live follow-up was queued")
+        }
+        let settled: @MainActor (Message?) -> Bool = { message in
+            guard let message, message.id == reply.id else { return false }
+            return message.state == .interrupted || message.state == .complete
+        }
+        try require(turn.state == .pending && store.turnExecutions[turn.id] == nil && !settled(reply) && !settled(previous),
+                    "A queued follow-up and an earlier reply cannot finish the wait")
+        try await NativeSessionFixture.eventually("The live follow-up settles") { settled(store.selected?.messages.last) }
+        try require(store.selected?.messages.last?.failure == NativeHistoryFit.tooLarge, "The pending rule source cannot fit")
+        try require(store.draft == followUp, "The entire live question is restored to the draft")
+        try require(chat.histories.count == before, "The chat receives no partial request")
     }
 
     static func run() async throws {
