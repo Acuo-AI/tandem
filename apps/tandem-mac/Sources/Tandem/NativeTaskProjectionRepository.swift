@@ -200,6 +200,7 @@ extension LocalChatRepository: NativeTaskProjectionRepository {
             let previous = try Self.readTaskProjection(db, id: id)
             var canonical = snapshot ?? previous?.snapshot
             if let snapshot, NativeTaskReference.older(snapshot, than: previous?.snapshot) { canonical = previous?.snapshot }
+            if let candidate = canonical, NativeTaskReference.older(candidate, than: reference.snapshot) { canonical = reference.snapshot }
             if previous?.snapshot?.state.isTerminal == true { canonical = previous?.snapshot }
             else if reference.snapshot?.state.isTerminal == true { canonical = reference.snapshot }
             if let canonical {
