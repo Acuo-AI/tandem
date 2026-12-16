@@ -36,6 +36,12 @@ near-8-bit quality), in the coder host's HF cache. Served via
 
 ## Usage
 
+On the client, set `VERA_CODER_SSH_HOST` to the SSH destination for the coder host. The launcher uses it to wake an offline server. If the server is already running, you can use `vera` without SSH. The `vera-stop` command always needs this setting and returns the SSH command’s exit status.
+
+```sh
+export VERA_CODER_SSH_HOST="your-coder-host"
+```
+
 ```sh
 vera                 # wake the coder + open the TUI on a fresh session
 vera ~/some/project  # open opencode in a project dir
@@ -47,11 +53,9 @@ vera-stop            # release the coder host's memory when done
 ## Deploy
 
 ```sh
-# coder-host side (an ssh alias for the coder host, e.g. `studio` below)
-scp services/vera-coder/vera-coder.sh studio:~/.vera/vera-coder.sh
-ssh studio 'chmod +x ~/.vera/vera-coder.sh'
+scp services/vera-coder/vera-coder.sh "$VERA_CODER_SSH_HOST:~/.vera/vera-coder.sh"
+ssh -- "$VERA_CODER_SSH_HOST" 'chmod +x ~/.vera/vera-coder.sh'
 
-# client side
 cp services/vera-coder/vera        ~/.local/bin/vera        && chmod +x ~/.local/bin/vera
 cp services/vera-coder/vera-stop   ~/.local/bin/vera-stop   && chmod +x ~/.local/bin/vera-stop
 cp services/vera-coder/opencode.json ~/.config/opencode/opencode.json   # merge if one exists

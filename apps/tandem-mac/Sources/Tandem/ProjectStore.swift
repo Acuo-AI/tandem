@@ -21,11 +21,15 @@ struct ProjectRecord: Identifiable, Hashable, Codable, Sendable {
 
 enum ProjectStoreError: Error, LocalizedError, Equatable {
     case notFound
+    case folderUnavailable
+    case copyFailed(String)
     case fileTooLarge(String)
     case unreadable(String)
 
     var errorDescription: String? {
         switch self {
+        case .folderUnavailable: return "The project folder couldn't be accessed."
+        case .copyFailed(let name): return "\(name) couldn't be copied into the project folder."
         case .notFound: return "This project no longer exists."
         case .fileTooLarge(let name): return "\(name) is larger than the 50 MB limit for project files."
         case .unreadable(let name): return "\(name) couldn't be read."
@@ -125,9 +129,16 @@ extension LocalChatRepository: ProjectRepository {
         guard values?.isRegularFile == true, let size = values?.fileSize else { throw ProjectStoreError.unreadable(name) }
         guard size <= Self.projectFileByteLimit else { throw ProjectStoreError.fileTooLarge(name) }
         let directory = projectFilesDirectory(projectID)
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let names: [String]
+        do {
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            names = try FileManager.default.contentsOfDirectory(atPath: directory.path)
+        } catch {
+            throw ProjectStoreError.folderUnavailable
+        }
         let id = UUID().uuidString.lowercased()
-        let taken = Set(existing.files.map { $0.fileName.lowercased() })
+        var taken = Set(existing.files.map { $0.fileName.lowercased() })
+        taken.formUnion(names.map { $0.lowercased() })
         let fileName = Self.availableFileName(for: name) { candidate in
             taken.contains(candidate.lowercased())
                 || FileManager.default.fileExists(atPath: directory.appendingPathComponent(candidate).path)
@@ -136,7 +147,7 @@ extension LocalChatRepository: ProjectRepository {
         do {
             try FileManager.default.copyItem(at: url, to: destination)
         } catch {
-            throw ProjectStoreError.unreadable(name)
+            throw ProjectStoreError.copyFailed(name)
         }
         let copied: Int
         do {
