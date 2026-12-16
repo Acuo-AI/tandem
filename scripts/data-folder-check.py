@@ -39,6 +39,9 @@ RULES = [
     ("webview", r"\bWKWebView\s*(?:\.\s*init\s*)?\(|\bWKWebView\s*\??\s*=\s*\.\s*init\s*\(|\.\s*init\s*\(\s*frame\s*:[^)]*\bconfiguration\s*:",
      {"OutboundGuard.swift"},
      "builds a web view outside the guarded factory"),
+    ("metatype", r"\b" + GUARDED + r"\s*\.\s*self\b",
+     set(),
+     "uses a guarded metatype"),
     ("by-name", r"\b" + GUARDED + r"\s*\.\s*init\b(?!\s*\()",
      set(),
      "passes a guarded initializer around by name"),
@@ -101,6 +104,13 @@ CAUGHT = [
     ("webview", "let w = WebKit.WKWebView()"),
     ("by-name", "let make = URLSession.init"),
     ("by-name", "let make = Foundation.UserDefaults.init"),
+    *[("metatype", sample)
+      for name in ("UserDefaults", "URLSession", "KeychainNativeCredentialStore", "NWConnection", "WKWebView")
+      for sample in (f"let kind = {name}.self", f"accept({name}.self)")],
+    ("metatype", "let defaultsType = UserDefaults.self\nlet defaults = defaultsType.standard"),
+    ("metatype", "return Foundation.URLSession.self"),
+    ("metatype", "accept(WKWebView.self, policy)"),
+    ("metatype", "accept(Network . NWConnection\n    . self)"),
     ("alias", "typealias Session = URLSession"),
     ("alias", "typealias Prefs = UserDefaults"),
     ("alias", "typealias Prefs = Foundation.UserDefaults"),
@@ -134,6 +144,11 @@ CAUGHT = [
 CLEAN = [
     "let s = OutboundGuard.session(configuration: c)",
     "let w = OutboundGuard.webView()",
+    "func use(_ type: URLSession.Type) {}",
+    "let type = MyUserDefaults.self",
+    "accept(WKWebViewConfiguration.self)",
+    "let control = NWConnection.selfTest",
+    "try require(type(of: OutboundGuard.webView(policy: .open)) == WKWebView.self, message)",
     "let d = AppLocations.preferences",
     "let k = KeychainNativeCredentialStore(allowsInteraction: false, operations: ops)",
     "let k: KeychainNativeCredentialStore = .init(operations: ops)",
@@ -187,6 +202,9 @@ def problems(name, text, rules=False):
         if name in allowed:
             continue
         for match in pattern.finditer(flat):
+            if (rule == "metatype" and flat.startswith("WKWebView.self,", match.start())
+                    and flat.endswith("type(of: OutboundGuard.webView(policy: .open)) == ", 0, match.start())):
+                continue
             found.append((original_line(text, starts, match.start()), rule if rules else problem))
     if PERMIT in text and name != PERMIT_HOME and not test_file(name):
         for number, line in enumerate(text.splitlines(), start=1):
