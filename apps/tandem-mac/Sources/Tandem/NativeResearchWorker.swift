@@ -107,20 +107,35 @@ struct NativeResearchCheckpoint: Codable, Equatable, Sendable {
 }
 
 struct NativeResearchSearch: Sendable {
-    let perform: @Sendable (String, Int) async throws -> [NativeResearchSource]
+    typealias Check = @Sendable () async throws -> Void
+    private let search: @Sendable (String, Int, Check) async throws -> [NativeResearchSource]
+
+    init(perform: @escaping @Sendable (String, Int) async throws -> [NativeResearchSource]) {
+        search = { query, pages, _ in try await perform(query, pages) }
+    }
+
+    private init(search: @escaping @Sendable (String, Int, Check) async throws -> [NativeResearchSource]) {
+        self.search = search
+    }
+
+    func perform(_ query: String, _ pages: Int, checking check: Check = {}) async throws -> [NativeResearchSource] {
+        try await check()
+        return try await search(query, pages, check)
+    }
 
     static let resultsPerQuestion = NativeResourcePolicy.searchResultsPerQuestion
     static let charactersPerPage = NativeResourcePolicy.pageCharacters
 
     static func live(base: @escaping @Sendable () -> URL?, searchClient: NativeWebSearchClient = .live,
                      fetchClient: NativePageFetchClient = .live) -> NativeResearchSearch {
-        NativeResearchSearch { query, pages in
+        NativeResearchSearch { query, pages, check in
             guard let base = base() else { throw NativeToolError.unavailable }
             let results = try await NativeWebSearch.search(base: base, query: query, maximum: resultsPerQuestion, client: searchClient)
             var sources: [NativeResearchSource] = []
             for (index, result) in results.enumerated() {
                 var content = result.snippet
                 if index < max(0, pages) {
+                    try await check()
                     if let page = try? await NativePageFetch.fetch(result.url, characters: charactersPerPage, client: fetchClient),
                        !page.text.isEmpty {
                         content = page.text
@@ -707,9 +722,16 @@ enum NativeResearchWorker {
             let query = checkpoint.queries[checkpoint.nextQuery]
             var added: [NativeResearchSource] = []
             do {
-                let found = try await search.perform(query, payload.pagesPerQuestion)
+                let found = try await search.perform(query, payload.pagesPerQuestion) {
+                    try Task.checkCancellation()
+                    _ = try await exchange.store.database.read { try ReviewedWorkflow.forWork($0, task.id) }
+                }
                 if found.isEmpty { checkpoint.note(["search '\(text(query, NativeResourcePolicy.noteQuestionCharacters))': nothing came back"]) }
                 added = addSources(&checkpoint, found, policy: policy)
+            } catch is WorkflowProblem {
+                return .failed(checkpoint: try checkpoint.encoded(), reason: WorkflowProblem.changedReason)
+            } catch is CancellationError {
+                throw CancellationError()
             } catch {
                 checkpoint.note(["search '\(text(query, NativeResourcePolicy.noteQuestionCharacters))': \(error.localizedDescription)"])
             }

@@ -172,6 +172,10 @@ actor NativeTaskDispatcher {
             await persist(task, .failed(checkpoint: task.checkpoint, reason: "worker_missing"))
             return
         }
+        guard (try? await store.database.read({ ReviewedWorkflow.current($0, task.id) })) == true else {
+            await persist(task, .failed(checkpoint: task.checkpoint, reason: WorkflowProblem.changedReason))
+            return
+        }
         let signal = NativeTaskStepSignal()
         let step = Task {
             do { await signal.settle(.success(try await worker.step(task))) }

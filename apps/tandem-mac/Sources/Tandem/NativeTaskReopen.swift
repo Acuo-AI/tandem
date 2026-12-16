@@ -2,7 +2,7 @@ import Foundation
 import GRDB
 
 extension LocalChatRepository {
-    func reopenTask(id: UUID) throws -> NativeTaskReference? {
+    func reopenTask(id: UUID, workflow: WorkflowLink? = nil) throws -> NativeTaskReference? {
         try database.write { db in
             guard var reference = try Self.readTaskReference(db, id: id), let remote = reference.remoteTaskID,
                   let projection = try Self.readTaskProjection(db, id: id), let shown = projection.snapshot,
@@ -11,6 +11,7 @@ extension LocalChatRepository {
             let current = try JSONDecoder().decode(NativeTaskSnapshot.self, from: try NativeTaskStore.stored(db, remote).snapshotJSON())
             guard current.state == shown.state, current.generation == shown.generation,
                   NativeTaskProjection.reopens(reference: reference, snapshot: current) else { return nil }
+            try ReviewedWorkflow.resume(db, reference: id, work: remote, using: workflow)
             let record = try NativeTaskStore.reopen(db, remote)
             let reopened = try JSONDecoder().decode(NativeTaskSnapshot.self, from: try record.snapshotJSON())
             reference.cancelRequested = false

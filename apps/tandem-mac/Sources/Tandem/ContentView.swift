@@ -172,6 +172,9 @@ struct ContentView: View {
         }
         .environment(\.inspectMemorySource, { store.inspectMemoryCitation($0) })
         .environment(\.inspectPassageSource, { store.inspectPassage($0) })
+        .sheet(item: $store.workflowContinuation) { pending in
+            WorkflowPicker(conversation: pending.conversation, continuing: pending)
+        }
         .sheet(item: $store.inspectedPassage) { PassageSheet(inspection: $0).environmentObject(store) }
         .sheet(item: $store.inspectedMemory) { MemoryDetailView(memory: $0, citedRevision: store.inspectedMemoryRevision, trace: store.inspectedMemoryTrace) }
         .sheet(isPresented: $config.showOnboarding) { OnboardingSheet() }
@@ -1221,7 +1224,10 @@ struct MessageRow: View {
                             }
                         }
                         if ReplyStatus.offersRetry(message) {
-                            Button("Retry") { store.retryAnswer(message.id) }
+                            let method = store.retryWorkflow(message.id)
+                            Button(method.map { "Retry with \($0.draft.name)" } ?? "Retry") {
+                                store.retryAnswer(message.id, workflow: method?.link)
+                            }
                                 .disabled(store.resetHoldsReply(message.id))
                                 .buttonStyle(ConversationButtonStyle(kind: .secondary))
                         }
@@ -1557,6 +1563,7 @@ struct ConversationResultRow: View {
 // MARK: - Composer
 
 struct ComposerField: View {
+    @State private var showingSkills = false
     @State private var screenshotPicker: ScreenshotPicker?
     @State private var screenshotReview: ScreenshotReview?
     @State private var windowSelection: WindowGuideConsent?
@@ -1645,6 +1652,9 @@ struct ComposerField: View {
         }
         .sheet(item: $editingProject) { ProjectEditor(project: $0) }
         .sheet(item: $managingProjectFiles) { ProjectFilesEditor(projectID: $0.id) }
+        .sheet(isPresented: $showingSkills) {
+            if let id = store.selectedID { WorkflowPicker(conversation: id) }
+        }
         .sheet(item: $screenshotReview) { review in
             ScreenshotReviewSheet(image: review.screenshot.image,
                                   issue: store.screenshotIssue(adding: true),
@@ -1676,6 +1686,9 @@ struct ComposerField: View {
         VStack(alignment: .leading, spacing: 8) {
             if let session = store.sharedWindow, session.origin.window == pane {
                 WindowShareBar(title: session.title, destination: store.windowDestination(session.route), stop: store.endWindowSharing)
+            }
+            if let id = store.selectedID, let item = store.workflowSelections[id] {
+                WorkflowSelection(conversation: id, item: item) { showingSkills = true }
             }
             if let error = store.attachmentError {
                 HStack(spacing: 6) {
@@ -1738,6 +1751,7 @@ struct ComposerField: View {
                         Button("Stop Sharing") { store.endWindowSharing() }
                     }
                     Button("Add folder…") { pickFolder() }
+                    Button("Skills…") { showingSkills = true }
                     if let prompts = try? store.promptLibrary?.reusablePrompts(), !prompts.isEmpty {
                         Divider()
                         ForEach(prompts) { prompt in
@@ -1754,7 +1768,7 @@ struct ComposerField: View {
                 .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
                 .frame(width: ComposerControlGlyph.sendSize, height: ComposerControlGlyph.sendSize)
                 .contentShape(Rectangle())
-                .help("Add files, take a screenshot, add a folder, or insert a saved prompt")
+                .help("Add files, take a screenshot, add a folder, use a skill, or insert a saved prompt")
                 .accessibilityLabel("Add attachments")
                 TextField("Message \(store.conversationAssistantName)", text: draft, axis: .vertical)
                     .textFieldStyle(.plain)

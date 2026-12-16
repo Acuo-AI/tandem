@@ -130,6 +130,7 @@ extension LocalChatRepository: NativeTaskRepository {
             """, arguments: [id.uuidString, intentKey, origin.conversationID, try nativeTaskEncoded(reference)])
         let previous = try replacing.flatMap { try NativeAssignmentSource.ensure(db, $0) }
         try NativeAssignmentSource.capture(db, reference, previous: previous, change: change)
+        try ReviewedWorkflow.bind(db, reference: reference)
         return try Self.asked(db, reference)
     }
 

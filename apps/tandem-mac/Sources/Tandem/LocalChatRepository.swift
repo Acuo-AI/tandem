@@ -328,6 +328,7 @@ final class LocalChatRepository: ChatRepository, NativeMemoryRepository, NativeP
         migrator.registerMigration("verifiedEffectOutput") { db in
             try db.execute(sql: "ALTER TABLE native_effect_ledger ADD COLUMN output_check BLOB")
         }
+        migrator.registerMigration("reviewedWorkflows") { db in try ReviewedWorkflow.migrate(db) }
         return migrator
     }
 

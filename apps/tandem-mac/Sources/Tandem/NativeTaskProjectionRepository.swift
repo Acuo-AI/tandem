@@ -39,7 +39,7 @@ protocol NativeTaskProjectionRepository: NativeTaskRepository {
     func resolveTaskRetry(_ intent: NativeTaskDecisionIntent) throws
     func taskChangeToken() throws -> [Int64]?
     func taskDeliveryWaits() throws -> Bool
-    func reopenTask(id: UUID) throws -> NativeTaskReference?
+    func reopenTask(id: UUID, workflow: WorkflowLink?) throws -> NativeTaskReference?
 }
 
 extension NativeTaskProjectionRepository {

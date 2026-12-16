@@ -178,6 +178,7 @@ actor NativeTaskGenerationExchange {
         try await awaitPresence(task, binding: binding)
         let admission = admission() ?? .local()
         let prepare = NativeTaskRequestPreparation.prepare
+        let database = store.database
         let limits = budget
         issued[task.id] = nil
         defer { issued[task.id] = nil }
@@ -186,7 +187,10 @@ actor NativeTaskGenerationExchange {
             let endpoint = NativeModelRoles.plans(phase) ? binding.planner?.base ?? binding.admissionBase : binding.admissionBase
             return try await admission.perform(endpoint: endpoint, priority: .background, requestedSeconds: ceiling,
                                                queueSeconds: min(queueSeconds, ceiling)) { budget in
-                let sent = try prepare.map { try $0(messages) } ?? messages
+                var sent = try prepare.map { try $0(messages) } ?? messages
+                if let workflow = try await database.read({ try ReviewedWorkflow.forWork($0, task.id) }) {
+                    sent = workflow.applying(to: sent, worker: task.workerType)
+                }
                 if sent != messages {
                     guard NativeTaskGenerationJob.validShape(sent, tools: tools, toolChoice: toolChoice, budget: limits) else {
                         throw NativeTaskGenerationFailure(code: "provider_response")

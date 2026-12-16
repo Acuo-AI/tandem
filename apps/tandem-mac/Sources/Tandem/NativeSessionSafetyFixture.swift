@@ -142,8 +142,8 @@ final class NativeSessionReadFailureRepository: ChatRepository, NativeConversati
         if lock.withLock({ failTurnWrites }) { throw NativeToolError.failed("synthetic release failure") }
         try base.releaseTurn(id, attempt: attempt)
     }
-    func retryTurn(_ id: UUID, profile: String, sharing: SharedWindowReference? = nil) throws {
-        try base.retryTurn(id, profile: profile, sharing: sharing)
+    func retryTurn(_ id: UUID, profile: String, sharing: SharedWindowReference? = nil, workflow: WorkflowLink? = nil) throws {
+        try base.retryTurn(id, profile: profile, sharing: sharing, workflow: workflow)
     }
 }
 

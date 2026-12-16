@@ -342,13 +342,13 @@ actor NativeTaskTracker {
     }
 
     @discardableResult
-    func reopen(_ id: UUID) async -> Bool {
+    func reopen(_ id: UUID, workflow: WorkflowLink? = nil) async -> Bool {
         guard !actions.contains(id), !retryActive.contains(id), let reference = try? repository.taskReference(id: id),
               let lease = try? actionSession(for: reference),
               NativeTaskProjection.reopens(reference: reference, snapshot: (try? repository.taskProjection(id: id))?.snapshot) else { return false }
         actions.insert(id)
         defer { actions.remove(id) }
-        guard let reopened = try? repository.reopenTask(id: id), let remote = reopened.remoteTaskID else { return false }
+        guard let reopened = try? repository.reopenTask(id: id, workflow: workflow), let remote = reopened.remoteTaskID else { return false }
         states[remote] = NativeTaskReconciliation(taskID: remote, cursor: (try? repository.taskProjection(id: id))?.cursor ?? 0, terminal: false)
         refreshAfter[remote] = nil
         if let update = try? repository.projectTask(id: id, snapshot: nil, cursor: 0, connectionNote: nil, lease: lease, generation: nil) {
