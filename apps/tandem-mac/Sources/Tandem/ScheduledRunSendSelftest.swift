@@ -57,6 +57,9 @@ enum ScheduledRunSendSelftest {
     }
 
     static func run() async throws {
+        try await recoverHeldRun(due: true)
+        try await recoverHeldRun(due: false)
+        try await recoverHeldRun(due: false, question: true)
         try await whileWorking()
         try await whileQueued()
         try await stoppedBeside()
@@ -236,6 +239,59 @@ enum ScheduledRunSendSelftest {
         await scene.gate.bump("open")
         await scene.harness.stop()
         try? FileManager.default.removeItem(at: scene.directory)
+    }
+
+    static func recoverHeldRun(due: Bool, question: Bool = false) async throws {
+        let scene = try await scene(starts: false, open: false, manual: !due)
+        defer { Task { await finish(scene) } }
+        let engine = scene.harness.engine.store
+        guard let id = scene.reference.remoteTaskID else { throw NativeTaskFixture.Failure.assertion("The scheduled work has an ID") }
+        if question {
+            guard let claimed = try engine.claim(workerTypes: ["research"]), claimed.id == id else {
+                throw NativeTaskFixture.Failure.assertion("The scheduled research starts")
+            }
+            let decision = try NativeTaskStore.canonical(["prompt": "Retry this step?", "choices": ["retry"]])
+            _ = try engine.commitStep(id, generation: claimed.generation, step: NativeTaskStepResult(state: .needsDecision, decision: decision))
+            var waiting = scene.run
+            waiting.outcome = .waiting
+            try scene.scheduleStore.saveRun(waiting)
+        } else {
+            try CompanionWorkAsideFixture.legacyHold(engine, id)
+        }
+        let snapshot = try JSONDecoder().decode(NativeTaskSnapshot.self, from: engine.get(id).snapshotJSON())
+        if question { try CompanionWorkAsideFixture.legacyHold(engine, id) }
+        _ = try scene.repository.projectTask(id: scene.reference.id, snapshot: snapshot)
+        scene.store.reloadNativeTaskReferences()
+        try check(!scene.store.scheduleTaskWorking(scene.run) && scene.store.openScheduleRun(in: scene.conversationID) == nil,
+                  "Paused scheduled work does not show Stop answer")
+        let initial = try scene.repository.messages(conversationID: scene.conversationID)
+        var schedule = scene.schedule
+        let now = Date()
+        if due {
+            schedule.nextRunAt = now.addingTimeInterval(-1)
+            try scene.scheduleStore.save(schedule)
+        }
+        try engine.recover()
+        let lookup = ChatStore.scheduleLookup(scene.repository)
+        try check(try scene.repository.taskProjection(id: scene.reference.id)?.snapshot?.state == (question ? .needsDecision : .paused)
+                  && lookup(scene.run)?.status == .stopped, "The recovered local stop wins over a stale projection")
+        let next = UUID().uuidString
+        let scheduler = NativeScheduler(store: scene.scheduleStore, now: { now }, lookup: lookup,
+                                        fire: { _, _, _ in .started(taskReferenceID: next) })
+        _ = await scheduler.tick()
+        guard let old = try scene.scheduleStore.run(scene.run.id) else { throw NativeTaskFixture.Failure.assertion("The run stays in history") }
+        try check(old.outcome == .stopped && old.finishedAt != nil, "The scheduler settles the stopped run on the first tick")
+        scene.store.reloadSchedules()
+        scene.store.postScheduleCheckIns()
+        try check(try scene.scheduleStore.run(scene.run.id)?.checkInKey == nil, "No check-in is posted for the old question")
+        try check(scene.store.runningScheduledWorkCount == (due ? 1 : 0) && scene.store.waitingScheduledWorkCount == 0,
+                  "Only the new occurrence counts as running")
+        if !due { _ = await scheduler.runNow(schedule.id) }
+        let runs = try scene.scheduleStore.runs(scheduleID: schedule.id)
+        try check(runs.count == 2 && runs.contains { $0.taskReferenceID == next && $0.outcome == .running },
+                  "The due occurrence or Run now starts without an overlap")
+        let saved = try scene.repository.messages(conversationID: scene.conversationID)
+        try check(initial.map(\.id) == saved.map(\.id) && initial.map(\.text) == saved.map(\.text), "The chat stays intact")
     }
 
     static func whileWorking() async throws {
