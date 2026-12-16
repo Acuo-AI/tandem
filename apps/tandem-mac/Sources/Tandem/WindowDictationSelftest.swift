@@ -109,6 +109,10 @@ enum WindowDictationSelftest {
                   "Changing the active chat window cancels microphone setup and ignores late speech")
     }
 
+    static func decisionReady(_ reply: Message, requests: [UUID: NativeToolConfirmationRequest]) -> Bool {
+        requests[reply.id] != nil || reply.state != .streaming
+    }
+
     static func correction() async throws {
         let check = Fixture.check
         let target = WindowGuideTarget(x: 0.25, y: 0.25, width: 0.25, height: 0.25)
@@ -142,7 +146,8 @@ enum WindowDictationSelftest {
         store.draft = "Enter Basil in column A."
         store.send()
         try await Fixture.ready { !store.turnConfirmations.isEmpty }
-        guard let firstReply = store.turnConfirmations.keys.first else { throw WindowInputError.unverified }
+        let original = store.turnConfirmations
+        guard let firstReply = store.selected?.messages.last?.id, original[firstReply] != nil else { throw WindowInputError.unverified }
         let conversation = store.selectedID
         let source = Source()
         let began = ContinuousClock.now
@@ -167,10 +172,20 @@ enum WindowDictationSelftest {
         store.windowControl = WindowControlSession(session.id, device: device)
         for (index, action) in [edit, save].enumerated() {
             if index == 1 { store.draft = "Save the changes." }
+            let step = index == 0 ? "corrected edit" : "typed save"
+            let previous = store.selected?.messages.last?.id
             store.send()
-            try await Fixture.ready { !store.turnConfirmations.isEmpty || !store.generating }
-            guard let id = store.turnConfirmations.keys.first else {
-                throw NativeTaskFixture.Failure.assertion("Missing new decision: \(store.selected?.messages.last?.failure ?? "")")
+            guard let reply = store.selected?.messages.last, reply.role == .assistant, reply.id != previous else {
+                throw NativeTaskFixture.Failure.assertion("Could not send the \(step). \(store.attachmentError ?? store.chatConfigurationError ?? "")")
+            }
+            try check(!decisionReady(reply, requests: [:]) && !decisionReady(reply, requests: original),
+                      "The queued \(step) needs its own decision")
+            try await Fixture.ready {
+                guard let current = store.selected?.messages.last, current.id == reply.id else { return false }
+                return decisionReady(current, requests: store.turnConfirmations)
+            }
+            guard let request = store.turnConfirmations[reply.id], store.turnConfirmations.count == 1 else {
+                throw NativeTaskFixture.Failure.assertion("Missing decision for the \(step). \(store.selected?.messages.last?.failure ?? "")")
             }
             if index == 0 {
                 let history = transport.histories.last ?? []
@@ -179,9 +194,13 @@ enum WindowDictationSelftest {
                           "The model sees the interrupted request alongside a correction that only supplies the column")
             }
             try check(applied.count == index, "The new step still needs a decision")
-            store.resolveTurnConfirmation(id, approved: true)
-            try await Fixture.ready { !store.generating }
-            try check(applied.last == action, "Only the reviewed step ran")
+            store.resolveTurnConfirmation(reply.id, approved: true, requestID: request.id)
+            try await Fixture.ready {
+                guard let current = store.selected?.messages.last, current.id == reply.id else { return false }
+                return current.state != .streaming && !store.generating
+            }
+            try check(store.selected?.messages.last?.state == .complete && store.turnConfirmations.isEmpty
+                      && applied.count == index + 1 && applied.last == action, "Only the approved \(step) ran")
         }
         let saved = try String(contentsOf: file, encoding: .utf8)
         let messages = store.selected?.messages.filter { $0.role == .user }.map(\.text)
