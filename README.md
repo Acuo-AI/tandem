@@ -86,6 +86,8 @@ Built-in Apple Weather checks current conditions and forecasts when the app is s
 
 vera-api stores document collections in its document engine, managed through its HTTP API: create and describe collections, add txt, md, pdf, docx, or html files, watch each file's index state (pending, indexing, ready, failed with the reason, stale), and reindex or remove files. Retrieval returns the most relevant passages with the collection and file behind each one. Nothing retrieved ever writes into personal memory automatically. The Mac app has no screens for collections and does not ground chat on them.
 
+In **Settings > Model**, the context window shows how much fits in one request and where the size came from. You can correct it for a particular server and model. A separate ceiling lets you use less of that window. See [Context size](docs/SETUP.md#context-size).
+
 ### Foreground model priority
 
 When the native app has an engine configured, chat and vision requests reserve foreground capacity before calling the model directly. Background worker generations and automatic memory extraction yield to waiting foreground requests. One background generation per shared endpoint is the default, with a bounded generation deadline. The app keeps its provider key locally; admission sends only an endpoint fingerprint and timing metadata. No engine configured leaves standalone native chat unchanged. See [inference admission](docs/SETUP.md#inference-admission) for failure behavior and configuration.

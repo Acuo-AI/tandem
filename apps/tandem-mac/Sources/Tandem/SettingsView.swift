@@ -109,6 +109,7 @@ struct ModelTab: View {
             }
             Section {
                 NativeCapabilityEditor()
+                NativeWindowEditor()
             } header: {
                 HStack(spacing: 6) {
                     Text("Capabilities")

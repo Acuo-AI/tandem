@@ -26,7 +26,9 @@ extension ChatStore {
             let engine = nativeTaskEngine
             nativeTaskTracker = NativeTaskTracker(repository: repository, client: nativeTaskTrackingClient,
                 service: service, transport: nativeTaskLocalEngine?.transport ?? .live,
-                configuredBase: { engine.base }, onUpdate: { [weak self] updates in
+                configuredBase: { engine.base }, refreshWindow: { [nativeTaskConfiguration] profile in
+                    await nativeTaskConfiguration?.refreshWindow(profile)
+                }, onUpdate: { [weak self] updates in
                     self?.applyNativeTaskUpdates(updates)
                 })
         }

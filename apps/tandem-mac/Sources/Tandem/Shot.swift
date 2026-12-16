@@ -174,7 +174,9 @@ enum Shot {
         let store = artifactSeed?.store ?? projectSeed?.store ?? integrationsSeed?.store ?? workSeed ?? ChatStore()
         CompanionNameShot.apply(to: store)
         let size: CGSize
-        if view == "integrations-wide" {
+        if view.hasPrefix("settings-window-") {
+            size = CGSize(width: 580, height: 186)
+        } else if view == "integrations-wide" {
             size = CGSize(width: 1900, height: 760)
         } else if view.hasPrefix("integrations") && view.hasSuffix("narrow") {
             size = CGSize(width: 920, height: 760)
@@ -534,7 +536,23 @@ enum Shot {
             NSApplication.shared.appearance = NSAppearance(named: scheme == .light ? .aqua : .darkAqua)
             let root = Form { NativeModelRolesEditor(settings: .constant(settings)) }.formStyle(.grouped)
                 .environment(\.colorScheme, scheme).frame(width: size.width, height: size.height).background(Theme.bg)
-            EndpointsShot.render(root, size: size, to: path)
+            EndpointsShot.capture(root, size: size, scheme: scheme, to: path)
+            return
+        } else if view.hasPrefix("settings-window-") {
+            let reported = view.hasSuffix("-reported")
+            let configured = view.hasSuffix("-configured")
+            let loaded = view.hasSuffix("-unloaded")
+            let reading = NativeWindowReading(evidence: NativeWindowEvidence(tokens: reported || configured ? 32_768 : nil,
+                                                                             needsLoadedSize: loaded),
+                                              checked: true, configured: configured ? 16_384 : nil,
+                                              ceiling: reported ? 8_192 : nil)
+            content = AnyView(Form {
+                Section("Capabilities") {
+                    NativeWindowField(reading: reading, override: .constant(reading.configured))
+                }
+            }.formStyle(.grouped).frame(width: size.width, height: size.height))
+            CompanionShotFixture.removeLeftovers()
+            EndpointsShot.capture(content, size: size, scheme: scheme, to: path)
             return
         } else if view == "settings-endpoints-empty" {
             EndpointsShot.render(to: path, appearance: appearance)

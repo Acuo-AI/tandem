@@ -85,6 +85,7 @@ extension ChatStore {
         compactingChats.insert(id)
         let timeout = compactionPolicy.summaryTimeout
         return Task { [weak self] in
+            await self?.prepareModelContext()
             let summary = try? await NativeChatCompactor.summarize(
                 transport: model.transport, model: model.name, previous: previous, messages: plan.summarized, keep: keep, timeout: timeout)
             guard let self else { return }
@@ -161,7 +162,6 @@ extension ChatStore {
     }
 
     func settleChatWindow(_ config: NativeChatConfig, transport: (any NativeChatTransport)?) async {
-        guard NativeModelContext.window(base: config.baseURL, model: config.model, ceiling: nil) == nil else { return }
         let lookup = Task { @MainActor in await NativeModelContext.shared.prepare(config, transport: transport) }
         await withTaskGroup(of: Void.self) { group in
             group.addTask { await lookup.value }

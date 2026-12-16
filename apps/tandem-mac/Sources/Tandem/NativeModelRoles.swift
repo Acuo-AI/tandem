@@ -68,7 +68,7 @@ extension NativeTaskProfileBinding {
 }
 
 extension NativeTaskConfiguration {
-    func check(_ binding: NativeTaskProfileBinding, job: NativeTaskGenerationJob) throws {
+    private func checkAccess(_ binding: NativeTaskProfileBinding, job: NativeTaskGenerationJob) throws {
         guard matches(binding) else { throw NativeTaskGenerationFailure(code: "profile_changed") }
         guard binding.roles != nil else { return }
         let target = binding.routed(phase: job.phase)
@@ -84,9 +84,16 @@ extension NativeTaskConfiguration {
                 throw NativeTaskGenerationFailure(code: NativeTaskWorkerFailures.toolsDisabled)
             }
         }
-        let size = NativeModelContext.shared.tokens(base: target.provider.base, model: target.executionModel)
+    }
+
+    func check(_ binding: NativeTaskProfileBinding, job: NativeTaskGenerationJob) throws {
+        try checkAccess(binding, job: job)
+        guard binding.roles != nil else { return }
+        let target = binding.routed(phase: job.phase)
         let current = options(profileID: target.profileID, model: target.executionModel)
-        let limit = [size, current.contextCeiling].compactMap { $0 }.filter { $0 > 0 }.min()
+        let configured = settings().profiles.first { $0.id == target.profileID }?.window(for: target.provider.base, model: target.executionModel)
+        let limit = NativeModelContext.window(base: target.provider.base, model: target.executionModel, ceiling: current.contextCeiling,
+                                               profile: target.profileID, configured: configured)?.tokens
         if let limit, try NativeTaskGenerationJob.wireBytes(job.messages, tools: job.tools) > NativeToolResultBudget.promptRoom(limit, Self.outputLimit(current)) {
             throw NativeTaskGenerationFailure(code: "input_limit")
         }
@@ -94,7 +101,7 @@ extension NativeTaskConfiguration {
 
     func complete(_ binding: NativeTaskProfileBinding, job: NativeTaskGenerationJob,
                   protocolClasses: [AnyClass] = []) async throws -> NativeTaskGenerationCompletion {
-        try check(binding, job: job)
+        try checkAccess(binding, job: job)
         let destination = binding.routed(phase: job.phase)
         let config = try await load(binding, phase: job.phase)
         let previous = NativeTaskSendGate.admit
@@ -103,17 +110,24 @@ extension NativeTaskConfiguration {
             try Task.checkCancellation()
             try await self.check(binding, job: job)
         }
-        if binding.roles != nil {
-            try await gate()
-            let settings = URLSessionConfiguration.ephemeral
-            if !protocolClasses.isEmpty { settings.protocolClasses = protocolClasses + (settings.protocolClasses ?? []) }
-            let session = OutboundGuard.session(configuration: settings, delegate: nil, delegateQueue: nil)
-            defer { session.finishTasksAndInvalidate() }
-            await NativeModelContext.shared.prepare(config, transport: NativeChatClient(config: config, session: session))
+        try await previous?()
+        try Task.checkCancellation()
+        try checkAccess(binding, job: job)
+        let start = ContinuousClock.now
+        let settings = URLSessionConfiguration.ephemeral
+        if !protocolClasses.isEmpty { settings.protocolClasses = protocolClasses + (settings.protocolClasses ?? []) }
+        let session = OutboundGuard.session(configuration: settings, delegate: nil, delegateQueue: nil)
+        defer { session.finishTasksAndInvalidate() }
+        let client = NativeChatClient(config: config, session: session, admission: nil)
+        await NativeModelContext.shared.prepare(config, transport: client)
+        try await gate()
+        try await NativeModelContext.shared.checkTask(config, binding: destination, messages: job.messages, tools: job.tools, phase: job.phase)
+        let remaining = try job.reducingDeadline(by: nativeTaskSeconds(start.duration(to: .now)))
+        let result = try await NativeTaskSendGate.$admit.withValue(gate) {
+            try await NativeTaskProvider.completion(config: config, binding: destination, job: remaining, protocolClasses: protocolClasses)
         }
-        return try await NativeTaskSendGate.$admit.withValue(gate) {
-            try await NativeTaskProvider.completion(config: config, binding: destination, job: job, protocolClasses: protocolClasses)
-        }
+        await NativeModelContext.shared.afterReply(client, model: config.model)
+        return result
     }
 }
 
@@ -130,7 +144,7 @@ extension NativeCompanionRun {
         let instructions = "Propose a short plan for the current assignment. Include dependencies and how to check the result. Respect the user's limits. Do not take actions, ask for tools or claim anything has been done."
         let system = [rules.summary, rules.saved, constraints, preferences, instructions].compactMap { $0 }.joined(separator: "\n\n")
         let messages = [NativeTaskGenerationMessage(role: "system", content: system),
-                        NativeTaskGenerationMessage(role: "user", content: dot.assignment + askedSection)]
+                        NativeTaskGenerationMessage(role: "user", content: dot.assignment + askedSection(planningWith: system))]
         guard rules.saved == nil || NativeRulePrompt.fits(messages, contextTokens: planner.contextTokens, outputTokens: planner.outputTokens) else {
             throw NativeTaskGenerationFailure(code: NativeRulePrompt.tooLargeCode)
         }
@@ -139,7 +153,7 @@ extension NativeCompanionRun {
 
     func plan(_ checkpoint: inout NativeCompanionCheckpoint) async throws -> NativeTaskStepResult? {
         guard checkpoint.rounds == 0, checkpoint.workPlan == nil, checkpoint.finishing != true, checkpoint.pending == nil,
-              checkpoint.transcript.isEmpty, let planner = NativeTaskGenerationExchange.binding(of: task)?.planner else { return nil }
+              checkpoint.transcript.isEmpty, let planner = currentBudget?.planner else { return nil }
         try Task.checkCancellation()
         let messages = try planningMessages(planner)
         let refresh: @Sendable ([NativeTaskGenerationMessage]) throws -> [NativeTaskGenerationMessage] = { _ in

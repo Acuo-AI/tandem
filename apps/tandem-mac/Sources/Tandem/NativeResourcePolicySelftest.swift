@@ -243,8 +243,8 @@ extension SelfTest {
                         enrollmentDigest: "d", contextTokens: 200_000)).maximumBytes > NativeTaskGenerationBudget.standard.maximumBytes,
                     "The size of one request follows the saved context size, and stays as it was for older work")
         let list = Data(#"{"data":[{"id":"big/model","context_length":200000},{"id":"routed/model","top_provider":{"context_length":131072}},{"id":"plain"},{"id":"odd","context_length":true}]}"#.utf8)
-        try require(NativeChatClient.modelContexts(from: list) == ["big/model": 200_000, "routed/model": 131_072],
-                    "The model list's context sizes are read, and anything that isn't a positive whole number is ignored")
+        try require(NativeChatClient.modelContexts(from: list) == ["big/model": 200_000],
+                    "Model listings ignore invalid numbers and provider headlines without a known route")
         try require(Policy.tooLarge(300_001, limit: 240_000, document: true)
                     == "The finished document is 300,001 characters, and Tandem can save up to about 240,000 in one document. Ask for it as two documents."
                     && Policy.tooLarge(300_001, limit: 251_234, document: false)

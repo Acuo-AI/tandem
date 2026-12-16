@@ -6,6 +6,7 @@ actor NativeTaskTracker {
     let service: NativeTaskHandoffService
     let transport: NativeTaskEventTransport
     let configuredBase: @Sendable () -> URL?
+    let refreshWindow: @Sendable (NativeTaskProfileBinding) async -> Void
     let onUpdate: @MainActor @Sendable ([NativeTaskMessageUpdate]) async -> Void
     private let instanceID = UUID()
     private var lease: NativeTaskStreamLease?
@@ -40,12 +41,14 @@ actor NativeTaskTracker {
     init(repository: any NativeTaskProjectionRepository, client: NativeTaskClient,
          service: NativeTaskHandoffService, transport: NativeTaskEventTransport = .live,
          configuredBase: @escaping @Sendable () -> URL?,
+         refreshWindow: @escaping @Sendable (NativeTaskProfileBinding) async -> Void = { _ in },
          onUpdate: @escaping @MainActor @Sendable ([NativeTaskMessageUpdate]) async -> Void = { _ in }) {
         self.repository = repository
         self.client = client
         self.service = service
         self.transport = transport
         self.configuredBase = configuredBase
+        self.refreshWindow = refreshWindow
         self.onUpdate = onUpdate
     }
 
@@ -411,6 +414,13 @@ actor NativeTaskTracker {
         defer { retryActive.remove(id) }
         if let remote = reference.remoteTaskID { states[remote]?.invalidate() }
         var delivery = AnswerDelivery.waiting
+        if intent.choice == "retry", reference.engine == NativeTaskLocalEngine.identity, let profile = reference.profile {
+            await refreshWindow(profile)
+            guard current(lease), !Task.isCancelled, let current = try? repository.taskReference(id: id),
+                  !current.cancelRequested, current.remoteTaskID == reference.remoteTaskID, current.profile == profile,
+                  let latest = try? repository.taskProjection(id: id)?.snapshot, latest.state == .needsDecision,
+                  latest.decision?.id == decision.id else { return .waiting }
+        }
         do {
             let generation = try repository.beginTaskRefresh(id: id, lease: lease)
             guard current(lease) else { return .waiting }

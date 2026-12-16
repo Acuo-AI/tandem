@@ -81,6 +81,38 @@ final class NativeTaskStore: Sendable {
         self.database = database
     }
 
+    func currentBudget(_ binding: NativeTaskAdmissionBinding, taskID: String) async -> NativeTaskAdmissionBinding {
+        guard let profile = generationProfile(taskID: taskID, binding: binding) else { return binding }
+        var current = binding
+        current.outputTokens = binding.outputTokens ?? profile.outputLimit
+        if let window = await NativeModelContext.reported(profile)?.contextTokens {
+            current.contextTokens = window
+        }
+        if let planner = binding.planner, profile.planner != nil,
+           let window = await NativeModelContext.reported(profile.routed(phase: "plan"))?.contextTokens {
+            current.planner = NativePlannerBinding(base: planner.base, contextTokens: window, outputTokens: planner.outputTokens,
+                                                   requiresCredential: planner.requiresCredential)
+        }
+        return current
+    }
+
+    func currentBudget(for task: NativeTaskRecord) async -> NativeTaskAdmissionBinding? {
+        guard let binding = NativeTaskGenerationExchange.binding(of: task) else { return nil }
+        return await currentBudget(binding, taskID: task.id)
+    }
+
+    func generationProfile(taskID: String, binding: NativeTaskAdmissionBinding) -> NativeTaskProfileBinding? {
+        try? database.read { db in
+            guard let bytes = try Data.fetchOne(db, sql: """
+                SELECT o.reference_json FROM native_engine_tasks t JOIN native_task_outbox o ON o.id = t.creation_key WHERE t.id = ?
+                """, arguments: [taskID]) else { return nil }
+            let reference = try JSONDecoder().decode(NativeTaskReference.self, from: bytes)
+            guard reference.engine == NativeTaskLocalEngine.identity, reference.createRequest.payload.nativeBinding == binding,
+                  reference.profile?.id == binding.id else { return nil }
+            return reference.profile
+        }
+    }
+
     static func migrate(_ db: Database) throws {
         try db.execute(sql: """
             CREATE TABLE native_engine_tasks (

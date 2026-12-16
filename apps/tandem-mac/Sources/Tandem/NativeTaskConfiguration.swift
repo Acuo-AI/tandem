@@ -51,8 +51,9 @@ final class NativeTaskConfiguration {
             needsKey(choice.profileID) || (choice.profileID == profile.id && config.apiKey?.isEmpty == false)
         }
         func window(_ choice: NativeModelChoice, _ selected: String, _ options: NativeChatRequestOptions) -> Int? {
-            let reported = NativeModelContext.shared.tokens(base: choice.provider.base, model: selected)
-            return [reported, options.contextCeiling].compactMap { $0 }.filter { $0 > 0 }.min()
+            let record = saved.profiles.first { $0.id == choice.profileID }
+            return NativeModelContext.window(base: choice.provider.base, model: selected, ceiling: options.contextCeiling,
+                                             profile: choice.profileID, configured: record?.window(for: choice.provider.base, model: selected))?.tokens
         }
         var binding = NativeTaskProfileBinding(id: UUID().uuidString, profileID: executor.profileID,
             provider: executor.provider, savedModel: executor.model, executionModel: model,
@@ -123,6 +124,21 @@ final class NativeTaskConfiguration {
         await state(binding) == .available
     }
 
+    func refreshWindow(_ profile: NativeTaskProfileBinding) async {
+        for phase in profile.planner == nil ? ["work"] : ["plan", "work"] {
+            guard !Task.isCancelled else { return }
+            if let config = try? await load(profile, phase: phase) { await refreshWindow(config) }
+        }
+    }
+
+    private func refreshWindow(_ config: NativeChatConfig) async {
+        guard !Task.isCancelled else { return }
+        let session = OutboundGuard.session(configuration: .ephemeral, delegate: nil, delegateQueue: nil)
+        defer { session.finishTasksAndInvalidate() }
+        let client = NativeChatClient(config: config, session: session)
+        await NativeModelContext.shared.refresh(config) { await client.contextEvidence() }
+    }
+
     func load(_ original: NativeTaskProfileBinding, phase: String = "") async throws -> NativeChatConfig {
         guard matches(original) else { throw NativeTaskGenerationFailure(code: "profile_changed") }
         let binding = original.routed(phase: phase)
@@ -136,7 +152,10 @@ final class NativeTaskConfiguration {
         let resolved = options(profileID: binding.profileID, model: binding.executionModel)
         let streaming = settings().resolveCapabilities(model: binding.executionModel).profile.supportsStreaming && (resolved.streamingOverride ?? true)
         return NativeChatConfig(baseURL: binding.provider.base, apiKey: key,
-            model: binding.executionModel, chatTemplateKwargs: savedTemplate(), streaming: streaming, options: resolved)
+            model: binding.executionModel, chatTemplateKwargs: savedTemplate(), streaming: streaming, options: resolved,
+            contextProfileID: binding.profileID,
+            configuredWindow: settings().profiles.first { $0.id == binding.profileID }?
+                .window(for: binding.provider.base, model: binding.executionModel))
     }
 }
 

@@ -51,6 +51,8 @@ Run `TANDEM_MODEL_ROLES_SELFTEST=1 .build/debug/Tandem --selftest` after buildin
 
 From `apps/tandem-mac` after `swift build`, run `TANDEM_COMPANION_WORK_ASIDE_SELFTEST=1 .build/debug/Tandem --selftest` to check pausing, correcting work across a restart and retrying Start over while a worker is still running.
 
+For model window changes, run `TANDEM_CHAT_COMPACTION_SELFTEST=1 .build/debug/Tandem --selftest` in `apps/tandem-mac` after building. The fixtures cover separate endpoints, loaded instances, provider routes, conflicting sizes, failed reads, context rejections and task handoff. Keep explicit settings ahead of served sizes, inferred limits and the fallback. Apply the ceiling separately. Use recorded metadata so the tests never load a model.
+
 **vera-api** (Python 3.12):
 
 ```sh

@@ -54,6 +54,7 @@ enum NativeChatCompactionSelftest {
     }
 
     static func run() async throws {
+        try await NativeWindowEvidenceSelftest.run()
         try words()
         try cuts()
         try pairs()

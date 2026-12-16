@@ -32,6 +32,18 @@ struct NativeEndpointProfile: Codable, Equatable, Identifiable, Sendable {
     var selectionBasis: ModelSelectionBasis?
     var lastDiscoveryAt: Date?
     var nearby: Bool?
+    var contextWindows: [String: Int]?
+
+    func window(for base: URL, model: String) -> Int? {
+        contextWindows?[NativeModelContext.key(base, model)].flatMap { NativeWindowEvidence.number($0) }
+    }
+
+    mutating func setWindow(_ tokens: Int?, for base: URL, model: String) {
+        let key = NativeModelContext.key(base, model)
+        var values = contextWindows ?? [:]
+        values[key] = tokens.flatMap { NativeWindowEvidence.number($0) }
+        contextWindows = values.isEmpty ? nil : values
+    }
 
     static let defaultName = "New endpoint"
 

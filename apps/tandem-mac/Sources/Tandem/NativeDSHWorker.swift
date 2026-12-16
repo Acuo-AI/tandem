@@ -232,7 +232,8 @@ enum NativeDSHWorker {
             environment.modelObserved?(messages, completion)
             return completion
         }
-        let run = NativeCompanionRun(task: task, dot: dot, context: context, environment: environment, model: wrappedModel, needsReport: checkpoint.needsReport == true, workPlan: checkpoint.workPlan)
+        let run = NativeCompanionRun(task: task, dot: dot, context: context, environment: environment, model: wrappedModel, needsReport: checkpoint.needsReport == true, workPlan: checkpoint.workPlan,
+                                     activeBudget: await environment.tasks.currentBudget(for: task))
         let prior = checkpoint
         let states = NativeDSHStateStore(database: environment.tasks.database)
         let snapshot: NativeTaskPlainJSON?
@@ -261,8 +262,8 @@ enum NativeDSHWorker {
             if checkpoint.finishing == true, prior.finishing != true { return try run.progress(checkpoint) }
             if let planned = try await run.plan(&checkpoint) { return planned }
             let closing = checkpoint.finishing == true
-            let contextTokens = payload.nativeBinding?.contextTokens ?? assumedContextTokens
-            let outputTokens = payload.nativeBinding?.outputTokens ?? defaultOutputTokens(contextTokens: contextTokens)
+            let contextTokens = run.currentBudget?.contextTokens ?? assumedContextTokens
+            let outputTokens = run.currentBudget?.outputTokens ?? defaultOutputTokens(contextTokens: contextTokens)
             guard outputTokens < contextTokens else { throw NativeDSHFailure(code: "output_limit") }
             let offered = run.offered
             let startedAt = environment.now()
@@ -356,6 +357,11 @@ enum NativeDSHWorker {
             }
             if checkpoint.finishing == true, NativeTaskWorkerFailures.unusableReplyCodes.contains(failure.code) {
                 return try await close(run, &checkpoint, text: "")
+            }
+            if failure.code == "input_limit" {
+                checkpoint.dshAttempt = NativeCompanionCheckpoint.freshAttempt()
+                let message = "The request and saved results need more room. Increase the model’s context size, then try again."
+                return try NativeCompanionWorker.decide(checkpoint, message, ["retry"])
             }
             if NativeTaskWorkerFailures.terminalCodes.contains(failure.code) {
                 return try NativeCompanionWorker.fail(&checkpoint, code: failure.code,

@@ -218,6 +218,12 @@ enum NativeDocumentWorker {
             return NativeTaskStepResult(state: .blocked, checkpoint: try checkpoint.encoded(), event: "progress",
                 data: try NativeTaskStore.canonical(["message": NativeTaskWaiting.parkNote(unavailable, otherwise: "Open Tandem with the saved model profile to continue writing this document.")]))
         } catch let failure as NativeTaskGenerationFailure {
+            if failure.code == NativeRulePrompt.tooLargeCode {
+                return try pause(&checkpoint, NativeTaskWorkerFailures.rulesTooLargeMessage, cause: failure.code)
+            }
+            if failure.code == NativeTaskWorkerFailures.contextCode || (failure.code == "input_limit" && payload.nativeBinding?.contextTokens != nil) {
+                return try pause(&checkpoint, NativeTaskWorkerFailures.contextMessage, cause: failure.code)
+            }
             if checkpoint.phase == NativeDocumentPhase.tighten.rawValue {
                 if failure.code == NativeRulePrompt.changedCode { return try progress(checkpoint) }
                 if interruptedCodes.contains(failure.code), checkpoint.automaticRetryStep != checkpoint.stepKey {
@@ -1036,10 +1042,11 @@ enum NativeDocumentWorker {
                             exchange: NativeTaskGenerationExchange, identity: NativeWorkerIdentity) async throws -> NativeTaskStepResult {
         checkpoint.nativeUnavailable = nil
         checkpoint.nativeWait = nil
-        guard let binding = payload.nativeBinding else {
+        guard let enrollment = payload.nativeBinding else {
             return .failed(checkpoint: try checkpoint.encoded(), reason: "binding_missing")
         }
         if let asked = try askedFirst(task, payload: payload, checkpoint: &checkpoint, identity: identity) { return asked }
+        let binding = await exchange.currentBudget(enrollment, taskID: task.id)
         let policy = Policy(binding)
         if let rules = identity.rules, !NativeRulePrompt.fits([NativeTaskGenerationMessage(role: "system", content: rules),
                                                                NativeTaskGenerationMessage(role: "user", content: payload.query)],
@@ -1087,8 +1094,8 @@ enum NativeDocumentWorker {
         }
         let attempt = payload.key(checkpoint.attempt)
         func call(_ phase: String, _ messages: [NativeTaskGenerationMessage]) async throws -> String {
-            try await NativeTaskRequestPreparation.$prepare.withValue(identity.rulesGuard(binding)) {
-                try await exchange.complete(task: task, binding: binding, phase: phase, attempt: attempt, ordinal: 0, messages: messages)
+            try await NativeTaskRequestPreparation.$prepare.withValue(identity.rulesGuard(binding.forPhase(phase))) {
+                try await exchange.complete(task: task, binding: enrollment, phase: phase, attempt: attempt, ordinal: 0, messages: messages)
             }
         }
         let again = NativeTaskWorkerFailures.askingAgainNote

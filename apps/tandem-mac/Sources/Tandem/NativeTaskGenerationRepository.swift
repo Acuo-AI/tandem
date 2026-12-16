@@ -57,7 +57,7 @@ extension LocalChatRepository: NativeTaskGenerationRepository {
                               response: String?, failure: String?, detail: NativeTaskGenerationFailureDetail?) throws {
         let allowedFailures = Set<String>(["provider_unavailable", "provider_auth", "provider_quota",
             "provider_response", "canceled", "request_timeout", "profile_changed", "credential_unavailable", "input_limit",
-            NativeTaskWorkerFailures.toolsDisabled])
+            NativeTaskWorkerFailures.toolsDisabled, NativeTaskWorkerFailures.contextCode])
             .union(NativeTaskWorkerFailures.replyCodes)
         guard (response == nil) != (failure == nil), response.map({ $0.utf8.count <= NativeTaskGenerationCompletion.maximumBytes }) ?? true,
               failure.map({ allowedFailures.contains($0) }) ?? true else { throw NativeTaskHTTPError.invalidResponse }

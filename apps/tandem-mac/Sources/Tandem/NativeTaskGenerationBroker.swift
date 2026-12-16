@@ -263,7 +263,9 @@ actor NativeTaskGenerationBroker {
             }
             guard let current = try repository.taskReference(id: reference.id), !current.cancelRequested,
                   let base = configuredBase(), (try? NativeTaskEngineIdentity(base)) == current.engine else { return }
-            let returned = current.engine != NativeTaskLocalEngine.identity && failure.map({ NativeTaskWorkerFailures.replyCodes.contains($0) }) == true
+            let returned = current.engine != NativeTaskLocalEngine.identity && failure.map({
+                NativeTaskWorkerFailures.replyCodes.contains($0) || $0 == NativeTaskWorkerFailures.contextCode
+            }) == true
                 ? "provider_response" : failure
             try await client.returnGeneration(current, job: job, response: completion?.content, failure: returned,
                                               toolCalls: job.tools == nil ? nil : completion?.toolCalls)

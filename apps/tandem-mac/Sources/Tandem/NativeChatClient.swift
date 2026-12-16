@@ -7,10 +7,13 @@ struct NativeChatConfig: Sendable, Equatable {
     let chatTemplateKwargs: String?
     let streaming: Bool
     let options: NativeChatRequestOptions
+    let contextProfileID: String?
+    let configuredWindow: Int?
 
     init(
         baseURL: URL, apiKey: String?, model: String, chatTemplateKwargs: String?,
-        streaming: Bool = true, options: NativeChatRequestOptions = .none
+        streaming: Bool = true, options: NativeChatRequestOptions = .none,
+        contextProfileID: String? = nil, configuredWindow: Int? = nil
     ) {
         self.baseURL = baseURL
         self.apiKey = apiKey
@@ -18,6 +21,8 @@ struct NativeChatConfig: Sendable, Equatable {
         self.chatTemplateKwargs = chatTemplateKwargs
         self.streaming = streaming
         self.options = options
+        self.contextProfileID = contextProfileID
+        self.configuredWindow = configuredWindow
     }
 
     var completionsURL: URL { baseURL.appendingPathComponent("chat/completions") }
@@ -424,6 +429,7 @@ struct NativeChatClient: NativeChatTransport, Sendable {
                 let task = Task {
                     do {
                         try await admitted {
+                            try await NativeModelContext.shared.checkRequest(config, model: model, messages: messages, tools: tools)
                             try await validateRequest()
                             try Task.checkCancellation()
                             let request = try request(messages: messages, model: model, tools: tools)
@@ -446,11 +452,13 @@ struct NativeChatClient: NativeChatTransport, Sendable {
                             }
                             try Task.checkCancellation()
                             continuation.yield(snapshot)
+                            await NativeModelContext.shared.afterReply(self, model: model)
                         }
                         continuation.finish()
                     } catch is CancellationError {
                         continuation.finish()
                     } catch {
+                        await NativeModelContext.shared.rejected(error, config: config)
                         continuation.finish(throwing: sanitized(error))
                     }
                 }
@@ -461,6 +469,7 @@ struct NativeChatClient: NativeChatTransport, Sendable {
             let task = Task {
                 do {
                     try await admitted {
+                        try await NativeModelContext.shared.checkRequest(config, model: model, messages: messages, tools: tools)
                         try await validateRequest()
                         try Task.checkCancellation()
                         let asked = usageAsked
@@ -473,11 +482,13 @@ struct NativeChatClient: NativeChatTransport, Sendable {
                             let plain = try request(messages: messages, model: model, tools: tools, askingUsage: false)
                             try await streamed(plain, asked: false, into: continuation)
                         }
+                        await NativeModelContext.shared.afterReply(self, model: model)
                     }
                     continuation.finish()
                 } catch is CancellationError {
                     continuation.finish()
                 } catch {
+                    await NativeModelContext.shared.rejected(error, config: config)
                     continuation.finish(throwing: sanitized(error))
                 }
             }
@@ -593,17 +604,9 @@ struct NativeChatClient: NativeChatTransport, Sendable {
         var contexts: [String: Int] = [:]
         for row in rows {
             guard let id = (row["id"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !id.isEmpty else { continue }
-            let top = row["top_provider"] as? [String: Any]
-            let candidates = [row["context_length"], top?["context_length"], row["max_model_len"]]
-            if let tokens = candidates.lazy.compactMap({ Self.positiveInteger($0) }).first { contexts[id] = tokens }
+            if let size = NativeWindowEvidence.listing(row).tokens { contexts[id] = size }
         }
         return contexts
-    }
-
-    private static func positiveInteger(_ value: Any?) -> Int? {
-        guard let number = value as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID(),
-              let whole = Int(exactly: number.doubleValue), whole > 0 else { return nil }
-        return whole
     }
 
     static func modelIDs(from data: Data) throws -> [String] {
@@ -621,7 +624,7 @@ struct NativeChatClient: NativeChatTransport, Sendable {
         return models.sorted()
     }
 
-    private func applyAuthorization(to request: inout URLRequest) {
+    func applyAuthorization(to request: inout URLRequest) {
         if let key = config.apiKey, !key.isEmpty {
             request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
         }

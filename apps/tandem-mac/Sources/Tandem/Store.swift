@@ -219,6 +219,15 @@ final class ChatStore: ObservableObject {
         return chatCheck.guidance
     }
 
+    func windowLookup(for active: NativeChatConfig) -> NativeChatConfig? {
+        nativeConfig == active ? active : nil
+    }
+
+    func refreshSavedWindow(_ active: NativeChatConfig) async {
+        guard nativeConfig == active else { return }
+        await prepareModelContext()
+    }
+
     func prepareModelContext() async {
         await NativeModelContext.shared.prepare(nativeConfig, transport: nativeTransport)
     }
@@ -2911,7 +2920,8 @@ final class ChatStore: ObservableObject {
             let base = config.baseURL
             let ceiling = config.options.contextCeiling
             room = {
-                NativeRequestAuthorizer.chatRoom(contextTokens: await NativeModelContext.room(base: base, model: model, ceiling: ceiling))
+                NativeRequestAuthorizer.chatRoom(contextTokens: await NativeModelContext.room(base: base, model: model, ceiling: ceiling,
+                                                                                         profile: config.contextProfileID, configured: config.configuredWindow))
             }
         }
         return NativeRequestAuthorizer(transport: requestAuthorization ?? NativeRequestAuthorizer.quiet(transport: transport, model: model),
@@ -3059,7 +3069,8 @@ final class ChatStore: ObservableObject {
             },
             authorizer: authorizer, request: trusted, restrictions: restrictions,
             effects: chatEffectHook(for: turn, definitions: turnRegistry.definitions, typed: typed, askFirst: askFirst),
-            window: { await NativeModelContext.window(base: contextBase, model: contextModel, ceiling: contextCeiling) },
+            window: { await NativeModelContext.window(base: contextBase, model: contextModel, ceiling: contextCeiling,
+                                                       profile: nativeConfig.contextProfileID, configured: nativeConfig.configuredWindow) },
             outputTokens: NativeTaskConfiguration.outputLimit(nativeConfig.options),
             promise: replyClaimCheck(turn, said: text, transport: nativeTransport, model: nativeConfig.model, spoken: spokenHeld, document: documentHeld,
                                     remembered: rememberedHeld),

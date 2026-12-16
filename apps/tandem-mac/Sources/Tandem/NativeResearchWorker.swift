@@ -39,11 +39,13 @@ struct NativeResearchCheckpoint: Codable, Equatable, Sendable {
     var messageLeftOut: Bool?
     var condenseCalls = 0
     var notesComplete = false
+    var notesWindow: Int?
 
     private enum CodingKeys: String, CodingKey {
         case phase, subquestions, queries, sources, errors, retry, attempt, note, reviewed, notes, oversize, question
         case condenseCalls = "condense_calls"
         case notesComplete = "notes_complete"
+        case notesWindow = "notes_window"
         case condenseTarget = "condense_target"
         case condenseQueue = "condense_queue"
         case condenseDone = "condense_done"
@@ -78,6 +80,7 @@ struct NativeResearchCheckpoint: Codable, Equatable, Sendable {
         note = try? container.decodeIfPresent(NativeTaskNote.self, forKey: .note)
         reviewed = (try? container.decodeIfPresent(Bool.self, forKey: .reviewed)) ?? false
         notes = try container.decodeIfPresent([String].self, forKey: .notes) ?? []
+        notesWindow = try container.decodeIfPresent(Int.self, forKey: .notesWindow)
         oversize = try container.decodeIfPresent([Int].self, forKey: .oversize)
         question = try container.decodeIfPresent(String.self, forKey: .question)
         condenseTarget = try container.decodeIfPresent(String.self, forKey: .condenseTarget)
@@ -230,7 +233,9 @@ enum NativeTaskWorkerFailures {
     static let conflictMessage = "This step conflicts with an earlier try."
 
     static let toolsDisabled = "tools_disabled"
-    static let unsafeToRetryCodes: Set<String> = ["previous_request_uncertain", "canceled", "provider_auth", "credential_unavailable", toolsDisabled]
+    static let contextCode = "context_size_needed"
+    static let contextMessage = "Load the model or set its context size in Settings, then try again."
+    static let unsafeToRetryCodes: Set<String> = [contextCode, "previous_request_uncertain", "canceled", "provider_auth", toolsDisabled, "credential_unavailable"]
     static let automaticRetryNote = noAnswerLead + " Trying once more."
 
     static let replyCodes: Set<String> = ["response_cut_short", "response_finish", "response_tool_calls", "response_empty",
@@ -261,7 +266,7 @@ enum NativeTaskWorkerFailures {
 
     static let replySentences = [sectionCutShortMessage, sectionEmptyMessage, sectionUnusableMessage,
                                  stepCutShortMessage, stepEmptyMessage, stepUnusableMessage, outlineCutShortMessage, modelChangedMessage, shorterSectionNote,
-                                 credentialUnreadableMessage, askingAgainNote, splittingNote, sectionUnusableAgainMessage, sectionTooLongMessage,
+                                 contextMessage, credentialUnreadableMessage, askingAgainNote, splittingNote, sectionUnusableAgainMessage, sectionTooLongMessage,
                                  planUnusableMessage, planTooLongMessage, notesUnusableMessage, planGrewMessage,
                                  rulesUnreadableMessage, rulesTooLargeMessage, toolsDisabledMessage]
 
@@ -282,6 +287,7 @@ enum NativeTaskWorkerFailures {
         case "request_timeout": return tookTooLongMessage
         case "provider_auth": return "The saved model credential was not accepted."
         case "provider_quota": return "The model provider has no usage left."
+        case contextCode: return contextMessage
         case "credential_unavailable": return credentialUnreadableMessage
         case toolsDisabled: return toolsDisabledMessage
         case "previous_request_uncertain": return lastTryUnsavedMessage
@@ -357,17 +363,22 @@ enum NativeResearchWorker {
         return heading + "\n\nSources:\n" + blocks.joined(separator: "\n\n")
     }
 
+    static func inputBudget(_ policy: NativeResourcePolicy) -> Int {
+        min(policy.wireBytes, NativeChatBudget.room(policy.context, policy.outputTokens))
+    }
+
     static func synthesisFits(_ payload: NativeResearchTaskPayload, checkpoint: NativeResearchCheckpoint, notes: [String],
                               policy: NativeResourcePolicy, identity: NativeWorkerIdentity) -> Bool {
-        policy.fits([NativeTaskGenerationMessage(role: "system", content: synthesisPrompt(identity: identity)),
-                     NativeTaskGenerationMessage(role: "user", content: synthesisUser(payload, checkpoint: checkpoint, notes: notes, policy: policy))])
+        let messages = [NativeTaskGenerationMessage(role: "system", content: synthesisPrompt(identity: identity)),
+                        NativeTaskGenerationMessage(role: "user", content: synthesisUser(payload, checkpoint: checkpoint, notes: notes, policy: policy))]
+        return policy.fits(messages) && (policy.legacy || NativeResourcePolicy.promptSize(messages) <= inputBudget(policy))
     }
 
     static func noteBatches(_ payload: NativeResearchTaskPayload, checkpoint: NativeResearchCheckpoint, policy: NativeResourcePolicy,
                             identity: NativeWorkerIdentity) -> [String] {
         let frame = NativeResourcePolicy.encodedSize([NativeTaskGenerationMessage(role: "system", content: notesPrompt(identity: identity)),
             NativeTaskGenerationMessage(role: "user", content: notesHeading(payload, checkpoint: checkpoint) + "\n\nSources:\n")])
-        let budget = max(1, min(policy.wireBytes - frame, policy.replyCharacters * NativeResourcePolicy.condenseInputMultiple))
+        let budget = max(1, min(inputBudget(policy) - frame, policy.replyCharacters * NativeResourcePolicy.condenseInputMultiple))
         var fragments: [String] = []
         for source in checkpoint.sources {
             let header = "[\(source.n)] \(source.title) (\(source.url))\n"
@@ -392,7 +403,7 @@ enum NativeResearchWorker {
         let frame = NativeResourcePolicy.encodedSize([NativeTaskGenerationMessage(role: "system",
             content: condensePrompt(identity: identity, notes: true, allowance: policy.replyCharacters)),
             NativeTaskGenerationMessage(role: "user", content: "")])
-        return max(1, min(policy.wireBytes - frame, policy.replyCharacters * NativeResourcePolicy.condenseInputMultiple) / max(1, divisor))
+        return max(1, min(inputBudget(policy) - frame, policy.replyCharacters * NativeResourcePolicy.condenseInputMultiple) / max(1, divisor))
     }
 
     static func startCondense(_ checkpoint: inout NativeResearchCheckpoint, target: String, items: [String],
@@ -427,6 +438,12 @@ enum NativeResearchWorker {
             return NativeTaskStepResult(state: .blocked, checkpoint: try checkpoint.encoded(), event: "progress",
                 data: try NativeTaskStore.canonical(["message": NativeTaskWaiting.parkNote(unavailable, otherwise: "Open Tandem with the saved model profile to continue this research.")]))
         } catch let failure as NativeTaskGenerationFailure {
+            if failure.code == NativeRulePrompt.tooLargeCode {
+                return try pause(&checkpoint, NativeTaskWorkerFailures.rulesTooLargeMessage)
+            }
+            if failure.code == NativeTaskWorkerFailures.contextCode || (failure.code == "input_limit" && payload.nativeBinding?.contextTokens != nil) {
+                return try pause(&checkpoint, NativeTaskWorkerFailures.contextMessage)
+            }
             if payload.words != nil, NativeAskedRequest.crowded(failure) {
                 checkpoint = NativeResearchCheckpoint()
                 checkpoint.messageLeftOut = true
@@ -576,10 +593,11 @@ enum NativeResearchWorker {
         guard let binding = payload.nativeBinding else {
             return .failed(checkpoint: try checkpoint.encoded(), reason: "binding_missing")
         }
-        let policy = NativeResourcePolicy(binding)
+        let budget = await exchange.currentBudget(binding, taskID: task.id)
+        let policy = NativeResourcePolicy(budget)
         if identity.rules != nil, !NativeRulePrompt.fits([NativeTaskGenerationMessage(role: "system", content: synthesisPrompt(identity: identity)),
                                                           NativeTaskGenerationMessage(role: "user", content: payload.query)],
-                                                         contextTokens: binding.contextTokens, outputTokens: binding.outputTokens) {
+                                                         contextTokens: budget.contextTokens, outputTokens: budget.outputTokens) {
             throw NativeTaskGenerationFailure(code: NativeRulePrompt.tooLargeCode)
         }
         var ordinal = 0
@@ -587,7 +605,7 @@ enum NativeResearchWorker {
         let attempt = payload.key(checkpoint.attempt)
         func call(_ messages: [NativeTaskGenerationMessage]) async throws -> String {
             defer { ordinal += 1 }
-            return try await NativeTaskRequestPreparation.$prepare.withValue(identity.rulesGuard(binding)) {
+            return try await NativeTaskRequestPreparation.$prepare.withValue(identity.rulesGuard(budget.forPhase(phase))) {
                 try await exchange.complete(task: task, binding: binding, phase: phase, attempt: attempt, ordinal: ordinal, messages: messages)
             }
         }
@@ -638,7 +656,10 @@ enum NativeResearchWorker {
                 let size = done.reduce(0) { $0 + NativeResourcePolicy.wireCost($1) }
                 let notesTarget = checkpoint.condenseTarget == "notes"
                 let fits = notesTarget ? synthesisFits(payload, checkpoint: checkpoint, notes: done, policy: policy, identity: identity)
-                    : size <= policy.materialBytes
+                    : size <= policy.materialBytes && NativeRulePrompt.fits([
+                        NativeTaskGenerationMessage(role: "system", content: planPrompt(identity: identity)),
+                        NativeTaskGenerationMessage(role: "user", content: done.joined(separator: "\n\n"))
+                    ], contextTokens: budget.forPhase("plan").contextTokens, outputTokens: budget.forPhase("plan").outputTokens)
                 if fits {
                     if notesTarget { checkpoint.notes = done } else { checkpoint.question = done.joined(separator: "\n\n") }
                     checkpoint.phase = notesTarget ? NativeResearchPhase.synthesize.rawValue : NativeResearchPhase.plan.rawValue
@@ -714,8 +735,12 @@ enum NativeResearchWorker {
             }
             let system = NativeTaskGenerationMessage(role: "system", content: synthesisPrompt(identity: identity))
             var user = synthesisUser(payload, checkpoint: checkpoint, notes: nil, policy: policy)
-            if !policy.legacy, checkpoint.notes.isEmpty == false || !policy.fits([system, NativeTaskGenerationMessage(role: "user", content: user)]) {
-                let batches = checkpoint.notesComplete ? [] : noteBatches(payload, checkpoint: checkpoint, policy: policy, identity: identity)
+            let draft = [system, NativeTaskGenerationMessage(role: "user", content: user)]
+            if !policy.legacy, !checkpoint.notes.isEmpty || !policy.fits(draft) || NativeResourcePolicy.promptSize(draft) > inputBudget(policy) {
+                if checkpoint.notes.isEmpty { checkpoint.notesWindow = budget.contextTokens }
+                var grouping = binding
+                grouping.contextTokens = checkpoint.notesWindow ?? binding.contextTokens
+                let batches = checkpoint.notesComplete ? [] : noteBatches(payload, checkpoint: checkpoint, policy: NativeResourcePolicy(grouping), identity: identity)
                 if !checkpoint.notesComplete, checkpoint.notes.count < batches.count {
                     let index = checkpoint.notes.count
                     let notes = try await exchange.complete(task: task, binding: binding, phase: "notes-\(index)", attempt: attempt, ordinal: 0, messages: [
