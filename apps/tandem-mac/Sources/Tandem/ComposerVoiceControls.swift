@@ -12,6 +12,7 @@ struct ComposerVoiceControls: View {
     let dictating: Bool
     let assistantName: String
     var animated = true
+    var dictationLabel: String? = nil
     var onDictate: () -> Void = {}
     var onVoiceChat: () -> Void = {}
 
@@ -20,8 +21,8 @@ struct ComposerVoiceControls: View {
             if availability.dictation {
                 Button(action: onDictate) { DictationGlyph(active: dictating, animated: animated) }
                     .buttonStyle(.plain)
-                    .help(dictating ? "Stop dictating" : "Dictate into the message")
-                    .accessibilityLabel(dictating ? "Stop dictating" : "Dictate")
+                    .help(dictationLabel ?? (dictating ? "Stop dictating" : "Dictate into the message"))
+                    .accessibilityLabel(dictationLabel ?? (dictating ? "Stop dictating" : "Dictate"))
             }
             if availability.voiceChat {
                 Button(action: onVoiceChat) { ComposerControlGlyph(kind: .voice) }
@@ -31,6 +32,26 @@ struct ComposerVoiceControls: View {
                     .accessibilityLabel("Voice chat")
             }
         }
+    }
+}
+
+struct WindowDictationLine: View {
+    let recording: WindowDictation
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(recording.status)
+                .font(.callout)
+                .foregroundStyle(Theme.textSecondary)
+            if !recording.preview.isEmpty {
+                Text(recording.preview)
+                    .font(.system(size: ConversationMetrics.bodySize))
+                    .lineLimit(3)
+                    .truncationMode(.head)
+            }
+        }
+        .padding(.horizontal, 6)
+        .accessibilityElement(children: .combine)
     }
 }
 

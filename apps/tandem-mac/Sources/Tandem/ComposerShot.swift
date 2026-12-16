@@ -108,7 +108,13 @@ enum ComposerShot {
         let route = SharedWindowRoute(chat: chat, vision: view.contains("bridge") ? bridge : nil)
         if guidance, let target = store.screenshotTarget(in: nil) {
             store.sharedWindow = SharedWindow(origin: target, route: route, title: "Garden plan", windowID: 1, processID: getpid())
-            if view.contains("control"), let session = store.sharedWindow {
+            if view.contains("dictation"), let session = store.sharedWindow {
+                store.draft = ""
+                var recording = WindowDictation(share: session.id, source: WindowMicrophone())
+                recording.phase = .listening
+                recording.partial = "Wait, use the other column."
+                store.windowDictation = recording
+            } else if view.contains("control"), let session = store.sharedWindow {
                 store.windowControl = WindowControlSession(session.id)
                 store.draft = "Freeze the first row."
             } else {

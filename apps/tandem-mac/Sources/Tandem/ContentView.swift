@@ -1586,8 +1586,18 @@ struct ComposerField: View {
     private var draft: Binding<String> {
         Binding(get: { route.draft }, set: { route.draft = $0 })
     }
-    private func submit() { route.send() }
-    private var canSend: Bool { route.canSend }
+    private var shared: SharedWindow? {
+        guard let session = store.sharedWindow, session.origin.window == pane else { return nil }
+        return session
+    }
+    private func submit() {
+        if let shared, let recording = store.windowDictation {
+            if recording.phase == .listening { store.dictate(in: shared) }
+        } else {
+            route.send()
+        }
+    }
+    private var canSend: Bool { route.canSend && store.windowDictation == nil }
     private var mentionQuery: ComposerMentionQuery? {
         guard route.draft != dismissedDraft else { return nil }
         return ComposerMentions.query(in: route.draft)
@@ -1687,11 +1697,20 @@ struct ComposerField: View {
 
     private var composer: some View {
         VStack(alignment: .leading, spacing: 8) {
-            if let session = store.sharedWindow, session.origin.window == pane {
+            if let session = shared {
                 WindowShareBar(title: session.title, destination: store.windowDestination(session.route),
                                controlling: store.windowControl?.share == session.id, allow: { store.allowWindowControl(session.id) },
                                takeOver: store.endWindowControl, stop: store.endWindowSharing)
                     .id(session.id)
+                if let recording = store.windowDictation {
+                    WindowDictationLine(recording: recording)
+                } else if let error = store.windowSpeechError {
+                    Text(error.localizedDescription)
+                        .font(.callout)
+                        .foregroundStyle(Theme.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.horizontal, 6)
+                }
             }
             if let id = store.selectedID, let item = store.workflowSelections[id] {
                 WorkflowSelection(conversation: id, item: item) { showingSkills = true }
@@ -1805,6 +1824,13 @@ struct ComposerField: View {
                         ComposerReturn.send(to: target, current: { store.selectedID }) { submit() }
                         return .handled
                     }
+                if let shared {
+                    let phase = store.windowDictation?.phase
+                    ComposerVoiceControls(availability: ComposerVoiceAvailability(dictation: true, voiceChat: false),
+                                          dictating: phase == .listening, assistantName: store.conversationAssistantName,
+                                          dictationLabel: phase == .starting || phase == .finishing ? "Cancel dictation" : nil,
+                                          onDictate: { store.dictate(in: shared) })
+                }
                 if let reading = store.contextReading, reading.showsRing {
                     ChatContextControl(reading: reading, status: store.selectedID.flatMap { store.summaryStatus($0) },
                                        busy: store.selectedID.map { store.chatIsBusy($0) } ?? true,
@@ -1846,6 +1872,7 @@ struct ComposerField: View {
         .composerSettle(store.composerSend)
         .onAppear { installPasteMonitor() }
         .onDisappear {
+            if shared != nil { store.cancelWindowDictation() }
             cancelScreenshot()
             removePasteMonitor()
         }

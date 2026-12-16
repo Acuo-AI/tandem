@@ -91,6 +91,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>LSApplicationCategoryType</key><string>public.app-category.productivity</string>
   <key>NSLocationWhenInUseUsageDescription</key><string>Tandem uses your location when you ask for local weather.</string>
   <key>NSLocationUsageDescription</key><string>Tandem uses your location when you ask for local weather.</string>
+  <key>NSMicrophoneUsageDescription</key><string>Tandem uses the microphone to dictate your message on this Mac.</string>
   <key>NSLocalNetworkUsageDescription</key><string>Tandem looks for model servers you can connect to on your network.</string>
   <key>NSBonjourServices</key>
   <array>

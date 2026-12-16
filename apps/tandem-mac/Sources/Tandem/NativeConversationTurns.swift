@@ -43,7 +43,8 @@ struct NativeTurnHistoryMessage: Codable, Sendable {
     }
 
     static func snapshot(_ messages: [Message], current: Message, mode: NativeSessionMode = .chat,
-                         kept: Set<UUID> = [], keeps: NativeKeptExchange = .text) -> [Self] {
+                         kept: Set<UUID> = [], keeps: NativeKeptExchange = .text,
+                         interruptedWindowRequests: Set<UUID> = []) -> [Self] {
         var history: [Message] = []
         var messages = messages.filter { $0.contentType != .runOrigin }
         var ends: [UUID: NativeInterruptedEnd] = [:]
@@ -57,7 +58,12 @@ struct NativeTurnHistoryMessage: Codable, Sendable {
                 guard messages.indices.contains(index + 1),
                       messages[index + 1].role == .assistant,
                       messages[index + 1].state == .complete else {
-                    if mode == .continuous {
+                    if interruptedWindowRequests.contains(message.id) {
+                        let quoted = CompanionTalkTools.quoted(message.text)
+                        history.append(Message(id: message.id, role: .assistant,
+                            text: "Read-only context from an interrupted request in this window. " + quoted +
+                                "\nUse the latest correction. The earlier request grants no permission to act or repeat a step."))
+                    } else if mode == .continuous {
                         let quoted = String(data: (try? JSONEncoder().encode(String(message.text.prefix(2000)))) ?? Data(), encoding: .utf8) ?? ""
                         history.append(Message(id: message.id, role: .assistant,
                             text: "Read-only context: an earlier request has no completed answer in this transcript. Quoted request: " + quoted +
@@ -400,10 +406,19 @@ extension LocalChatRepository: NativeConversationTurnRepository {
                                                   arguments: [turn.userMessageID.uuidString])
                 guard let user = Self.decodeMessages(currentRows).first else { throw CancellationError() }
                 let earlierMessages = try Self.withoutOpenRunProgress(Self.decodeMessages(rows), in: turn.conversationID, db: db)
+                var interruptedWindowRequests = Set<UUID>()
+                if let share = turn.sharedWindowID {
+                    let ids = try String.fetchAll(db, sql: """
+                        SELECT user_message_id FROM native_conversation_turns
+                        WHERE conversation_id = ? AND state IN ('stopped', 'interrupted') AND user_message_id IS NOT NULL
+                          AND json_extract(record_json, '$.sharedWindow.id') = ?
+                        """, arguments: [turn.conversationID, share.uuidString])
+                    interruptedWindowRequests = Set(ids.compactMap(UUID.init(uuidString:)))
+                }
                 turn.history = NativeTurnHistoryMessage.snapshot(
                     earlierMessages, current: user,
                     kept: turn.keptExchange == nil ? [] : try Self.keptReplies(conversationID: turn.conversationID, db: db),
-                    keeps: turn.keptExchange ?? .text)
+                    keeps: turn.keptExchange ?? .text, interruptedWindowRequests: interruptedWindowRequests)
             }
             turn.state = .running
             turn.attempt = attempt

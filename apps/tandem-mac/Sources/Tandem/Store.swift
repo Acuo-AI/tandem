@@ -20,7 +20,14 @@ final class ChatStore: ObservableObject {
     @Published var pendingSourceNotice: NativeMemorySourceNotice?
     @Published var memorySettingsNotice: String?
     @Published var classicChatRequest = 0
-    @Published var draft: String = ""
+    @Published var draft: String = "" {
+        didSet {
+            if draft != oldValue {
+                cancelWindowDictation()
+                if windowSpeechError != nil { windowSpeechError = nil }
+            }
+        }
+    }
     @Published private(set) var companionThreadID: String?
     var lastFocusedConversationID: String?
     var drafts: [String: String] = [:]
@@ -97,6 +104,8 @@ final class ChatStore: ObservableObject {
     @Published var attachments: [Attachment] = []   // pending composer attachments (images/docs)
     @Published var attachmentError: String?
     private var draftAttachments: [String: [Attachment]] = [:]
+    @Published var windowDictation: WindowDictation?
+    @Published var windowSpeechError: WindowSpeechProblem?
     @Published var sharedWindow: SharedWindow?
     @Published var windowControl: WindowControlSession?
     private var screenshotRevision = UUID()
@@ -2119,6 +2128,8 @@ final class ChatStore: ObservableObject {
     }
 
     func endWindowSharing() {
+        cancelWindowDictation()
+        windowSpeechError = nil
         guard let session = sharedWindow else { return }
         windowControl?.stop()
         windowControl = nil
@@ -2514,6 +2525,7 @@ final class ChatStore: ObservableObject {
     }
 
     func send() {
+        cancelWindowDictation()
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         let atts = attachments
         guard !text.isEmpty || !atts.isEmpty else { return }
