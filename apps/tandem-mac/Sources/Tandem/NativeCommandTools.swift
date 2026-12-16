@@ -163,6 +163,11 @@ enum NativeCommandTools {
     }
     static let timeout = NativeCommandLimits.maximumTimeout + .seconds(5)
 
+    static func timeLimit(_ arguments: [String: NativeJSONValue]) -> Duration {
+        let requested = arguments.folderInt("timeout_seconds").map { Duration.seconds(max(1, $0)) } ?? NativeCommandLimits.defaultTimeout
+        return min(requested, NativeCommandLimits.maximumTimeout)
+    }
+
     static func definitions(grants: @escaping @Sendable () -> [FolderGrant], decision: NativeRuleDecision,
                             reason: @escaping @Sendable (String) -> NativeRuleReason?,
                             record: @escaping @Sendable (NativeCommandRun) -> Void,
@@ -248,8 +253,7 @@ enum NativeCommandTools {
                 }
                 try NativeFolderTools.requireWritable(location)
                 let directory = try NativeFolderIO.walk(location, components: location.components)
-                let requestedTimeout = arguments.folderInt("timeout_seconds").map { Duration.seconds(max(1, $0)) } ?? NativeCommandLimits.defaultTimeout
-                let limit = min(requestedTimeout, NativeCommandLimits.maximumTimeout)
+                let limit = timeLimit(arguments)
                 if !admitted, let confirm, !confirm() {
                     throw NativeToolError.failed(assessed.uncleared?.isSet == true ? NativeRuleResolver.unclearedMessage : NativeRuleResolver.changedMessage)
                 }

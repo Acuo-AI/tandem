@@ -18,6 +18,7 @@ enum NativeFolderTools {
     static let maximumReadBytes = 262_144
     static let readResultBudget = maximumReadBytes * 6 + 8192
     static let maximumWriteBytes = 1_048_576
+    @TaskLocal static var didEdit: (@Sendable (String, String, String) -> Void)?
     static let maximumListEntries = 500
     static let maximumSearchResults = 100
     static let maximumSearchFiles = 5000
@@ -580,6 +581,7 @@ enum NativeFolderTools {
         try commit()
         try NativeFolderIO.writeAtomically(directory, location.name, display: location.path, data: Data(after.utf8))
         ledger.record(change)
+        didEdit?(location.path, before, after)
         return .object(["path": .string(location.path), "replacements": .number(Double(all ? occurrences : 1)), "bytes": .number(Double(after.utf8.count))])
     }
 

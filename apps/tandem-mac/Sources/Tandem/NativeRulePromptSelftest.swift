@@ -424,7 +424,9 @@ enum NativeRulePromptSelftest {
             opening.value = system
             _ = try await call(try callback(system, id: "first"))
             rules.setRecords([record("Never email my landlord.", id: "landlord"), record("Reply in French.", offset: 5, id: "french")])
+            let beforeCompaction = rules.currentRecords
             _ = try await call(try callback(system, purpose: "compaction", id: "squeeze"))
+            rules.setRecords(beforeCompaction)
             _ = try await call(try callback(system, id: "second"))
             rules.setRecords([record("Reply in French.", offset: 5, id: "french")])
             _ = try await call(try callback(system, id: "third"))
@@ -438,8 +440,8 @@ enum NativeRulePromptSelftest {
                 let waited = rules.currentRecords
                 rules.setRecords(waited + [record("Waited rule.", offset: 9, id: "waited")])
                 let prepared = try prepare(messages)
-                rules.setRecords(waited)
                 waits.note(prepared)
+                return try model.complete(phase, attempt + "-\(ordinal)", prepared, tools)
             }
             return try model.complete(phase, attempt + "-\(ordinal)", messages, tools)
         }
@@ -647,7 +649,6 @@ enum NativeRulePromptSelftest {
                 let before = source.currentRecords
                 source.setRecords(before + [record("Waited rule.", offset: 9, id: "waited")])
                 if let prepared = try? prepare(messages) { waits.note(prepared) }
-                source.setRecords(before)
             }
             return NativeCompanionScriptedModel.text("Done.\n\nNothing else.")
         }

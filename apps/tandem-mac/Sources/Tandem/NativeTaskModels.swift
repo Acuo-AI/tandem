@@ -675,6 +675,7 @@ struct NativeTaskPendingChange: Codable, Equatable, Hashable, Sendable {
     let said: String
     let origin: NativeTaskOrigin
     var refusals: NativeCarriedRefusals? = nil
+    var restatesRequest: Bool? = nil
 }
 
 enum NativeTaskState: String, Codable, Equatable, Hashable, Sendable {

@@ -365,7 +365,7 @@ enum SelfTest {
             exit(0)
         }
         if ProcessInfo.processInfo.environment["TANDEM_ASKED_REQUEST_SELFTEST"] == "1" {
-            do { try await NativeAskedRequestSelftest.run(); print("ASKED REQUEST SELFTEST OK") }
+            do { try await NativeAskedRequestSelftest.run(); try await NativeKeptAssignmentSelftest.run(); try await NativeDocumentSaveSelftest.run(); print("ASKED REQUEST SELFTEST OK") }
             catch { print("ASKED REQUEST SELFTEST FAILED: \(error)"); exit(1) }
             exit(0)
         }

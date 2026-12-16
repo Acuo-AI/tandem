@@ -45,6 +45,13 @@ enum CompanionHoldTools {
         return entry.phase == .newer ? CompanionHoldCopy.newer : CompanionHoldCopy.notAside
     }
 
+    static func restatesRequest(said: String, work: String, authorizer: NativeRequestAuthorizer) async -> Bool {
+        let action = "Replace the missing request with this whole assignment: " + CompanionTalkTools.quoted(NativeInstructionCheck.clean(work))
+            + ". Only if the person's current message by itself states the complete job. A partial correction that depends on missing instructions is insufficient."
+        guard await CompanionTalkTools.checkable(said, action: action, earlier: nil, authorizer: authorizer) else { return false }
+        return (try? await authorizer.confirms(said: said, action: action, earlier: nil)) == true
+    }
+
     static func change(_ entry: CompanionTalkEntry?) -> String? {
         guard let entry else { return CompanionHoldCopy.cannotChange }
         if entry.phase == .newer { return CompanionHoldCopy.newer }
@@ -251,6 +258,16 @@ extension ChatStore {
               let old = (try? projection.taskReference(id: id)) ?? nil else {
             return CompanionTalkTools.refusal(CompanionHoldCopy.couldNotChange)
         }
+        var restatesRequest: Bool?
+        if old.snapshot?.state == .needsDecision, let prompt = old.snapshot?.decision?.prompt,
+           prompt == NativeAssignmentSource.missing || prompt == NativeAssignmentSource.missingChange {
+            guard gate.typedHere, await CompanionHoldTools.restatesRequest(said: gate.said, work: work, authorizer: gate.authorizer),
+                  !Task.isCancelled, turnOwned(gate.turn),
+                  (try? projection.taskReference(id: id))?.snapshot?.decision?.id == old.snapshot?.decision?.id else {
+                return CompanionTalkTools.refusal(prompt)
+            }
+            restatesRequest = true
+        }
         let trial = CompanionHoldTools.carried(reference: old, firstAsked: companionFirstAsked(old), snapshots: CompanionTalkTools.oldestFirst(nil, old.snapshot), done: [], unsure: [])
         var origin = NativeTaskOrigin(conversationID: gate.turn.conversationID, userMessageID: gate.turn.userMessageID,
                                       assistantMessageID: gate.turn.assistantMessageID, index: CompanionHoldTools.changeIndex)
@@ -265,7 +282,7 @@ extension ChatStore {
                                     inReply: old.request.dot?.inReply == true) != nil else {
             return CompanionTalkTools.refusal(CompanionHoldCopy.couldNotChange)
         }
-        let change = NativeTaskPendingChange(work: work, said: gate.said, origin: origin, refusals: refusals)
+        let change = NativeTaskPendingChange(work: work, said: gate.said, origin: origin, refusals: refusals, restatesRequest: restatesRequest)
         let stopped = await companionTalkStop(id, change: change)
         guard case .object(let stopFields) = stopped, stopFields["changed"] == .bool(true) else {
             let ended = companionTalkLive(id).map { !$0.phase.ongoing } ?? true

@@ -143,8 +143,11 @@ extension NativeCompanionRun {
         let preferences = NativePreferencePrompt.section(environment.preferences())
         let instructions = "Propose a short plan for the current assignment. Include dependencies and how to check the result. Respect the user's limits. Do not take actions, ask for tools or claim anything has been done."
         let system = [rules.summary, rules.saved, constraints, preferences, instructions].compactMap { $0 }.joined(separator: "\n\n")
-        let messages = [NativeTaskGenerationMessage(role: "system", content: system),
-                        NativeTaskGenerationMessage(role: "user", content: dot.assignment + askedSection(planningWith: system))]
+        var messages = [NativeTaskGenerationMessage(role: "system", content: system),
+                        NativeTaskGenerationMessage(role: "user", content: brief?.planningRequest ?? dot.assignment)]
+        if let summary = brief?.planningSummary, !NativeRulePrompt.fits(messages, contextTokens: planner.contextTokens, outputTokens: planner.outputTokens) {
+            messages[1] = NativeTaskGenerationMessage(role: "user", content: summary)
+        }
         guard rules.saved == nil || NativeRulePrompt.fits(messages, contextTokens: planner.contextTokens, outputTokens: planner.outputTokens) else {
             throw NativeTaskGenerationFailure(code: NativeRulePrompt.tooLargeCode)
         }
@@ -154,15 +157,20 @@ extension NativeCompanionRun {
     func plan(_ checkpoint: inout NativeCompanionCheckpoint) async throws -> NativeTaskStepResult? {
         guard checkpoint.rounds == 0, checkpoint.workPlan == nil, checkpoint.finishing != true, checkpoint.pending == nil,
               checkpoint.transcript.isEmpty, let planner = currentBudget?.planner else { return nil }
-        try Task.checkCancellation()
+        try requireCoverage(checkpoint)
+        let issued = NativeAssignmentDispatch(liveRevisions())
         let messages = try planningMessages(planner)
         let refresh: @Sendable ([NativeTaskGenerationMessage]) throws -> [NativeTaskGenerationMessage] = { _ in
-            try planningMessages(planner)
+            try checkAssignment()
+            let before = liveRevisions()
+            let fresh = try planningMessages(planner)
+            try issued.prepared(before, liveRevisions())
+            return fresh
         }
         let result = try await NativeTaskRequestPreparation.$prepare.withValue(refresh) {
             try await model("plan", checkpoint.attempt, 0, messages, nil, "none")
         }
-        try Task.checkCancellation()
+        try checkReply(issued)
         let text = result.content.trimmingCharacters(in: .whitespacesAndNewlines)
         guard result.finishReason == "stop", result.toolCalls.isEmpty, !text.isEmpty, !NativeDSHWorker.containsUnexecutedCall(text) else {
             throw NativeTaskGenerationFailure(code: "provider_response")

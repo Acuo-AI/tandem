@@ -226,14 +226,13 @@ enum NativeDSHWorker {
         checkpoint.threadID = context.threadID
         checkpoint.nativeUnavailable = nil
         checkpoint.nativeWait = nil
-        if checkpoint.sources == nil { checkpoint.sources = dot.carried?.sources }
         let modelAttempt = checkpoint.dshAttempt ?? "initial"
         let wrappedModel: NativeCompanionWorker.Model = { phase, attempt, ordinal, messages, tools, choice in
             let completion = try await model(phase, generationAttempt(attempt, nonce: modelAttempt), ordinal, messages, tools, choice)
             environment.modelObserved?(messages, completion)
             return completion
         }
-        let run = NativeCompanionRun(task: task, dot: dot, context: context, environment: environment, model: wrappedModel, needsReport: checkpoint.needsReport == true, workPlan: checkpoint.workPlan,
+        var preparing = NativeCompanionRun(task: task, dot: dot, context: context, environment: environment, model: wrappedModel, needsReport: checkpoint.needsReport == true, workPlan: checkpoint.workPlan,
                                      activeBudget: await environment.tasks.currentBudget(for: task))
         let prior = checkpoint
         let states = NativeDSHStateStore(database: environment.tasks.database)
@@ -245,6 +244,8 @@ enum NativeDSHWorker {
             return try recover(prior)
         }
         do {
+            if let step = try await preparing.prepareAssignment(&checkpoint) { return step }
+            let run = preparing
             if let pending = checkpoint.pending {
                 checkpoint.pending = nil
                 let skipped = try checkpoint.finishing == true && unapproved(pending, environment)
@@ -285,31 +286,41 @@ enum NativeDSHWorker {
             let round = checkpoint.rounds
             let attempt = checkpoint.attempt
             let ordinal = NativeDSHOrdinal()
+            let beforeReply = checkpoint
+            try run.requireCoverage(checkpoint)
             let data = try await driver(nativeTaskEncoded(start)) { raw in
+                try run.checkAssignment()
                 let request = try JSONDecoder().decode(NativeDSHModelRequest.self, from: raw)
                 guard !request.id.isEmpty else { throw NativeDSHFailure(code: "protocol") }
                 let tools = request.tools.flatMap { $0.isEmpty ? nil : $0 }
                 if let tools {
                     guard tools == offered else { throw NativeDSHFailure(code: "tool_inventory") }
                 }
+                let issued = NativeAssignmentDispatch(run.liveRevisions())
                 let compaction = request.purpose == "compaction"
                 let protected = compaction ? nil : held
                 let fresh = try run.systemPrompt(finishing: closing, stoppedOnRepairs: stoppedOnRepairs, now: startedAt)
                 let messages = try current(request.messages, opening: opening, fresh: fresh, previous: previous, passThrough: compaction,
                                            protected: protected, tools: tools, contextTokens: contextTokens, outputTokens: outputTokens)
                 let prepare: @Sendable ([NativeTaskGenerationMessage]) throws -> [NativeTaskGenerationMessage] = { waited in
-                    try current(waited, opening: fresh, fresh: try run.systemPrompt(finishing: closing, stoppedOnRepairs: stoppedOnRepairs, now: startedAt),
-                                previous: previous, passThrough: compaction, protected: protected, tools: tools, contextTokens: contextTokens, outputTokens: outputTokens)
+                    try run.checkAssignment()
+                    let before = run.liveRevisions()
+                    let prepared = try current(waited, opening: fresh, fresh: try run.systemPrompt(finishing: closing, stoppedOnRepairs: stoppedOnRepairs, now: startedAt),
+                                               previous: previous, passThrough: compaction, protected: protected, tools: tools, contextTokens: contextTokens, outputTokens: outputTokens)
+                    try issued.prepared(before, run.liveRevisions())
+                    return prepared
                 }
                 let result = try await NativeTaskRequestPreparation.$prepare.withValue(prepare) {
                     try await wrappedModel("work-\(round)", attempt, ordinal.next(), messages,
                         tools, tools == nil || closing ? "none" : request.toolChoice ?? "auto")
                 }
+                try run.checkReply(issued, draft: !compaction && result.toolCalls.isEmpty ? beforeReply : nil)
                 guard result.finishReason != "length" else { throw NativeDSHFailure(code: "response_cut_short") }
                 guard ["stop", "tool_calls"].contains(result.finishReason) else { throw NativeDSHFailure(code: "incomplete") }
                 return try nativeTaskEncoded(NativeDSHModelResult(id: request.id, content: result.content,
                     tool_calls: result.toolCalls, finish_reason: result.finishReason))
             }
+            try run.requireCoverage(checkpoint)
             let boundary = try JSONDecoder().decode(NativeDSHBoundary.self, from: data)
             let calls = boundary.toolCalls ?? []
             guard calls.allSatisfy(NativeTaskGenerationJob.validCall), Set(calls.map(\.id)).count == calls.count,
@@ -324,30 +335,33 @@ enum NativeDSHWorker {
                 }
                 guard !containsUnexecutedCall(content) else { throw NativeDSHFailure(code: "incomplete") }
             } else { throw NativeDSHFailure(code: "protocol") }
-            checkpoint.rounds += 1
-            checkpoint.automaticRetryRound = nil
+            var next = checkpoint
+            next.rounds += 1
+            next.automaticRetryRound = nil
             let reply = calls.isEmpty ? NativeOutputCheck.corrected(boundary.content ?? "", rules: environment.outputRules()) : ""
-            if boundary.type == "final", let result = try await run.scheduledProgress(&checkpoint, text: reply) { return result }
+            if boundary.type == "final", let result = try await run.scheduledProgress(&next, text: reply) { return result }
             do {
-                checkpoint.dshRevision = try states.append(boundary.snapshot, task: task, previous: checkpoint.dshRevision,
+                next.dshRevision = try states.append(boundary.snapshot, task: task, previous: checkpoint.dshRevision,
                                                            calls: calls, results: start.toolResults)
             } catch is CancellationError { throw CancellationError() }
             catch { return try recover(prior) }
-            checkpoint.dshOpening = opening
-            checkpoint.transcript = calls.isEmpty ? [] : [.init(role: "assistant", content: "", toolCalls: calls)]
+            next.dshOpening = opening
+            next.transcript = calls.isEmpty ? [] : [.init(role: "assistant", content: "", toolCalls: calls)]
             if let content = boundary.content, !content.isEmpty {
-                checkpoint.note = NativeTaskNote(text: NativeCompanionWorker.cut(content, scalars: NativeCompanionWorker.noteScalars), at: environment.now().timeIntervalSince1970)
+                next.note = NativeTaskNote(text: NativeCompanionWorker.cut(content, scalars: NativeCompanionWorker.noteScalars), at: environment.now().timeIntervalSince1970)
             }
             if closing {
-                return try await close(run, &checkpoint, text: reply, correction: try await run.correction(checkpoint, text: reply))
+                return try await close(run, &next, text: reply, correction: try await run.correction(next, text: reply))
             }
-            if boundary.type == "final" { return try await run.settle(&checkpoint, text: reply) }
-            return try run.progress(checkpoint)
-        } catch is CancellationError where run.heldProbe() {
+            if boundary.type == "final" { return try await run.settle(&next, text: reply) }
+            return try run.progress(next)
+        } catch let loss as NativeAssignmentLoss {
+            return try loss.pause(task)
+        } catch is CancellationError where preparing.heldProbe() {
             var paused = prior
             paused.dshAttempt = NativeCompanionCheckpoint.freshAttempt()
             paused.refusals = checkpoint.refusals
-            var result = try run.progress(paused)
+            var result = try preparing.progress(paused)
             result.keepsReply = prior.pending != nil
             return result
         } catch let unavailable as NativeTaskExecutorUnavailable {
@@ -356,6 +370,7 @@ enum NativeDSHWorker {
             return NativeTaskStepResult(state: .blocked, checkpoint: try checkpoint.encoded(), event: "progress",
                 data: try NativeTaskStore.canonical(["message": NativeTaskWaiting.parkNote(unavailable, otherwise: "Open Tandem with the saved model profile to continue this work.")]))
         } catch let failure as NativeTaskGenerationFailure {
+            let run = preparing
             if failure.code == NativeTaskWorkerFailures.conflictCode {
                 checkpoint.dshAttempt = NativeCompanionCheckpoint.freshAttempt()
                 return try run.progress(checkpoint)
@@ -387,6 +402,7 @@ enum NativeDSHWorker {
             if ["invalid_snapshot", "unsupported_checkpoint", "result_mismatch", "frame_too_large", "frame_limit", "exited"].contains(failure.code) {
                 return try recover(prior)
             }
+            let run = preparing
             if checkpoint.finishing == true, !["unavailable", "report_limit", "output_limit"].contains(failure.code) {
                 return try await close(run, &checkpoint, text: "")
             }

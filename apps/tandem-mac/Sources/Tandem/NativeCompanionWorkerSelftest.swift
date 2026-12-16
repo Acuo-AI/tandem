@@ -1644,8 +1644,8 @@ extension SelfTest {
                 try model.complete(phase, attempt, messages, tools)
             }
         } catch is CancellationError { threw = true }
-        try require(threw && canceling.service.count("water_bed") == 0 && (try canceling.effects(cancelID)).first?.state == .proposed,
-                    "A cancel recorded before admission wins and the effect never runs")
+        try require(threw && model.allRequests.isEmpty && canceling.service.count("water_bed") == 0 && (try canceling.effects(cancelID)).isEmpty,
+                    "A cancellation before the step prevents the model request, proposal and action")
     }
 }
 
