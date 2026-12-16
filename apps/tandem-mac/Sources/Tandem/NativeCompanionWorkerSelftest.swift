@@ -436,8 +436,8 @@ extension SelfTest {
         try require(structured.shape == "document" && long.shape == "document", "Long or structured replies become documents regardless")
         let essay = "# Lighthouses\n\n" + String(repeating: "beds ", count: 400)
         let here = try await run("Write a history of lighthouses", text: essay, classifier: { .text("{\"keep\": true}") }, inReply: true)
-        try require(here.shape == "answer" && here.calls.isEmpty && here.checkpoint.keep == false,
-                    "A long, headed result the person asked for in the reply is an answer, and nothing is asked about keeping it")
+        try require(here.shape == "answer" && here.calls == ["Write a history of lighthouses"] && here.checkpoint.keep == false,
+                    "Checking requested results cannot turn an explicit reply into a saved document")
         let settled = try await run("Write a history of lighthouses", text: essay, classifier: { .text("{\"keep\": true}") }, keep: true, inReply: true)
         try require(settled.shape == "answer" && settled.calls.isEmpty && settled.checkpoint.keep == false,
                     "An earlier decision to keep it gives way to where the person asked for it")

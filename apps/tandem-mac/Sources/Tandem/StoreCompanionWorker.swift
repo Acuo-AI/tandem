@@ -182,6 +182,7 @@ extension ChatStore {
         let folders = Self.workGrants(source.grants(for: threadID), projects: allProjectFolders)
         context.localAccessNotes = NativeFolderTools.accessNotes(enabledIDs: enabledNativeToolIDs, grants: folders, namingNoFolder: false)
         context.sharedFolders = folders
+        context.currentFolders = { Self.workGrants(source.grants(for: threadID), projects: source.projectFolders) }
         return context
     }
 }

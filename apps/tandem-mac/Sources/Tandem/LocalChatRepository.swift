@@ -325,6 +325,9 @@ final class LocalChatRepository: ChatRepository, NativeMemoryRepository, NativeP
         migrator.registerMigration("chatHistoryLoss") { db in try NativeHistoryLoss.migrate(db) }
         migrator.registerMigration("projectPassages") { db in try PassageCatalog.migrate(db) }
         migrator.registerMigration("assignmentSources") { db in try NativeAssignmentSource.migrate(db) }
+        migrator.registerMigration("verifiedEffectOutput") { db in
+            try db.execute(sql: "ALTER TABLE native_effect_ledger ADD COLUMN output_check BLOB")
+        }
         return migrator
     }
 

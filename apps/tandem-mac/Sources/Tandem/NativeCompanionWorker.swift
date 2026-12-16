@@ -19,6 +19,7 @@ struct NativeCompanionWorkerContext: Sendable {
     var searchNote: String? = nil
     var localAccessNotes: [String] = []
     var sharedFolders: [FolderGrant] = []
+    var currentFolders: (@Sendable () -> [FolderGrant])?
 
     static let noSearchURL = "You can't search the web in this run because no search URL is set in Settings. If the work needed a search, say plainly in your reply that you couldn't search and why."
     static let searchNotOn = "You can't search the web in this run because web search isn't turned on for you in Settings. If the work needed a search, say plainly in your reply that you couldn't search and why."
@@ -95,6 +96,8 @@ struct NativeCompanionCheckpoint: Codable, Equatable, Sendable {
     var nativeUnavailable: String?
     var nativeWait: NativeTaskExecutorUnavailable.Cause?
     var keep: Bool?
+    var requestedResults: [NativeRequestedResult]?
+    var confirmedCounts: [String: Int]?
     var sources: [NativeTaskSource]?
     var weatherResult: String?
     var aliases: [String: Int]?
@@ -124,7 +127,7 @@ struct NativeCompanionCheckpoint: Codable, Equatable, Sendable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case assignmentProgress, transcript, rounds, calls, attempt, pending, effects, keep, sources, aliases, note, finishing, carriedOn, needsReport, summaryOnly, repairs, dshRevision, dsh, dshAttempt, weatherResult, dshOpening, steps, workPlan, workingNotes
+        case assignmentProgress, transcript, rounds, calls, attempt, pending, effects, keep, requestedResults, confirmedCounts, sources, aliases, note, finishing, carriedOn, needsReport, summaryOnly, repairs, dshRevision, dsh, dshAttempt, weatherResult, dshOpening, steps, workPlan, workingNotes
         case earlierUndone = "earlier_undone"
         case failureReason = "failure_reason"
         case refused = "instruction_refused"
@@ -1378,11 +1381,14 @@ struct NativeCompanionRun {
 
     func conclude(_ checkpoint: inout NativeCompanionCheckpoint, text: String, stop: NativeTaskStop? = nil, correction: String? = nil,
                   usedNoTool: Bool = false, notices shown: Bool = true) async throws -> NativeTaskStepResult {
-        if dot.inReply || summaryOnly { checkpoint.keep = false }
         if checkpoint.keep == nil {
-            checkpoint.keep = try await classify(checkpoint)
+            let choice = try await classify(checkpoint)
+            checkpoint.keep = choice.keep
+            let requested = NativeRequestedResult.reconciled(choice.results, assignment: verificationRequest, at: Date(timeIntervalSince1970: task.createdAt))
+            checkpoint.requestedResults = requested.isEmpty ? nil : requested
         }
         try requireCoverage(checkpoint)
+        if dot.inReply || summaryOnly { checkpoint.keep = false }
         let unresolved = checkpoint.effects.filter { $0.settled != true || $0.reason == NativeCompanionWorker.alreadyHappenedReason }
         let notices = [NativeReadOnlyRun.undone(unresolved.filter { $0.outcome == NativeReadOnlyRun.outcome }.map(\.title)),
                        NativeCompanionWorker.notRunLine(unresolved), correction,
@@ -1391,8 +1397,9 @@ struct NativeCompanionRun {
                                                         usedNoTool: usedNoTool && checkpoint.keep != true, inReply: dot.inReply)
         let standing = authority()
         try draftDispatch.withLock { $0 }?.issued.validate((standing.resolver.revision, standing.grantsRevision))
-        guard stop == nil, !dot.inReply, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return finished }
-        return try savingDocument(&checkpoint, finished: finished, standing: standing)
+        guard stop == nil, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return finished }
+        let decision = dot.inReply ? finished : try savingDocument(&checkpoint, finished: finished, standing: standing)
+        return try await verified(decision, &checkpoint)
     }
 
     func savingDocument(_ checkpoint: inout NativeCompanionCheckpoint, finished: NativeTaskStepResult,
@@ -1537,23 +1544,23 @@ struct NativeCompanionRun {
         return NativeTaskStepResult(state: .completed, checkpoint: try checkpoint.encoded(), result: saved, event: "completed")
     }
 
-    func classify(_ checkpoint: NativeCompanionCheckpoint) async throws -> Bool {
+    func classify(_ checkpoint: NativeCompanionCheckpoint) async throws -> (keep: Bool, results: [NativeRequestedResult]) {
         let phase = "work-\(checkpoint.rounds)"
         let attempt = checkpoint.attempt + NativeCompanionShape.classifierAttempt
-        let messages = NativeCompanionShape.classifierMessages(assignment: dot.assignment)
+        let messages = NativeCompanionShape.classifierMessages(assignment: verificationRequest)
         let model = model
         do {
             let completion = try await NativeCompanionWorker.withDeadline(NativeCompanionShape.classifierSeconds, stopped: stopProbe) {
                 try await model(phase, attempt, 0, messages, nil, "none")
             }
-            guard completion.toolCalls.isEmpty else { return false }
-            return NativeCompanionShape.parseKeep(completion.content)
+            guard completion.toolCalls.isEmpty else { return (false, []) }
+            return NativeCompanionShape.requested(completion.content, assignment: verificationRequest)
         } catch is CancellationError {
             throw CancellationError()
         } catch is NativeCompanionStopped {
             throw CancellationError()
         } catch {
-            return false
+            return (false, [])
         }
     }
 
@@ -1856,6 +1863,10 @@ struct NativeCompanionRun {
                 let value = checkpoint.numbered(raw, definition: definition, requested: requested)
                 if !NativeToolLoop.resultFailed(raw, toolName: definition.name) {
                     checkpoint.settle(actionIdentity(call))
+                    if let count = NativeTaskVerification.confirmedCount(raw, arguments: arguments, assignment: verificationRequest) {
+                        if checkpoint.confirmedCounts == nil { checkpoint.confirmedCounts = [:] }
+                        checkpoint.confirmedCounts?[count.item] = count.count
+                    }
                     checkpoint.stepped(definition, arguments)
                     let references = (checkpoint.sources ?? []).filter { !previous.contains($0) && NativeCompanionCheckpoint.citable($0) }
                     let checked = checkpoint.steps?.last?.shown ?? definition.title
@@ -2050,7 +2061,8 @@ struct NativeCompanionRun {
                 guard let uncertain = try environment.ledger.record(digest: record.digest) else { return nil }
                 return try await reconcile(uncertain, call: call, definition: definition, &checkpoint)
             }
-            try environment.ledger.settle(digest: record.digest, receipt: value, modelClaim: nil, supersededEdits: superseded.withLock { $0 })
+            let output = boundary.written ?? definition.receiptScope.map { NativeEffectOutput(connection: $0) }
+            try environment.ledger.settle(digest: record.digest, receipt: value, modelClaim: nil, supersededEdits: superseded.withLock { $0 }, output: output)
             checkpoint.note(action: actionIdentity(call, proposal: record.proposal), kind: kind(call, proposal: record.proposal), title, NativeCompanionWorker.ranWithFailure(value) ? "failed" : "done")
             if !NativeCompanionWorker.ranWithFailure(value) { checkpoint.stepped(definition, arguments) }
             checkpoint.answer(call, NativeCompanionWorker.bounded(value, bytes: limit))
@@ -2346,7 +2358,8 @@ struct NativeCompanionRun {
                                                   ["it_happened", "it_did_not", "stop"])
             }
         case NativeCompanionWorker.documentKind:
-            return try await documentAnswer(pending, action: action, &checkpoint)
+            let decision = try await documentAnswer(pending, action: action, &checkpoint)
+            return try await verified(decision, &checkpoint)
         default:
             return nil
         }

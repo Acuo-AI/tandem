@@ -847,6 +847,15 @@ struct NativeResearchTaskResult: Codable, Equatable, Hashable, Sendable {
     var weatherResult: String? = nil
     var leftUndone: Bool? = nil
     var usedNoTool: Bool? = nil
+    var verification: [NativeTaskVerification]? = nil
+    var confirmedCounts: [String: Int]? = nil
+    var documentCheck: NativeDocumentCheck? = nil
+    var verificationNote: String? {
+        let lines = [NativeTaskVerification.summary(verification ?? []), documentCheck?.notice].compactMap { $0 }
+        guard !lines.isEmpty else { return nil }
+        let counts = (confirmedCounts ?? [:]).map { "\($0.value) \($0.key)" }.sorted()
+        return (counts + lines).joined(separator: "\n")
+    }
 }
 
 struct NativeTaskStop: Codable, Equatable, Hashable, Sendable {
@@ -871,7 +880,7 @@ struct NativeTaskSnapshot: Codable, Equatable, Hashable, Sendable {
     let payload: NativeResearchTaskPayload
     let state: NativeTaskState
     var checkpoint: NativeTaskCheckpoint
-    let result: NativeResearchTaskResult?
+    var result: NativeResearchTaskResult?
     let decision: NativeTaskDecision?
     let cancelRequested: Bool
     let generation: Int

@@ -235,6 +235,7 @@ struct NativeToolDefinition: Sendable {
     var service: NativeServiceTool? = nil
     var serviceName: String? = nil
     var serviceID: String? = nil
+    var receiptScope: String? = nil
     var connectionPermission: (@Sendable () -> Bool)? = nil
     var governed = false
     var described: (@Sendable () -> String)? = nil

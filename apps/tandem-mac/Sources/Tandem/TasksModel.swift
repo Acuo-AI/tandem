@@ -464,6 +464,7 @@ enum TasksStepsModel {
     }
 
     static func summaryText(_ row: TasksRow) -> String? {
+        if let notice = row.reference.snapshot?.result?.verificationNote { return notice }
         let summary = row.reference.snapshot?.result?.summary?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         return summary.isEmpty ? nil : summary
     }
@@ -483,7 +484,9 @@ enum TasksStepsModel {
         let title = row.artifact?.title ?? (named.isEmpty ? card.title : named)
         let own = summaryText(row)
         let text: String
-        if let own, own != summary {
+        if let notice = finished?.verificationNote {
+            text = notice == summary ? "" : notice
+        } else if let own, own != summary {
             text = own
         } else if let report = finished?.report, !report.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             text = excerpt(report, title: title)

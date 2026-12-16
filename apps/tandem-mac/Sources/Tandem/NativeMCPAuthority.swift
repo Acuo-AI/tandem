@@ -192,6 +192,21 @@ final class NativeMCPAccess: @unchecked Sendable {
     func setAuthorization(_ authorization: NativeMCPAuthorization?, serverID: String) {
         lock.withLock { authorizations[serverID] = authorization }
     }
+    func receiptScope(_ server: NativeMCPServerConfiguration, tool: String) -> String? {
+        let scope = Data([server.ruleTag, server.authentication.rawValue, tool].joined(separator: "\u{0}").utf8)
+        switch server.authentication {
+        case .none:
+            return nativeTaskDigest(scope)
+        case .bearer:
+            guard let key = lock.withLock({ authorizations[server.id] }),
+                  key.isValid(serverID: server.id, endpoint: server.endpoint) else { return nil }
+            return key.receiptBinding(for: scope)
+        case .oauth:
+            guard let owner = oauthOwner(server.id), owner.isActive, owner.configuration.sameService(server) else { return nil }
+            return nativeTaskDigest(scope + Data(owner.consent.generation.uuidString.utf8))
+        }
+    }
+
     private func authorized(_ server: NativeMCPServerConfiguration) -> Bool {
         server.authentication == .none || (authorizations[server.id]?.isValid(serverID: server.id, endpoint: server.endpoint) == true && (server.authentication != .oauth || oauthOwners[server.id]?.isActive == true))
     }
@@ -537,6 +552,7 @@ actor NativeMCPAuthority: NativeRuntimeToolServing {
                     self.access.allowed(record, scope: scope, revision: revision) && record.server.permissions.allows(record.remoteName)
                 }
                 let tag = record.server.ruleTag
+                definition.receiptScope = access.receiptScope(record.server, tool: record.remoteName)
                 definition.ruleSubjects = { arguments in [NativeRuleTarget.serviceSubject(tag: tag, arguments: arguments)] }
             }
             return definition
