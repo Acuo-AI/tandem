@@ -183,6 +183,9 @@ enum NativeToolEvalWindowReply {
     static func source(_ budget: NativeChatBudget) -> String {
         switch budget.source {
         case .reported: return "reported"
+        case .configured: return "configured"
+        case .inferred: return "inferred"
+        case .assumed: return "assumed"
         case .ceiling: return "ceiling"
         case .unknown: return "unknown"
         }
@@ -356,7 +359,7 @@ enum NativeToolEvalWindowReply {
         await store.prepareModelContext()
         let config = driver.config(for: evalCase)
         var record = NativeToolEvalWindowReplyRecord()
-        record.reportedWindow = NativeModelContext.shared.tokens(base: config.baseURL, model: config.model)
+        record.reportedWindow = NativeModelContext.shared.reading(config).evidence.tokens
         let exchanges = history(bytes: historyBytes(fixed: fixed))
         record.seededMessages = exchanges.count * 2
         guard let conversationID = open(store, repository: repository, exchanges: exchanges) else {

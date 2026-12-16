@@ -743,7 +743,7 @@ final class ConfigStore: ObservableObject {
         return NativeChatConfig(
             baseURL: base, apiKey: apiKey, model: model, chatTemplateKwargs: kwargs,
             streaming: capability.supportsStreaming && (options.streamingOverride ?? true),
-            options: options)
+            options: options, contextProfileID: profile?.id, configuredWindow: profile?.window(for: base, model: model))
     }
 
     var activeNativeProfile: NativeEndpointProfile? { nativeSettings.activeProfile }
@@ -1202,6 +1202,11 @@ final class ConfigStore: ObservableObject {
         nativeSettings = updated
         showOnboarding = true
         try? save()
+    }
+
+    func setWindowSize(_ tokens: Int?, for active: NativeChatConfig, environment: [String: String] = ProcessInfo.processInfo.environment) {
+        if activeNativeProfile == nil || editingFirstServer { prepareModelSelection(environment: environment) }
+        updateActiveNativeProfile { $0.setWindow(tokens, for: active.baseURL, model: active.model) }
     }
 
     func prepareModelSelection(environment: [String: String] = ProcessInfo.processInfo.environment) {

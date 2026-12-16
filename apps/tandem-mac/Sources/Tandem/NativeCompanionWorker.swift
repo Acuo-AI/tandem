@@ -430,7 +430,8 @@ enum NativeCompanionWorker {
         if checkpoint.rounds == 0, checkpoint.sources == nil, let carried = dot.carried, !carried.sources.isEmpty {
             checkpoint.sources = carried.sources
         }
-        let run = NativeCompanionRun(task: task, dot: dot, context: context, environment: environment, model: model, needsReport: checkpoint.needsReport == true, workPlan: checkpoint.workPlan)
+        let run = NativeCompanionRun(task: task, dot: dot, context: context, environment: environment, model: model, needsReport: checkpoint.needsReport == true, workPlan: checkpoint.workPlan,
+                                     activeBudget: await environment.tasks.currentBudget(for: task))
         do {
             return try await run.advance(&checkpoint)
         } catch is CancellationError where run.heldProbe() {
@@ -940,6 +941,9 @@ struct NativeCompanionRun {
     let model: NativeCompanionWorker.Model
     var needsReport = false
     var workPlan: String? = nil
+    var activeBudget: NativeTaskAdmissionBinding? = nil
+
+    var currentBudget: NativeTaskAdmissionBinding? { activeBudget ?? NativeTaskGenerationExchange.binding(of: task) }
 
     let typedText = NativeTypedText()
 
@@ -1021,7 +1025,7 @@ struct NativeCompanionRun {
     }
 
     var resultRoom: NativeCompanionResultRoom {
-        let binding = (try? JSONDecoder().decode(NativeResearchTaskPayload.self, from: task.payload))?.nativeBinding
+        let binding = currentBudget
         let tools = NativeToolAdapter.offered(context.tools, for: .handedOffWork).schemas
         return NativeCompanionResultRoom(contextTokens: binding?.contextTokens, outputTokens: binding?.outputTokens,
                                          besideBytes: ((try? nativeTaskEncoded(tools))?.count ?? 0) + dot.assignment.utf8.count)
@@ -1172,7 +1176,7 @@ struct NativeCompanionRun {
             guard !fresh.contains(NativeRulePrompt.header) || run.fits(result, tools: tools, closing: finishing) else {
                 throw NativeTaskGenerationFailure(code: NativeRulePrompt.tooLargeCode)
             }
-            if fresh.contains(NativeRulePrompt.header), let binding = NativeTaskGenerationExchange.binding(of: run.task),
+            if fresh.contains(NativeRulePrompt.header), let binding = run.currentBudget,
                let contextTokens = binding.contextTokens, contextTokens > 0 {
                 let toolBytes = try tools.map { try JSONEncoder().encode($0).count } ?? 0
                 guard NativeRulePrompt.requestBytes(result) + toolBytes <= NativeToolResultBudget.promptRoom(contextTokens, binding.outputTokens) else {
@@ -1480,7 +1484,7 @@ struct NativeCompanionRun {
     }
 
     var checkRoom: NativeRequestAuthorizer.Room {
-        let binding = (try? JSONDecoder().decode(NativeResearchTaskPayload.self, from: task.payload))?.nativeBinding
+        let binding = currentBudget
         let limit = NativeRequestAuthorizer.jobRoom(contextTokens: binding?.contextTokens)
         return { limit }
     }

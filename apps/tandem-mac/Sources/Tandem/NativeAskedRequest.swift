@@ -87,22 +87,24 @@ extension NativeResearchTaskPayload {
 }
 
 extension NativeCompanionRun {
-    var askedSection: String {
+    func askedSection(planningWith instructions: String? = nil) -> String {
         guard dot.readsMessage else { return "" }
         let ruledOut = NativeAskedRequest.ruledOut(dot.refusals).map { "\n\n" + $0 } ?? ""
-        guard let words = NativeAskedRequest.words(typedRequest, beside: dot.assignment), let system = try? systemPrompt(finishing: false) else { return ruledOut }
-        let binding = NativeTaskGenerationExchange.binding(of: task)
+        guard let words = NativeAskedRequest.words(typedRequest, beside: dot.assignment), let system = instructions ?? (try? systemPrompt(finishing: false)) else { return ruledOut }
+        let binding = instructions == nil ? currentBudget : currentBudget?.forPhase("plan")
         let contextTokens = binding?.contextTokens ?? NativeDSHWorker.assumedContextTokens
         let room = NativeToolResultBudget.promptRoom(contextTokens, binding?.outputTokens ?? NativeDSHWorker.defaultOutputTokens(contextTokens: contextTokens))
+        let carried = instructions == nil ? NativeCompanionWorker.carriedSection(dot.carried) : ""
+        let toolBytes = instructions == nil ? ((try? JSONEncoder().encode(offered).count) ?? room) : 0
         let beside = NativeRulePrompt.requestBytes([
             NativeTaskGenerationMessage(role: "system", content: system),
-            NativeTaskGenerationMessage(role: "user", content: dot.assignment + ruledOut + NativeCompanionWorker.carriedSection(dot.carried)),
-        ]) + ((try? JSONEncoder().encode(offered).count) ?? room)
+            NativeTaskGenerationMessage(role: "user", content: dot.assignment + ruledOut + carried),
+        ]) + toolBytes
         guard NativeResourcePolicy.wireCost(words) <= (room - beside) / 2 else { return ruledOut }
         return "\n\n" + words + ruledOut
     }
 
     func assignmentText(_ checkpoint: NativeCompanionCheckpoint) -> String {
-        "Assignment:\n" + dot.assignment + askedSection + NativeCompanionWorker.carriedSection(dot.carried) + NativeCompanionPromise.note(checkpoint, unattended: origin.unattended)
+        "Assignment:\n" + dot.assignment + askedSection() + NativeCompanionWorker.carriedSection(dot.carried) + NativeCompanionPromise.note(checkpoint, unattended: origin.unattended)
     }
 }

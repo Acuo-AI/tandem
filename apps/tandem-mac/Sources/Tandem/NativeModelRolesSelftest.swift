@@ -61,6 +61,9 @@ enum NativeModelRolesSelftest {
         try await smallPlanner()
         try await planning(dsh: false)
         try await planning(dsh: true)
+        try await reloadedPlanner(dsh: false)
+        try await reloadedPlanner(dsh: true)
+        try await reloadedPlanner(dsh: true, cold: true)
         try await toolSupport(dsh: false)
         try await toolSupport(dsh: true)
         try savedChoice()
@@ -306,8 +309,8 @@ enum NativeModelRolesSelftest {
                     && planning.authorization == ["authorization: bearer fixture-planner"]
                     && execution.authorization == ["authorization: bearer fixture-execution"], "The two destinations receive only their own credentials")
         try require(planning.contextKeys == planning.authorization && execution.contextKeys == execution.authorization
-                    && NativeModelContext.shared.tokens(base: planning.base, model: "planner") == 32768
-                    && NativeModelContext.shared.tokens(base: execution.base, model: "execution") == 65536,
+                    && NativeModelContext.window(base: planning.base, model: "planner", ceiling: nil, profile: fixture.planner.id)?.tokens == 32768
+                    && NativeModelContext.window(base: execution.base, model: "execution", ceiling: nil, profile: fixture.execution.id)?.tokens == 65536,
                     "Each destination reports its own window using its own credential")
         for (wire, name) in [(planning, "planner"), (execution, "execution")] {
             let received = try JSONSerialization.jsonObject(with: wire.bodies[0]) as? [String: Any]
@@ -428,12 +431,82 @@ enum NativeModelRolesSelftest {
         let request = try NativeResearchTaskRequest(objective: "Write a planting guide", deliverables: [String(repeating: "North bed. ", count: 1000)],
                                                     workerType: "document", title: "Garden")
         let reference = try await harness.service.submit(origin: origin, request: request, profile: profile)
-        let finished = try await harness.wait(seconds: 5) { try harness.state(reference) == .failed }
+        let paused = try await harness.wait(seconds: 5) { try harness.state(reference) == .needsDecision }
         await harness.stop()
         let attempts = await counter.count("generate:outline")
         let checkpoint = try JSONDecoder().decode(NativeDocumentCheckpoint.self, from: try harness.engine.store.get(reference.remoteTaskID!).checkpoint)
-        try NativeTaskFixture.require(finished && attempts == 1 && checkpoint.failureReason == "input_limit",
-                                      "The broker reports a planner size failure without waiting for the reservation to expire")
+        try NativeTaskFixture.require(paused && attempts == 1 && checkpoint.retry == true && checkpoint.pauseCause == "input_limit",
+                                      "A planner size failure offers retry without waiting for the reservation to expire")
+    }
+
+    static func reloadedPlanner(dsh: Bool, cold: Bool = false) async throws {
+        let require = NativeTaskFixture.require
+        let fixture = Fixture()
+        fixture.settings.modelRoles.planner = NativeModelChoice(fixture.planner, model: "planner")
+        let routes = NativeTaskConfiguration(settings: { fixture.settings }, credential: { "fixture-" + $0 })
+        var profile = try routes.enroll(config: fixture.chatConfig)
+        profile.contextTokens = cold ? nil : 2048
+        profile.outputLimit = 1024
+        profile.planner = NativePlannerBinding(base: profile.routed(phase: "plan").provider.base, contextTokens: 2048, outputTokens: 1024, requiresCredential: false)
+        let assignment = "Check the north bed. " + String(repeating: "Keep the water level. ", count: cold ? 88 : 140) + "Measure depth."
+        let typed = "Report the noon reading separately."
+        let request = try NativeResearchTaskRequest(dot: NativeCompanionTaskPayload(assignment: assignment, mode: "manual", said: typed, readsMessage: true))
+        let harness = try NativeCompanionHarness(rules: [:]) { _ in .text("Unused") }
+        let origin = try NativeAskedRequestSelftest.origin(harness.repository, typed)
+        let reference = try harness.repository.prepareTaskReference(origin: origin, engine: NativeTaskLocalEngine.identity, request: request, profile: profile)
+        let id = try harness.store.create(workerType: "companion", payload: nativeTaskEncoded(reference.createRequest.payload), idempotencyKey: reference.id.uuidString).id
+        let context = NativeModelContext.shared
+        let planner = try await routes.load(profile, phase: "plan")
+        let executor = try await routes.load(profile)
+        await context.refresh(planner) { NativeWindowEvidence(tokens: 2048, instance: "small") }
+        await context.refresh(executor) { NativeWindowEvidence(tokens: cold ? nil : 2048, instance: cold ? nil : "original") }
+        let reloaded = cold ? 4096 : 24576
+        harness.rules.setRecords([NativeRulePromptSelftest.record("Use metric units.", scope: .task(id))])
+        let carried = CompanionTalkBox<[Bool]>([])
+        let replies = CompanionTalkBox<[Int]>([])
+        let phases = CompanionTalkBox<[String]>([])
+        let sizes = CompanionTalkBox<[Int]>([])
+        let model: NativeCompanionWorker.Model = { phase, _, _, messages, tools, _ in
+            phases.value.append(phase)
+            if phase == "plan" || tools != nil {
+                carried.value.append(messages.contains { $0.content.contains(typed) })
+            }
+            if phase == "plan" {
+                try require(messages.first?.content.contains("Use metric units.") == true && messages.last?.content.contains(assignment) == true &&
+                            tools == nil, "The complete request and rule reach the selected planner")
+                return .text("Read the level.")
+            }
+            if phase.hasPrefix("work-"), tools != nil, NativeCompanionScriptedModel.toolResults(messages).isEmpty {
+                return NativeCompanionScriptedModel.call("garden_status", "{}")
+            }
+            return .text("The level is unchanged.")
+        }
+        let driver: NativeDSHWorker.Driver = { input, call in
+            if let tokens = try NativeTaskStore.object(input)["contextTokens"] as? Int { sizes.value.append(tokens) }
+            if let tokens = try NativeTaskStore.object(input)["outputTokens"] as? Int { replies.value.append(tokens) }
+            return try await NativeDSHWorker.drive(input, model: call)
+        }
+        func step() async throws -> NativeTaskRecord {
+            guard let claimed = try harness.store.claim(workerTypes: ["companion"]) else {
+                throw NativeTaskFixture.Failure.assertion("Missing the queued planning step")
+            }
+            let next = try await dsh ? NativeDSHWorker.step(claimed, environment: harness.environment, driver: driver, model: model)
+                                     : NativeCompanionWorker.step(claimed, environment: harness.environment, model: model)
+            return try harness.store.commitStep(id, generation: claimed.generation, step: next)
+        }
+        let paused = try await step()
+        try require(paused.state == .needsDecision && phases.value.isEmpty, "Wait for a larger planner before sending the saved rule")
+        await context.refresh(planner) { NativeWindowEvidence(tokens: 8192, instance: "large") }
+        await context.refresh(executor) { NativeWindowEvidence(tokens: reloaded, instance: "new") }
+        try harness.reply(paused, "retry")
+        let planned = try await step()
+        try require(planned.state == .queued && phases.value == ["plan"], "Retry uses the new planner size once")
+        var completed = try await step()
+        for _ in 0..<8 where completed.state == .queued { completed = try await step() }
+        try require(!dsh || !replies.value.isEmpty && replies.value.allSatisfy { $0 == 1024 }, "The configured reply limit survives a reload \(replies.value)")
+        try require(carried.value.count >= 2 && !carried.value.contains(false), "Both models see the original typed instruction \(phases.value) \(carried.value)")
+        try require(completed.state == .completed && harness.service.count("garden_status") == 1 && phases.value.filter { $0 == "plan" }.count == 1 &&
+                    (!dsh || !sizes.value.isEmpty && sizes.value.allSatisfy { $0 == reloaded }), "Execution uses its own current size \(dsh) \(completed.state) \(phases.value) \(sizes.value)")
     }
 
     static func planning(dsh: Bool) async throws {

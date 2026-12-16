@@ -255,7 +255,7 @@ private final class NativeToolEvalForcedWire: @unchecked Sendable {
         switch (method, path) {
         case ("GET", Self.modelsPath):
             guard body.isEmpty else { return refuse(connection, "400 Bad Request") }
-            send(connection, status: "200 OK", type: "application/json", body: Data(#"{"object":"list","data":[{"id":"forced-model","object":"model"}]}"#.utf8))
+            send(connection, status: "200 OK", type: "application/json", body: Data(#"{"object":"list","data":[{"id":"forced-model","object":"model","context_length":131072}]}"#.utf8))
         case ("POST", Self.chatPath):
             guard let read = Self.question(body) else { return refuse(connection, "400 Bad Request") }
             guard let question = read.question else {

@@ -716,6 +716,17 @@ The app persists the user message, reply placeholder, and pending turn in one lo
 
 Recovery distinguishes never-sent messages from requests that might already have reached a provider or tool. It detects a dead owning process and interrupts that answer, including when another app instance remains open. Tool dispatch writes its uncertainty marker before execution. Retry refuses to replay uncertain actions, even when the tool did not require a confirmation dialog. Explicit retries of older interrupted history keep their original message IDs and use only replay-safe research tools. If the final state cannot save, the app retains that answer's local ownership and retries only the state write. It does not repeat provider or tool work, and the queue continues once storage recovers. Provider credentials are not stored in turn records.
 
+### Context size
+
+Open **Settings > Model** and look under **Capabilities**. The context window includes instructions, conversation, tools and the reply. Tandem uses the size saved for the selected profile, server address and model. Choose **Use automatic size** to clear an override, then save.
+
+* **Configured** is the size you entered. A different reported size stays visible so you can check the setting.
+* **Reported** comes from the serving endpoint. Tandem reads model metadata without asking another model to load. For Ollama and LM Studio the loaded instance supplies the size. A training maximum alone doesn't establish the running size.
+* **Inferred** means a rejected request identified the limit. The number of tokens requested doesn't qualify. A new server report replaces the inference.
+* **Assumed** means no size was available and the working estimate is 128,000 tokens. An outdated reading stays separate from the current estimate. When the server needs a loaded instance to report its size, Tandem allows a first request of up to 24,000 bytes including instructions, conversation and tools. It checks the size again after the reply. For a larger first request, load the model or set the size in Settings so Tandem can send the whole request.
+
+**Context length ceiling** under advanced controls lowers the working budget without changing the reported size. A larger ceiling can't raise the server limit. The same working size guides chat, summaries and the handoff to delegated work.
+
 ### Long chats
 
 An ordinary chat that gets long is compacted instead of losing its oldest messages. The saved conversation never changes and every message stays on screen. Only what is sent to the model changes.
@@ -725,7 +736,7 @@ Before each model request the app compares the request with a compaction point. 
 1. Old tool results are cleared from what is sent. The three most recent stay word for word and each older one becomes one line naming the tool. If that brings the request under the point, nothing else happens.
 2. Otherwise the model writes one summary of the earlier part of the conversation, and the request becomes the summary plus the recent messages. A line in the conversation, "Earlier messages were summarized.", marks where, and opens to show the summary.
 
-A chat that has sat idle and is over half its point is compacted the same way, so the next message starts from a shorter request. Sending `/compact` in a chat summarizes it right away, and words after it say what to keep, for example `/compact keep the budget numbers`. Whatever the point, a request is compacted before it passes 85% of the input room. When the context size isn't known, nothing is compacted automatically and `/compact` still works. The companion conversation is not compacted.
+A chat that has sat idle and is over half its point is compacted the same way, so the next message starts from a shorter request. Sending `/compact` in a chat summarizes it right away, and words after it say what to keep, for example `/compact keep the budget numbers`. Whatever the point, a request is compacted before it passes 85% of the input room. If no working size is available, automatic compaction waits and `/compact` still works. The companion conversation is not compacted.
 
 | Variable | Default | Meaning |
 |---|---|---|
@@ -746,7 +757,7 @@ Research uses web sources only. The app's engine runs in process: it plans sub-q
 
 #### Resource policy
 
-Documents, research and companion work size every step from one policy instead of fixed numbers of their own. Its inputs are the model's context size, your Max output tokens if you set one, and whether reasoning is on. The context size comes from the endpoint's model list when it reports one (the list is read once per launch, when the first piece of work starts), then from your Context length ceiling setting, then from one documented default of 32,000 tokens. Background work sets no output limit of its own. A quarter of the context is left for the reply when you haven't set one, and half of the reply room goes to reasoning when it's on.
+Documents, research and companion work size every step from one policy instead of fixed numbers of their own. Its inputs are the model's context size, your Max output tokens if you set one, and whether reasoning is on. Tandem checks the selected model’s size before each step using the same settings and server readings as chat. A lower ceiling still applies. Background work sets no output limit of its own. A quarter of the context is left for the reply when you haven't set one, and half of the reply room goes to reasoning when it's on.
 
 In an ordinary chat, a small ring appears in the message box once the conversation is halfway to the point where older messages get summarized. Click it to see about how much of the model's context is used, what is using it (messages, tool results, tools, instructions, your rules, the room kept for the reply) and the Compact at setting. Compact at is one setting for every chat and every model. Automatic is what the instructions and tools already take, plus room for the conversation: half of what's left of the model's input room, capped at 24,000 tokens. You can pick a lower or higher step, never past what the model can hold. The amounts are estimates. If the model's server doesn't report a context size, the panel says so and shows what's used without a percentage. The ring shows a chat's most recent request, so a chat you haven't sent to since opening the app shows none until you do.
 

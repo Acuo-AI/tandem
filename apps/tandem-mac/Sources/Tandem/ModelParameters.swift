@@ -252,7 +252,7 @@ enum ModelParameterCatalog {
             id: .contextCeiling, name: "Context length ceiling", wireKey: "context_ceiling",
             kind: .integer(min: 1024, max: 10_000_000), scope: .model, placement: .client,
             capability: .always, group: .streamingContext,
-            explanation: "Approximate token budget for conversation history. Older turns are dropped from the request once the budget is exceeded. Never sent to the endpoint.",
+            explanation: "Limits how much of the context window Tandem uses for instructions, conversation, tools and the reply. A lower ceiling leaves the reported size unchanged.",
             seedValue: .integer(8192)),
     ]
 

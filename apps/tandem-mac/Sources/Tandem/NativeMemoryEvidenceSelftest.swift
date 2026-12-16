@@ -838,7 +838,8 @@ private final class NativeMemoryAdmissionProtocol: URLProtocol, @unchecked Senda
             body = ["request_id": url.deletingLastPathComponent().lastPathComponent, "state": "released",
                 "generation_seconds_remaining": 30, "lease_seconds_remaining": 30, "poll_seconds": 0.01,
                 "queue_seconds": 30, "queue_wait_seconds": 0]
-        } else if url.path.hasSuffix("/models"), request.httpMethod == "GET" {
+        } else if ["/v1/models", "/api/v1/models", "/api/ps"].contains(url.path),
+                  request.httpMethod == "GET", data.isEmpty, url.query == nil {
             body = ["data": []]
         } else {
             Self.state.complete(data)

@@ -262,39 +262,180 @@ struct NativeResourcePolicy: Equatable, Hashable, Sendable {
     }
 }
 
+struct NativeWindowReading: Equatable, Sendable {
+    static let assumed = 128_000
+    var evidence = NativeWindowEvidence()
+    var previous: Int?
+    var inferred: Int?
+    var checked = false
+    var configured: Int?
+    var ceiling: Int?
+
+    var awaitingLoad: Bool { evidence.needsLoadedSize && evidence.tokens == nil && configured == nil }
+
+    func needsSize(for bytes: Int) -> Bool {
+        awaitingLoad && bytes > NativeResourcePolicy.legacyPromptBytes
+    }
+
+    var offered: NativeModelWindow? {
+        if let configured {
+            return NativeModelWindow(tokens: configured, source: .configured, reportedTokens: evidence.tokens)
+        }
+        if let tokens = evidence.tokens { return .reported(tokens) }
+        if let inferred, !evidence.needsLoadedSize { return NativeModelWindow(tokens: inferred, source: .inferred) }
+        if evidence.needsLoadedSize || evidence.conflicting { return nil }
+        return checked ? NativeModelWindow(tokens: Self.assumed, source: .assumed) : nil
+    }
+
+    var effective: NativeModelWindow? {
+        guard let ceiling, ceiling > 0, ceiling < (offered?.tokens ?? Int.max) else { return offered }
+        return NativeModelWindow(tokens: ceiling, source: .ceiling, reportedTokens: evidence.tokens)
+    }
+
+    mutating func accept(_ next: NativeWindowEvidence) {
+        if evidence.instance != next.instance || next.tokens != nil { inferred = nil }
+        previous = next.tokens == nil ? evidence.tokens ?? previous : nil
+        let knownSilent = evidence.needsLoadedSize
+        evidence = next
+        if knownSilent && next.tokens == nil { evidence.needsLoadedSize = true }
+        checked = true
+    }
+}
+
 @MainActor
-final class NativeModelContext {
+final class NativeModelContext: ObservableObject {
     static let shared = NativeModelContext()
     private var known: [String: Int] = [:]
+    @Published private var observations: [String: NativeWindowReading] = [:]
     private var lookups: [String: Task<Void, Never>] = [:]
+    private var generations: [String: UUID] = [:]
+    private var pendingConfigs: [String: NativeChatConfig] = [:]
 
-    static func key(_ base: URL, _ model: String) -> String {
-        ((try? NativeTaskEngineIdentity(base))?.base ?? base).absoluteString + "\n" + model
+    nonisolated static func key(_ base: URL, _ model: String, profile: String? = nil) -> String {
+        let address = ((try? NativeTaskEngineIdentity(base))?.base ?? base).absoluteString
+        return (profile.map { "\($0.utf8.count):" + $0 + "\n" } ?? "") + address + "\n" + model
+    }
+
+    nonisolated static func key(_ config: NativeChatConfig) -> String {
+        key(config.baseURL, config.model, profile: config.contextProfileID)
     }
 
     static func reported(_ profile: NativeTaskProfileBinding?) async -> NativeTaskProfileBinding? {
         guard var profile else { return nil }
-        await shared.settle(base: profile.provider.base)
-        if let tokens = await shared.tokens(base: profile.provider.base, model: profile.executionModel) { profile.contextTokens = tokens }
+        let id = key(profile.provider.base, profile.executionModel, profile: profile.profileID)
+        await shared.settle(id: id)
+        if let reading = shared.observations[id] {
+            profile.contextTokens = reading.effective?.tokens
+        } else if profile.contextTokens == nil {
+            profile.contextTokens = shared.tokens(base: profile.provider.base, model: profile.executionModel)
+        }
         return profile
     }
 
-    static func window(base: URL, model: String, ceiling: Int?) -> NativeModelWindow? {
-        NativeModelWindow.resolved(reported: shared.tokens(base: base, model: model), ceiling: ceiling)
+    static func window(base: URL, model: String, ceiling: Int?, profile: String? = nil, configured: Int? = nil) -> NativeModelWindow? {
+        shared.reading(base: base, model: model, profile: profile, configured: configured, ceiling: ceiling).effective
     }
 
-    static func room(base: URL, model: String, ceiling: Int?) -> Int? {
-        window(base: base, model: model, ceiling: ceiling)?.tokens
+    static func room(base: URL, model: String, ceiling: Int?, profile: String? = nil, configured: Int? = nil) -> Int? {
+        window(base: base, model: model, ceiling: ceiling, profile: profile, configured: configured)?.tokens
     }
 
-    func tokens(base: URL, model: String) -> Int? { known[Self.key(base, model)] }
+    func reading(base: URL, model: String, profile: String?, configured: Int?, ceiling: Int?) -> NativeWindowReading {
+        let id = Self.key(base, model, profile: profile)
+        var value = observations[id] ?? NativeWindowReading(evidence: NativeWindowEvidence(tokens: known[Self.key(base, model)]))
+        value.configured = configured
+        value.ceiling = ceiling
+        return value
+    }
+
+    func reading(_ config: NativeChatConfig) -> NativeWindowReading {
+        reading(base: config.baseURL, model: config.model, profile: config.contextProfileID, configured: config.configuredWindow,
+                ceiling: config.options.contextCeiling)
+    }
+
+    func tokens(base: URL, model: String) -> Int? {
+        let key = Self.key(base, model)
+        return observations[key]?.evidence.tokens ?? known[key]
+    }
 
     func record(base: URL, contexts: [String: Int]) {
         for (model, tokens) in contexts where tokens > 0 { known[Self.key(base, model)] = tokens }
     }
 
+    func checkTask(_ config: NativeChatConfig, binding: NativeTaskProfileBinding, messages: [NativeTaskGenerationMessage],
+                   tools: [NativeToolSchema]?, phase: String) throws {
+        let current = reading(config)
+        let input = messages.map {
+            NativeChatMessage(role: $0.role, content: $0.content, toolCallID: $0.toolCallID, toolCalls: $0.toolCalls ?? [])
+        }
+        if current.needsSize(for: NativeChatBudget.cost(input) + NativeChatBudget.cost(tools ?? [])) {
+            throw NativeTaskGenerationFailure(code: NativeTaskWorkerFailures.contextCode)
+        }
+        let limit: Int?
+        switch current.offered?.source {
+        case .reported, .configured, .inferred:
+            limit = current.effective?.tokens
+        default:
+            limit = [current.effective?.tokens, binding.contextTokens].compactMap { $0 }.min()
+        }
+        guard let limit else { return }
+        let output = NativeTaskConfiguration.outputLimit(config.options)
+        if NativeTaskTransportTiming.Phase(jobPhase: phase) == .work {
+            let reserve = output ?? NativeDSHWorker.defaultOutputTokens(contextTokens: limit)
+            guard NativeDSHWorker.requestTokens(messages, tools: tools) <= limit - reserve else {
+                throw NativeTaskGenerationFailure(code: "input_limit")
+            }
+        } else {
+            guard !NativeChatBudget.measure(input, schemas: tools ?? [], window: .ceiling(limit), outputTokens: output).over else {
+                throw NativeTaskGenerationFailure(code: "input_limit")
+            }
+        }
+    }
+
+    func checkRequest(_ config: NativeChatConfig, model: String, messages: [NativeChatMessage], tools: [NativeToolSchema]) throws {
+        let resolution = reading(base: config.baseURL, model: model, profile: config.contextProfileID,
+                                 configured: config.model == model ? config.configuredWindow : nil,
+                                 ceiling: config.options.contextCeiling)
+        let measured = NativeChatBudget.measure(messages, schemas: tools, window: resolution.effective,
+                                                 outputTokens: NativeTaskConfiguration.outputLimit(config.options))
+        if resolution.needsSize(for: measured.used) {
+            throw NativeChatClient.ClientError.server(NativeTaskWorkerFailures.contextMessage)
+        }
+        if measured.over {
+            throw NativeChatClient.ClientError.server("This message and its tools won’t fit. Check the context size in Settings or shorten the message.")
+        }
+    }
+
+    func afterReply(_ client: NativeChatClient, model: String) async {
+        let config = client.config
+        guard config.model == model, reading(config).awaitingLoad, !Task.isCancelled else { return }
+        await refresh(config) { await client.contextEvidence() }
+    }
+
+    func rejected(_ error: Error, config: NativeChatConfig) {
+        guard let bound = NativeWindowEvidence.rejection(error) else { return }
+        let id = Self.key(config)
+        var value = reading(config)
+        value.inferred = bound
+        value.previous = value.evidence.tokens
+        value.evidence.tokens = nil
+        value.checked = true
+        invalidate(id)
+        observations[id] = value
+    }
+
+    private func invalidate(_ id: String) {
+        generations[id] = nil
+        pendingConfigs[id] = nil
+        lookups.removeValue(forKey: id)?.cancel()
+    }
+
     func settle(base: URL, within limit: Duration = .seconds(NativeResourcePolicy.contextLookupSeconds)) async {
-        guard let lookup = lookups[Self.key(base, "")] else { return }
+        await settle(id: Self.key(base, ""), within: limit)
+    }
+
+    private func settle(id: String, within limit: Duration = .seconds(NativeResourcePolicy.contextLookupSeconds)) async {
+        guard let lookup = lookups[id] else { return }
         await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
             let once = NativeModelContextResume(continuation)
             Task { await lookup.value; once.resume() }
@@ -307,18 +448,43 @@ final class NativeModelContext {
     }
 
     func prepare(_ config: NativeChatConfig?, transport: (any NativeChatTransport)?) async {
-        guard let config, let client = transport?.contextClient else { return }
-        let base = Self.key(config.baseURL, "")
-        if let running = lookups[base] {
-            await running.value
-            return
+        guard let config, let client = transport?.contextClient,
+              client.config == config, known[Self.key(config)] == nil else { return }
+        await refresh(config) { await client.contextEvidence() }
+    }
+
+    func refresh(_ config: NativeChatConfig, lookup read: @escaping @Sendable () async -> NativeWindowEvidence) async {
+        let id = Self.key(config)
+        if let running = lookups[id] {
+            if pendingConfigs[id] == config {
+                await running.value
+                await waitForReplacement(id)
+                return
+            }
+            invalidate(id)
         }
-        let url = config.baseURL
+        let generation = UUID()
+        pendingConfigs[id] = config
+        generations[id] = generation
         let lookup = Task { @MainActor in
-            if let contexts = try? await client.modelContexts() { self.record(base: url, contexts: contexts) }
+            let found = await read()
+            guard self.generations[id] == generation else { return }
+            var value = self.reading(config)
+            value.accept(found)
+            self.observations[id] = value
+            self.lookups[id] = nil
+            self.generations[id] = nil
+            self.pendingConfigs[id] = nil
         }
-        watch(base: url, lookup: lookup)
+        lookups[id] = lookup
         await lookup.value
+        await waitForReplacement(id)
+    }
+
+    private func waitForReplacement(_ id: String) async {
+        while generations[id] != nil, let pending = lookups[id], !Task.isCancelled {
+            await pending.value
+        }
     }
 }
 

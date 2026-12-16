@@ -43,6 +43,8 @@ struct NativeTaskEngineHarness {
 
     static func makeTurns(repository: LocalChatRepository, counter: NativeTaskEngineCounter,
                           search customSearch: NativeResearchSearch? = nil,
+                          profileID: String = "fixture-profile",
+                          refreshWindow: @escaping @Sendable (NativeTaskProfileBinding) async -> Void = { _ in },
                           onUpdate: @escaping @MainActor @Sendable ([NativeTaskMessageUpdate]) -> Void = { _ in },
                           workers extra: @escaping (NativeTaskGenerationExchange) -> [String: NativeTaskWorker] = { _ in [:] },
                           identity customIdentity: (@Sendable (NativeTaskRecord) -> NativeWorkerIdentity)? = nil,
@@ -75,8 +77,8 @@ struct NativeTaskEngineHarness {
         let base: @Sendable () -> URL? = { NativeTaskLocalEngine.identity.base }
         let service = NativeTaskHandoffService(repository: repository, client: engine.client, configuredBase: base)
         let tracker = NativeTaskTracker(repository: repository, client: engine.client, service: service,
-                                        transport: engine.transport, configuredBase: base, onUpdate: onUpdate)
-        let profile = NativeTaskProfileBinding(id: UUID().uuidString, profileID: "fixture-profile",
+                                        transport: engine.transport, configuredBase: base, refreshWindow: refreshWindow, onUpdate: onUpdate)
+        let profile = NativeTaskProfileBinding(id: UUID().uuidString, profileID: profileID,
             provider: try NativeTaskEngineIdentity(URL(string: "https://provider.test/v1")!),
             savedModel: "fixture-model", executionModel: "fixture-model", limits: try NativeTaskGenerationLimits(), reasoning: profileReasoning,
             outputLimit: profileOutputLimit, contextTokens: profileContextTokens)

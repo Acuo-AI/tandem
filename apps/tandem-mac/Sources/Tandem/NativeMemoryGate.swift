@@ -200,6 +200,8 @@ final class NativeMemoryGateCapture: NativeChatTransport, @unchecked Sendable {
 
     init(_ inner: any NativeChatTransport) { self.inner = inner }
 
+    var contextClient: NativeChatClient? { inner.contextClient }
+
     var histories: [[NativeChatMessage]] { lock.withLock { captured } }
     var lastError: Error? { lock.withLock { thrown } }
 
@@ -388,7 +390,7 @@ enum NativeMemoryGate {
     static let liveBudgetMilliseconds = 1_800_000
     static let livePauseSeconds = 2
     static let diagnosticLimit = 200
-    static let contextCeiling = 2_700
+    static let contextCeiling = 5_120
     static let bank = "household"
     static let contextStart = "What the user asked you to remember"
     static let contextEnd = "End of what the user asked you to remember"
@@ -957,7 +959,8 @@ enum NativeMemoryGate {
         var options = chat.options
         options.contextCeiling = contextCeiling
         let bounded = NativeChatConfig(baseURL: chat.baseURL, apiKey: chat.apiKey, model: chat.model,
-                                       chatTemplateKwargs: chat.chatTemplateKwargs, streaming: chat.streaming, options: options)
+                                       chatTemplateKwargs: chat.chatTemplateKwargs, streaming: chat.streaming, options: options,
+                                       contextProfileID: chat.contextProfileID, configuredWindow: chat.configuredWindow)
         var settings = config.nativeSettings.memory
         settings.enabled = true
         settings.bankScope = bank

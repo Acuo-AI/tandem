@@ -17,11 +17,12 @@ enum EndpointsShot {
             .environment(\.colorScheme, scheme)
             .frame(width: size.width, height: size.height, alignment: .topLeading)
             .background(Theme.bg)
-        render(root, size: size, to: path)
+        capture(root, size: size, scheme: scheme, to: path)
     }
 
-    static func render(_ root: some View, size: NSSize, to path: String) {
-        let hosting = NSHostingView(rootView: root)
+    static func capture<Content: View>(_ root: Content, size: NSSize, scheme: ColorScheme, to path: String) {
+        NSApplication.shared.appearance = NSAppearance(named: scheme == .light ? .aqua : .darkAqua)
+        let hosting = NSHostingView(rootView: root.environment(\.colorScheme, scheme))
         hosting.frame = NSRect(origin: .zero, size: size)
         let window = NSWindow(contentRect: hosting.frame, styleMask: [.borderless], backing: .buffered, defer: false)
         window.appearance = NSApplication.shared.appearance

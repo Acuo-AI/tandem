@@ -29,7 +29,7 @@ extension LocalChatRepository: NativeTaskRepository {
                                              engine: NativeTaskEngineIdentity) throws -> NativeTaskAdmissionBinding? {
         guard let profile else { return nil }
         let sized = engine == NativeTaskLocalEngine.identity && NativeResearchTaskRequest.chatWorkerTypes.contains(request.workerType)
-        let companion = engine == NativeTaskLocalEngine.identity && request.workerType == "companion" && profile.contextTokens != nil
+        let companion = engine == NativeTaskLocalEngine.identity && request.workerType == "companion"
         return NativeTaskAdmissionBinding(id: profile.id, admissionBase: profile.provider.base,
             enrollmentDigest: nativeTaskDigest(try nativeTaskEncoded(profile) + nativeTaskEncoded(request)),
             outputTokens: sized || companion ? profile.outputLimit : nil,

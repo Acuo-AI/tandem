@@ -42,6 +42,9 @@ struct NativeTaskProvider {
            ["none", "minimal", "low", "medium", "high", "xhigh"].contains(value) {
             options.topLevel.append(effort)
         }
+        if let route = config.options.topLevel.first(where: { $0.key == "provider" }), case .object = route.value {
+            options.topLevel.append(route)
+        }
         options.kwargs = config.options.kwargs
         let bounded = NativeChatConfig(baseURL: binding.provider.base, apiKey: config.apiKey,
             model: binding.executionModel, chatTemplateKwargs: config.chatTemplateKwargs,
@@ -94,6 +97,15 @@ struct NativeTaskProvider {
                 guard let response = response as? HTTPURLResponse else { throw NativeTaskGenerationFailure(code: "response_unreadable") }
                 observer.received(response)
                 guard (200..<300).contains(response.statusCode) else {
+                    if [400, 413, 422].contains(response.statusCode) {
+                        var detail = Data()
+                        for try await byte in bytes {
+                            if detail.count >= NativeChatClient.ClientError.providerDetailLimit { break }
+                            detail.append(byte)
+                        }
+                        let error = NativeChatClient.ClientError.http(response.statusCode, String(decoding: detail, as: UTF8.self))
+                        await NativeModelContext.shared.rejected(error, config: config)
+                    }
                     throw NativeTaskGenerationFailure(code: failureCode(status: response.statusCode))
                 }
                 var reader = NativeTaskReplyReader()

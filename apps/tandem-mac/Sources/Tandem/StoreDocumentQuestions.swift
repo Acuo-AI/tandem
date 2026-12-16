@@ -273,6 +273,7 @@ extension ChatStore {
     @discardableResult
     func startHeldDocument(_ hold: NativeDocumentHold, messageID: UUID) async -> Bool {
         if let item = hold.start?.canvas { return releaseHeldCanvas(item, hold: hold, messageID: messageID) }
+        await prepareModelContext()
         let asked = askedWorkProfile()
         guard let arguments = hold.request, let built = Self.heldDocumentRequest(arguments),
               let request = Self.carrying(built, start: hold.start, profile: asked.profile),

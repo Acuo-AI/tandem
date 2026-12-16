@@ -3,6 +3,9 @@ import Foundation
 struct NativeModelWindow: Equatable, Sendable {
     enum Source: Equatable, Sendable {
         case reported
+        case configured
+        case inferred
+        case assumed
         case ceiling
     }
 
@@ -43,6 +46,9 @@ final class NativeCompactPoint: @unchecked Sendable {
 struct NativeChatBudget: Equatable, Sendable {
     enum Source: Equatable, Sendable {
         case reported
+        case configured
+        case inferred
+        case assumed
         case ceiling
         case unknown
     }
@@ -143,6 +149,9 @@ struct NativeChatBudget: Equatable, Sendable {
         let source: Source
         switch known?.source {
         case .reported: source = .reported
+        case .configured: source = .configured
+        case .inferred: source = .inferred
+        case .assumed: source = .assumed
         case .ceiling: source = .ceiling
         case nil: source = .unknown
         }
