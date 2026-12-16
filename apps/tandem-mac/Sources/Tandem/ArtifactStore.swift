@@ -529,7 +529,7 @@ extension LocalChatRepository: ArtifactRepository {
             openedAt: (row["opened_at"] as Double?).map { Date(timeIntervalSince1970: $0) })
     }
 
-    private static func decodeArtifactVersion(_ row: Row) -> ArtifactVersion? {
+    static func decodeArtifactVersion(_ row: Row) -> ArtifactVersion? {
         let raw: String = row["details_json"]
         let details = raw.data(using: .utf8).flatMap { try? JSONDecoder().decode(ArtifactDetails.self, from: $0) }
             ?? ArtifactDetails()

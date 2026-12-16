@@ -6,20 +6,33 @@ enum ComposerShot {
     static func render(view: String, to path: String, appearance: String) {
         let scheme: ColorScheme = appearance == "light" ? .light : .dark
         let reviewing = view.contains("screenshot-review")
-        let size = reviewing ? NSSize(width: 620, height: 464)
+        let projectNote = view.contains("project-note")
+        let size = projectNote ? NSSize(width: 580, height: 514) : reviewing ? NSSize(width: 620, height: 464)
             : view.contains("confirm") ? NSSize(width: 440, height: 240)
             : NSSize(width: view.hasSuffix("narrow") ? 380 : 1000, height: view.contains("project") ? 620 : 320)
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("composer-shot-" + UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
         let guidance = view.contains("sharing")
         let capture = view.contains("screenshot")
-        let repository = view.contains("companion") || capture || guidance ? try? LocalChatRepository(inMemory: true) : nil
+        let repository = projectNote
+            ? try? LocalChatRepository(url: directory.appendingPathComponent("notes.sqlite"), artifactDirectory: directory, projectsDirectory: directory)
+            : view.contains("companion") || capture || guidance ? try? LocalChatRepository(inMemory: true) : nil
+        let draft = """
+        ## Decisions
+        Plant basil in the south bed on Friday. Keep mint in pots.
+
+        ## Open question
+        Who can water over the weekend?
+        """
+        let transport = CompanionAskedWorkTransport { _, _, _ in
+            NativeChatStreamSnapshot(content: draft, toolCalls: [], finishReason: "stop")
+        }
         let chat = NativeChatConfig(baseURL: URL(string: "https://chat.example/v1")!, apiKey: nil,
                                     model: "chat", chatTemplateKwargs: nil)
         let bridge = VisionBridgeConfig(baseURL: URL(string: "https://images.example/v1")!, apiKey: nil, model: "vision")
         var profile = view.contains("bridge") ? ModelCapabilityProfile.textOnly : .vision
         if capture && guidance && profile.acceptsImages { profile.maxImagesPerRequest = 1 }
-        let store = ChatStore(nativeConfig: capture ? chat : nil, nativeTransport: nil, repository: repository,
+        let store = ChatStore(nativeConfig: capture || projectNote ? chat : nil, nativeTransport: projectNote ? transport : nil, repository: repository,
                               nativeCapabilityOverrides: ["chat": profile],
                               visionBridgeConfig: capture ? bridge : nil,
                               attachmentStore: NativeAttachmentStore(directory: directory))
@@ -37,6 +50,20 @@ enum ComposerShot {
             let project = ProjectRecord(id: "garden", name: "Spring garden", instructions: "", grants: grants, files: [], createdAt: Date(), updatedAt: Date())
             store.projects = [project]
             store.newConversation(inProject: project.id)
+            if projectNote, let repository, let id = store.selectedID {
+                do {
+                    try repository.saveProject(project)
+                    var conversation = Conversation(id: id, title: "Spring planting", messages: [], updatedAt: Date())
+                    conversation.projectID = project.id
+                    try repository.saveConversation(conversation)
+                    try repository.saveMessage(Message(role: .user, text: "Plant basil in the south bed on Friday. Keep mint in pots. Who can water over the weekend?"),
+                                               conversationID: id, ordinal: 0)
+                    if view.hasSuffix("notes") {
+                        _ = try repository.saveNote(source: repository.noteSource(id), replacing: nil, title: conversation.title,
+                                                    body: draft, included: true)
+                    }
+                } catch { exit(1) }
+            }
         } else if view.contains("folders"), let index = store.conversations.firstIndex(where: { $0.id == store.selectedID }) {
             store.conversations[index].grants = [FolderGrant(path: journal.path)]
         }
@@ -70,6 +97,10 @@ enum ComposerShot {
         let hosting = NSHostingView(rootView: Group {
             if guidance && view.contains("confirm") {
                 WindowShareSheet(title: "Garden plan", destination: store.windowDestination(route), cancel: {}, share: {})
+            } else if view.hasSuffix("project-notes") {
+                ProjectFilesEditor(projectID: "garden")
+            } else if projectNote, let id = store.selectedID {
+                ProjectNoteEditor(conversation: id)
             } else if let preview {
                 ScreenshotReviewSheet(image: preview, issue: store.screenshotIssue(adding: true),
                                       cancel: {}, add: {})
@@ -77,7 +108,7 @@ enum ComposerShot {
             else { ComposerField() }
         }
             .environmentObject(store).environmentObject(config)
-            .padding(reviewing ? 0 : 24).frame(width: size.width, height: size.height)
+            .padding(reviewing || projectNote ? 0 : 24).frame(width: size.width, height: size.height)
             .background(Theme.conversationBackground).environment(\.colorScheme, scheme))
         hosting.frame = NSRect(origin: .zero, size: size)
         let window = NSWindow(contentRect: hosting.frame, styleMask: [.borderless], backing: .buffered, defer: false)

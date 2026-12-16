@@ -262,6 +262,7 @@ final class ChatStore: ObservableObject {
     private var visionBridgeConfig: VisionBridgeConfig?
     private let visionBridgeTransportFactory: ((VisionBridgeConfig) -> any NativeChatTransport)?
     private var turnMemorySelections: [UUID: [NativeMemoryRanked]] = [:]
+    private var turnNotes: [UUID: [ProjectNote]] = [:]
     private(set) var nativeMemorySettings: NativeMemorySettings
     private(set) var nativeRules: NativeRules
     let compactPoint = NativeCompactPoint()
@@ -2554,6 +2555,7 @@ final class ChatStore: ObservableObject {
             grounding: conversation.grounding, memorySettings: nativeMemorySettings, createdAt: Date(),
             history: NativeTurnHistoryMessage.snapshot(conversation.messages, current: user, mode: .chat))
         turn.sharedWindow = sharing
+        turn.noteProjectID = conversation.projectID
         turn.dotContext = dotContext(for: id, requestText: fromComposer ? text : "")
         if fromComposer && sharing == nil {
             turn.preferenceEligible = true
@@ -2610,6 +2612,7 @@ final class ChatStore: ObservableObject {
             persona: scopes.persona, userScope: scopes.userScope, instructions: scopes.instructions, projectName: scopes.projectName,
             grounding: conversation.grounding, memorySettings: nativeMemorySettings, createdAt: Date(),
             history: NativeTurnHistoryMessage.snapshot(Array(conversation.messages.prefix(ri - 1)), current: user))
+        turn.noteProjectID = conversation.projectID
         turn.dotContext = dotContext(for: conversation.id, requestText: "")
         do {
             try turnRepository?.enrollLegacyTurn(turn)
@@ -2770,6 +2773,10 @@ final class ChatStore: ObservableObject {
 
     private func turnMemoryIsCurrent(_ turn: NativeConversationTurn) async -> Bool {
         guard await turnCurrency(turn) == .current else { return false }
+        if let notes = turnNotes[turn.attempt ?? turn.id] {
+            guard let local = repository as? LocalChatRepository,
+                  let current = try? local.noteContext(turn.conversationID), notes == current else { return false }
+        }
         guard let selected = turnMemorySelections[turn.attempt ?? turn.id], !selected.isEmpty else { return true }
         return memorySelectionIsCurrent(selected)
     }
@@ -3091,6 +3098,7 @@ final class ChatStore: ObservableObject {
             }
             let revisionNote = revisionTarget.flatMap { artifactRevisionNote(target: $0) }
             defer {
+                turnNotes[turn.attempt ?? turn.id] = nil
                 turnMemorySelections[turn.attempt ?? turn.id] = nil
                 finishTurnExecution(turn)
             }
@@ -3208,12 +3216,21 @@ final class ChatStore: ObservableObject {
                 }
                 let preferences = activePreferenceStatements()
                 let preferenceNote = spokenAskNote ?? currentPreferenceNote(preferenceOutcome, turn: turn)
+                var materials = [groundingAssembly?.block ?? ""]
+                if let project = turn.noteProjectID, let local = repository as? LocalChatRepository {
+                    let notes = try await Task.detached { try local.noteContext(id) }.value
+                    try await ensureTurnCurrent(turn)
+                    if !notes.isEmpty && notes.allSatisfy({ $0.project == project }) {
+                        turnNotes[turn.attempt ?? turn.id] = notes
+                        materials.append(ProjectNote.context(notes))
+                    }
+                }
                 let contextInput = NativeContextInput(
                     persona: persona, userScope: scopes.userScope, preferences: preferences,
                     conversationInstructions: scopes.instructions, projectName: turn.projectName,
                     timestamp: Date(), timeZone: .current,
                     ownerName: ownerName, assistantName: assistantName, companionThread: companionThread, memories: selectedMemories,
-                    knowledgeGrounding: groundingAssembly?.block ?? "",
+                    knowledgeGrounding: materials.filter { !$0.isEmpty }.joined(separator: "\n\n"),
                     capabilities: capabilityProfile, tools: offeredTools,
                     contracts: contracts,
                     unavailableNotes: (NativeImageTools.resolvedBase() == nil ? [NativeImageTools.unavailableNote] : [])

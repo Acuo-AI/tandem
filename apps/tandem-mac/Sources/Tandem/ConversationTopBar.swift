@@ -39,6 +39,7 @@ enum ConversationTopBarAction: Hashable, Sendable {
     case unpin
     case instructions
     case moveToProject(String)
+    case prepareNote
     case removeFromProject
     case excludeFromMemory
     case allowMemory
@@ -56,6 +57,7 @@ enum ConversationTopBarAction: Hashable, Sendable {
         case .unpin: "unpin"
         case .instructions: "instructions"
         case .moveToProject(let project): "move-to-project:\(project)"
+        case .prepareNote: "prepare-note"
         case .removeFromProject: "remove-from-project"
         case .excludeFromMemory: "exclude-from-memory"
         case .allowMemory: "allow-memory"
@@ -171,6 +173,7 @@ enum ConversationTopBarModel {
             }))
         }
         if conversation.projectID != nil {
+            items.append(ConversationTopBarMenuItem(title: "Save project note\u{2026}", action: .prepareNote))
             items.append(ConversationTopBarMenuItem(title: "Remove from project", action: .removeFromProject))
         }
         items.append(conversation.memoryExcluded
@@ -279,6 +282,7 @@ struct ConversationTopBar: View {
     @State private var renaming = false
     @State private var renameTarget: ConversationTopBarTarget?
     @State private var renameText = ""
+    @State private var noteTarget: ConversationTopBarTarget?
     @State private var instructionsTarget: ConversationTopBarTarget?
     @State private var confirmingStartOver = false
     @State private var removal = NativeDotRemovalSummary()
@@ -343,6 +347,9 @@ struct ConversationTopBar: View {
             TextField("Title", text: $renameText)
             Button("Rename") { target.rename(to: renameText, in: store) }
             Button("Cancel", role: .cancel) {}
+        }
+        .sheet(item: $noteTarget) { target in
+            ProjectNoteEditor(conversation: target.id)
         }
         .sheet(item: $instructionsTarget) { target in
             if let captured = target.instructionsSubject(in: store) { ConversationInstructionsEditor(conversation: captured) }
@@ -482,6 +489,7 @@ struct ConversationTopBar: View {
             renameText = target.resolve(in: store.conversations)?.title ?? conversation?.title ?? ""
             renaming = true
         case .pin, .unpin: if let id { store.togglePin(id) }
+        case .prepareNote: noteTarget = ConversationTopBarTarget(conversation)
         case .instructions: instructionsTarget = ConversationTopBarTarget(conversation)
         case .moveToProject(let project): if let id { store.moveConversation(id, toProject: project) }
         case .removeFromProject: if let id { store.moveConversation(id, toProject: nil) }

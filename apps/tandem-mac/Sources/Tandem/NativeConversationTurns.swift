@@ -89,6 +89,7 @@ struct NativeConversationTurn: Codable, Sendable, Identifiable {
     let userScope: String
     let instructions: String
     var projectName: String?
+    var noteProjectID: String?
     let grounding: [String]
     let memorySettings: NativeMemorySettings
     let createdAt: Date
