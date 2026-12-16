@@ -251,6 +251,14 @@ final class NativeTaskStore: Sendable {
         }
     }
 
+    func stoppedAt(_ reference: NativeTaskReference) throws -> Date? {
+        try database.read { db in
+            let time = try Double.fetchOne(db, sql: "SELECT updated_at FROM native_engine_tasks WHERE creation_key = ? AND state = 'canceled'",
+                                           arguments: [reference.createRequest.idempotencyKey])
+            return time.map(Date.init(timeIntervalSince1970:))
+        }
+    }
+
     func get(_ id: String) throws -> NativeTaskRecord {
         try database.read { db in try Self.fetch(db, id) }
     }
@@ -427,11 +435,16 @@ final class NativeTaskStore: Sendable {
         _ = try resumeHeld(db, id)
     }
 
+    private static func scheduled(_ task: NativeTaskRecord) throws -> Bool {
+        try object(task.payload)["schedule_id"] is String
+    }
+
     func pause(_ id: String) throws -> NativeTaskRecord {
         try database.write { db in
             let record = try Self.fetch(db, id)
             let settled = record.state.isTerminal || record.state == .unknown || record.state == .paused
             if settled || record.cancelRequested || record.pauseRequested { return record }
+            if try Self.scheduled(record) { return record }
             if record.state != .running {
                 try Self.hold(db, id, from: record.state)
                 return try Self.fetch(db, id)
@@ -581,9 +594,18 @@ final class NativeTaskStore: Sendable {
     @discardableResult
     func recover() throws -> Int {
         try database.write { db in
-            let rows = try Row.fetchAll(db, sql: "SELECT * FROM native_engine_tasks WHERE state = 'running' ORDER BY queue_order")
+            let rows = try Row.fetchAll(db, sql: "SELECT * FROM native_engine_tasks WHERE state IN ('running', 'paused') ORDER BY queue_order")
+            var recovered = 0
             for row in rows {
-                let id: String = row["id"]
+                let task = Self.record(row)
+                let id = task.id
+                if task.state == .paused || task.pauseRequested, try Self.scheduled(task), try !Self.heldByProfile(db, id) {
+                    _ = try Self.finishCancel(db, id)
+                    recovered += 1
+                    continue
+                }
+                guard task.state == .running else { continue }
+                recovered += 1
                 let reference = try Self.assignment(db, key: row["creation_key"])
                 if (row["cancel_requested"] as Int) != 0 || reference?.cancelRequested == true {
                     if reference?.revoked != true, Self.deliversOnStop(Data((row["checkpoint"] as String).utf8)) {
@@ -602,7 +624,7 @@ final class NativeTaskStore: Sendable {
                 let order = try Self.event(db, id, kind: "recovered", state: .queued, data: Self.emptyObject)
                 try Self.setQueueOrder(db, id, order)
             }
-            return rows.count
+            return recovered
         }
     }
 }

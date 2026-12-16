@@ -169,18 +169,14 @@ extension ChatStore {
         if posted { reloadSchedules() }
     }
 
-    func startNativeScheduler() {
-        guard nativeScheduler == nil, let local = repository as? LocalChatRepository else { return }
-        let store = NativeScheduleStore(database: local.database)
-        nativeScheduleStore = store
-        let projectionRepository = repository as? any NativeTaskProjectionRepository
-        let scheduler = NativeScheduler(store: store, lookup: { run in
-            guard let projectionRepository else { return nil }
+    nonisolated static func scheduleLookup(_ local: LocalChatRepository) -> @Sendable (NativeScheduleRun) -> NativeScheduleTaskLink? {
+        let engine = NativeTaskStore(database: local.database)
+        return { run in
             let reference: NativeTaskReference?
             if let id = run.taskReferenceID, let uuid = UUID(uuidString: id) {
-                reference = try? projectionRepository.taskReference(id: uuid)
+                reference = try? local.taskReference(id: uuid)
             } else if let conversationID = run.conversationID, let message = run.messageID, let uuid = UUID(uuidString: message) {
-                reference = (try? projectionRepository.taskReferences(conversationID: conversationID))?
+                reference = (try? local.taskReferences(conversationID: conversationID))?
                     .first { $0.origin.assistantMessageID == uuid }
             } else {
                 reference = nil
@@ -189,7 +185,11 @@ extension ChatStore {
             if reference.deliveryState == NativeTaskDeliveryState.rejected {
                 return NativeScheduleTaskLink(referenceID: reference.id.uuidString, status: .failed)
             }
-            let snapshot = (try? projectionRepository.taskProjection(id: reference.id))?.snapshot ?? reference.snapshot
+            let snapshot = (try? local.taskProjection(id: reference.id))?.snapshot ?? reference.snapshot
+            if reference.engine == NativeTaskLocalEngine.identity, snapshot?.state.isTerminal != true,
+               let ended = try? engine.stoppedAt(reference) {
+                return NativeScheduleTaskLink(referenceID: reference.id.uuidString, status: .stopped, endedAt: ended)
+            }
             let status: NativeScheduleTaskStatus
             switch snapshot?.state {
             case .completed: status = .completed
@@ -204,13 +204,21 @@ extension ChatStore {
             let terminal = status == .completed || status == .failed || status == .stopped
             return NativeScheduleTaskLink(referenceID: reference.id.uuidString, status: status,
                                           endedAt: terminal ? snapshot.map { Date(timeIntervalSince1970: $0.updatedAt) } : nil)
-        }, fire: { [weak self] schedule, run, bind in
+        }
+    }
+
+    func startNativeScheduler() {
+        guard nativeScheduler == nil, let local = repository as? LocalChatRepository else { return }
+        let store = NativeScheduleStore(database: local.database)
+        nativeScheduleStore = store
+        let scheduler = NativeScheduler(store: store, lookup: Self.scheduleLookup(local), fire: { [weak self] schedule, run, bind in
             guard let self else { return .failed("Tandem is closing.") }
             return await self.fireSchedule(schedule, run: run, bind: bind)
         })
         nativeScheduler = scheduler
         reloadSchedules()
-        nativeSchedulerLoop = Task { [weak self] in
+        nativeSchedulerLoop = Task { [weak self, engine = nativeTaskLocalEngine] in
+            try? await engine?.start()
             while !Task.isCancelled {
                 let changed = await scheduler.tick()
                 guard let self else { return }
@@ -461,7 +469,7 @@ extension ChatStore {
         guard let reference = nativeTaskReferences.first(where: { $0.id == id }) else { return true }
         if reference.cancelRequested || reference.snapshot?.cancelRequested == true { return false }
         switch reference.snapshot?.state {
-        case nil, .queued?, .running?, .paused?: return true
+        case nil, .queued?, .running?: return true
         default: return false
         }
     }

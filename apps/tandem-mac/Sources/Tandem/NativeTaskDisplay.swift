@@ -280,6 +280,7 @@ struct NativeTaskCardPresentation: Codable, Hashable, Identifiable, Sendable {
 
     func listState(_ otherwise: String) -> String { completion != nil && completion != .done ? statusTitle : otherwise }
     var statusTitle: String {
+        if scheduled == true && status == .setAside { return "Paused" }
         if notStarted == true { return Self.notStartedTitle }
         if waitsForModel == true { return NativeTaskWaiting.title }
         if asksRetry { return Status.failed.title }

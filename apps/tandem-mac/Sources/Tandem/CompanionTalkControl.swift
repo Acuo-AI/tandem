@@ -41,6 +41,7 @@ struct CompanionTalkEntry: Sendable, Equatable {
     let buttonOnly: [String: String]
     let canStop: Bool
     let date: Double
+    var scheduled = false
     var canSetAside = false
     var canPickUp = false
     var changePending = false
@@ -50,7 +51,8 @@ struct CompanionTalkEntry: Sendable, Equatable {
 
     var spokenTitles: [String] { spoken.keys.sorted() }
 
-    var description: String { what + " (" + phase.words + ")" }
+    var stateText: String { scheduled && phase == .setAside ? CompanionHoldCopy.pausedWithCompanion : phase.words }
+    var description: String { what + " (" + stateText + ")" }
 }
 
 struct CompanionTalkControl: Sendable {
@@ -378,7 +380,7 @@ enum CompanionTalkCopy {
 
     static func line(_ entry: CompanionTalkEntry) -> String {
         var fields = ["\"item\": " + CompanionTalkTools.quoted(entry.handle), "\"what\": " + CompanionTalkTools.quoted(entry.what),
-                      "\"state\": " + CompanionTalkTools.quoted(entry.phase.words)]
+                      "\"state\": " + CompanionTalkTools.quoted(entry.stateText)]
         if let why = entry.why { fields.append("\"why\": " + CompanionTalkTools.quoted(why)) }
         if let left = entry.leftUndone { fields.append("\"left undone\": " + CompanionTalkTools.quoted(left)) }
         if let unsure = entry.unsure { fields.append("\"may not have happened\": " + CompanionTalkTools.quoted(unsure)) }

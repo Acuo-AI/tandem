@@ -132,6 +132,7 @@ extension ChatStore {
                                   why: phase == .couldNotFinish ? companionTalkWhy(reference, snapshot: snapshot) : nil,
                                   note: noteText.flatMap { $0.isEmpty ? nil : $0 }, question: question, decisionID: decisionID,
                                   spoken: spoken, buttonOnly: buttonOnly, canStop: (card.canCancel && phase.ongoing) || reference.pendingChange != nil, date: date,
+                                  scheduled: reference.request.scheduleID != nil,
                                   canSetAside: card.canSetAside == true && phase.ongoing, canPickUp: card.canPickUp == true,
                                   changePending: reference.pendingChange != nil, leftUndone: undone.left, unsure: undone.unsure,
                                   confirmedProgress: progress?.confirmed ?? [])

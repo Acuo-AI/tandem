@@ -62,7 +62,9 @@ enum CompanionWorkAsideFixture {
 
     static func run() async throws {
         try stopBeforeRefresh()
+        try scheduledControls()
         try profilePauseBoundary()
+        try await scheduledTool()
         try await pausedHandoff()
         try await waitForReset()
         try await changeBeforeStop()
@@ -1565,6 +1567,114 @@ enum CompanionWorkAsideFixture {
         try require(try engine.get(other.id).state == .queued, "Reset leaves unrelated work alone")
     }
 
+    static func legacyHold(_ engine: NativeTaskStore, _ id: String, pending: Bool = false) throws {
+        try engine.database.write { db in
+            if pending {
+                try db.execute(sql: "UPDATE native_engine_tasks SET pause_requested = 1 WHERE id = ?", arguments: [id])
+            } else {
+                try db.execute(sql: "UPDATE native_engine_tasks SET paused_from = state, state = 'paused', generation = generation + 1 WHERE id = ?", arguments: [id])
+            }
+        }
+    }
+
+    static func scheduledControls() throws {
+        for kind in NativeSchedule.workerTypes {
+            let repository = try LocalChatRepository(inMemory: true)
+            let engine = NativeTaskStore(database: repository.database)
+            let schedules = NativeScheduleStore(database: repository.database)
+            let schedule = try NativeSchedule(owner: .dot, workerType: kind, title: "Morning plan", instruction: "Check the garden",
+                                              cadence: .daily(minuteOfDay: 480), timeZone: .current)
+            try schedules.save(schedule)
+            let request = try schedule.taskRequest()
+            let payload = try nativeTaskEncoded(NativeResearchTaskPayload(request: request, nativeBinding: binding))
+            let task = try engine.create(workerType: kind, payload: payload, idempotencyKey: "first")
+            let cursor = try engine.latestEventID()
+            try require(try engine.pause(task.id) == task && engine.latestEventID() == cursor, "Queued runs reject individual holds")
+            guard let live = try engine.claim(workerTypes: [kind]) else { throw NativeTaskFixture.Failure.assertion("The run starts") }
+            try require(try engine.pause(task.id) == live, "A running step cannot acquire an individual hold")
+            var reference = try repository.prepareTaskReference(origin: NativeTaskFixture.origin(repository), engine: NativeTaskLocalEngine.identity,
+                                                                request: request, profile: nil)
+            reference.remoteTaskID = task.id
+            func card() throws -> NativeTaskCardPresentation {
+                let snapshot = try JSONDecoder().decode(NativeTaskSnapshot.self, from: engine.get(task.id).snapshotJSON())
+                return try NativeTaskProjection.display(reference: reference, snapshot: snapshot).card
+            }
+            let active = try card()
+            try require(active.canCancel && active.canSetAside != true, "The scheduled \(kind) run offers Stop")
+            let decision = try NativeTaskStore.canonical(["prompt": "Retry this step?", "choices": ["retry"]])
+            let waiting = try engine.commitStep(task.id, generation: live.generation,
+                step: NativeTaskStepResult(state: .needsDecision, checkpoint: try NativeTaskStore.canonical(["phase": "gather"]), decision: decision))
+            try legacyHold(engine, task.id)
+            let resting = try card()
+            try require(resting.canCancel && resting.canPickUp != true && resting.statusTitle != NativeTaskCardPresentation.setAsideTitle,
+                        "A paused schedule never presents individual hold controls")
+            let next = try engine.create(workerType: kind, payload: payload, idempotencyKey: "next")
+            _ = try engine.claim(workerTypes: [kind])
+            try legacyHold(engine, next.id, pending: true)
+            try schedules.delete(schedule.id)
+            try require(try engine.recover() == 2, "Recovery finds both holds even after deleting the schedule")
+            let stopped = try engine.get(task.id)
+            let pending = try engine.get(next.id)
+            try require(stopped.state == .canceled && stopped.decision == nil && stopped.checkpoint == waiting.checkpoint
+                        && pending.state == .canceled && !pending.pauseRequested, "Recovery clears the question and keeps the saved work")
+            try require(try engine.recover() == 0, "Recovery is idempotent")
+        }
+        let repo = try LocalChatRepository(inMemory: true)
+        let engine = NativeTaskStore(database: repo.database)
+        let profile = NativeDotProfileStore(database: repo.database)
+        let task = try engine.create(workerType: "companion", payload: Data(#"{"schedule_id":"daily","mode":"scheduled"}"#.utf8), idempotencyKey: "daily")
+        _ = try engine.claim(workerTypes: ["companion"])
+        try profile.save(NativeDotProfile(state: .paused))
+        _ = try engine.recover()
+        try require(try engine.get(task.id).state == .paused, "Relaunch honors an unfinished profile pause")
+        try profile.save(NativeDotProfile(state: .active))
+        try require(try engine.get(task.id).state == .queued, "Resume releases the work after relaunch")
+        let other = try engine.create(workerType: "companion", payload: Data(#"{"mode":"proactive"}"#.utf8), idempotencyKey: "other")
+        try require(try engine.pause(other.id).state == .paused && engine.unpause(other.id).state == .queued,
+                    "Self-started work without a schedule can still be put aside and picked up")
+    }
+
+    static func scheduledTool() async throws {
+        func entry(_ phase: CompanionTalkPhase) -> CompanionTalkEntry {
+            CompanionTalkEntry(referenceID: UUID(), what: "Seed count", phase: phase, why: nil, note: nil, question: nil,
+                               decisionID: nil, spoken: [:], buttonOnly: [:], canStop: phase == .setAside, date: 0, scheduled: true)
+        }
+        let held = entry(.setAside)
+        let list = CompanionTalkControl(entries: [held]).section
+        try require(list.contains("\"state\": \"paused with the companion\"") && held.description == "Seed count (paused with the companion)",
+                    "The prompt list and descriptions distinguish a companion pause")
+        try require(CompanionHoldTools.setAside(entry(.stopping)) == CompanionTalkCopy.alreadyStopping
+                    && CompanionHoldTools.setAside(entry(.newer)) == CompanionHoldCopy.newer, "Unavailable Stop is never offered")
+        let ask = "Put the seed count aside."
+        let harness = try await Talk.harness { user, messages, _ in
+            if user == ask && !CompanionAskedWorkTransport.answered(messages) {
+                return CompanionAskedWorkTransport.hand([aside(Talk.handle(messages, "count"))])
+            }
+            return CompanionAskedWorkTransport.say("Fine.")
+        }
+        defer { Task { await Talk.finish(harness) } }
+        let store = harness.store
+        let schedules = NativeScheduleStore(database: harness.repository.database)
+        store.nativeScheduleStore = schedules
+        let schedule = try NativeSchedule(owner: .dot, workerType: "companion", title: "Seed count", instruction: "Check the seed count",
+                                          cadence: .daily(minuteOfDay: 480), timeZone: .current)
+        try schedules.save(schedule)
+        var run = NativeScheduleRun(scheduleID: schedule.id, scheduledFor: Date(), outcome: .running)
+        run.manual = true
+        guard case .started(let text) = await store.fireSchedule(schedule, run: run, bind: { _, _ in }),
+              let id = UUID(uuidString: text), let reference = try harness.repository.taskReference(id: id) else {
+            throw NativeTaskFixture.Failure.assertion("Run now starts in the companion conversation")
+        }
+        try await Talk.settle(harness, reference, .going)
+        let item = store.companionOverviewModel().activity.first { $0.taskID == id }
+        try require(item?.canStop == true && item?.canSetAside == false, "Run now has Stop in the companion conversation")
+        let response = try await Talk.send(harness, ask)
+        let result = Talk.results(response).first ?? ""
+        let after = try record(harness, reference)
+        try require(result.contains("\"changed\":false") && result.contains("scheduled run aside") && result.contains("still open") && result.contains("stop") && result.contains("Scheduled")
+                    && !after.pauseRequested && after.state != .paused, "The tool explains the two controls and leaves the run alone: \(result)")
+    }
+
     static func profilePauseBoundary() throws {
         let repo = try LocalChatRepository(inMemory: true)
         let engine = NativeTaskStore(database: repo.database)
@@ -1576,7 +1686,7 @@ enum CompanionWorkAsideFixture {
         let first = try schedule()
         let live = try engine.claim(workerTypes: ["companion"])!
         let manual = try schedule()
-        _ = try engine.pause(manual.id)
+        try legacyHold(engine, manual.id)
         let waiting = try schedule()
         try profile.save(NativeDotProfile(state: .paused))
         let late = try schedule()
@@ -1587,10 +1697,14 @@ enum CompanionWorkAsideFixture {
         try require(try engine.claim(workerTypes: ["companion"]) == nil, "No held work starts")
         let normal = try engine.create(workerType: "companion", payload: Data("{}".utf8), idempotencyKey: UUID().uuidString)
         try require(try engine.claim(workerTypes: ["companion"])?.id == normal.id, "Ordinary chat stays available")
+        _ = try engine.recover()
+        try require(try engine.get(manual.id).state == .canceled && engine.get(first.id).state == .paused
+                    && engine.get(waiting.id).state == .paused && engine.get(late.id).state == .paused,
+                    "Relaunch stops only the old individual hold")
         try profile.save(NativeDotProfile(state: .active))
         try require(try engine.get(first.id).state == .queued && engine.get(waiting.id).state == .queued
-                    && engine.get(late.id).state == .queued && engine.get(manual.id).state == .paused,
-                    "Resuming keeps an independent hold in place")
+                    && engine.get(late.id).state == .queued && engine.get(manual.id).state == .canceled,
+                    "Resume releases the same work without restarting stopped runs")
     }
 
     static func changeBeforeStop() async throws {

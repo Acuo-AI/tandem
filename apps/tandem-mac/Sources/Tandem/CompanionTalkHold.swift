@@ -28,6 +28,7 @@ enum CompanionHoldTools {
 
     static func setAside(_ entry: CompanionTalkEntry?) -> String? {
         guard let entry else { return CompanionHoldCopy.notGoing }
+        if entry.scheduled && entry.canStop && entry.phase.ongoing { return CompanionHoldCopy.scheduled }
         if entry.canSetAside { return nil }
         switch entry.phase {
         case .setAside: return CompanionHoldCopy.alreadyAside
@@ -122,6 +123,8 @@ enum CompanionHoldCopy {
 
     static let invalid = "Nothing was changed. Give one item code from the current list."
     static let invalidChange = "Nothing was changed. Give one item code from the current list and the whole job as it now stands."
+    static let pausedWithCompanion = "paused with the companion"
+    static let scheduled = "Nothing changed. Tell the person this run is still open and you can't put a scheduled run aside. You can offer to stop just this run. They can pause the schedule in Scheduled to prevent future runs."
     static let notGoing = "Nothing was changed. That one isn't going right now, so there's nothing to put aside. Say so plainly."
     static let alreadyAside = "Nothing was changed. That one is already put aside. Say so plainly."
     static let newer = "Nothing was changed. That one was saved by a newer version of the app, so it can't be touched until the app is updated. Say so plainly."
@@ -143,7 +146,7 @@ enum CompanionHoldCopy {
     static let changeWaiting = "The person changed this one. It is finishing stopping, and the changed job starts by itself as soon as it has. Stopping this one now also drops the changed job."
 
     static let modelSentences: [String] = [guide, setAsideDescription, pickUpDescription, changeDescription, setAsideTitle, pickUpTitle, changeTitle,
-                                           invalid, invalidChange, notGoing, alreadyAside, newer, setAside, settingAside, couldNotSetAside, notAside,
+                                           invalid, invalidChange, scheduled, pausedWithCompanion, notGoing, alreadyAside, newer, setAside, settingAside, couldNotSetAside, notAside,
                                            pickedUp, couldNotPickUp, cannotChange, couldNotChange, resting, changed, stoppedOnly, changeSaved, changeWaiting, changeResting, changeWithdrawn,
                                            NativeCompanionWorker.carriedLead]
 }
