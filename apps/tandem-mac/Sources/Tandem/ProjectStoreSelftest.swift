@@ -19,6 +19,7 @@ enum ProjectStoreSelftest {
         defer { try? manager.removeItem(at: base) }
         let repository = try LocalChatRepository(inMemory: true, artifactDirectory: artifacts, projectsDirectory: projects)
         try checkStore(repository, base: base, projects: projects)
+        try checkDiskNames(base: base, projects: projects)
         try checkReadOnlyFolderTools(base: base)
         try checkNestedGrants(base: base)
         try await checkAncestorOfReadOnlyRoot(base: base)
@@ -98,6 +99,60 @@ enum ProjectStoreSelftest {
         try check(!manager.fileExists(atPath: folder.appendingPathComponent(second.fileName).path), "A read-only project file is removed with its project")
         let remaining = try repository.listConversations()
         try check(remaining.count == 3 && remaining.allSatisfy { $0.projectID == nil }, "Conversations survive with no project")
+    }
+
+    static func checkDiskNames(base: URL, projects: URL) throws {
+        let manager = FileManager.default
+        let database = base.appendingPathComponent("attachments.sqlite")
+        func open() throws -> LocalChatRepository {
+            try LocalChatRepository(url: database, artifactDirectory: base, projectsDirectory: projects)
+        }
+        let project = ProjectRecord(id: "disk", name: "Tables", instructions: "", grants: [], files: [], createdAt: Date(), updatedAt: Date())
+        let source = base.appendingPathComponent("budget.csv")
+        let original = Data("untracked".utf8)
+        let revised = Data("new budget".utf8)
+        try revised.write(to: source)
+        let folder = try open().projectFilesDirectory(project.id)
+        let orphan = folder.appendingPathComponent("Budget.csv")
+        let occupied = folder.appendingPathComponent("BUDGET 3.CSV")
+        do {
+            let repository = try open()
+            try repository.saveProject(project)
+            try manager.createDirectory(at: folder, withIntermediateDirectories: true)
+            try original.write(to: orphan)
+            let added = try repository.addProjectFile(project.id, from: source)
+            try check(added.name == "budget.csv" && added.fileName == "budget 2.csv", "A case-only disk collision needs a suffix")
+            try check(try Data(contentsOf: folder.appendingPathComponent(added.fileName)) == revised, "The suffixed attachment contains the new data")
+            try manager.moveItem(at: folder.appendingPathComponent(added.fileName), to: base.appendingPathComponent("moved.csv"))
+            try original.write(to: occupied)
+            let alternate = base.appendingPathComponent("other/Budget.csv")
+            try manager.createDirectory(at: alternate.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try revised.write(to: alternate)
+            let next = try repository.addProjectFile(project.id, from: alternate)
+            try check(next.name == "Budget.csv" && next.fileName == "Budget 4.csv", "The saved second name and untracked third name both count")
+            let clean = base.appendingPathComponent("clean.csv")
+            try revised.write(to: clean)
+            let distinct = try repository.addProjectFile(project.id, from: clean)
+            try check(distinct.fileName == "clean.csv", "Distinct files keep their names")
+            try manager.setAttributes([.posixPermissions: 0o300], ofItemAtPath: folder.path)
+            defer { try? manager.setAttributes([.posixPermissions: 0o755], ofItemAtPath: folder.path) }
+            do {
+                _ = try repository.addProjectFile(project.id, from: source)
+                throw Failure(description: "An unreadable inventory must stop the copy")
+            } catch ProjectStoreError.folderUnavailable {}
+            try manager.setAttributes([.posixPermissions: 0o500], ofItemAtPath: folder.path)
+            do {
+                _ = try repository.addProjectFile(project.id, from: source)
+                throw Failure(description: "A read-only folder must fail the copy")
+            } catch ProjectStoreError.copyFailed(let name) {
+                try check(name == source.lastPathComponent, "The copy failure identifies the requested file")
+            }
+        }
+        let saved = try open().project(project.id)?.files ?? []
+        try check(saved.map(\.fileName) == ["budget 2.csv", "Budget 4.csv", "clean.csv"], "Only successful additions persist on reopen")
+        try check(try Data(contentsOf: orphan) == original && Data(contentsOf: occupied) == original, "Untracked bytes are untouched")
+        try check(try Data(contentsOf: folder.appendingPathComponent("Budget 4.csv")) == revised, "The last copy survives reopening")
+        try check(try manager.contentsOfDirectory(atPath: folder.path).count == 4, "A failed addition leaves no file behind")
     }
 
     static func checkReadableNames(_ repository: LocalChatRepository, base: URL, folder: URL) throws {
