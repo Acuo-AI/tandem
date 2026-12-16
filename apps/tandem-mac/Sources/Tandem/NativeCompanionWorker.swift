@@ -115,13 +115,16 @@ struct NativeCompanionCheckpoint: Codable, Equatable, Sendable {
     var assignmentProgress: NativeAssignmentProgress?
     var earlierUndone: Bool?
     var steps: [NativeRunStep]?
+    var workingNotes: NativeWorkingNotes?
 
     mutating func stepped(_ definition: NativeToolDefinition, _ arguments: [String: NativeJSONValue]) {
-        steps = (steps ?? []) + [NativeRunStep.made(definition, arguments)]
+        var step = NativeRunStep.made(definition, arguments)
+        if definition.effect == .read { step.lookup = true }
+        steps = (steps ?? []) + [step]
     }
 
     private enum CodingKeys: String, CodingKey {
-        case assignmentProgress, transcript, rounds, calls, attempt, pending, effects, keep, sources, aliases, note, finishing, carriedOn, needsReport, summaryOnly, repairs, dshRevision, dsh, dshAttempt, weatherResult, dshOpening, steps, workPlan
+        case assignmentProgress, transcript, rounds, calls, attempt, pending, effects, keep, sources, aliases, note, finishing, carriedOn, needsReport, summaryOnly, repairs, dshRevision, dsh, dshAttempt, weatherResult, dshOpening, steps, workPlan, workingNotes
         case earlierUndone = "earlier_undone"
         case failureReason = "failure_reason"
         case refused = "instruction_refused"
@@ -157,6 +160,7 @@ struct NativeCompanionCheckpoint: Codable, Equatable, Sendable {
         var plain = self
         plain.earlierUndone = nil
         plain.steps = nil
+        plain.workingNotes = nil
         for index in plain.effects.indices {
             plain.effects[index].action = nil
             plain.effects[index].settled = nil
@@ -1220,7 +1224,7 @@ struct NativeCompanionRun {
     }
 
     func refreshing(_ sent: [NativeTaskGenerationMessage], finishing: Bool, stoppedOnRepairs: Bool, now: Date,
-                    tools: [NativeTaskGenerationTool]?, issued: NativeAssignmentDispatch? = nil) -> @Sendable ([NativeTaskGenerationMessage]) throws -> [NativeTaskGenerationMessage] {
+                    tools: [NativeTaskGenerationTool]?, issued: NativeAssignmentDispatch? = nil, checkpoint: NativeCompanionCheckpoint? = nil) -> @Sendable ([NativeTaskGenerationMessage]) throws -> [NativeTaskGenerationMessage] {
         let run = self
         let used = sent.first { $0.role == "system" }?.content
         return { waited in
@@ -1241,14 +1245,16 @@ struct NativeCompanionRun {
                 }
             }
             try issued?.prepared(before, run.liveRevisions())
-            return result
+            guard let checkpoint else { return result }
+            return run.addingProgress(run.progressLines(checkpoint), to: result, tools: tools, closing: finishing)
         }
     }
 
     func messages(_ checkpoint: NativeCompanionCheckpoint, finishing: Bool, now: Date? = nil) throws -> [NativeTaskGenerationMessage] {
-        NativeCompanionWorker.fitted([NativeTaskGenerationMessage(role: "system", content: try systemPrompt(finishing: finishing, stoppedOnRepairs: checkpoint.stoppedOnRepairs, now: now)),
+        let fitted = NativeCompanionWorker.fitted([NativeTaskGenerationMessage(role: "system", content: try systemPrompt(finishing: finishing, stoppedOnRepairs: checkpoint.stoppedOnRepairs, now: now)),
          NativeTaskGenerationMessage(role: "user", content: assignmentText(checkpoint))] + checkpoint.transcript,
                                      room: resultRoom)
+        return addingProgress(progressLines(checkpoint), to: fitted, tools: offered.isEmpty ? nil : offered, closing: finishing)
     }
 
     func fits(_ messages: [NativeTaskGenerationMessage], tools: [NativeTaskGenerationTool]?, closing: Bool = false) -> Bool {
@@ -1297,7 +1303,7 @@ struct NativeCompanionRun {
         let issued = NativeAssignmentDispatch(liveRevisions())
         let prompt = try messages(checkpoint, finishing: false, now: now)
         guard fits(prompt, tools: tools) else { return try ending(&checkpoint) }
-        let refresh = refreshing(prompt, finishing: false, stoppedOnRepairs: checkpoint.stoppedOnRepairs, now: now, tools: tools, issued: issued)
+        let refresh = refreshing(prompt, finishing: false, stoppedOnRepairs: checkpoint.stoppedOnRepairs, now: now, tools: tools, issued: issued, checkpoint: checkpoint)
         let completion = try await NativeTaskRequestPreparation.$prepare.withValue(refresh) {
             try await model("work-\(checkpoint.rounds)", checkpoint.attempt, 0, prompt, tools, "auto")
         }
@@ -1323,6 +1329,7 @@ struct NativeCompanionRun {
             if try !recordable(assistant) { return try ending(&checkpoint) }
         }
         checkpoint.transcript.append(assistant)
+        recordProgress(assistant.content, in: &checkpoint)
         checkpoint.note = assistant.content.isEmpty ? checkpoint.note : NativeTaskNote(text: assistant.content, at: Date().timeIntervalSince1970)
         if let paused = try await answerOutstanding(&checkpoint) { return paused }
         return try progress(checkpoint)
@@ -1342,7 +1349,7 @@ struct NativeCompanionRun {
         let prompt = try messages(checkpoint, finishing: true, now: now)
         if fits(prompt, tools: tools, closing: true) {
             let completion: NativeTaskGenerationCompletion
-            let refresh = refreshing(prompt, finishing: true, stoppedOnRepairs: checkpoint.stoppedOnRepairs, now: now, tools: tools, issued: issued)
+            let refresh = refreshing(prompt, finishing: true, stoppedOnRepairs: checkpoint.stoppedOnRepairs, now: now, tools: tools, issued: issued, checkpoint: checkpoint)
             do {
                 completion = try await NativeTaskRequestPreparation.$prepare.withValue(refresh) {
                     try await model("work-\(checkpoint.rounds)", checkpoint.attempt + "-finish", 0, prompt, tools, "none")
@@ -1845,10 +1852,15 @@ struct NativeCompanionRun {
                 }
                 var requested: String?
                 if case .string(let address)? = arguments["url"] { requested = address.trimmingCharacters(in: .whitespacesAndNewlines) }
+                let previous = checkpoint.sources ?? []
                 let value = checkpoint.numbered(raw, definition: definition, requested: requested)
                 if !NativeToolLoop.resultFailed(raw, toolName: definition.name) {
                     checkpoint.settle(actionIdentity(call))
                     checkpoint.stepped(definition, arguments)
+                    let references = (checkpoint.sources ?? []).filter { !previous.contains($0) && NativeCompanionCheckpoint.citable($0) }
+                    let checked = checkpoint.steps?.last?.shown ?? definition.title
+                    let details = [checked] + references.map { "[\($0.n)]" }
+                    recordProgress("Checked: " + details.joined(separator: " "), in: &checkpoint)
                 }
                 checkpoint.answer(call, NativeCompanionWorker.bounded(value, bytes: NativeCompanionWorker.resultLimit(checkpoint, definition: definition, budget: environment.budget, room: resultRoom)))
                 return

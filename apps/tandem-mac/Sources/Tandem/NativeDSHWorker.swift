@@ -300,15 +300,24 @@ enum NativeDSHWorker {
                 let compaction = request.purpose == "compaction"
                 let protected = compaction ? nil : held
                 let fresh = try run.systemPrompt(finishing: closing, stoppedOnRepairs: stoppedOnRepairs, now: startedAt)
-                let messages = try current(request.messages, opening: opening, fresh: fresh, previous: previous, passThrough: compaction,
-                                           protected: protected, tools: tools, contextTokens: contextTokens, outputTokens: outputTokens)
+                let base = try current(request.messages, opening: opening, fresh: fresh, previous: previous, passThrough: compaction,
+                                       protected: protected, tools: tools, contextTokens: contextTokens, outputTokens: outputTokens)
+                @Sendable func annotated(_ prompt: [NativeTaskGenerationMessage]) -> [NativeTaskGenerationMessage] {
+                    guard !compaction else { return prompt }
+                    return run.addingProgress(run.progressLines(beforeReply), to: prompt, tools: tools, closing: closing, window: contextTokens, output: outputTokens)
+                }
+                let messages = annotated(base)
                 let prepare: @Sendable ([NativeTaskGenerationMessage]) throws -> [NativeTaskGenerationMessage] = { waited in
                     try run.checkAssignment()
                     let before = run.liveRevisions()
-                    let prepared = try current(waited, opening: fresh, fresh: try run.systemPrompt(finishing: closing, stoppedOnRepairs: stoppedOnRepairs, now: startedAt),
-                                               previous: previous, passThrough: compaction, protected: protected, tools: tools, contextTokens: contextTokens, outputTokens: outputTokens)
+                    var plain = waited
+                    if let i = messages.firstIndex(where: { $0.role == "system" }), plain.indices.contains(i), plain[i] == messages[i] {
+                        plain[i] = base[i]
+                    }
+                    let updated = try current(plain, opening: fresh, fresh: try run.systemPrompt(finishing: closing, stoppedOnRepairs: stoppedOnRepairs, now: startedAt),
+                                              previous: previous, passThrough: compaction, protected: protected, tools: tools, contextTokens: contextTokens, outputTokens: outputTokens)
                     try issued.prepared(before, run.liveRevisions())
-                    return prepared
+                    return annotated(updated)
                 }
                 let result = try await NativeTaskRequestPreparation.$prepare.withValue(prepare) {
                     try await wrappedModel("work-\(round)", attempt, ordinal.next(), messages,
@@ -347,6 +356,7 @@ enum NativeDSHWorker {
             catch { return try recover(prior) }
             next.dshOpening = opening
             next.transcript = calls.isEmpty ? [] : [.init(role: "assistant", content: "", toolCalls: calls)]
+            if !calls.isEmpty { run.recordProgress(boundary.content ?? "", in: &next) }
             if let content = boundary.content, !content.isEmpty {
                 next.note = NativeTaskNote(text: NativeCompanionWorker.cut(content, scalars: NativeCompanionWorker.noteScalars), at: environment.now().timeIntervalSince1970)
             }

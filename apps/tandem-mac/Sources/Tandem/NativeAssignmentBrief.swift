@@ -449,6 +449,7 @@ extension NativeCompanionRun {
                                              amendment: history.count > 1 ? current?.words : nil, earlierRequests: earlierRequests, carried: carried)
         brief = prepared
         try checkAssignment()
+        resumeProgress(in: &checkpoint)
         guard !prepared.covered(progress) else { return nil }
         guard progress.reviewed < pages.count else { throw NativeAssignmentLoss.original }
         let number = progress.reviewed + 1

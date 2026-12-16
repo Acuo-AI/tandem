@@ -77,7 +77,7 @@ enum NativeWebTools {
             guard case .string(let url)? = object["url"] else { return }
             if let existing = sources[url] {
                 object["n"] = .number(Double(existing))
-            } else if let next = Optional(Set(sources.values).count + 1), next <= maximumSources {
+            } else if let next = (1...maximumSources).first(where: { !sources.values.contains($0) }) {
                 sources[url] = next
                 object["n"] = .number(Double(next))
             }

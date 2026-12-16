@@ -141,9 +141,9 @@ struct NativeCompanionHarness {
     var environment: NativeCompanionWorkerEnvironment
     var withReconcile = false
 
-    init(rules choices: [NativeActionClass: NativeRuleChoice], withReconcile: Bool = false, toolSeconds: Double = 2,
+    init(rules choices: [NativeActionClass: NativeRuleChoice], withReconcile: Bool = false, toolSeconds: Double = 2, saved: LocalChatRepository? = nil,
          script: @escaping @Sendable ([NativeTaskGenerationMessage]) -> NativeTaskGenerationCompletion) throws {
-        repository = try LocalChatRepository(inMemory: true)
+        repository = try saved ?? LocalChatRepository(inMemory: true)
         store = NativeTaskStore(database: repository.database)
         let clock = NativeEffectTestClock(Date(timeIntervalSince1970: 1_800_000_000))
         self.clock = clock
@@ -291,6 +291,7 @@ struct NativeCompanionHarness {
 @MainActor
 extension SelfTest {
     static func runNativeCompanionWorker() async throws {
+        try await NativeWorkingNotesSelftest.run()
         try await companionReadLoopAndIsolation()
         try await companionProactiveRefusesWrites()
         try await companionUnattendedReadOnly()

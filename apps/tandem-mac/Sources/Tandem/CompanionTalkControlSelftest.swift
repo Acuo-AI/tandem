@@ -869,6 +869,14 @@ enum CompanionTalkControlFixture {
         let mixed = [record(.completed, path: "sent.txt"), record(.completed, receipt: failed, path: "broke.txt"),
                      record(.uncertain, receipt: absent, path: "never.txt"), record(.uncertain, path: "unknown.txt"),
                      record(.admitted, path: "running.txt"), record(.declined, path: "declined.txt")]
+        let live = NativeWorkingNotes.liveEffects(mixed, notes: [])
+        let lines = NativeWorkingNotes.outcomes(live, pending: nil)
+        try require(lines.contains("In progress: running.txt") && lines.contains("Confirmed: sent.txt")
+                    && lines.contains("Attempt failed: broke.txt") && lines.contains("Unconfirmed: unknown.txt")
+                    && !lines.joined().contains("stopped"), "An active save and a completed save report their actual state")
+        let finished = NativeWorkingNotes.liveEffects([record(.completed, path: "running.txt")], notes: [])
+        try require(NativeWorkingNotes.outcomes(finished, pending: nil) == ["Confirmed: running.txt"],
+                    "A receipt updates progress before the next checkpoint")
         let fresh = CompanionTalkTools.unsaved(mixed, notes: [])
         let doneRight = fresh.done == [CompanionTalkCopy.justDone("sent.txt")]
         let unsureRight = fresh.unsure == [CompanionTalkCopy.underWay("broke.txt"), CompanionTalkCopy.underWay("unknown.txt"), CompanionTalkCopy.underWay("running.txt")]

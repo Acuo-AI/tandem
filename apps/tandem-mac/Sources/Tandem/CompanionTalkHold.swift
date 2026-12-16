@@ -60,7 +60,8 @@ enum CompanionHoldTools {
     }
 
     static func carried(reference: NativeTaskReference, firstAsked: String?, snapshots: [NativeTaskSnapshot],
-                        done: [String], unsure: [String]) -> NativeCompanionCarried {
+                        done: [String], unsure: [String], context: NativeCompanionWorkerContext? = nil,
+                        correction: String = "", restrictions: [String] = []) -> NativeCompanionCarried {
         func bounded(_ text: String, _ limit: Int) -> String {
             String(String.UnicodeScalarView(text.unicodeScalars.prefix(limit)))
         }
@@ -69,12 +70,33 @@ enum CompanionHoldTools {
         let asked = before?.request ?? [firstAsked ?? "", typed, reference.request.objective].first { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty } ?? ""
         let newest = snapshots.last
         var sources: [NativeTaskSource] = []
-        for source in (newest?.checkpoint.sources ?? []) + (before?.sources ?? []) where !sources.contains(where: { $0.n == source.n }) {
+        let available: [NativeTaskSource]
+        let text: String?
+        if let newest, let notes = newest.checkpoint.workingNotes {
+            if let context, let assignment = reference.request.dot?.assignment, reference.remoteTaskID == newest.id,
+               notes.matches(newest.id, assignment: assignment, context: context, generation: newest.generation) {
+                let retained = NativeWorkingNotes.retained(newest.checkpoint.sources, after: correction, restrictions: restrictions)
+                available = retained.sources
+                text = notes.carried(sources: available, withdrawn: retained.withdrawn, correction: correction)
+            } else {
+                available = []
+                text = nil
+            }
+        } else {
+            let prior = (newest?.checkpoint.sources ?? []) + (before?.sources ?? [])
+            let retained = NativeWorkingNotes.retained(prior, after: correction, restrictions: restrictions)
+            available = retained.sources
+            text = retained.withdrawn ? nil : newest?.checkpoint.note?.text ?? before?.note
+        }
+        for source in available where !sources.contains(where: { $0.n == source.n }) {
             guard source.url.utf8.count <= 8192, sources.count < NativeCompanionCarried.sourceLimit else { continue }
             sources.append(NativeTaskSource(n: source.n, title: bounded(source.title, NativeCompanionCarried.titleLimit),
                                             url: source.url, read: source.read))
         }
-        let note = newest?.checkpoint.note.map { bounded(CompanionTalkTools.clipped($0.text, NativeCompanionCarried.noteLimit), NativeCompanionCarried.noteLimit) }
+        let note = text.map { value in
+            let lines = value.split(whereSeparator: \.isNewline).map { CompanionTalkTools.clipped(String($0), NativeCompanionCarried.noteLimit) }
+            return bounded(lines.joined(separator: "\n"), NativeCompanionCarried.noteLimit)
+        }
         func kept(_ titles: [String]) -> [String] {
             var seen: [String] = []
             for title in titles.map({ bounded(CompanionTalkTools.clipped($0, NativeCompanionCarried.titleLimit), NativeCompanionCarried.titleLimit) }) where !seen.contains(title) && !title.isEmpty {
@@ -268,7 +290,7 @@ extension ChatStore {
             }
             restatesRequest = true
         }
-        let trial = CompanionHoldTools.carried(reference: old, firstAsked: companionFirstAsked(old), snapshots: CompanionTalkTools.oldestFirst(nil, old.snapshot), done: [], unsure: [])
+        let trial = CompanionHoldTools.carried(reference: old, firstAsked: companionFirstAsked(old), snapshots: CompanionTalkTools.oldestFirst(nil, old.snapshot), done: [], unsure: [], context: companionWorkerContext(), correction: gate.said)
         var origin = NativeTaskOrigin(conversationID: gate.turn.conversationID, userMessageID: gate.turn.userMessageID,
                                       assistantMessageID: gate.turn.assistantMessageID, index: CompanionHoldTools.changeIndex)
         if old.origin.onItsOwn == true { origin.onItsOwn = true }
@@ -338,7 +360,8 @@ extension ChatStore {
             let unsaved = companionTalkUnsaved(old, notes: notes)
             for title in unsaved.done where !done.contains(title) { done.append(title) }
             for title in unsaved.unsure where !unsure.contains(title) { unsure.append(title) }
-            let carried = CompanionHoldTools.carried(reference: old, firstAsked: companionFirstAsked(old), snapshots: snapshots, done: done, unsure: unsure)
+            let carried = CompanionHoldTools.carried(reference: old, firstAsked: companionFirstAsked(old), snapshots: snapshots, done: done, unsure: unsure, context: companionWorkerContext(),
+                                                     correction: change.said, restrictions: change.refusals?.items ?? [])
             let (profile, usable) = askedWorkProfile()
             guard usable, !dotProfile.isPaused else { continue }
             let engine = nativeTaskEngine.base.flatMap { try? NativeTaskEngineIdentity($0) } ?? NativeTaskLocalEngine.identity

@@ -3021,7 +3021,7 @@ final class ChatStore: ObservableObject {
 
     func replyClaimCheck(_ turn: NativeConversationTurn, said: String, transport: any NativeChatTransport,
                          model: String, spoken: NativeSpokenAskHeld? = nil, document: NativeDocumentAnswerHeld? = nil,
-                         remembered: NativeRememberedHeld? = nil) -> NativeCompanionPromiseCheck? {
+                         remembered: NativeRememberedHeld? = nil, progress: [String] = []) -> NativeCompanionPromiseCheck? {
         guard turn.companionEvent == nil else { return nil }
         let started = (try? nativeTaskRepository?.taskReferences(conversationID: turn.conversationID))??
             .contains { $0.origin.userMessageID == turn.userMessageID } ?? false
@@ -3035,6 +3035,7 @@ final class ChatStore: ObservableObject {
                 NativeInterruptedHistory.started(by: reply, in: references, interrupted: interrupted)
             })
         } ?? []
+        check.earlier += progress
         check.saidEarlier = NativeCompanionClaim.saidEarlier(history: turn.history, current: turn.userMessageID,
                                                              marked: (try? turnRepository?.typedMessageIDs(conversationID: turn.conversationID)) ?? [])
         let resolver = ruleResolver(for: turn.conversationID, requestText: said)
@@ -3126,6 +3127,8 @@ final class ChatStore: ObservableObject {
         let talkSetup = companionTalkSetup(for: turn, supportsTools: ModelCapabilityCatalog.resolve(model: nativeConfig.model, overrides: nativeCapabilityOverrides).profile.supportsTools,
                                            typed: typed, capture: capture, authorizer: authorizer, timeout: checkTimeout)
         let talk = talkSetup?.control
+        let update = chatProgressUpdate(turn)
+        let actions = talk?.entries.flatMap { entry in entry.confirmedProgress.map { entry.what + ": " + $0 } } ?? update?.actions ?? []
         if let talkSetup { turnRegistry = NativeToolRegistry(definitions: turnRegistry.definitions + talkSetup.tools) }
         let lookBack = lookBackTool(for: turn)
         if let lookBack { turnRegistry = NativeToolRegistry(definitions: turnRegistry.definitions + [lookBack]) }
@@ -3160,7 +3163,7 @@ final class ChatStore: ObservableObject {
                                                        profile: nativeConfig.contextProfileID, configured: nativeConfig.configuredWindow) },
             outputTokens: NativeTaskConfiguration.outputLimit(nativeConfig.options),
             promise: replyClaimCheck(turn, said: text, transport: nativeTransport, model: nativeConfig.model, spoken: spokenHeld, document: documentHeld,
-                                    remembered: rememberedHeld),
+                                    remembered: rememberedHeld, progress: actions),
             systemAccess: { [weak self] toolID, access in await self?.requestSystemAccess(for: toolID, access) })
             .inCompanionThread(isCompanionThread(turn.conversationID))
             .askingFirst(askFirst)
@@ -3345,7 +3348,7 @@ final class ChatStore: ObservableObject {
                 turnMessages = companionRequestMessages(turnMessages, turn: turn)
                 let otherWorkRule = NativeSystemPrompt.otherWorkRule(talking: talk != nil)
                 let companionInstruction = companionProfileInstruction(for: turn)
-                let talkSection = talk?.section
+                let talkSection = talk?.section ?? update?.section
                 let eventInstruction = turn.companionEvent?.instruction
                 let waitingNote = waitingCheckInNote(conversationID: id)
                 let composeSystem: @Sendable (String?, [String], String) -> String = { rules, preferences, passages in

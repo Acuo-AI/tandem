@@ -216,6 +216,7 @@ enum NativeDSHSelftest {
     static func run() async throws {
         try await delegatedAllowance()
         try await largerWindow()
+        try await NativeWorkingNotesSelftest.dsh()
         try await damagedApproval()
         try await NativeCompanionPromiseFixture.scheduledRuntimeReport()
         try NativeCompanionReachSelftest.run()
@@ -323,6 +324,13 @@ enum NativeDSHSelftest {
         var unwatchedCheckpoint = try NativeDSHWorker.restored(unwatchedEnd.checkpoint)
         watchedCheckpoint.dshRevision = nil
         unwatchedCheckpoint.dshRevision = nil
+        let observedNotes = watchedCheckpoint.workingNotes
+        let plainNotes = unwatchedCheckpoint.workingNotes
+        try require(observedNotes?.taskID == watchedEnd.id && plainNotes?.taskID == unwatchedEnd.id && observedNotes?.assignment == plainNotes?.assignment
+                    && observedNotes?.access == plainNotes?.access && observedNotes?.revision == plainNotes?.revision && observedNotes?.findings == plainNotes?.findings,
+                    "Both runs save identical progress under their own assignment")
+        watchedCheckpoint.workingNotes = nil
+        unwatchedCheckpoint.workingNotes = nil
         try require(unwatched.environment.modelObserved == nil && watchedEnd.state == unwatchedEnd.state && watchedEnd.result == unwatchedEnd.result
             && watchedCheckpoint == unwatchedCheckpoint && watched.service.appliedCount == unwatched.service.appliedCount
             && watched.model.callCount == unwatched.model.callCount && seenTurns.next() > watched.model.callCount,
