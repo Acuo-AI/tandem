@@ -146,6 +146,17 @@ To get a file to measure without using your own, `.build/debug/Tandem --idle-mea
 
 Run all of the above before opening a PR. CI must be green to merge.
 
+### Verifying a delivered result
+
+Use `TANDEM_TASK_OUTCOME_SELFTEST=1 .build/debug/Tandem --selftest` from `apps/tandem-mac` after building. The fixtures use temporary folders, scripted replies and a local receipt store.
+
+* Both worker paths use the assignment to identify individual changes. A model can identify a requested target. Only the host checks the result. An answer to a question needs no saved file.
+* For a write or edit, the host records the intended bytes' digest and parent directory identity with the effect. Readback uses the active folder grant and checks the exact contents. For successive edits to one file, the host follows the recorded revisions and checks each replacement at its final position. A command exit code alone cannot establish that a requested file exists or has the intended contents.
+* For external changes, the receipt must agree with the proposed target, requested value when specified and the current connection. Keep results uncertain when the check lacks that evidence. Checking cannot dispatch an action.
+* Match requested counts to successful lookups. Compare each number with the saved text or the reply that accompanies a change. If a lookup was skipped, show which count is missing alongside confirmed results. Reopening a result uses the saved observations without another lookup or write.
+* If one chat message starts several assignments, check each one against its own receipts. A correction to a file’s contents keeps that file in the checks. A change of filename replaces the previous target.
+* A delivered document keeps the Library revision and content digest. Delivery reads the bytes back and checks the latest revision. Restore checks saved evidence without creating another version or posting another result. Older deliveries without these checks keep their recorded status.
+
 ## Sending a change
 
 1. Fork, branch, build, and make sure the tests above pass locally.

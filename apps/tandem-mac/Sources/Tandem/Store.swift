@@ -308,6 +308,8 @@ final class ChatStore: ObservableObject {
     let nativeMCP: NativeMCPManager?
     let serviceRuleRecovery = NativeServiceRuleRecovery()
     var serviceRuleTags: AnyCancellable?
+    var resultConnections: AnyCancellable?
+    var resultRecheck: Task<Void, Never>?
     var serviceListKnown: (() -> Bool)?
     private var nativeToolRegistry: NativeToolRegistry
     private var askedSystemAccess: Set<String> = []
@@ -601,6 +603,7 @@ final class ChatStore: ObservableObject {
     deinit {
         conversationTurnLoop?.cancel()
         nativeSchedulerLoop?.cancel()
+        resultRecheck?.cancel()
         nativeTaskRecoveryLoop?.cancel()
         nativeTaskGenerationLoop?.cancel()
         nativeTaskTrackingLoop?.cancel()

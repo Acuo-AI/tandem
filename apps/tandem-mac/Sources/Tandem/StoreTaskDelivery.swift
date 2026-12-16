@@ -70,8 +70,19 @@ extension ChatStore {
         var placed = false
         var ordinals: [String: [UUID: Int]] = [:]
         for entry in stored {
-            guard let index = conversations.firstIndex(where: { $0.id == entry.post.conversationID }),
-                  !conversations[index].messages.contains(where: { $0.id == entry.post.message.id }) else { continue }
+            guard let index = conversations.firstIndex(where: { $0.id == entry.post.conversationID }) else { continue }
+            if let position = conversations[index].messages.firstIndex(where: { $0.id == entry.post.message.id }) {
+                let shown = conversations[index].messages[position]
+                if shown.delivery?.isResult == true, shown.delivery?.referenceID == entry.post.message.delivery?.referenceID,
+                   shown.delivery?.finished != entry.post.message.delivery?.finished ||
+                   shown.delivery?.needsReview != entry.post.message.delivery?.needsReview || shown.text != entry.post.message.text {
+                    conversations[index].messages[position].text = entry.post.message.text
+                    conversations[index].messages[position].delivery?.finished = entry.post.message.delivery?.finished == true
+                    conversations[index].messages[position].delivery?.needsReview = entry.post.message.delivery?.needsReview
+                    placed = true
+                }
+                continue
+            }
             let conversationID = entry.post.conversationID
             if ordinals[conversationID] == nil {
                 ordinals[conversationID] = (try? local.messageOrdinals(conversationID: conversationID)) ?? [:]

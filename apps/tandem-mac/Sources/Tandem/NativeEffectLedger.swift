@@ -107,6 +107,7 @@ struct NativeEffectRecord: Equatable, Sendable {
     let createdAt: Date
     let updatedAt: Date
     var supersededEdits: [String] = []
+    var outputCheck: NativeEffectOutput? = nil
 }
 
 enum NativeEffectAdmission: Equatable, Sendable {
@@ -275,7 +276,7 @@ struct NativeEffectLedgerStore: Sendable {
         }
     }
 
-    func settle(digest: String, receipt: NativeJSONValue?, modelClaim: NativeJSONValue?, supersededEdits: [String] = []) throws {
+    func settle(digest: String, receipt: NativeJSONValue?, modelClaim: NativeJSONValue?, supersededEdits: [String] = [], output: NativeEffectOutput? = nil) throws {
         let stored: NativeJSONValue?
         if !supersededEdits.isEmpty, case .object(var fields)? = receipt {
             fields["_superseded_edits"] = .array(supersededEdits.map(NativeJSONValue.string))
@@ -287,9 +288,9 @@ struct NativeEffectLedgerStore: Sendable {
         try database.write { db in
             try Self.require(db, digest: digest, in: .admitted)
             try db.execute(sql: """
-                UPDATE native_effect_ledger SET state = 'completed', receipt_json = ?, model_claim_json = ?, updated_at = ?
+                UPDATE native_effect_ledger SET state = 'completed', receipt_json = ?, model_claim_json = ?, output_check = ?, updated_at = ?
                 WHERE digest = ? AND state = 'admitted'
-                """, arguments: [stored.map(NativeEffectProposal.canonicalArguments), modelClaim.map(NativeEffectProposal.canonicalArguments), stamp, digest])
+                """, arguments: [stored.map(NativeEffectProposal.canonicalArguments), modelClaim.map(NativeEffectProposal.canonicalArguments), try output.map(nativeTaskEncoded), stamp, digest])
         }
     }
 
@@ -497,7 +498,7 @@ struct NativeEffectLedgerStore: Sendable {
             proposal: proposal, digest: row["digest"], state: state, decisionID: row["decision_id"],
             decisionReply: json(row["decision_reply_json"]), receipt: receipt, modelClaim: json(row["model_claim_json"]),
             createdAt: Date(timeIntervalSince1970: row["created_at"]), updatedAt: Date(timeIntervalSince1970: row["updated_at"]),
-            supersededEdits: supersededEdits)
+            supersededEdits: supersededEdits, outputCheck: (row["output_check"] as Data?).flatMap { try? JSONDecoder().decode(NativeEffectOutput.self, from: $0) })
     }
 
     private static func json(_ text: String?) -> NativeJSONValue? {

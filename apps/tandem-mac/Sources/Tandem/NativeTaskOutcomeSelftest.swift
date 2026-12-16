@@ -6,6 +6,7 @@ enum NativeTaskOutcomeSelftest {
     }
 
     static func run() async throws {
+        try await NativeTaskVerificationSelftest.run()
         try outcomes()
         try actionTracking()
         try savedRoom()

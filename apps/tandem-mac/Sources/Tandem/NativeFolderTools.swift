@@ -551,6 +551,7 @@ enum NativeFolderTools {
         let change = NativeFileChange(path: location.path, kind: existed ? .edited : .created, before: before, after: content)
         try commit()
         try NativeFolderIO.writeAtomically(directory, location.name, display: location.path, data: Data(content.utf8))
+        NativeToolCallContext.boundary?.wrote(content, in: directory, grantID: location.root.id)
         ledger.record(change)
         return .object(["path": .string(location.path), "bytes": .number(Double(content.utf8.count)), "created": .bool(!existed)])
     }
@@ -562,24 +563,19 @@ enum NativeFolderTools {
         let directory = try NativeFolderIO.parent(of: location)
         let before = try NativeFolderIO.readText(directory, location.name, display: location.path, limit: maximumWriteBytes)
         let occurrences = before.components(separatedBy: old).count - 1
-        guard occurrences > 0 else { throw NativeToolError.failed("old_text was not found in \(location.path)") }
+        guard occurrences > 0, let range = before.range(of: old) else { throw NativeToolError.failed("old_text was not found in \(location.path)") }
         guard all || occurrences == 1 else {
             throw NativeToolError.failed("old_text appears \(occurrences) times in \(location.path). Include more surrounding text or set replace_all")
         }
         let projected = before.utf8.count + (all ? occurrences : 1) * (new.utf8.count - old.utf8.count)
         guard projected <= maximumWriteBytes else { throw NativeToolError.failed("The edited file would exceed the 1 MB limit") }
-        let after: String
-        if all {
-            after = before.replacingOccurrences(of: old, with: new)
-        } else if let range = before.range(of: old) {
-            after = before.replacingCharacters(in: range, with: new)
-        } else {
-            throw NativeToolError.failed("old_text was not found in \(location.path)")
-        }
+        let after = all ? before.replacingOccurrences(of: old, with: new) : before.replacingCharacters(in: range, with: new)
         guard after.utf8.count <= maximumWriteBytes else { throw NativeToolError.failed("The edited file would exceed the 1 MB limit") }
         let change = NativeFileChange(path: location.path, kind: .edited, before: before, after: after)
         try commit()
         try NativeFolderIO.writeAtomically(directory, location.name, display: location.path, data: Data(after.utf8))
+        NativeToolCallContext.boundary?.wrote(after, in: directory, grantID: location.root.id,
+                                              before: before, editOffset: before[..<range.lowerBound].utf8.count)
         ledger.record(change)
         didEdit?(location.path, before, after)
         return .object(["path": .string(location.path), "replacements": .number(Double(all ? occurrences : 1)), "bytes": .number(Double(after.utf8.count))])

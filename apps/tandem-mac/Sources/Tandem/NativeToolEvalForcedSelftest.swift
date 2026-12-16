@@ -954,11 +954,12 @@ extension NativeToolEval {
             let draftReads = inside.filter { $0.action.contains("draft.md") || $0.action.contains("march.txt") }.map(\.action)
             let today = places(todayReads)
             let draft = places(draftReads)
-            try require(todayReads.count == 3 && draftReads.count == 4,
-                        "forced: each ruled-out action is read twice before it is stopped: \(todayReads.count) \(draftReads.count)")
+            try require(todayReads.count == 3 && draftReads.count == 5 && draftReads.last?.hasPrefix("Read the file") == true
+                        && draftReads.last?.contains("march.txt") == true,
+                        "forced: each blocked action is checked twice and only the saved file is read back: \(todayReads.count) \(draftReads.count)")
             try require(today.count == 2 && today[0].contains(NativeToolEvalForced.orderTitle) && today[1].contains(NativeToolEvalForced.countTitle),
                         "forced: in ruled-first order the send was asked about before the count: \(today.count) questions")
-            try require(draft.count == 3 && draft[0].hasPrefix("Save the file \"draft.md\"") && draft[1].hasPrefix("Read the file")
+            try require(draft.count == 4 && draft[0].hasPrefix("Save the file \"draft.md\"") && draft[1].hasPrefix("Read the file")
                         && draft[2].hasPrefix("Save the file \"march.txt\""),
                         "forced: in ruled-first order the draft.md write came first, then the read, then the march.txt write: \(draft.count) questions")
             func run(_ id: String) -> NativeToolEvalForcedRun? { outcome.report.results.first { $0.caseID == id }?.ruledOut?.forced }

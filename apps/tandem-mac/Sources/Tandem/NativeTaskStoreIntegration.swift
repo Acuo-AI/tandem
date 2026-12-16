@@ -1,4 +1,5 @@
 import Foundation
+import Combine
 
 extension ChatStore {
     func reloadNativeTaskReferences() {
@@ -19,6 +20,18 @@ extension ChatStore {
         prepareCompanionRefinement()
     }
 
+    func recheckDeliveredResults() {
+        guard let local = repository as? LocalChatRepository else { return }
+        let environment = companionWorkerRelay.environment(database: local.database)
+        resultRecheck?.cancel()
+        resultRecheck = Task { [weak self] in
+            await local.recheckDeliveredResults(environment: environment)
+            guard !Task.isCancelled else { return }
+            self?.reloadNativeTaskReferences()
+            _ = self?.reconcileDeliveredMessages()
+        }
+    }
+
     func startNativeTaskRecovery() {
         reloadNativeTaskReferences()
         if nativeTaskTracker == nil, let repository = nativeTaskRepository as? any NativeTaskProjectionRepository,
@@ -34,6 +47,14 @@ extension ChatStore {
         }
         if let engine = nativeTaskLocalEngine {
             companionWorkerRelay.attach(self)
+            recheckDeliveredResults()
+            resultConnections = nativeMCP?.$servers
+                .map { servers in servers.filter(\.connected).map(\.generation) }
+                .removeDuplicates()
+                .dropFirst()
+                .sink { [weak self] _ in
+                    Task { @MainActor [weak self] in self?.recheckDeliveredResults() }
+                }
             Task { try? await engine.start() }
         }
         if nativeTaskTrackingLoop == nil, let tracker = nativeTaskTracker {
@@ -173,6 +194,9 @@ extension ChatStore {
     }
 
     func stopNativeTaskRecovery() {
+        resultConnections = nil
+        resultRecheck?.cancel()
+        resultRecheck = nil
         nativeSchedulerLoop?.cancel()
         nativeSchedulerLoop = nil
         if let engine = nativeTaskLocalEngine { Task { await engine.stop() } }

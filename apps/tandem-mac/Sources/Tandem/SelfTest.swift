@@ -451,6 +451,10 @@ enum SelfTest {
             do { await runCapabilityRouting(); try await NativeModelRolesSelftest.run(); print("MODEL ROLES SELFTEST OK"); exit(0) }
             catch { print("MODEL ROLES SELFTEST FAILED: \(error)"); exit(1) }
         }
+        if ProcessInfo.processInfo.environment["TANDEM_TASK_OUTCOME_SELFTEST"] == "1" {
+            do { try await NativeTaskVerificationSelftest.run(); exit(0) }
+            catch { print("Result checks failed \(error)"); exit(1) }
+        }
         if ProcessInfo.processInfo.environment["TANDEM_TASK_ENGINE_SELFTEST"] == "1" {
             do { try await runTaskEngine(); print("NATIVE TASK ENGINE SELFTEST OK"); exit(0) }
             catch { print("NATIVE TASK ENGINE SELFTEST FAILED: \(error)"); exit(1) }
@@ -4662,7 +4666,7 @@ enum SelfTestGroup {
         "\"TANDEM_ATTENTION_SELFTEST\"", "\"TANDEM_ASKED_WORK_SELFTEST\"", "\"TANDEM_TALK_CONTROL_SELFTEST\"",
         "\"TANDEM_RULES_WORDING_SELFTEST\"", "\"TANDEM_OUTPUT_CHECK_SELFTEST\"", "\"TANDEM_COMPANION_CLAIMS_SELFTEST\"", "\"TANDEM_WORKING_NOTES_SELFTEST\"", "\"TANDEM_HUNG_GENERATION_SELFTEST\"", "\"TANDEM_RULE_ASK_SELFTEST\"", "\"TANDEM_COMPANION_WORK_ASIDE_SELFTEST\"",
         "\"TANDEM_PROJECT_CONTEXT_SELFTEST\"", "\"TANDEM_TASK_TRANSPORT_FIXTURE\"", "\"TANDEM_MEMORY_LIVE_BASE\"",
-        "\"TANDEM_IMAGE_LIVE_BASE\"", "\"TANDEM_MODEL_ROLES_SELFTEST\"", "\"TANDEM_TASK_ENGINE_SELFTEST\"", "\"TANDEM_SHELL_SELFTEST\"",
+        "\"TANDEM_IMAGE_LIVE_BASE\"", "\"TANDEM_MODEL_ROLES_SELFTEST\"", "\"TANDEM_TASK_ENGINE_SELFTEST\"", "\"TANDEM_TASK_OUTCOME_SELFTEST\"", "\"TANDEM_SHELL_SELFTEST\"",
         "\"TANDEM_CREDENTIAL_SELFTEST\"", "\"TANDEM_SESSION_RESTART_FIXTURE\"", "\"TANDEM_SESSION_HTTP_FIXTURE\"",
         "\"TANDEM_SESSION_SELFTEST\"", "\"TANDEM_TASK_SELFTEST_CONFIG\"", "\"TANDEM_DOCUMENT_UNCAPPED_SELFTEST\"", "\"TANDEM_DOCUMENT_LENGTH_SELFTEST\"", "\"TANDEM_DOCUMENT_TIGHTEN_SELFTEST\"",
         "\"TANDEM_PROMISE_SELFTEST\"", "\"TANDEM_PROMISE_CARRY_ON_SELFTEST\"", "\"TANDEM_MEMORY_STATES_SELFTEST\"",

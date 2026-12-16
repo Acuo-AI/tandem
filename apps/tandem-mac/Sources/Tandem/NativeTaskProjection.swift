@@ -221,7 +221,7 @@ enum NativeTaskProjection {
                 return (card, nil)
             }
             if result.shape == NativeCompanionShape.answer {
-                let answer = result.report.trimmingCharacters(in: .whitespacesAndNewlines)
+                let answer = result.verificationNote ?? result.report.trimmingCharacters(in: .whitespacesAndNewlines)
                 card.milestone = answer.isEmpty && !card.partlyDone ? "Finished." : ""
                 card.answer = answer.isEmpty ? nil : answer
                 return (card, nil)
@@ -234,7 +234,7 @@ enum NativeTaskProjection {
                 let left = CitationResolver.scan(result.summary ?? "", known: Set(companionSources.map(\.n))).text
                 card.milestone = String(left.trimmingCharacters(in: .whitespacesAndNewlines).prefix(280))
             } else {
-                card.milestone = scheduled && !card.partlyDone ? "It's ready to open." : ""
+                card.milestone = result.verificationNote ?? (scheduled && !card.partlyDone ? "It's ready to open." : "")
             }
             return (card, NativeResearchArtifact(
                 id: snapshot.id, title: NativeTaskDelivery.workTitle(reference, snapshot: snapshot),
@@ -250,8 +250,13 @@ enum NativeTaskProjection {
                     throw NativeTaskHTTPError.invalidResponse
                 }
                 card.status = .completed
-                card.milestone = !snapshot.checkpoint.unrevised.isEmpty ? NativeTaskProjection.unrevisedLine(snapshot.checkpoint.unrevised.count)
-                    : scheduled ? "It's ready to open." : ""
+                if let notice = result.verificationNote {
+                    card.leftUndone = true
+                    card.milestone = notice
+                } else {
+                    card.milestone = !snapshot.checkpoint.unrevised.isEmpty ? NativeTaskProjection.unrevisedLine(snapshot.checkpoint.unrevised.count)
+                        : scheduled ? "It's ready to open." : ""
+                }
                 return (card, NativeResearchArtifact(
                     id: snapshot.id, title: NativeTaskDelivery.workTitle(reference, snapshot: snapshot),
                     report: result.report, sources: [], kind: "document", scheduled: scheduled ? true : nil))

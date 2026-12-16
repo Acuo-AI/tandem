@@ -17,9 +17,10 @@ struct NativeDeliveredMessage: Codable, Equatable, Hashable, Sendable {
     var finished: Bool
     var document: Bool = false
     var unseen: String? = nil
+    var needsReview: Bool?
 
     private enum CodingKeys: String, CodingKey {
-        case kind, title, finished, document, unseen
+        case kind, title, finished, document, unseen, needsReview
         case referenceID = "reference_id"
     }
 
@@ -40,6 +41,7 @@ struct NativeDeliveredMessage: Codable, Equatable, Hashable, Sendable {
         finished = try container.decodeIfPresent(Bool.self, forKey: .finished) ?? false
         document = try container.decodeIfPresent(Bool.self, forKey: .document) ?? false
         unseen = try container.decodeIfPresent(String.self, forKey: .unseen)
+        needsReview = try container.decodeIfPresent(Bool.self, forKey: .needsReview)
     }
 
     func modelWords(shown text: String) -> String {
@@ -215,16 +217,17 @@ enum NativeTaskDelivery {
             let documentTitle = title ?? workTitle(reference, snapshot: snapshot)
             let summary = result.summary.map { CitationResolver.scan($0, known: Set(sources.map(\.n))).text }?
                 .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            let line = summary.isEmpty ? "" : String(summary.prefix(280))
+            let line = result.verificationNote ?? (summary.isEmpty ? "" : String(summary.prefix(280)))
             var message = delivered(text: line, kind: NativeDeliveredMessage.result,
                                     delivery: NativeDeliveredMessage(referenceID: id, kind: NativeDeliveredMessage.result,
                                                                      title: documentTitle, finished: NativeTaskOutcome.shown(snapshot) == .finished,
                                                                      document: true), now: now)
+            message.delivery?.needsReview = result.verificationNote == nil ? nil : true
             message.displayBlocks = [.artifact(NativeResearchArtifact(id: snapshot.id, title: documentTitle,
                 report: result.report, sources: sources, kind: "document", scheduled: reference.request.scheduleID != nil ? true : nil))]
             return message
         }
-        let body = linked(result.report, sources: sources)
+        let body = result.verificationNote ?? linked(result.report, sources: sources)
         let text: String
         if let title, !scheduled, !opensWithOwnLine(result.report) {
             text = "**" + escapedTitle(title) + "**\n\n" + body
@@ -247,7 +250,7 @@ enum NativeTaskDelivery {
         return message.displayBlocks.lazy.compactMap { if case .artifact(let artifact) = $0 { artifact } else { nil } }.first
     }
 
-    static func showsOnlyDocument(_ message: Message) -> Bool { onlyDocument(message) != nil }
+    static func showsOnlyDocument(_ message: Message) -> Bool { onlyDocument(message) != nil && message.delivery?.needsReview != true }
 
     static func lineMessage(referenceID: UUID, text: String, now: Date) -> Message {
         delivered(text: text, kind: NativeDeliveredMessage.line,
@@ -645,11 +648,14 @@ extension LocalChatRepository {
                   try Bool.fetchOne(db, sql: "SELECT 1 FROM conversations WHERE id = ?", arguments: [conversationID]) == true,
                   let snapshot = try Self.readTaskProjection(db, id: id)?.snapshot,
                   snapshot.id == reference.remoteTaskID else { return [] }
-            let posts = settled ? [] : try Self.deliverTaskMessage(db, id: id, reference: reference, snapshot: snapshot,
+            var posts = settled ? [] : try Self.deliverTaskMessage(db, id: id, reference: reference, snapshot: snapshot,
                                                                    conversationID: conversationID, now: now)
             if snapshot.state.isTerminal, !saved {
                 NativeTaskDelivery.saveToLibrary(db, directory: directory, reference: reference, snapshot: snapshot,
                                                  conversationID: conversationID, at: now)
+                if let changed = try Self.checkSavedDocument(db, directory: directory, reference: reference, snapshot: snapshot), !posts.isEmpty {
+                    posts = [changed]
+                }
             }
             return posts
         }

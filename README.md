@@ -156,6 +156,8 @@ While work is going, you can ask in the companion conversation how something is 
 
 To correct a running task, name the work and say what changed. For example, “For the seed list, sort by planting date and leave column F alone.” Tandem keeps the original wording and the correction together when you reopen the app. An earlier approval stays with the action you approved.
 
+When a task covers several changes, check its result for anything still open. For example, if one of two requested files can be confirmed, the result shows which file was saved and which one still needs a check. You can open a document from the conversation even when its Library copy needs attention.
+
 In the companion conversation, a long press or right click on a message brings up reactions and a menu with Copy, Select text and Reply. Reactions are saved with the conversation, and Reply answers that specific message.
 
 ### Durable background task storage

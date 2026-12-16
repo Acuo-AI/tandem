@@ -54,7 +54,7 @@ final class RemindersBridge: @unchecked Sendable {
         return result.load()
     }
 
-    private func iso(_ c: DateComponents?) -> String? {
+    static func iso(_ c: DateComponents?) -> String? {
         guard let c, let y = c.year, let m = c.month, let d = c.day else { return nil }
         if let hh = c.hour {
             return String(format: "%04d-%02d-%02dT%02d:%02d", y, m, d, hh, c.minute ?? 0)
@@ -62,7 +62,7 @@ final class RemindersBridge: @unchecked Sendable {
         return String(format: "%04d-%02d-%02d", y, m, d)
     }
 
-    private func components(_ s: String) -> DateComponents? {
+    static func components(_ s: String) -> DateComponents? {
         let f = ISO8601DateFormatter()
         f.formatOptions = s.count > 10 ? [.withInternetDateTime] : [.withFullDate]
         let cal = Calendar.current
@@ -74,7 +74,7 @@ final class RemindersBridge: @unchecked Sendable {
         return DateComponents(year: parts[0], month: parts[1], day: parts[2])
     }
 
-    private func sentenceCased(_ t: String) -> String {
+    static func sentenceCased(_ t: String) -> String {
         let s = t.trimmingCharacters(in: .whitespaces)
         guard let first = s.first else { return s }
         return first.uppercased() + s.dropFirst()
@@ -122,10 +122,10 @@ extension RemindersBridge: NativeRemindersService {
         }
         let reminder = EKReminder(eventStore: store)
         reminder.calendar = calendar
-        reminder.title = sentenceCased(title)
+        reminder.title = Self.sentenceCased(title)
         reminder.notes = notes
         if let due {
-            guard let value = components(due) else {
+            guard let value = Self.components(due) else {
                 throw NativeToolError.invalidArguments("Due must be an ISO 8601 date or date-time")
             }
             reminder.dueDateComponents = value
@@ -161,7 +161,7 @@ extension RemindersBridge: NativeRemindersService {
             id: reminder.calendarItemIdentifier,
             title: reminder.title ?? "",
             notes: reminder.notes,
-            due: iso(reminder.dueDateComponents),
+            due: Self.iso(reminder.dueDateComponents),
             completed: reminder.isCompleted,
             list: reminder.calendar?.title)
     }

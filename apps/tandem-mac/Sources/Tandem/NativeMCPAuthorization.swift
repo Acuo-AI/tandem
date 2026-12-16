@@ -1,4 +1,5 @@
 import Foundation
+import CryptoKit
 import MCP
 import Synchronization
 
@@ -55,6 +56,14 @@ final class NativeMCPAuthorization: Sendable, CustomStringConvertible, CustomDeb
         guard self.serverID == serverID, self.endpoint == endpoint else { return false }
         guard !expired else { revoke(); return false }
         return state.withLock { $0.token != nil }
+    }
+
+    func receiptBinding(for scope: Data) -> String? {
+        state.withLock { value in
+            guard let token = value.token else { return nil }
+            let key = SymmetricKey(data: Data(token.utf8))
+            return Data(HMAC<SHA256>.authenticationCode(for: scope, using: key)).base64EncodedString()
+        }
     }
 
     func revoke() {

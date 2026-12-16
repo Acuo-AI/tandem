@@ -267,6 +267,7 @@ struct NativeTaskCardPresentation: Codable, Hashable, Identifiable, Sendable {
     var needsYou: Bool { isCompanion && status == .completed && !stoppedHere && (why != nil || stoppedStep != nil) }
 
     var completion: Completion? {
+        if isDocument && status == .completed && leftUndone == true { return .partly }
         guard isCompanion && status == .completed else { return nil }
         return stoppedHere ? .stopped : needsYou ? .needsYou : leftUndone == true ? .partly : usedNoTool == true ? .replied : .done
     }
@@ -282,7 +283,7 @@ struct NativeTaskCardPresentation: Codable, Hashable, Identifiable, Sendable {
         if notStarted == true { return Self.notStartedTitle }
         if waitsForModel == true { return NativeTaskWaiting.title }
         if asksRetry { return Status.failed.title }
-        return readsAsWork ? workTitle : status.title(document: isDocument)
+        return readsAsWork || partlyDone ? workTitle : status.title(document: isDocument)
     }
     var asksRetry: Bool { status == .needsInput && offeredChoices == ["retry"] }
     var offeredChoices: [String] {

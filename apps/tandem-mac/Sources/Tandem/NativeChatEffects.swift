@@ -62,6 +62,15 @@ enum NativeChatEffects {
 final class NativeEffectBoundary: @unchecked Sendable {
     private let lock = NSLock()
     private var marked = false
+    private var output: NativeEffectOutput?
+
+    func wrote(_ content: String, in directory: NativeFolderDescriptor, grantID: String, before: String? = nil, editOffset: Int? = nil) {
+        let saved = NativeEffectOutput(content: nativeTaskDigest(Data(content.utf8)), before: before.map { nativeTaskDigest(Data($0.utf8)) },
+                                       editOffset: editOffset, directory: NativeFolderIdentity.of(descriptor: directory.raw), grantID: grantID)
+        lock.withLock { output = saved }
+    }
+
+    var written: NativeEffectOutput? { lock.withLock { output } }
 
     var reached: Bool { lock.withLock { marked } }
 
