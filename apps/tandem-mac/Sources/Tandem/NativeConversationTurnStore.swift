@@ -491,6 +491,10 @@ extension ChatStore {
     }
 
     func stopAnswer(_ messageID: UUID, reason: String = ReplyStatus.stopped, toolCanceled: Bool = false, by ender: ReplyEnder = .app) {
+        if let control = windowControl, control.owner == messageID {
+            control.stop()
+            windowControl = nil
+        }
         reloadConversationTurns()
         dropComposerCapture(messageID)
         guard let turn = conversationTurns.first(where: { $0.assistantMessageID == messageID }),
@@ -567,7 +571,7 @@ extension ChatStore {
         }
         guard let turn = conversationTurns.first(where: { $0.assistantMessageID == messageID }),
               let location = turnLocation(turn) else { return }
-        guard !turn.mayHaveEffect else {
+        guard !turn.mayHaveEffect || turn.sharedWindow?.control != nil else {
             chatConfigurationError = "Check whether the earlier action completed, then send a new message. It won't be replayed automatically."
             return
         }
@@ -576,6 +580,14 @@ extension ChatStore {
             sharing = session.reference
         }
         do {
+            if turn.sharedWindow?.control != nil {
+                do {
+                    sharing = try resumeWindowControl(turn, sharing: sharing, confirm: Self.checkWindowAction)
+                } catch is CancellationError {
+                    return
+                }
+                if chatConfigurationError == Self.resumeControlMessage { chatConfigurationError = nil }
+            }
             if let workflow, retryWorkflow(messageID)?.link != workflow { throw WorkflowProblem.changed }
             try turnRepository?.retryTurn(turn.id, profile: turnProfile(for: turn.history.last?.routeNote), sharing: sharing, workflow: workflow)
             if chatConfigurationError == WindowGuidance.retry { chatConfigurationError = nil }

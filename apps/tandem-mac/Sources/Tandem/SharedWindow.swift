@@ -99,6 +99,19 @@ struct SharedWindowPixels: Sendable {
         return located
     }
 
+    func scrolled(_ target: WindowGuideTarget, from old: Self, direction: String?) -> Bool {
+        guard id != old.id, let found = pixelMatch(target, from: old) else { return false }
+        let dx = (found.x - target.x) * Double(width)
+        let dy = (found.y - target.y) * Double(height)
+        switch direction {
+        case "down": return dy < -1 && abs(dx) < 1
+        case "up": return dy > 1 && abs(dx) < 1
+        case "right": return dx < -1 && abs(dy) < 1
+        case "left": return dx > 1 && abs(dy) < 1
+        default: return false
+        }
+    }
+
     private func pixelMatch(_ target: WindowGuideTarget, from old: Self) -> WindowGuideTarget? {
         guard target.valid, old.width == width, old.height == height else { return nil }
         if id == old.id { return target }
@@ -230,6 +243,8 @@ struct SharedWindowRoute: Equatable, Sendable {
 struct SharedWindowReference: Codable, Sendable {
     let id: UUID
     let source: Data
+    var control: UUID?
+    var guardedActions: Set<NativeActionClass>?
 
     init(conversation: String, windowID: CGWindowID, processID: pid_t) {
         id = UUID()
@@ -240,7 +255,9 @@ struct SharedWindowReference: Codable, Sendable {
 
 @MainActor
 final class SharedWindow {
-    let reference: SharedWindowReference
+    let inputPID: pid_t
+    let inputWindow: CGWindowID
+    private(set) var reference: SharedWindowReference
     var id: UUID { reference.id }
     let origin: ScreenshotTarget
     let route: SharedWindowRoute
@@ -258,10 +275,24 @@ final class SharedWindow {
     var ended: (() -> Void)?
 
     init(origin: ScreenshotTarget, route: SharedWindowRoute, title: String, windowID: CGWindowID, processID: pid_t) {
+        inputPID = processID
+        inputWindow = windowID
         reference = SharedWindowReference(conversation: origin.conversation, windowID: windowID, processID: processID)
         self.origin = origin
         self.route = route
         self.title = title
+    }
+
+    private var currentRequest: UUID?
+
+    func rememberRequest(_ text: String, id: UUID) {
+        currentRequest = id
+        let actions = Set(WindowStep.matches(label: "", request: text))
+        if !actions.isEmpty { reference.guardedActions = (reference.guardedActions ?? []).union(actions) }
+    }
+
+    func finishedRequest(_ id: UUID) {
+        if currentRequest == id { reference.guardedActions = nil }
     }
 
     func begin(_ choice: SharedWindowChoice) {

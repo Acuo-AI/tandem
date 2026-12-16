@@ -154,6 +154,9 @@ if launchMode == .run(LaunchPlan.weatherLiveMode) {
 } else if arguments.contains("--preferences-live") {
     NativeApplicationEntry.runAsync { exit(await NativePreferenceEval.run(arguments: arguments)) }
 } else if arguments.contains("--selftest") {
+    if arguments.contains("--disposable-editor"), ProcessInfo.processInfo.environment["TANDEM_WINDOW_GUIDANCE_SELFTEST"] == "1" {
+        WindowInputWalkthrough.editor()
+    }
     NativeApplicationEntry.runAsync { await SelfTest.run() }
 } else if arguments.contains("--dump-context") {
     SelfTest.dumpContext()

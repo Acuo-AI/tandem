@@ -231,7 +231,12 @@ extension LocalChatRepository: NativeConversationTurnRepository {
         }
     }
 
-    static func writeTurn(_ turn: NativeConversationTurn, db: Database) throws {
+    static func writeTurn(_ saved: NativeConversationTurn, db: Database) throws {
+        var turn = saved
+        if turn.sharedWindow?.control != nil, turn.state == .stopped || turn.state == .interrupted,
+           try NativeEffectLedgerStore.interruptTurn(db, turnID: turn.id.uuidString, at: Date().timeIntervalSince1970) > 0 {
+            turn.mayHaveEffect = true
+        }
         try db.execute(sql: """
             INSERT INTO native_conversation_turns
                 (id, conversation_id, user_message_id, assistant_message_id, mode, state, attempt, owner_pid, created_at, record_json)
@@ -522,7 +527,13 @@ extension LocalChatRepository: NativeConversationTurnRepository {
     func retryTurn(_ id: UUID, profile: String, sharing: SharedWindowReference? = nil, workflow: WorkflowLink? = nil) throws {
         try database.write { db in
             guard var turn = try Self.readTurn(id, db: db), turn.state == .interrupted || turn.state == .stopped else { return }
-            guard !turn.mayHaveEffect else {
+            if turn.sharedWindow?.control != nil {
+                guard sharing?.control != nil else { throw NativeToolError.failed(ChatStore.resumeControlMessage) }
+                let records = try NativeEffectLedgerStore.records(db, turnID: turn.id.uuidString)
+                guard (!turn.mayHaveEffect || !records.isEmpty), records.allSatisfy({
+                    $0.proposal.toolID == WindowStep.service && !WindowStep.pendingCheck($0)
+                }) else { throw WindowInputError.unverified }
+            } else if turn.mayHaveEffect || sharing?.control != nil {
                 throw NativeToolError.failed("Check whether the earlier action completed, then send a new message. It won't be replayed.")
             }
             guard turn.profile == profile else {

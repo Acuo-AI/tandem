@@ -18,9 +18,9 @@ final class HeldWindowAnswer: NativeChatTransport, @unchecked Sendable {
         }
     }
 
-    func finish() {
+    func finish(_ result: NativeChatStreamSnapshot? = nil) {
         let pending = lock.withLock { reply }
-        pending?.yield(NativeChatStreamSnapshot(content: "Select View.\n[target 0.25 0.25 0.25 0.25]", toolCalls: [], finishReason: "stop"))
+        pending?.yield(result ?? NativeChatStreamSnapshot(content: "Select View.\n[target 0.25 0.25 0.25 0.25]", toolCalls: [], finishReason: "stop"))
         pending?.finish()
     }
 }
@@ -219,6 +219,10 @@ enum WindowGuidanceSelftest {
     }
 
     static func run() async throws {
+        if CommandLine.arguments.contains("--exercise-window-input") {
+            try await WindowInputWalkthrough.run()
+            return
+        }
         let words = "Select View above the first row."
         let answer = NativeChatStreamSnapshot(content: words + "\n[target 0.25 0.25 0.25 0.25]", toolCalls: [], finishReason: "stop")
         let direct = ScriptedNativeToolTransport(rounds: [[answer], [answer]])
@@ -382,6 +386,7 @@ enum WindowGuidanceSelftest {
             waiting.newConversation()
             try check(!live.active, "Switching chats ends sharing")
         }
+        try await WindowControlSelftest.run()
         print("WINDOW GUIDANCE SELFTEST OK")
     }
 }
