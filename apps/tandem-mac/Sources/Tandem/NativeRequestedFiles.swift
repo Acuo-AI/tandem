@@ -18,7 +18,7 @@ struct NativeRequestedFiles {
         }
     }
 
-    static func read(_ request: String) -> Self {
+    static func read(_ request: String, proposed: [NativeRequestedResult] = []) -> Self {
         var output = Self()
         let filename = #/(?i)(?:^|[\s,;\(\['])(?:"([^"\n]+\.[\p{L}\d]+)"|[\x60“]([^\x60”\n]+\.[\p{L}\d]+)[\x60”]|((?:\.{0,2}\/)?[\w-]+(?:[.\/][\w-]+)*\.[\p{L}][\p{L}\d]*))(?![\w\/])/#
         let operation = #/(?i)\b(do not|don['’]t|cancel|skip|omit|instead of|rather than|leave out|read|open|look at|explain|compare|summarize|check|describe|what|how|where|why|save|write|create|make|generate|export|build|update|edit|change|replace|put|use)\b/#
@@ -93,11 +93,25 @@ struct NativeRequestedFiles {
                         result.value = String(value)
                     }
                 }
+                if result.value == nil { result.value = quotedContents(after: line[last...]) }
                 if result.value == nil { result.countItems = names }
+                if result.value == nil, result.countItems == nil {
+                    let matches = proposed.filter {
+                        $0.kind == .file && $0.target == target && $0.previous == nil && $0.value != nil && $0.grounded(in: line)
+                    }
+                    if matches.count == 1 { result.value = matches.first?.value }
+                }
                 output.include(result, explicit: true)
             }
         }
         return output
+    }
+
+    private static func quotedContents(after filename: Substring) -> String? {
+        let instruction = #/(?i)\s+(?:so\s+(?:that\s+)?it\s+|to\s+)(?:says?|reads?|contains?)\s+(?:(?:only|exactly)\s+)?/#
+        guard let lead = filename.prefixMatch(of: instruction),
+              let text = filename[lead.range.upperBound...].prefixMatch(of: #/(?:"([^"\n]*)"|“([^”\n]*)”|‘([^’\n]*)’|'([^'\n]*)'|\x60([^\x60\n]*)\x60)/#) else { return nil }
+        return (text.1 ?? text.2 ?? text.3 ?? text.4 ?? text.5).map(String.init)
     }
 
     static func countItems(_ instruction: Substring) -> [String]? {

@@ -9,6 +9,21 @@ enum NativeTaskVerificationSelftest {
             for flow in OrderReport.allCases { try await orderReport(dsh: dsh, flow: flow) }
             try await amendedFiles(dsh: dsh, skipSecond: false, replacement: "Tuesday")
             try await amendedFiles(dsh: dsh, skipSecond: false, replacement: "Tuesday morning")
+            for editFirst in [false, true] {
+                try await amendedFiles(dsh: dsh, skipSecond: false, replacement: "Tuesday morning",
+                                       correction: "Update first.txt so it contains only ‘Tuesday morning’.", editFirst: editFirst)
+            }
+            try await savedFile(dsh: dsh, request: "Write “Check the seed tray count” to first.txt.",
+                                written: "Check the seed tray count", statuses: [.verified])
+            try await savedFile(dsh: dsh, request: "Look up the seed tray count and report it. Write “Check the plant label count” to first.txt.",
+                                written: "Check the plant label count", report: "There are 81 seed trays.", statuses: [.verified, .uncertain])
+            let separate = "Look up the seed tray count and report it. Save Friday to first.txt."
+            try await savedFile(dsh: dsh, request: separate, written: "Friday", report: "There are 81 seed trays.",
+                                statuses: [.verified, .uncertain])
+            for report in ["There are 14 seed trays.", "There are 81 seed trays."] {
+                try await savedFile(dsh: dsh, request: separate, written: "Friday", lookups: ["seed-trays"], report: report,
+                                    statuses: [.verified, report.contains("14") ? .verified : .changed])
+            }
             try await amendedFiles(dsh: dsh, skipSecond: false)
             try await amendedFiles(dsh: dsh, skipSecond: true)
             for written in ["Monday", "Friday"] {
@@ -159,7 +174,8 @@ enum NativeTaskVerificationSelftest {
                     "Checking an order and stock must not send or read again")
     }
 
-    static func amendedFiles(dsh: Bool, skipSecond: Bool, replacement: String? = nil) async throws {
+    static func amendedFiles(dsh: Bool, skipSecond: Bool, replacement: String? = nil,
+                             correction: String? = nil, editFirst: Bool = false) async throws {
         let changedFirst = replacement != nil
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -168,7 +184,12 @@ enum NativeTaskVerificationSelftest {
         let ledger = NativeFileChangeLedger()
         let definitions = NativeFolderTools.definitions(grants: { [grant] }, ledger: ledger)
         var harness = try NativeCompanionHarness(rules: [.fileEdits: .act]) { messages in
-            if changedFirst, NativeCompanionScriptedModel.toolResults(messages).isEmpty {
+            let steps = NativeCompanionScriptedModel.toolResults(messages).count
+            if editFirst, steps == 0, let replacement {
+                return NativeCompanionScriptedModel.call(NativeFolderTools.editName,
+                    #"{"path":"first.txt","old_text":"Friday","new_text":"\#(replacement)"}"#, id: "correct")
+            }
+            if changedFirst, steps == (editFirst ? 1 : 0) {
                 return NativeCompanionScriptedModel.call(NativeFolderTools.writeName, #"{"path":"second.txt","content":"Other notes"}"#)
             }
             return .text("I saved both files.")
@@ -184,7 +205,7 @@ enum NativeTaskVerificationSelftest {
         _ = try await NativeDocumentSaveSelftest.step(harness.store, harness.environment, writer)
         let previous = try harness.effects(originalID)
         try require(previous.count == 1 && previous.first?.state == .completed, "The first file was saved before the correction")
-        let change = replacement.map { "Save \($0) instead of Friday to first.txt." } ??
+        let change = correction ?? replacement.map { "Save \($0) instead of Friday to first.txt." } ??
             (skipSecond ? "Skip second.txt. Tell me which files were saved." : "Also tell me which files were saved.")
         if let replacement {
             harness.model.classifier { .text(#"{"keep":false,"results":[{"kind":"file","target":"first.txt","value":"\#(replacement)"}]}"#) }
@@ -197,22 +218,29 @@ enum NativeTaskVerificationSelftest {
               let requests = try NativeDSHWorker.restored(finished.checkpoint).requestedResults else {
             throw NativeTaskFixture.Failure.assertion("A follow-up keeps the requested files")
         }
-        let expected: [NativeTaskVerification.Status] = changedFirst ? [.changed, .verified] : skipSecond ? [.verified] : [.verified, .unavailable]
-        try require(checks.map(\.status) == expected && checks.first?.receipt == previous.first?.digest,
+        let expected: [NativeTaskVerification.Status] = changedFirst ? [editFirst ? .verified : .changed, .verified] : skipSecond ? [.verified] : [.verified, .unavailable]
+        let writes = editFirst ? 3 : changedFirst ? 2 : 1
+        try require(checks.map(\.status) == expected && checks.first?.receipt != nil && (checks.first?.receipt == previous.first?.digest) == !editFirst,
                     "Check both filenames and the latest requested contents, got \(checks.map(\.status))")
         if let replacement {
             try require(requests.first?.value == replacement, "The full correction determines which contents to check")
-            try require(NativeTaskOutcome.shown(snapshot) == .partial && snapshot.result?.verificationNote?.contains("first.txt") == true,
-                        "A previous file receipt cannot establish the new contents")
-            try checkDelivery(snapshot, in: harness)
+            if editFirst {
+                let actual = try String(contentsOf: folder.appendingPathComponent("first.txt"), encoding: .utf8)
+                try require(actual == replacement && NativeTaskOutcome.shown(snapshot) == .finished,
+                            "An edit can produce the complete requested contents")
+            } else {
+                try require(NativeTaskOutcome.shown(snapshot) == .partial && snapshot.result?.verificationNote?.contains("first.txt") == true,
+                            "A previous file receipt cannot establish the new contents")
+                try checkDelivery(snapshot, in: harness)
+            }
         }
         let restored = NativeCompanionRun(task: finished, dot: dot, context: live, environment: harness.environment,
                                           model: { _, _, _, _, _, _ in throw NativeTaskExecutorUnavailable() })
         await restored.readTyped()
-        try require(try restored.restoredChecks(checks, requests: requests) == checks && ledger.recorded().count == (changedFirst ? 2 : 1),
+        try require(try restored.restoredChecks(checks, requests: requests) == checks && ledger.recorded().count == writes,
                     "Restart keeps the original file check without another write")
         try Data("Monday".utf8).write(to: folder.appendingPathComponent("first.txt"))
-        try require(try restored.restoredChecks(checks, requests: requests).first?.status == .changed && ledger.recorded().count == (changedFirst ? 2 : 1),
+        try require(try restored.restoredChecks(checks, requests: requests).first?.status == .changed && ledger.recorded().count == writes,
                     "Changing the original file invalidates the carried check")
     }
 
@@ -341,12 +369,12 @@ enum NativeTaskVerificationSelftest {
     }
 
     static func savedFile(dsh: Bool, request: String, handoff: String? = nil, written: String, guide: String? = nil,
-                          lookups: [String]? = nil, statuses: [NativeTaskVerification.Status], missing: [String] = []) async throws {
+                          lookups: [String]? = nil, report: String? = nil, statuses: [NativeTaskVerification.Status], missing: [String] = []) async throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }
         let grant = FolderGrant(path: folder.resolvingSymlinksInPath().path)
-        let path = lookups != nil ? "stock.txt" : "first.txt"
+        let path = lookups != nil && report == nil ? "stock.txt" : "first.txt"
         let items = lookups ?? []
         let writes = NativeCompanionFakeService()
         let ledger = NativeFileChangeLedger()
@@ -363,6 +391,7 @@ enum NativeTaskVerificationSelftest {
             }
             if seen == items.count { return NativeCompanionScriptedModel.call(NativeFolderTools.writeName, args, id: "write") }
             if guide != nil { return .text("# Seeds\n\nBoth files were saved.\n\nDry the seeds before storing them.") }
+            if let report { return .text(report) }
             if !missing.isEmpty { return .text("Both counts were saved.") }
             return .text("Saved \(written).")
         }
@@ -393,7 +422,10 @@ enum NativeTaskVerificationSelftest {
             try require((result.keep == true) == (guide == "approve") && note.contains("first.txt") && note.contains("second.txt") &&
                         !note.contains("Both files"), "The guide decision still reports each file outcome")
         }
-        if lookups != nil && partial {
+        if report != nil && partial {
+            try require(note.contains("first.txt") && note.contains("seed tray") && !note.contains("81"),
+                        "Keep the saved file and flag the separate count, got \(note)")
+        } else if lookups != nil && partial {
             try require(note.contains("stock.txt") && !note.contains("81") && !note.contains("Both counts were saved") &&
                         missing.allSatisfy { note.contains($0) }, "Identify each count without evidence, got \(note)")
             for item in items {
@@ -537,6 +569,13 @@ enum NativeTaskVerificationSelftest {
             .init(kind: .file, target: "first.txt", value: "Friday", previous: "Thursday")
         ], assignment: "Edit first.txt so Monday becomes Tuesday and Thursday becomes Friday.")
         try require(edits.compactMap(\.previous) == ["Monday", "Thursday"], "Grounded edits to one file keep separate checks")
+        let prior = "Save Friday to first.txt.\n"
+        let newText = NativeRequestedResult(kind: .file, target: "first.txt", value: "Tuesday morning")
+        let updated = NativeRequestedResult.reconciled([], assignment: prior + "Update first.txt to say ‘Tuesday morning’.")
+        let classified = NativeRequestedResult.reconciled([newText], assignment: prior + "Edit first.txt. The new contents are Tuesday morning.")
+        let unchanged = NativeRequestedResult.reconciled([newText], assignment: prior + "Read first.txt. The meeting is Tuesday morning.")
+        try require(updated == [newText] && classified == [newText] && unchanged.first?.value == "Friday",
+                    "A later write replaces the earlier contents. A read leaves them intact")
         let longWord = String(repeating: "green-house-", count: 2_048)
         let after = NativeRequestedResult.reconciled([], assignment: "Edit first.txt, change Monday to Tuesday and change Thursday to Friday. \(longWord)")
         try require(after == edits, "Changes after a filename stay distinct in a long assignment")

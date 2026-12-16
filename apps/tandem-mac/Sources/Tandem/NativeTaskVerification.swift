@@ -36,7 +36,7 @@ struct NativeRequestedResult: Codable, Hashable, Sendable {
     }
 
     static func reconciled(_ proposed: [Self], assignment: String, at start: Date = Date()) -> [Self] {
-        var files = NativeRequestedFiles.read(assignment)
+        var files = NativeRequestedFiles.read(assignment, proposed: proposed)
         var requests = reminderRequests(in: assignment, at: start) + deliveries(in: assignment)
         for candidate in proposed where candidate.grounded(in: assignment) && !files.canceled.contains(candidate.target) {
             if candidate.kind == .file {
@@ -398,15 +398,22 @@ extension NativeCompanionRun {
         var scoped = requests.filter { request in
             mine.contains(where: request.sameTarget) || !others.contains(where: request.sameTarget)
         }
-        if requests.contains(where: { $0.kind == .action }) {
-            let forMe = NativeCountEvidence.items(in: assigned[...], requiringLookup: true)
-            let forOthers = siblings.flatMap { NativeCountEvidence.items(in: $0[...], requiringLookup: true) }
-            let saved = requests.flatMap { $0.countItems ?? [] }
-            for item in NativeCountEvidence.items(in: assignment[...], requiringLookup: true) {
-                let matches = { (name: String) in NativeCountEvidence.sameItem(item, name) }
-                if saved.contains(where: matches) || (!forMe.contains(where: matches) && forOthers.contains(where: matches)) { continue }
-                scoped.append(NativeRequestedResult(kind: .count, target: item))
+        let literals = Set(requests.filter { $0.kind == .file }.flatMap { [$0.value, $0.previous].compactMap { $0 } })
+        func lookups(_ text: String) -> [String] {
+            let quoted = #/"[^"\n]*"|“[^”\n]*”|‘[^’\n]*’|'[^'\n]*'|\x60[^\x60\n]*\x60/#
+            let instruction = text.replacing(quoted) { match in
+                literals.contains(String(match.0.dropFirst().dropLast())) ? " " : String(match.0)
             }
+            return NativeCountEvidence.items(in: instruction[...], requiringLookup: true)
+        }
+        let forMe = lookups(assigned)
+        let forOthers = siblings.flatMap(lookups)
+        let saved = requests.flatMap { $0.countItems ?? [] }
+        for item in lookups(assignment) {
+            let matches = { (name: String) in NativeCountEvidence.sameItem(item, name) }
+            if saved.contains(where: matches) || scoped.contains(where: { $0.kind == .count && matches($0.target) }) { continue }
+            if !forMe.contains(where: matches) && forOthers.contains(where: matches) { continue }
+            scoped.append(NativeRequestedResult(kind: .count, target: item))
         }
         return scoped
     }
@@ -476,7 +483,7 @@ extension NativeCompanionRun {
         } else if let counts {
             matches = counts.confirmed.isEmpty || NativeRequestedFiles.matches(counts.confirmed, in: text)
         } else if let value = request.value {
-            matches = record.proposal.function == NativeFolderTools.writeName && text.utf8.elementsEqual(value.utf8)
+            matches = text.utf8.elementsEqual(value.utf8)
         } else {
             matches = true
         }
