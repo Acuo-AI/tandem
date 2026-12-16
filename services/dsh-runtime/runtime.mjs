@@ -216,7 +216,31 @@ class HostAdapter extends LlmAdapter {
   }
 }
 
+const windowRef = z.string().uuid()
+const windowRequest = z.object({ type: z.literal('window_guidance'), observation: windowRef }).strict()
+const bound = z.number().finite().min(0).max(1)
+const highlight = z.object({ x: bound, y: bound, width: bound, height: bound }).strict()
+  .refine(box => box.width > 0 && box.height > 0 && box.x + box.width <= 1 && box.y + box.height <= 1)
+
+async function guide(input, model, signal) {
+  const request = windowRequest.safeParse(input)
+  requireValue(request.success)
+  signal.throwIfAborted()
+  const observation = request.data.observation
+  const id = randomUUID()
+  const answer = await model({ type: 'model', id, purpose: 'window_guidance', observation, tools: [], toolChoice: 'none' }, signal)
+  signal.throwIfAborted()
+  const checked = z.object({
+    type: z.literal('model_result'), id: z.literal(id), observation: z.literal(observation),
+    text: z.string().trim().min(1), target: highlight.optional()
+  }).strict().safeParse(answer)
+  requireValue(checked.success, 'invalid_model_response')
+  const { text, target } = checked.data
+  return { type: 'guidance', observation, text, ...(target ? { target } : {}) }
+}
+
 export async function advance(input, model, signal = new AbortController().signal) {
+  if (input?.type === 'window_guidance') return guide(input, model, signal)
   const start = normalizeStart(input)
   signal.throwIfAborted()
   const ctx = new Context()

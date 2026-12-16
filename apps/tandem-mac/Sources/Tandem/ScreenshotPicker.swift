@@ -50,6 +50,17 @@ final class ScreenshotPicker: NSObject, SCContentSharingPickerObserver {
     private var process: Process?
     private var completion: ((Result<ScreenshotImage?, Error>) -> Void)?
 
+    private var windowCompletion: ((Result<SharedWindowChoice?, Error>) -> Void)?
+
+    func chooseWindow(_ completion: @escaping (Result<SharedWindowChoice?, Error>) -> Void) {
+        guard Self.active == nil else {
+            completion(.failure(ScreenshotError.busy))
+            return
+        }
+        windowCompletion = completion
+        start(.windowOrScreen) { _ in }
+    }
+
     func start(_ source: Source, completion: @escaping (Result<ScreenshotImage?, Error>) -> Void) {
         guard Self.active == nil else {
             completion(.failure(ScreenshotError.busy))
@@ -61,7 +72,7 @@ final class ScreenshotPicker: NSObject, SCContentSharingPickerObserver {
         case .windowOrScreen:
             let picker = SCContentSharingPicker.shared
             var choices = SCContentSharingPickerConfiguration()
-            choices.allowedPickerModes = [.singleWindow, .singleDisplay]
+            choices.allowedPickerModes = windowCompletion == nil ? [.singleWindow, .singleDisplay] : [.singleWindow]
             choices.allowsChangingSelectedContent = false
             picker.defaultConfiguration = choices
             observing = true
@@ -79,7 +90,7 @@ final class ScreenshotPicker: NSObject, SCContentSharingPickerObserver {
         finish(.success(nil))
     }
 
-    private func finish(_ result: Result<ScreenshotImage?, Error>) {
+    private func finish(_ result: Result<ScreenshotImage?, Error>, window: SharedWindowChoice? = nil) {
         guard Self.active === self else { return }
         if observing {
             let picker = SCContentSharingPicker.shared
@@ -92,7 +103,12 @@ final class ScreenshotPicker: NSObject, SCContentSharingPickerObserver {
         process = nil
         let deliver = completion
         completion = nil
-        deliver?(result)
+        if let picked = windowCompletion {
+            windowCompletion = nil
+            picked(result.map { _ in window })
+        } else {
+            deliver?(result)
+        }
     }
 
     nonisolated func contentSharingPicker(_ picker: SCContentSharingPicker, didCancelFor stream: SCStream?) {
@@ -111,6 +127,14 @@ final class ScreenshotPicker: NSObject, SCContentSharingPickerObserver {
         Task { @MainActor in
             guard selecting else { return }
             selecting = false
+            if windowCompletion != nil {
+                guard let choice = SharedWindowChoice(filter) else {
+                    finish(.failure(ScreenshotError.unavailable))
+                    return
+                }
+                finish(.success(nil), window: choice)
+                return
+            }
             let size = filter.contentRect.size
             let scale = CGFloat(filter.pointPixelScale)
             guard filter.style == .window || filter.style == .display,

@@ -4,6 +4,28 @@ import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { createInterface } from 'node:readline'
 import { advance } from '../runtime.mjs'
+import { randomUUID } from 'node:crypto'
+
+test('window guidance passes a host reference and a checked direction without an action or snapshot', async () => {
+  const observation = randomUUID()
+  const input = { type: 'window_guidance', observation }
+  const text = 'Choose Freeze First Row.'
+  const target = { x: 0.2, y: 0.3, width: 0.1, height: 0.06 }
+  const respond = request => {
+    assert.deepEqual(request, { type: 'model', id: request.id, observation, purpose: 'window_guidance', tools: [], toolChoice: 'none' })
+    return { type: 'model_result', id: request.id, observation, text, target }
+  }
+  assert.deepEqual(await advance(input, respond), { type: 'guidance', observation, text, target })
+  for (const bad of [{ observation: randomUUID() }, { target: { ...target, width: 1 } }, { text: ' ' }, { tool_calls: [{}] }]) {
+    await assert.rejects(advance(input, request => ({ ...respond(request), ...bad })))
+  }
+  await assert.rejects(advance({ ...input, image: 'pixels' }, respond))
+  const stopped = new AbortController()
+  await assert.rejects(advance(input, request => {
+    stopped.abort()
+    return respond(request)
+  }, stopped.signal))
+})
 
 const tools = [
   { name: 'read', description: 'Read a host approved file.', parameters: { type: 'object', properties: { path: { type: 'string' } }, required: ['path'], additionalProperties: false } },

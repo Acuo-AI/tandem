@@ -8,7 +8,10 @@ final class ChatStore: ObservableObject {
     @Published var conversations: [Conversation] = []
     @Published var selectedID: String? {
         didSet {
-            if selectedID != oldValue { switchScreenshotDraft(from: oldValue) }
+            if selectedID != oldValue {
+                endWindowSharing()
+                switchScreenshotDraft(from: oldValue)
+            }
             if pendingSourceNotice?.conversationID != selectedID { pendingSourceNotice = nil }
             if selectedID != oldValue, let id = selectedScheduleID,
                schedules.first(where: { $0.id == id })?.conversationID != selectedID { selectedScheduleID = nil }
@@ -29,7 +32,10 @@ final class ChatStore: ObservableObject {
     }
     @Published var section: AppSection = .chat {
         didSet {
-            if section != oldValue { screenshotRevision = UUID() }
+            if section != oldValue {
+                endWindowSharing()
+                screenshotRevision = UUID()
+            }
             if oldValue == .companion, section != .companion { markCompanionSeen() }
             if section != .tasks { selectedTaskID = nil }
         }
@@ -89,6 +95,7 @@ final class ChatStore: ObservableObject {
     @Published var attachments: [Attachment] = []   // pending composer attachments (images/docs)
     @Published var attachmentError: String?
     private var screenshotDrafts: [String: [Attachment]] = [:]
+    @Published var sharedWindow: SharedWindow?
     private var screenshotRevision = UUID()
     @Published var companionDraft = ""
     @Published var companionAttachments: [Attachment] = []
@@ -195,7 +202,10 @@ final class ChatStore: ObservableObject {
     private var chatRevision = UUID()
     private var nativeConfig: NativeChatConfig? {
         didSet {
-            if nativeConfig != oldValue { resetChatCheck() }
+            if nativeConfig != oldValue {
+                endWindowSharing()
+                resetChatCheck()
+            }
         }
     }
 
@@ -330,7 +340,13 @@ final class ChatStore: ObservableObject {
     let companionReactions = CompanionReactionEvents()
     var knownTaskReferences: Set<UUID>?
     var closedWindows: Set<UUID> = []
-    var activeWindow: UUID?
+    var activeWindow: UUID? {
+        didSet {
+            if let activeWindow, let owner = sharedWindow?.origin.window, activeWindow != owner {
+                endWindowSharing()
+            }
+        }
+    }
     let nativeGrantSource = NativeFolderGrantSource()
     var rulesRevision: Int { nativeRuleSource.revision }
     var grantsRevision: Int { nativeGrantSource.revision }
@@ -2034,6 +2050,94 @@ final class ChatStore: ObservableObject {
         }
     }
 
+    var windowGuideRoute: SharedWindowRoute? {
+        guard let nativeConfig, nativeConfig.baseURL.host()?.isEmpty == false, isLive, pendingProfileAvailable else { return nil }
+        switch attachmentRoute(imageCount: 1) {
+        case .direct: return SharedWindowRoute(chat: nativeConfig, vision: nil)
+        case .bridged:
+            guard let bridge = effectiveBridgeConfig, bridge.baseURL.host()?.isEmpty == false else { return nil }
+            return SharedWindowRoute(chat: nativeConfig, vision: bridge)
+        default: return nil
+        }
+    }
+
+    private func draftImageRoute(count: Int, sharing: Bool) -> AttachmentRoute? {
+        guard count > 0 else { return nil }
+        return attachmentRoute(imageCount: sharing ? count + 1 : count)
+    }
+
+    func windowDestination(_ route: SharedWindowRoute) -> String {
+        let count = attachments.filter { $0.nativeRecord?.isImage == true }.count
+        let bridged = draftImageRoute(count: count, sharing: true) == .bridged
+        return route.destination(attachments: bridged ? effectiveBridgeConfig : nil)
+    }
+
+    func startWindowSharing(_ selection: WindowGuideConsent) {
+        guard screenshotTarget(in: selection.origin.window) == selection.origin,
+              windowGuideRoute == selection.route, sharedWindow == nil else {
+            attachmentError = "Select the window again to share it here."
+            return
+        }
+        let choice = selection.choice
+        let session = SharedWindow(origin: selection.origin, route: selection.route, title: choice.title,
+                                   windowID: choice.windowID, processID: choice.processID)
+        session.ended = { [weak self, weak session] in
+            guard let self, let session, sharedWindow === session else { return }
+            endWindowSharing()
+            attachmentError = "Window sharing ended. Choose a window to share again."
+        }
+        sharedWindow = session
+        session.begin(choice)
+    }
+
+    func sharingIsCurrent(_ id: UUID, in conversation: String?) -> Bool {
+        guard let session = sharedWindow, session.id == id, session.active,
+              session.origin.conversation == conversation,
+              screenshotTarget(in: session.origin.window)?.revision == session.origin.revision else { return false }
+        return session.route == windowGuideRoute
+    }
+
+    func endWindowSharing() {
+        guard let session = sharedWindow else { return }
+        session.stop()
+        sharedWindow = nil
+        for turn in conversationTurns where turn.sharedWindowID == session.id && (turn.state == .pending || turn.state == .running) {
+            stopAnswer(turn.assistantMessageID, reason: WindowGuidance.stopped)
+        }
+    }
+
+    private func guideWindow(_ id: UUID, turn: NativeConversationTurn, question: String, history: [NativeChatMessage],
+                             chat: any NativeChatTransport, openingRules: String?,
+                             readRules: @escaping @Sendable () throws -> String?) async throws -> String {
+        guard let session = sharedWindow, sharingIsCurrent(id, in: turn.conversationID) else {
+            throw NativeChatClient.ClientError.server(WindowGuidance.stopped)
+        }
+        session.clear()
+        while session.current == nil, sharingIsCurrent(id, in: turn.conversationID) {
+            try await Task.sleep(for: .milliseconds(30))
+        }
+        guard let pixels = session.current else { throw WindowGuidance.failure }
+        let observation = pixels.id
+        let validate: @MainActor @Sendable () async throws -> Void = { [weak self] in
+            try Task.checkCancellation()
+            guard let self, await self.turnMemoryIsCurrent(turn) else { throw CancellationError() }
+            guard self.sharingIsCurrent(id, in: turn.conversationID) else { throw NativeChatClient.ClientError.server(WindowGuidance.stopped) }
+            guard self.sharedWindow?.current?.id == observation else { throw WindowGuidance.changed }
+            guard try readRules() == openingRules else { throw NativeChatClient.ClientError.server(NativeRulePrompt.unavailableMessage) }
+        }
+        let route = session.route
+        let imageLimit = activeCapabilityResolution?.profile.maxImagesPerRequest ?? 1
+        let vision = route.vision.map { VisionBridge(config: $0, transport: visionBridgeTransportFactory?($0)) }
+        let result = try await WindowGuidance.resolve(observation, validate: validate) {
+            try await WindowGuidance.direction(frame: pixels.imageURL(), observation: observation, question: question,
+                                               history: history, chat: chat, model: route.chat.model, vision: vision,
+                                               imageLimit: imageLimit, validate: validate)
+        }
+        try await validate()
+        try session.show(result)
+        return result.text
+    }
+
     func screenshotTarget(in window: UUID?) -> ScreenshotTarget? {
         guard let selectedID, conversations.contains(where: { $0.id == selectedID }) else { return nil }
         switch section {
@@ -2064,7 +2168,7 @@ final class ChatStore: ObservableObject {
             return "Connect a model in Settings to send this screenshot."
         }
         let count = attachments.filter { $0.nativeRecord?.isImage == true }.count + (adding ? 1 : 0)
-        switch attachmentRoute(imageCount: count) {
+        switch draftImageRoute(count: count, sharing: sharedWindow != nil) {
         case .direct:
             return nil
         case .bridged:
@@ -2341,7 +2445,13 @@ final class ChatStore: ObservableObject {
         }
         if let selectedID { compactionFailures.remove(selectedID) }
         let imageCount = atts.filter { $0.nativeRecord?.isImage == true }.count
-        let route = attachmentRoute(imageCount: imageCount)
+        let sharing = sharedWindow?.reference
+        if let sharing, !sharingIsCurrent(sharing.id, in: selectedID) {
+            endWindowSharing()
+            attachmentError = WindowGuidance.stopped
+            return
+        }
+        let route = draftImageRoute(count: imageCount, sharing: sharing != nil)
         if route == .needsDecision, let model = nativeConfig?.model {
             let profile = activeCapabilityResolution?.profile
             pendingSendDecision = PendingSendDecision(
@@ -2357,7 +2467,7 @@ final class ChatStore: ObservableObject {
         case .bridged: note = MessageRouteNote(route: .bridged, bridgeModel: effectiveBridgeConfig?.model)
         default: note = nil
         }
-        if sendText(text, attachments: atts, routeNote: note, fromComposer: true, reply: pendingReplyToSend) {
+        if sendText(text, attachments: atts, routeNote: note, fromComposer: true, reply: pendingReplyToSend, sharing: sharing) {
             draft = ""
             attachments = []
         }
@@ -2372,7 +2482,7 @@ final class ChatStore: ObservableObject {
             attachmentError = "There is no message text to send without the attachment. Add text or remove the attachment."
             return
         }
-        if sendText(text, attachments: atts, routeNote: MessageRouteNote(route: .withheld), fromComposer: true, reply: pendingReplyToSend) {
+        if sendText(text, attachments: atts, routeNote: MessageRouteNote(route: .withheld), fromComposer: true, reply: pendingReplyToSend, sharing: sharedWindow?.reference) {
             draft = ""
             attachments = []
         }
@@ -2404,7 +2514,7 @@ final class ChatStore: ObservableObject {
     @discardableResult
     func sendText(
         _ text: String, attachments atts: [Attachment] = [], routeNote: MessageRouteNote? = nil,
-        conversationID: String? = nil, fromComposer: Bool = false, reply pendingReply: PendingReply? = nil
+        conversationID: String? = nil, fromComposer: Bool = false, reply pendingReply: PendingReply? = nil, sharing: SharedWindowReference? = nil
     ) -> Bool {
         guard let turnRepository, let repository else {
             chatConfigurationError = repositoryInitializationError ?? "Local history couldn't open"
@@ -2443,8 +2553,9 @@ final class ChatStore: ObservableObject {
             persona: scopes.persona, userScope: scopes.userScope, instructions: scopes.instructions, projectName: scopes.projectName,
             grounding: conversation.grounding, memorySettings: nativeMemorySettings, createdAt: Date(),
             history: NativeTurnHistoryMessage.snapshot(conversation.messages, current: user, mode: .chat))
+        turn.sharedWindow = sharing
         turn.dotContext = dotContext(for: id, requestText: fromComposer ? text : "")
-        if fromComposer {
+        if fromComposer && sharing == nil {
             turn.preferenceEligible = true
             if isCompanionThread(id) { composerSentTurns[turn.id] = companionTalkCapture() }
         }
@@ -2472,7 +2583,7 @@ final class ChatStore: ObservableObject {
             chatConfigurationError = "The message couldn't save: \(error.localizedDescription)"
             return false
         }
-        if fromComposer, user.attachments.isEmpty, let nativeConfig, let nativeTransport {
+        if fromComposer, sharing == nil, user.attachments.isEmpty, let nativeConfig, let nativeTransport {
             answerShowingCard(turn, said: text, replyingTo: pendingReply?.messageID, authorizer: turnAuthorizer(transport: nativeTransport, model: nativeConfig.model))
         }
         scheduleConversationTurns()
@@ -2955,7 +3066,7 @@ final class ChatStore: ObservableObject {
                                                      grantsAvailable: !turnGrants.isEmpty, profileTool: profileTool != nil)
         if talk != nil { enabledToolIDs.insert(CompanionTalkTools.toolID) }
         if lookBack != nil && capabilityProfile.supportsTools { enabledToolIDs.insert(NativeChatLookBack.toolID) }
-        if turn.companionEvent != nil { enabledToolIDs = [] }
+        if turn.companionEvent != nil || turn.sharedWindowID != nil { enabledToolIDs = [] }
         let grantNote = NativeFolderTools.turnGrantNote(enabledIDs: enabledToolIDs, grants: turnGrants)
         let bridgeConfig = effectiveBridgeConfig
         let bridgeTransportFactory = visionBridgeTransportFactory
@@ -3043,14 +3154,14 @@ final class ChatStore: ObservableObject {
                 }
                 let interruptedReply = NativeInterruptedHistory.note(
                     turn.history, current: turn.userMessageID, messages: turnMessages, directlyAfter: .some(directlyBefore))
-                var preferenceOutcome = await capturePreference(for: turn, text: text, transport: nativeTransport, model: nativeConfig.model)
+                var preferenceOutcome = turn.sharedWindowID != nil ? NativePreferenceCaptureOutcome.none : await capturePreference(for: turn, text: text, transport: nativeTransport, model: nativeConfig.model)
                 if typedHere, capturesPreferences, isCompanionThread(turn.conversationID) {
                     preferenceOutcome = try await NativeSpokenAskCheck.confirmed(preferenceOutcome, said: typed.said,
                                                                                  earlier: companionTalkEarlier(turn), authorizer: authorizer)
                 }
                 let spokenAskNote = settleSpokenAsk(preferenceOutcome, turn: turn, text: text, typedHere: typedHere, unread: askFirst, held: spokenHeld)
-                let documentAnswer = await recalledDocumentAnswer(turn: turn, typedHere: CompanionTalkTools.typed(turn, typed, captured: firstTyped),
-                                                                  said: typed.said, authorizer: authorizer)
+                let documentAnswer = turn.sharedWindowID == nil ? await recalledDocumentAnswer(turn: turn, typedHere: CompanionTalkTools.typed(turn, typed, captured: firstTyped),
+                                                                  said: typed.said, authorizer: authorizer) : nil
                 documentHeld.hold(documentAnswer)
                 let previousReply = NativeDocumentQuestionNote.beside(documentAnswer, previousReply: interruptedReply, directlyBefore: directlyBefore)
                 let answerToolIDs = documentAnswer == nil ? enabledToolIDs : enabledToolIDs.subtracting([NativeTaskTools.toolID])
@@ -3172,6 +3283,14 @@ final class ChatStore: ObservableObject {
                         conversations[location.conversation].messages[location.reply].text = "You approved the document, but it couldn't be saved."
                         break
                     }
+                    if let sharing = turn.sharedWindowID {
+                        let words = try await guideWindow(sharing, turn: turn, question: text, history: history, chat: nativeTransport,
+                                                          openingRules: openingRules, readRules: readRules)
+                        guard let location = turnLocation(turn) else { throw CancellationError() }
+                        conversations[location.conversation].messages[location.reply].text = NativeOutputCheck.corrected(words, rules: outputRules)
+                        streamedAny = true
+                        break
+                    }
                     do {
                         for try await snapshot in ruledLoop.stream(
                             messages: history, model: nativeConfig.model, enabledToolIDs: answerToolIDs
@@ -3243,7 +3362,7 @@ final class ChatStore: ObservableObject {
                 }
                 try Task.checkCancellation()
                 try await ensureTurnCurrent(turn)
-                if !partialAnswer, turnExecutions[turn.id]?.settlesTo == nil {
+                if turn.sharedWindowID == nil, !partialAnswer, turnExecutions[turn.id]?.settlesTo == nil {
                     try await finishCanvas(pendingCanvas, turn: turn, said: typed.said, askFirst: askFirst.isSet,
                                            answered: documentHeld.answered, revising: revisionTarget)
                 }
@@ -3275,7 +3394,7 @@ final class ChatStore: ObservableObject {
                         == conversations[i].messages.first(where: { $0.role == .assistant })?.id {
                         generateTitleIfNeeded(conversationID: id)
                     }
-                    if repository is any NativeMemoryRepository, let userIndex = settled.user {
+                    if turn.sharedWindowID == nil, repository is any NativeMemoryRepository, let userIndex = settled.user {
                         let completedAssistant = conversations[i].messages[replyIndex]
                         let conversationExcluded = conversations[i].memoryExcluded
                         let sourceDate = conversations[i].messages.indices.contains(userIndex)
