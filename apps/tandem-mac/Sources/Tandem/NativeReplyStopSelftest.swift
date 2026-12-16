@@ -345,14 +345,18 @@ enum NativeReplyStopSelftest {
             let saved = try rig.repository.taskReferences(conversationID: rig.conversationID)
             try require(saved.count == 1 && (saved[0].origin.onItsOwn == true) == answer && asked.value == 1,
                         "The app's own check of his message decides, with no flag from the model (answer \(answer), \(asked.value) checks)")
-            let working = try await rig.harness.wait(seconds: 20) { rig.card(index)?.status == .working }
-            try require(working, "The work is running before Stop is pressed (answer \(answer)): \(String(describing: rig.card(index)?.status))")
+            let working = try await rig.harness.wait(seconds: 20) {
+                try rig.gate[NativeWorkStopSelftest.drafting] && rig.card(index)?.status == .working && rig.engineState(saved[0]) == "running"
+            }
+            try require(working, "The document is being drafted before Stop is pressed (answer \(answer)): \(String(describing: rig.card(index)?.status))")
             press(rig, index)
             try require(try rig.saved(saved[0])?.cancelRequested == !answer, "Stop asks the work to stop only when he didn't ask it to carry on (answer \(answer))")
             if answer {
                 try await Task.sleep(for: .milliseconds(500))
-                try require(try rig.engineState(saved[0]) == "running" && rig.card(index)?.status == .working,
-                            "Work he asked to carry on by itself keeps going when the reply is stopped: \(String(describing: try rig.engineState(saved[0])))")
+                let state = try rig.engineState(saved[0])
+                let card = rig.card(index)?.status
+                try require(try rig.saved(saved[0])?.cancelRequested == false && state == "running" && card == .working,
+                            "Work he asked to carry on by itself keeps going when the reply is stopped: saved state \(String(describing: state)), card \(String(describing: card))")
             } else {
                 let ended = try await rig.harness.wait(seconds: 10) { try rig.engineState(saved[0]) == "canceled" && rig.card(index)?.status == .stopped }
                 try require(ended, "Work he didn't ask to carry on stops with the reply: \(String(describing: try rig.engineState(saved[0])))")
