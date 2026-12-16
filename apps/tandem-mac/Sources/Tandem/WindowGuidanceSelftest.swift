@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 
 final class HeldWindowAnswer: NativeChatTransport, @unchecked Sendable {
@@ -46,6 +47,63 @@ enum WindowGuidanceSelftest {
         return SharedWindowPixels(width: 64, height: 64, stride: 256, bytes: data)
     }
 
+    static func chart(_ title: String, x: Int, y: Int, scale: Int, beside: Bool = false, rows: [String] = []) throws -> SharedWindowPixels {
+        let width = 640 * scale, height = 380 * scale, stride = width * 4
+        let info = CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.premultipliedFirst.rawValue
+        guard let canvas = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: stride,
+                                     space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: info), let buffer = canvas.data else {
+            throw NativeTaskFixture.Failure.assertion("Missing chart canvas")
+        }
+        canvas.scaleBy(x: CGFloat(scale), y: CGFloat(scale))
+        NSGraphicsContext.saveGraphicsState()
+        defer { NSGraphicsContext.restoreGraphicsState() }
+        NSGraphicsContext.current = NSGraphicsContext(cgContext: canvas, flipped: false)
+        NSColor.white.setFill()
+        NSRect(x: 0, y: 0, width: 640, height: 380).fill()
+        NSColor.lightGray.setFill()
+        NSBezierPath(roundedRect: NSRect(x: x, y: 380 - y - 40, width: 120, height: 40), xRadius: 8, yRadius: 8).fill()
+        let style: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 20), .foregroundColor: NSColor.black]
+        ("Line" as NSString).draw(at: NSPoint(x: x + 16, y: 380 - y - 32), withAttributes: style)
+        let origin = beside ? NSPoint(x: 214, y: 380 - y - 32) : NSPoint(x: 54, y: 142)
+        (title as NSString).draw(at: origin, withAttributes: style)
+        for (index, row) in rows.enumerated() {
+            (row as NSString).draw(at: NSPoint(x: 56, y: 348 - index * 40), withAttributes: style)
+        }
+        return SharedWindowPixels(width: width, height: height, stride: stride, bytes: Data(bytes: buffer, count: height * stride))
+    }
+
+    static func charts() throws {
+        let target = WindowGuideTarget(x: 60 / 640, y: 40 / 380, width: 120 / 640, height: 40 / 380)
+        for scale in [1, 2] {
+            let old = try chart("Monthly orders", x: 60, y: 40, scale: scale)
+            let moved = try chart("Monthly orders", x: 96, y: 108, scale: scale)
+            let changed = try chart("Monthly returns", x: 96, y: 108, scale: scale)
+            let stationary = try chart("Monthly returns", x: 60, y: 40, scale: scale)
+            let frame = CGRect(x: 0, y: 0, width: 640, height: 380)
+            try check(moved.following(target, from: old)?.rect(in: frame).contains(CGPoint(x: 156, y: 128)) == true,
+                      "The same selector can move within a chart")
+            try check(changed.following(target, from: old) == nil && stationary.following(target, from: old) == nil,
+                      "The same selector on another chart clears the highlight even if it stays in place")
+            let heading = try chart("Monthly orders", x: 60, y: 40, scale: scale, beside: true)
+            let switched = try chart("Monthly returns", x: 60, y: 40, scale: scale, beside: true)
+            try check(switched.following(target, from: heading) == nil, "The adjacent chart title identifies the control")
+            let list = try chart("", x: 60, y: 120, scale: scale, rows: ["Account", "Privacy", "Security"])
+            let scrolled = try chart("", x: 60, y: 80, scale: scale, rows: ["Privacy", "Security"])
+            let row = WindowGuideTarget(x: target.x, y: 120 / 380, width: target.width, height: target.height)
+            try check(scrolled.following(row, from: list)?.rect(in: frame).contains(CGPoint(x: 120, y: 100)) == true,
+                      "A row leaving the window does not lose another visible control")
+            let menu = try chart("", x: 60, y: 140, scale: scale, rows: ["View", "Freeze row"])
+            let other = try chart("", x: 60, y: 140, scale: scale, rows: ["View", "Freeze column"])
+            let longer = try chart("", x: 60, y: 140, scale: scale, rows: ["View", "Freeze row below"])
+            let shifted = try chart("", x: 60, y: 100, scale: scale, rows: ["Freeze row"])
+            let item = WindowGuideTarget(x: 48 / 640, y: 40 / 380, width: 180 / 640, height: 40 / 380)
+            try check(other.following(item, from: menu) == nil && longer.following(item, from: menu) == nil,
+                      "Changing a word or adding a word changes the selected command")
+            try check(shifted.following(item, from: menu)?.rect(in: frame).contains(CGPoint(x: 100, y: 20)) == true,
+                      "Scrolling keeps the complete command")
+        }
+    }
+
     static func ready(_ test: () -> Bool) async throws {
         for _ in 0..<1000 {
             if test() { return }
@@ -79,6 +137,18 @@ enum WindowGuidanceSelftest {
         return session
     }
 
+    static func sendAndWait(_ store: ChatStore) async throws {
+        let previous = store.selected?.messages.last?.id
+        store.send()
+        guard let reply = store.selected?.messages.last, reply.role == .assistant, reply.id != previous else {
+            throw NativeTaskFixture.Failure.assertion(store.attachmentError ?? store.chatConfigurationError ?? "Missing the queued reply")
+        }
+        try await ready {
+            guard let current = store.selected?.messages.last, current.id == reply.id else { return false }
+            return current.state == .complete && !store.generating
+        }
+    }
+
     static func stillThenLive(limit: Int) async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -95,16 +165,14 @@ enum WindowGuidanceSelftest {
         let earlier = "Which row has the herbs?"
         store.draft = earlier
         store.addScreenshot(try ScreenshotImage(data: png), to: target)
-        store.send()
-        try await ready { !store.generating }
+        try await sendAndWait(store)
         guard let still = transport.histories.last?.flatMap(\.images).first else {
             throw NativeTaskFixture.Failure.assertion("The first answer needs the screenshot")
         }
         let session = try begin(store)
         let live = try view(at: 16).imageURL()
         store.draft = "Where do I freeze that row?"
-        store.send()
-        try await ready { !store.generating }
+        try await sendAndWait(store)
         let history = transport.histories.last ?? []
         let expected = limit == 1 ? [live] : [still, live]
         try check(history.flatMap(\.images) == expected && history.contains(where: { $0.content.contains(earlier) }),
@@ -137,8 +205,7 @@ enum WindowGuidanceSelftest {
         store.addScreenshot(image, to: session.origin)
         let added = store.windowDestination(session.route)
         store.draft = question
-        store.send()
-        try await ready { !store.generating }
+        try await sendAndWait(store)
         let chatImages = chat.histories.flatMap { $0.flatMap(\.images) }
         let stillImages = bridge.histories.flatMap { $0.flatMap(\.images) }
         let frame = try view(at: 16).imageURL()
@@ -162,8 +229,7 @@ enum WindowGuidanceSelftest {
         session.receive(first)
         try check(direct.histories.isEmpty && matching == session.current?.id, "Sharing alone sends nothing")
         store.draft = "Where is View?"
-        store.send()
-        try await ready { !store.generating }
+        try await sendAndWait(store)
         let saved = store.selected?.messages.last
         try check(saved?.state == .complete && saved?.text == words, "Missing the direction in words. " + (saved?.failure ?? ""))
         let target = WindowGuideTarget(x: 0.25, y: 0.25, width: 0.25, height: 0.25)
@@ -220,8 +286,7 @@ enum WindowGuidanceSelftest {
         }
         other.stop()
         store.draft = "And now?"
-        store.send()
-        try await ready { !store.generating }
+        try await sendAndWait(store)
         let images = direct.histories.flatMap { $0.flatMap(\.images) }
         try check(images == [try first.imageURL(), try moved.imageURL()], "Only the current view is sent for each question")
         let stored = String(decoding: try JSONEncoder().encode(store.conversationTurns), as: UTF8.self)
@@ -229,6 +294,7 @@ enum WindowGuidanceSelftest {
         try check(try WindowGuidance.parse(words + "\n[target 0.9 0.9 2 3]", observation: UUID()).target == nil, "Invalid coordinates are ignored")
         session.receive(nil)
         try check(store.sharedWindow == nil && session.current == nil && session.target == nil, "Losing access ends the session")
+        try charts()
         try await stillThenLive(limit: 1)
         try await stillThenLive(limit: 2)
         try await attachmentWithLiveView()
@@ -244,8 +310,7 @@ enum WindowGuidanceSelftest {
         bridged.draft = "Where is View?"
         let question = bridged.draft
         let destination = bridged.windowDestination(second.route)
-        bridged.send()
-        try await ready { !bridged.generating }
+        try await sendAndWait(bridged)
         try check(second.target == target && bridge.histories.flatMap { $0.flatMap(\.images) }.count == 1
                   && chat.histories.joined().allSatisfy(\.images.isEmpty) && chat.schemas.allSatisfy(\.isEmpty)
                   && bridged.selected?.messages.last?.text == words, "Only the vision endpoint receives the frame")
@@ -255,8 +320,7 @@ enum WindowGuidanceSelftest {
                   && chat.histories.joined().contains { $0.content.contains(words) },
                   "The bridge receives the question with the image, and chat receives the question and description")
         bridged.draft = "How do I add a row?"
-        bridged.send()
-        try await ready { !bridged.generating }
+        try await sendAndWait(bridged)
         try check(second.target == nil && bridged.selected?.messages.last?.text == different,
                   "A different written direction clears the earlier control's highlight")
         if let window = second.origin.window { bridged.releaseWorkDocument(from: window) }

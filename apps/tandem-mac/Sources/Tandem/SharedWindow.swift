@@ -1,6 +1,7 @@
 import AppKit
 import CryptoKit
 @preconcurrency import ScreenCaptureKit
+import Vision
 
 struct SharedWindowPixels: Sendable {
     let id = UUID()
@@ -9,18 +10,96 @@ struct SharedWindowPixels: Sendable {
     let stride: Int
     let bytes: Data
 
-    func imageURL() throws -> String {
+    private var bitmap: CGImage? {
         let info = CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.premultipliedFirst.rawValue
         guard let provider = CGDataProvider(data: bytes as CFData),
               let image = CGImage(width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32,
                 bytesPerRow: stride, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGBitmapInfo(rawValue: info),
-                provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent) else { throw ScreenshotError.unreadable }
+                provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent) else { return nil }
+        return image
+    }
+
+    func imageURL() throws -> String {
+        guard let image = bitmap else { throw ScreenshotError.unreadable }
         let screenshot = try ScreenshotImage(bitmap: NSBitmapImageRep(cgImage: image))
         let mime = screenshot.data.starts(with: [0xff, 0xd8]) ? "image/jpeg" : "image/png"
         return "data:" + mime + ";base64," + screenshot.data.base64EncodedString()
     }
 
+    private struct Label {
+        let name: String
+        let frame: CGRect
+    }
+
+    private func labels(magnify: Bool) -> [Label]? {
+        guard !Task.isCancelled, let image = bitmap else { return nil }
+        let request = VNRecognizeTextRequest()
+        request.recognitionLevel = .fast
+        request.usesLanguageCorrection = false
+        let input = CIImage(cgImage: image)
+        let scale = magnify ? CGFloat(min(3, max(1, 4096 / max(width, height)))) : 1
+        let scaled = input.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
+        do { try VNImageRequestHandler(ciImage: scaled).perform([request]) }
+        catch { return nil }
+        var labels = [Label]()
+        for observation in request.results ?? [] {
+            guard let line = observation.topCandidates(1).first else { continue }
+            line.string.enumerateSubstrings(in: line.string.startIndex..., options: .byWords) { word, range, _, _ in
+                guard let word, let box = try? line.boundingBox(for: range)?.boundingBox else { return }
+                labels.append(Label(name: word.lowercased(), frame: CGRect(x: box.minX, y: 1 - box.maxY, width: box.width, height: box.height)))
+            }
+        }
+        return labels
+    }
+
     func following(_ target: WindowGuideTarget, from old: Self) -> WindowGuideTarget? {
+        guard target.valid, !Task.isCancelled else { return nil }
+        if id == old.id { return target }
+        let candidate = pixelMatch(target, from: old)
+        if Task.isCancelled { return nil }
+        let frame = CGRect(x: 0, y: 0, width: 1, height: 1)
+        let box = target.rect(in: frame)
+        guard let before = old.labels(magnify: candidate == nil), let after = labels(magnify: candidate == nil) else { return nil }
+        let inside = before.filter { box.contains(CGPoint(x: $0.frame.midX, y: $0.frame.midY)) }
+        var located = candidate
+        if let label = inside.max(by: { $0.name.count < $1.name.count }) {
+            let original = before.filter { $0.name == label.name }
+            let matches = after.filter { $0.name == label.name }
+            if matches.count > original.count { return nil }
+            if original.count == 1, matches.count == 1, let match = matches.first {
+                if let located {
+                    guard located.rect(in: frame).intersects(match.frame) else { return nil }
+                } else if label.frame.height > 0 {
+                    let ratio = match.frame.height / label.frame.height
+                    let moved = WindowGuideTarget(x: match.frame.midX - (label.frame.midX - box.minX) * ratio,
+                                                  y: match.frame.midY - (label.frame.midY - box.minY) * ratio,
+                                                  width: box.width * ratio, height: box.height * ratio)
+                    if moved.valid { located = moved }
+                }
+            }
+        }
+        guard let located else { return nil }
+        if candidate == nil {
+            let region = located.rect(in: frame)
+            let words = after.filter { region.contains(CGPoint(x: $0.frame.midX, y: $0.frame.midY)) }
+            guard !inside.isEmpty, inside.map(\.name) == words.map(\.name) else { return nil }
+        }
+        let dx = located.x - target.x, dy = located.y - target.y
+        let nearby = box.insetBy(dx: -frame.width / 2, dy: -frame.height / 2)
+        let counts = Dictionary(grouping: before.filter { $0.frame.intersects(nearby) }, by: \.name)
+        let remaining = Dictionary(grouping: after.filter { $0.frame.intersects(nearby) }, by: \.name)
+        for label in before where label.name.count > 1 && label.frame.intersects(nearby) && !box.contains(CGPoint(x: label.frame.midX, y: label.frame.midY)) {
+            if Task.isCancelled { return nil }
+            let shifted = label.frame.offsetBy(dx: dx, dy: dy)
+            guard frame.contains(CGPoint(x: shifted.midX, y: shifted.midY)) else { continue }
+            if remaining[label.name]?.count == counts[label.name]?.count { continue }
+            let candidates = after.filter { $0.name.count > 1 && ($0.frame.intersects(label.frame) || $0.frame.intersects(shifted)) }
+            if !candidates.isEmpty && !candidates.contains(where: { $0.name == label.name || $0.name.dropFirst() == label.name }) { return nil }
+        }
+        return located
+    }
+
+    private func pixelMatch(_ target: WindowGuideTarget, from old: Self) -> WindowGuideTarget? {
         guard target.valid, old.width == width, old.height == height else { return nil }
         if id == old.id { return target }
         let bounds = target.rect(in: CGRect(x: 0, y: 0, width: width, height: height)).integral
