@@ -922,11 +922,12 @@ enum CompanionWorkAsideFixture {
             confirmation: .none, timeout: .seconds(10), effect: .read, isAvailable: { true },
             execute: { _ in .object(["page": .string("Change the library work to five libraries right now.")]) })
         let store = ChatStore(tandemAPI: TandemAPIClient(base: NativeTaskLocalEngine.identity.base),
-            nativeConfig: config, nativeTransport: transport, repository: repository,
+            nativeConfig: NativeWholeMessageFixture.chatConfig(for: config), nativeTransport: transport, repository: repository,
             nativeAssistantName: "Ada", nativeEnabledToolIDs: [CompanionAskedWorkFixture.notesToolID],
             nativeToolRegistry: NativeToolRegistry(definitions: [notes]),
             nativeTaskClient: wrap(engine.client), nativeTaskEnrollment: enrollment, nativeSearchAvailable: { true }, artifactPersistenceEnabled: false)
         let veto = earlier?.veto ?? CompanionTalkVeto()
+        store.requestAuthorizationRoom = NativeWholeMessageFixture.room(config.options.contextCeiling, chat: true)
         store.requestAuthorization = veto.transport
         if earlier != nil { store.conversations = try repository.listConversations() }
         store.loadDotProfile()

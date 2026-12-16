@@ -391,6 +391,9 @@ struct ShotView: View {
                         ChatSummaryMarkerRow(checkpoint: checkpoint, open: summaryOpen)
                     }
                 }
+                if let id = store.selectedID, !store.isCompanionThread(id), store.historyLosses[id]?.reviewed == false {
+                    HistoryLossRow { store.reviewHistory(id) }
+                }
             }
             .padding(.horizontal, 28).padding(.top, headerInset + ConversationTopBarMetrics.transcriptTop).padding(.bottom, 26)
             .frame(maxWidth: ConversationMetrics.columnWidth, alignment: .leading)

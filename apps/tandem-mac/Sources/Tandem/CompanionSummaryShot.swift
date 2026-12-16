@@ -3,7 +3,7 @@ import SwiftUI
 
 @MainActor
 enum CompanionSummaryShot {
-    static let views: Set<String> = ["companion-summary-none", "companion-summary-held", "chat-summary-held"]
+    static let views: Set<String> = ["companion-summary-none", "companion-summary-held", "chat-summary-held", "chat-recovery"]
 
     static func messages() -> [Message] {
         [
@@ -24,7 +24,7 @@ enum CompanionSummaryShot {
         store.adoptAssistantName(NativeDotShotFixture.name)
         store.ensureCompanionThread()
         let transcript = messages()
-        let companion = view != "chat-summary-held"
+        let companion = view.hasPrefix("companion-")
         let id: String
         if companion, let thread = store.companionThreadID, let index = store.conversations.firstIndex(where: { $0.id == thread }) {
             store.conversations[index].messages = transcript
@@ -34,7 +34,9 @@ enum CompanionSummaryShot {
             store.conversations.append(Conversation(id: id, title: "Greenhouse", messages: transcript, updatedAt: Date()))
         }
         store.selectedID = id
-        if view != "companion-summary-none" {
+        if view == "chat-recovery" {
+            store.historyLosses[id] = NativeHistoryLoss(first: transcript[0].id, last: transcript[1].id, reviewed: false)
+        } else if view != "companion-summary-none" {
             store.chatCheckpoints[id] = NativeChatCheckpoint(conversationID: id, lastMessageID: transcript[3].id,
                                                              summary: "The tomato bed needs water before noon and the vent still sticks.", createdAt: Date())
         }

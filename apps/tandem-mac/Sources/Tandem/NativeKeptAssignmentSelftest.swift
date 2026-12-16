@@ -83,8 +83,9 @@ enum NativeKeptAssignmentSelftest {
         try require(first.value?.contains(quoted) == true, "the first message still carries the assignment and its limits as before")
         try require(systems[1].contains(NativeAskedRequest.keptLead) && systems[1].contains(quoted) && systems[1].contains(CompanionTalkTools.quoted(assignment)),
                     "the summarizer's own request holds the assignment and its limits")
-        try require(requests[2].last?.content == summary && !requests[2].contains { $0.role == "user" && $0.content.contains(limit) },
-                    "after the compaction the conversation holds only the summary, with the limit gone from it")
+        let after = requests[2].filter { $0.role == "user" }.map(\.content)
+        try require(!summary.contains(limit) && after.last == summary && after.filter { $0.contains(limit) } == [first.value].compactMap { $0 },
+                    "the host restores the original request once beside a summary that lost its limit")
         try require(systems[2].contains(NativeAskedRequest.keptLead) && systems[2].contains(quoted) && systems[2].contains(CompanionTalkTools.quoted(assignment)),
                     "and the next request still has the assignment and its limits word for word")
     }

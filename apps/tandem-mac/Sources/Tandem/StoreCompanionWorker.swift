@@ -83,6 +83,15 @@ final class NativeCompanionWorkerRelay: @unchecked Sendable {
             guard let store = self?.lock.withLock({ self?.store }) else { return false }
             return await MainActor.run { store.writeServiceSetting(setting) }
         }
+        environment.currentWindow = { [weak self] id, binding in
+            guard let store = self?.lock.withLock({ self?.store }) else { return nil }
+            return await MainActor.run {
+                guard let reference = store.nativeTaskReferences.first(where: { $0.remoteTaskID == id }),
+                      reference.engine == NativeTaskLocalEngine.identity, reference.createRequest.payload.nativeBinding == binding,
+                      let profile = reference.profile, profile.id == binding.id, profile.provider.base == binding.admissionBase else { return nil }
+                return store.nativeTaskConfiguration?.currentWindow(profile)
+            }
+        }
         environment.recordsChanged = { [weak self] in
             guard let rules = self?.lock.withLock({ self?.rules }) else { return }
             ChatStore.reloadRules(rules, from: NativeRuleRecordStore(database: database))

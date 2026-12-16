@@ -251,11 +251,18 @@ enum NativeWholeMessageFixture {
     }
 
     @MainActor
+    static func chatConfig(for permissionConfig: NativeChatConfig) -> NativeChatConfig {
+        guard let ceiling = permissionConfig.options.contextCeiling, ceiling < largeContext else { return permissionConfig }
+        return config(ceiling: largeContext)
+    }
+
+    @MainActor
     static func chatStore(_ config: NativeChatConfig, _ definitions: [NativeToolDefinition], _ transport: ScriptedNativeToolTransport,
                           _ recorder: NativeWholeMessageRecorder) throws -> ChatStore {
-        let store = ChatStore(nativeConfig: config, nativeTransport: transport, repository: try LocalChatRepository(inMemory: true),
+        let store = ChatStore(nativeConfig: chatConfig(for: config), nativeTransport: transport, repository: try LocalChatRepository(inMemory: true),
                               nativeEnabledToolIDs: Set(definitions.map(\.id)), nativeToolRegistry: NativeToolRegistry(definitions: definitions),
                               artifactPersistenceEnabled: false)
+        store.requestAuthorizationRoom = room(config.options.contextCeiling, chat: true)
         store.requestAuthorization = recorder.transport
         store.newConversation()
         return store
@@ -279,9 +286,10 @@ enum NativeWholeMessageFixture {
         let transport = ScriptedNativeToolTransport(rounds: [
             SelfTest.restrictionRound([SelfTest.restrictionCall("notes", "read_notes"), SelfTest.restrictionCall("garden", "check_garden")]),
             SelfTest.restrictionDone] + later)
-        let store = ChatStore(nativeConfig: config, nativeTransport: transport, repository: try LocalChatRepository(inMemory: true),
+        let store = ChatStore(nativeConfig: chatConfig(for: config), nativeTransport: transport, repository: try LocalChatRepository(inMemory: true),
                               nativeEnabledToolIDs: Set(definitions.map(\.id)), nativeToolRegistry: NativeToolRegistry(definitions: definitions),
                               artifactPersistenceEnabled: false)
+        store.requestAuthorizationRoom = room(config.options.contextCeiling, chat: true)
         store.requestAuthorization = authorization
         store.compactionPolicy = .off
         store.newConversation()
@@ -737,12 +745,11 @@ enum NativeWholeMessageFixture {
         let definitions = [reader("read_notes", notesTitle, notes), reader("check_garden", gardenTitle, garden)]
         let calls = SelfTest.restrictionRound([SelfTest.restrictionCall("notes", "read_notes"), SelfTest.restrictionCall("garden", "check_garden")])
         let transport = ScriptedNativeToolTransport(rounds: [calls, calls, calls, SelfTest.restrictionDone])
-        let base = URL(string: "https://retry-" + UUID().uuidString.lowercased() + ".example/v1")!
-        let config = NativeChatConfig(baseURL: base, apiKey: nil, model: NativeSessionFixture.config.model, chatTemplateKwargs: nil)
-        NativeModelContext.shared.record(base: base, contexts: [config.model: smallContext])
-        let store = ChatStore(nativeConfig: config, nativeTransport: transport, repository: try LocalChatRepository(inMemory: true),
+        let allowance = CompanionTalkBox(smallContext)
+        let store = ChatStore(nativeConfig: Self.config(ceiling: largeContext), nativeTransport: transport, repository: try LocalChatRepository(inMemory: true),
                               nativeTransportFactory: { _ in transport }, nativeEnabledToolIDs: Set(definitions.map(\.id)),
                               nativeToolRegistry: NativeToolRegistry(definitions: definitions), artifactPersistenceEnabled: false)
+        store.requestAuthorizationRoom = { NativeRequestAuthorizer.chatRoom(contextTokens: allowance.value) }
         store.requestAuthorization = { messages in
             if NativeRequestAuthorizer.asksRestrictions(messages) {
                 lists.hit()
@@ -765,12 +772,12 @@ enum NativeWholeMessageFixture {
         try require(store.sendText(long, fromComposer: true), "The message is accepted")
         let first = try await stoppedAtCard(nil)
         try require(store.checkNote(first.id) == NativeRefusalList.tooLongNote && lists.count == 0, "The oversized check sets the note")
-        NativeModelContext.shared.record(base: base, contexts: [config.model: largeContext])
+        allowance.value = largeContext
         store.retryAnswer(first.id)
         let second = try await stoppedAtCard(first.id)
         try require(second.id == first.id && store.checkNote(first.id) == nil && lists.count == 1 && notes.count == 0 && garden.count == 0,
                     "Trying the same answer again with a model that fits clears the note: \(lists.count)")
-        NativeModelContext.shared.record(base: base, contexts: [config.model: smallContext])
+        allowance.value = smallContext
         store.retryAnswer(first.id)
         let third = try await stoppedAtCard(first.id)
         try require(third.id == first.id && store.checkNote(first.id) == NativeRefusalList.tooLongNote && lists.count == 1,

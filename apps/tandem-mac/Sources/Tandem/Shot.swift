@@ -230,7 +230,7 @@ enum Shot {
             size = CGSize(width: 920, height: 900)
         } else if view.hasPrefix("companion-profile-") {
             size = CGSize(width: 1180, height: 900)
-        } else if view == "companion" || CompanionShotFixture.waitingViews.contains(view) {
+        } else if view == "companion" || view == "companion-recovery" || CompanionShotFixture.waitingViews.contains(view) {
             size = CompanionPanelController.size
         } else if view.hasPrefix("artifacts"), view.hasSuffix("-narrow") {
             size = CGSize(width: 900, height: 760)
@@ -259,10 +259,14 @@ enum Shot {
                     .frame(width: size.width, height: size.height)
                     .background(Color.black)
             )
-        } else if view == "companion" || CompanionShotFixture.waitingViews.contains(view) {
+        } else if view == "companion" || view == "companion-recovery" || CompanionShotFixture.waitingViews.contains(view) {
             let seeded = CompanionShotFixture.store()
             CompanionNameShot.apply(to: seeded)
             CompanionShotFixture.seedWaiting(seeded, outer: store, view: view)
+            if view == "companion-recovery", let id = seeded.companionThreadID,
+               let first = seeded.conversations.first(where: { $0.id == id })?.messages.first {
+                seeded.historyLosses[id] = NativeHistoryLoss(first: first.id, last: first.id, reviewed: false)
+            }
             content = AnyView(
                 CompanionPanelView(renderSafe: true)
                     .environment(\.renderSafe, true)

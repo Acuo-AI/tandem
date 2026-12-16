@@ -530,6 +530,9 @@ struct ChatPane: View {
                             .id("\(msg.id.uuidString)-summary")
                     }
                 }
+                if !store.isCompanionThread(convo.id), let loss = store.historyLosses[convo.id], !loss.reviewed {
+                    HistoryLossRow { store.reviewHistory(convo.id) }
+                }
                 if let status = store.summaryStatus(convo.id) {
                     ChatSummaryStatusRow(text: status.text, working: status.working)
                 }

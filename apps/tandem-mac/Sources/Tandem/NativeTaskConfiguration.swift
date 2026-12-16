@@ -96,6 +96,14 @@ final class NativeTaskConfiguration {
             profile: capability, savedTemplateKwargs: savedTemplate(), environmentTemplateKwargs: nil)
     }
 
+    func currentWindow(_ binding: NativeTaskProfileBinding) -> Int? {
+        guard matches(binding) else { return nil }
+        let current = options(profileID: binding.profileID, model: binding.executionModel)
+        let configured = settings().profiles.first { $0.id == binding.profileID }?.window(for: binding.provider.base, model: binding.executionModel)
+        return NativeModelContext.room(base: binding.provider.base, model: binding.executionModel, ceiling: current.contextCeiling,
+                                       profile: binding.profileID, configured: configured)
+    }
+
     func matches(_ binding: NativeTaskProfileBinding) -> Bool {
         let saved = settings()
         return NativeSavedProfiles(profiles: saved.profiles, roles: saved.modelRoles).holds(binding)

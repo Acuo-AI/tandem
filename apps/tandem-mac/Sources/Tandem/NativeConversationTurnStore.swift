@@ -46,6 +46,7 @@ final class NativeTurnExecution {
     var deferredChoices: [String: (decision: NativeCardChoiceKind, request: NativeToolConfirmationRequest, free: [String]?)] = [:]
     var sentActions: Set<String> = []
     var toolTurnedOff = false
+    var missingHistory: [UUID] = []
     var declinedDocument = false
 
     init(_ record: NativeConversationTurn) { self.record = record }

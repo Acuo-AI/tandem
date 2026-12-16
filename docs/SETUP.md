@@ -733,14 +733,16 @@ Open **Settings > Model** and look under **Capabilities**. The context window in
 
 ### Long chats
 
-An ordinary chat that gets long is compacted instead of losing its oldest messages. The saved conversation never changes and every message stays on screen. Only what is sent to the model changes.
+Tandem can shorten a long conversation for the model while keeping your full transcript. A pending rule keeps the original message that led to it until you decide. Only current rules can authorize actions.
+
+If a summary leaves too little room or fails and earlier messages drop out of the request, choose **Review** below the reply. For the companion, use **Review** in its panel. It opens the first omitted message so you can refer to it or copy a detail into your next request. If the current request and required messages still won't fit, increase the context size or shorten your request and try again. For delegated work, the host keeps the assignment and the outstanding calls with their results when rebuilding the request.
 
 Before each model request the app compares the request with a compaction point. The point is the part of the request that is the same every time (the instructions and the tool list) plus room for the conversation. That room is half of what the model's context leaves for input after the fixed part, capped at 24,000 tokens. So a chat with many connected tools still gets the same room for conversation as one with none. It is worked out from the context size and the request alone, the same way for every model. Past the point, two things happen in order:
 
 1. Old tool results are cleared from what is sent. The three most recent stay word for word and each older one becomes one line naming the tool. If that brings the request under the point, nothing else happens.
 2. Otherwise the model writes one summary of the earlier part of the conversation, and the request becomes the summary plus the recent messages. A line in the conversation, "Earlier messages were summarized.", marks where, and opens to show the summary.
 
-A chat that has sat idle and is over half its point is compacted the same way, so the next message starts from a shorter request. Sending `/compact` in a chat summarizes it right away, and words after it say what to keep, for example `/compact keep the budget numbers`. Whatever the point, a request is compacted before it passes 85% of the input room. If no working size is available, automatic compaction waits and `/compact` still works. The companion conversation is not compacted.
+A chat that has sat idle and is over half its point is compacted the same way, so the next message starts from a shorter request. Sending `/compact` in a chat summarizes it right away, and words after it say what to keep, for example `/compact keep the budget numbers`. Whatever the point, a request is compacted before it passes 85% of the input room. If no working size is available, automatic compaction waits and `/compact` still works. The companion can summarize earlier messages automatically. The manual command is for ordinary chats.
 
 | Variable | Default | Meaning |
 |---|---|---|

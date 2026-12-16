@@ -31,6 +31,7 @@ struct NativeCompanionWorkerAuthority: Sendable {
 struct NativeCompanionWorkerEnvironment: Sendable {
     var context: @Sendable (_ mode: String) async -> NativeCompanionWorkerContext?
     var unattendedHeld: @Sendable () async -> Bool = { false }
+    var currentWindow: @Sendable (String, NativeTaskAdmissionBinding) async -> Int? = { _, _ in nil }
     var authority: @Sendable (_ conversationID: String, _ requestText: String) -> NativeCompanionWorkerAuthority
     var ledger: NativeEffectLedgerStore
     var tasks: NativeTaskStore

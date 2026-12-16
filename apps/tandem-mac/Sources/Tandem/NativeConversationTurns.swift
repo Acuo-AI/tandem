@@ -102,6 +102,7 @@ struct NativeConversationTurn: Codable, Sendable, Identifiable {
     var dotContext: String?
     var companionEvent: NativeCompanionEvent?
     var preferenceEligible: Bool?
+    var sentFromPanel: Bool?
     var stoppedByPerson: Bool?
     var claims: Int?
     var keptExchange: NativeKeptExchange? = .text
