@@ -67,23 +67,25 @@ struct WindowGuidance: Codable, Equatable, Sendable {
     }
 
     static func resolve(_ id: UUID, validate: @escaping @Sendable () async throws -> Void,
+                        locate: NativeDSHWorker.Locator = NativeDSHRuntimePaths.resolve,
                         model: @escaping @Sendable () async throws -> Self) async throws -> Self {
         try await validate()
         let result: Self
-        if (try? NativeDSHRuntimePaths.resolve()) != nil {
-            let packet = try nativeTaskEncoded(Start(observation: id))
-            let data = try await NativeDSHWorker.drive(packet) { frame in
-                let request = try JSONDecoder().decode(Request.self, from: frame)
-                guard request.observation == id, request.purpose == "window_guidance",
-                      request.tools.isEmpty, request.toolChoice == "none" else { throw failure }
-                try await validate()
-                let answer = try await model()
-                guard answer.observation == id else { throw changed }
-                try await validate()
-                return try nativeTaskEncoded(Response(id: request.id, observation: id, text: answer.text, target: answer.target))
-            }
+        let packet = try nativeTaskEncoded(Start(observation: id))
+        let data = try await NativeDSHWorker.driveIfAvailable(packet, locate: locate) { frame in
+            let request = try JSONDecoder().decode(Request.self, from: frame)
+            guard request.observation == id, request.purpose == "window_guidance",
+                  request.tools.isEmpty, request.toolChoice == "none" else { throw failure }
+            try await validate()
+            let answer = try await model()
+            guard answer.observation == id else { throw changed }
+            try await validate()
+            return try nativeTaskEncoded(Response(id: request.id, observation: id, text: answer.text, target: answer.target))
+        }
+        if let data {
             result = try JSONDecoder().decode(Self.self, from: data)
         } else {
+            try await validate()
             result = try await model()
         }
         try await validate()

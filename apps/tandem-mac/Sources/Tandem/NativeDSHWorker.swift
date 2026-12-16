@@ -174,11 +174,28 @@ enum NativeDSHWorker {
         min(65536, max(1, (contextTokens ?? 131072) / 2))
     }
 
-    static func drive(_ request: Data, model: @escaping @Sendable (Data) async throws -> Data) async throws -> Data {
+    typealias Locator = @Sendable () throws -> (executable: URL, script: URL)
+
+    @concurrent
+    static func driveIfAvailable(_ request: Data, locate: Locator,
+                                 model: @escaping @Sendable (Data) async throws -> Data) async throws -> Data? {
+        try Task.checkCancellation()
         let paths: (executable: URL, script: URL)
-        do { paths = try NativeDSHRuntimePaths.resolve() }
-        catch { throw NativeDSHFailure(code: "unavailable") }
+        do { paths = try locate() }
+        catch is CancellationError { throw CancellationError() }
+        catch {
+            try Task.checkCancellation()
+            return nil
+        }
+        try Task.checkCancellation()
         return try await NativeDSHProcess().run(request, executable: paths.executable, script: paths.script, model: model)
+    }
+
+    static func drive(_ request: Data, model: @escaping @Sendable (Data) async throws -> Data) async throws -> Data {
+        guard let result = try await driveIfAvailable(request, locate: NativeDSHRuntimePaths.resolve, model: model) else {
+            throw NativeDSHFailure(code: "unavailable")
+        }
+        return result
     }
 
     static func restored(_ data: Data) throws -> NativeCompanionCheckpoint {
