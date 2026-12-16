@@ -141,6 +141,8 @@ struct RevealPaneKey: EnvironmentKey {
 }
 
 extension EnvironmentValues {
+    @Entry var transcriptOutline: (message: UUID, color: Color)?
+
     var revealPane: UUID? {
         get { self[RevealPaneKey.self] }
         set { self[RevealPaneKey.self] = newValue }
@@ -164,12 +166,15 @@ struct WorkDocumentSheet: ViewModifier {
 }
 
 struct TranscriptHighlight: ViewModifier {
+    @Environment(\.transcriptOutline) private var outline
     let active: Bool
+    var messageID: UUID? = nil
 
     func body(content: Content) -> some View {
+        let stroke = outline.flatMap { $0.message == messageID ? $0.color : nil } ?? Theme.accent
         content
             .background(RoundedRectangle(cornerRadius: 10).fill(Theme.accent.opacity(active ? 0.14 : 0)).padding(-8))
-            .overlay(RoundedRectangle(cornerRadius: 10).stroke(Theme.accent.opacity(active ? 0.9 : 0), lineWidth: 2).padding(-8))
+            .overlay(RoundedRectangle(cornerRadius: 10).stroke(stroke.opacity(active ? 0.9 : 0), lineWidth: 2).padding(-8))
     }
 }
 

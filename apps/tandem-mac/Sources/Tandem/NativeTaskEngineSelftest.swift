@@ -182,6 +182,7 @@ struct NativeTaskEngineHarness {
 @MainActor
 extension SelfTest {
     static func runTaskEngine() async throws {
+        try await interruptedWorkflowCheck()
         try await NativeModelRolesSelftest.run()
         try await workerAudienceContract()
         try await workerOriginContract()
@@ -301,6 +302,74 @@ extension SelfTest {
             try await repository.database.write { db in try db.execute(sql: "UPDATE native_engine_task_events SET kind = 'x'") }
             throw NativeTaskFixture.Failure.assertion("Events must be append-only")
         } catch let error as DatabaseError where error.message?.contains("append-only") == true {}
+    }
+
+    private static func interruptedWorkflowCheck() async throws {
+        let repository = try LocalChatRepository(inMemory: true)
+        let store = NativeTaskStore(database: repository.database)
+        let counter = NativeTaskEngineCounter()
+        let worker = NativeTaskWorker(timeoutSeconds: 5) { _ in
+            await counter.bump("started")
+            return NativeTaskStepResult(state: .completed, result: NativeTaskStore.emptyObject, event: "completed")
+        }
+        let job = try store.create(workerType: "research", payload: researchPayload(), idempotencyKey: "restart")
+        guard let claimed = try store.claim(workerTypes: ["research"]) else {
+            throw NativeTaskFixture.Failure.assertion("Claim the job before interruption")
+        }
+        for cancel in [false, true] {
+            let dispatcher = NativeTaskDispatcher(store: store, workers: ["research": worker])
+            let gate = DispatchSemaphore(value: 0)
+            let read = AsyncStream<Bool>.makeStream()
+            try await store.database.writeWithoutTransaction { db in
+                db.trace { event in
+                    guard case .statement(let query) = event, query.sql.contains("FROM workflow_assignments") else { return }
+                    read.continuation.yield(true)
+                    read.continuation.yield(gate.wait(timeout: .now() + 10) == .success)
+                }
+            }
+            let pending = Task {
+                await dispatcher.runStep(claimed)
+                read.continuation.finish()
+            }
+            var stages = read.stream.makeAsyncIterator()
+            let entered = await stages.next()
+            if cancel { pending.cancel() } else { await dispatcher.abandon() }
+            gate.signal()
+            await pending.value
+            let released = await stages.next()
+            try await store.database.writeWithoutTransaction { db in db.trace(nil) }
+            let starts = await counter.count("started")
+            try NativeTaskFixture.require(entered == true && released == true, "Interrupt the real workflow read before it returns")
+            try NativeTaskFixture.require(try store.get(job.id) == claimed && starts == 0,
+                                          "A canceled or retired dispatcher leaves the claimed step for recovery")
+        }
+        try NativeTaskFixture.require(try store.recover() == 1, "A new dispatcher can recover the same job")
+        let resumed = NativeTaskDispatcher(store: store, workers: ["research": worker])
+        try await resumed.start()
+        let completed = try await poll(seconds: 5) { try store.get(job.id).state == .completed }
+        await resumed.stop()
+        let total = await counter.count("started")
+        try NativeTaskFixture.require(completed && total == 1, "The recovered job runs once")
+
+        let reference = try NativeTaskDeliverySelftest.work(repository).reference
+        let draft = WorkflowDraft(name: "Compare spaces", purpose: "Find a place to read", inputs: "Library names", steps: "Compare reading areas.")
+        let saved = try repository.saveWorkflow(draft)
+        try await repository.database.write { db in
+            try db.execute(sql: "INSERT INTO workflow_assignments(reference_id, link) VALUES (?, ?)",
+                           arguments: [reference.id.uuidString, try nativeTaskEncoded(saved.link)])
+        }
+        let stale = try store.create(workerType: "research", payload: researchPayload(), idempotencyKey: reference.id.uuidString)
+        guard let changed = try store.claim(workerTypes: ["research"]) else {
+            throw NativeTaskFixture.Failure.assertion("Claim the job before its workflow changes")
+        }
+        _ = try repository.saveWorkflow(draft, replacing: saved.link, enabled: false)
+        let current = NativeTaskDispatcher(store: store, workers: ["research": worker])
+        await current.runStep(changed)
+        let failed = try store.get(stale.id)
+        let reason = try NativeTaskStore.object(failed.checkpoint)["failure_reason"] as? String
+        let afterChange = await counter.count("started")
+        try NativeTaskFixture.require(failed.state == .failed && reason == WorkflowProblem.changedReason && afterChange == total,
+                                      "A disabled skill stops the assigned step before it starts")
     }
 
     private static func taskDispatcherContract() async throws {

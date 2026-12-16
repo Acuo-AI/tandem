@@ -524,7 +524,7 @@ struct ChatPane: View {
                                companionThread: store.isCompanionThread(convo.id))
                         .companionTarget(msg.delivery?.isResult == true ? .message(msg.id) : nil)
                         .sendArrival(msg.id, send: store.composerSend)
-                        .modifier(TranscriptHighlight(active: highlightedMessageID == msg.id && highlightVisible))
+                        .modifier(TranscriptHighlight(active: highlightedMessageID == msg.id && highlightVisible, messageID: msg.id))
                         .id(msg.id)
                     if msg.role == .user, let marker = store.preferenceMarker(for: msg, in: convo.id) {
                         TranscriptMarkerRow(marker: marker)
@@ -612,6 +612,7 @@ struct ChatPane: View {
         guard showsItsSection, store.revealBelongs(to: revealPane), let taskID = store.pendingTaskReveal, let convo = conversation, !convo.messages.isEmpty,
               let reference = store.nativeTaskReferences.first(where: { $0.id.uuidString == taskID }),
               reference.origin.conversationID == convo.id else { return }
+        let targetPane = store.revealPane
         store.pendingTaskReveal = nil
         guard let owner = OngoingWork.owningMessageID(taskID: taskID, fallback: reference.origin.assistantMessageID,
                                                       in: convo.messages) else { return }
@@ -634,7 +635,7 @@ struct ChatPane: View {
                 try? await Task.sleep(for: .milliseconds(350))
                 guard applies() else { return }
                 remaining -= .milliseconds(350)
-                open(artifact)
+                open(artifact, in: targetPane)
             }
             try? await Task.sleep(for: remaining)
             guard applies() else { return }
@@ -649,9 +650,9 @@ struct ChatPane: View {
         return open.artifact
     }
 
-    private func open(_ artifact: NativeResearchArtifact) {
+    private func open(_ artifact: NativeResearchArtifact, in targetPane: UUID?) {
         if artifact.isDocument {
-            store.openWorkDocument(artifact, in: store.windowInUse ?? revealPane)
+            store.openWorkDocument(artifact, in: targetPane ?? store.windowInUse ?? revealPane)
         } else {
             openedWorkReport = artifact
         }
@@ -678,8 +679,9 @@ struct ChatPane: View {
                   store.revealBelongs(to: revealPane) else { return }
             withAnimation(.easeOut(duration: 0.25)) { proxy.scrollTo(id, anchor: .center) }
             let document = store.takePendingDocument(id, in: conversation?.messages ?? [])
+            let targetPane = store.revealPane
             store.clearPendingHighlight(id)
-            if let document { open(document) }
+            if let document { open(document, in: targetPane) }
             highlightedMessageID = id
             highlightVisible = true
             try? await Task.sleep(for: TranscriptRevealTiming.hold)

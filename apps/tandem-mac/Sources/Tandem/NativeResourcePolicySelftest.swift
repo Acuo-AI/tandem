@@ -324,8 +324,17 @@ extension SelfTest {
             ResourcePolicyFixture.document(job)
         }
         try await second.start()
-        try require(try await second.wait(seconds: 120) { [.completed, .needsDecision].contains(try second.state(reference)) },
-                    "After a relaunch the document finishes or asks to retry: \(String(describing: try second.state(reference)))")
+        let settled = try await second.wait(seconds: 120) {
+            guard let state = try second.state(reference) else { return false }
+            return state.isTerminal || state == .needsDecision
+        }
+        let state = try second.state(reference)
+        if !settled || state != .completed && state != .needsDecision {
+            let snapshot = try repository.taskProjection(id: reference.id)?.snapshot
+            let event = try second.engine.store.events(taskID: snapshot?.id).last
+            let reason = try event.flatMap { try NativeTaskStore.object($0.data)["reason"] as? String }
+            throw NativeTaskFixture.Failure.assertion("After a relaunch the document finishes or asks to retry: \(String(describing: state)), \(reason ?? snapshot?.checkpoint.failureReason ?? "no reason recorded")")
+        }
         if try second.state(reference) == .needsDecision {
             let choices = try repository.taskProjection(id: reference.id)?.snapshot?.decision?.choices
             try require(choices == ["retry"], "A document paused by the relaunch offers a retry: \(choices ?? [])")
