@@ -3,14 +3,18 @@ import Foundation
 @MainActor
 final class NativeTaskConfiguration {
     let settings: () -> NativeChatSettings
+    let needsKey: (String) -> Bool
     let savedTemplate: () -> String?
+    let savedBridge: (() -> VisionBridgeConfig?)?
     let credential: @Sendable (String) -> String?
     let generationOptions: NativeChatRequestOptions?
     let credentialSeconds: Double
     let reads = NativeCredentialReads()
 
     init(settings: @escaping () -> NativeChatSettings,
+         needsKey: @escaping (String) -> Bool = { _ in false },
          savedTemplate: @escaping () -> String? = { nil },
+         savedBridge: (() -> VisionBridgeConfig?)? = nil,
          generationOptions: NativeChatRequestOptions? = nil,
          credentialSeconds: Double = NativeTaskTransportLimits.configured.connectAndSend,
          credential: @escaping @Sendable (String) -> String? = {
@@ -19,29 +23,49 @@ final class NativeTaskConfiguration {
         self.generationOptions = generationOptions
         self.credentialSeconds = credentialSeconds
         self.settings = settings
+        self.needsKey = needsKey
         self.savedTemplate = savedTemplate
+        self.savedBridge = savedBridge
         self.credential = credential
     }
 
     func enroll(config: NativeChatConfig, limits: NativeTaskGenerationLimits? = nil,
                 fixtureExecutionModel: String? = nil) throws -> NativeTaskProfileBinding {
-        guard let profile = settings().activeProfile,
+        let saved = settings()
+        guard let profile = saved.activeProfile,
               let url = URL(string: profile.baseURL),
               let provider = try? NativeTaskEngineIdentity(url),
               provider == (try? NativeTaskEngineIdentity(config.baseURL)),
               profile.selectedModel == config.model, !profile.selectedModel.isEmpty else {
             throw NativeTaskError.invalidRequest("Choose a saved model profile before starting background research.")
         }
-        let executionModel = fixtureExecutionModel ?? profile.selectedModel
-        return NativeTaskProfileBinding(id: UUID().uuidString, profileID: profile.id,
-            provider: provider, savedModel: profile.selectedModel,
-            executionModel: executionModel,
-            limits: try limits ?? NativeTaskGenerationLimits(),
-            requiresCredential: config.apiKey?.isEmpty == false,
-            reasoning: Self.reasoningOn(options(profileID: profile.id, model: executionModel)),
-            outputLimit: Self.outputLimit(options(profileID: profile.id, model: executionModel)),
-            contextTokens: NativeModelContext.shared.tokens(base: config.baseURL, model: executionModel)
-                ?? options(profileID: profile.id, model: executionModel).contextCeiling)
+        let routes = saved.modelRoles.work
+        guard let chat = NativeModelChoice(profile, model: profile.selectedModel),
+              routes?.execution?.available(in: saved.profiles) != false, routes?.planner?.available(in: saved.profiles) != false else {
+            throw NativeTaskError.invalidRequest("Choose an available model in Settings.")
+        }
+        let executor = routes?.execution ?? chat
+        let model = fixtureExecutionModel ?? executor.model
+        let execution = options(profileID: executor.profileID, model: model)
+        func needsCredential(_ choice: NativeModelChoice) -> Bool {
+            needsKey(choice.profileID) || (choice.profileID == profile.id && config.apiKey?.isEmpty == false)
+        }
+        func window(_ choice: NativeModelChoice, _ selected: String, _ options: NativeChatRequestOptions) -> Int? {
+            let reported = NativeModelContext.shared.tokens(base: choice.provider.base, model: selected)
+            return [reported, options.contextCeiling].compactMap { $0 }.filter { $0 > 0 }.min()
+        }
+        var binding = NativeTaskProfileBinding(id: UUID().uuidString, profileID: executor.profileID,
+            provider: executor.provider, savedModel: executor.model, executionModel: model,
+            limits: try limits ?? NativeTaskGenerationLimits(), requiresCredential: needsCredential(executor),
+            reasoning: Self.reasoningOn(execution), outputLimit: Self.outputLimit(execution),
+            contextTokens: window(executor, model, execution))
+        binding.roles = routes
+        if let choice = routes?.planner, choice != executor {
+            let planning = options(profileID: choice.profileID, model: choice.model)
+            binding.planner = NativePlannerBinding(base: choice.provider.base, contextTokens: window(choice, choice.model, planning),
+                                                  outputTokens: Self.outputLimit(planning), requiresCredential: needsCredential(choice))
+        }
+        return binding
     }
 
     nonisolated static func outputLimit(_ options: NativeChatRequestOptions) -> Int? {
@@ -63,7 +87,7 @@ final class NativeTaskConfiguration {
         return false
     }
 
-    private func options(profileID: String, model: String) -> NativeChatRequestOptions {
+    func options(profileID: String, model: String) -> NativeChatRequestOptions {
         let current = settings()
         let capability = current.resolveCapabilities(model: model).profile
         return generationOptions ?? NativeChatRequestOptions.resolve(
@@ -72,7 +96,8 @@ final class NativeTaskConfiguration {
     }
 
     func matches(_ binding: NativeTaskProfileBinding) -> Bool {
-        NativeSavedProfiles.matches(settings().profiles, binding)
+        let saved = settings()
+        return NativeSavedProfiles(profiles: saved.profiles, roles: saved.modelRoles).holds(binding)
     }
 
     private func key(_ profileID: String) async -> NativeCredentialRead? {
@@ -85,27 +110,33 @@ final class NativeTaskConfiguration {
 
     func state(_ binding: NativeTaskProfileBinding) async -> NativeTaskProfileState {
         guard matches(binding) else { return .unavailable }
-        guard binding.requiresCredential else { return .available }
-        guard let read = await key(binding.profileID) else { return .unresolved }
-        return read.value?.isEmpty == false ? .available : .unavailable
+        var ids: Set<String> = binding.requiresCredential ? [binding.profileID] : []
+        if binding.planner?.requiresCredential == true, let planner = binding.roles?.planner { ids.insert(planner.profileID) }
+        for id in ids {
+            guard let read = await key(id) else { return .unresolved }
+            guard read.value?.isEmpty == false else { return binding.roles == nil ? .unavailable : .unresolved }
+        }
+        return matches(binding) ? .available : .unavailable
     }
 
     func isAvailable(_ binding: NativeTaskProfileBinding) async -> Bool {
         await state(binding) == .available
     }
 
-    func load(_ binding: NativeTaskProfileBinding) async throws -> NativeChatConfig {
-        guard matches(binding) else { throw NativeTaskGenerationFailure(code: "profile_changed") }
+    func load(_ original: NativeTaskProfileBinding, phase: String = "") async throws -> NativeChatConfig {
+        guard matches(original) else { throw NativeTaskGenerationFailure(code: "profile_changed") }
+        let binding = original.routed(phase: phase)
         let read = await key(binding.profileID)
-        guard matches(binding) else { throw NativeTaskGenerationFailure(code: "profile_changed") }
+        guard matches(original) else { throw NativeTaskGenerationFailure(code: "profile_changed") }
         guard let read else { throw NativeTaskGenerationFailure(code: "credential_unavailable") }
         let key = read.value
         guard !binding.requiresCredential || key?.isEmpty == false else {
             throw NativeTaskGenerationFailure(code: "credential_unavailable")
         }
         let resolved = options(profileID: binding.profileID, model: binding.executionModel)
+        let streaming = settings().resolveCapabilities(model: binding.executionModel).profile.supportsStreaming && (resolved.streamingOverride ?? true)
         return NativeChatConfig(baseURL: binding.provider.base, apiKey: key,
-            model: binding.executionModel, chatTemplateKwargs: savedTemplate(), streaming: false, options: resolved)
+            model: binding.executionModel, chatTemplateKwargs: savedTemplate(), streaming: streaming, options: resolved)
     }
 }
 

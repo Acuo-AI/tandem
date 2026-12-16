@@ -180,6 +180,7 @@ struct NativeTaskEngineHarness {
 @MainActor
 extension SelfTest {
     static func runTaskEngine() async throws {
+        try await NativeModelRolesSelftest.run()
         try await workerAudienceContract()
         try await workerOriginContract()
         try await taskStoreContract()

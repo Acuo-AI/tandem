@@ -34,7 +34,8 @@ extension LocalChatRepository: NativeTaskRepository {
             enrollmentDigest: nativeTaskDigest(try nativeTaskEncoded(profile) + nativeTaskEncoded(request)),
             outputTokens: sized || companion ? profile.outputLimit : nil,
             reasoning: sized ? profile.reasoning ?? false : nil,
-            contextTokens: sized ? profile.contextTokens ?? NativeResourcePolicy.defaultContextTokens : companion ? profile.contextTokens : nil)
+            contextTokens: sized ? profile.contextTokens ?? NativeResourcePolicy.defaultContextTokens : companion ? profile.contextTokens : nil,
+            planner: engine == NativeTaskLocalEngine.identity ? profile.planner : nil)
     }
 
     func prepareTaskReference(origin: NativeTaskOrigin, engine: NativeTaskEngineIdentity,

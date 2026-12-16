@@ -14,6 +14,10 @@ final class TaskLimitsWire: @unchecked Sendable {
     private let pieces: [Piece]
     private let closes: Bool
     private var received: [Data] = []
+    private var lookupKeys: [String] = []
+    var contextKeys: [String] { lock.withLock { lookupKeys } }
+    private var requestedKeys: [String] = []
+    var authorization: [String] { lock.withLock { requestedKeys } }
     private var connections: [NWConnection] = []
     private(set) var port: UInt16 = 0
 
@@ -62,11 +66,23 @@ final class TaskLimitsWire: @unchecked Sendable {
             if let data { buffer.append(data) }
             if let end = buffer.range(of: Data("\r\n\r\n".utf8)) {
                 let head = String(decoding: buffer[..<end.lowerBound], as: UTF8.self).lowercased()
+                if head.hasPrefix("get /v1/models ") {
+                    lock.withLock {
+                        lookupKeys.append(head.components(separatedBy: "\r\n").first { $0.hasPrefix("authorization:") } ?? "")
+                    }
+                    let data = #"{"data":[{"id":"planner","context_length":32768},{"id":"execution","context_length":65536}]}"#
+                    let reply = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: \(data.utf8.count)\r\nConnection: close\r\n\r\n" + data
+                    connection.send(content: Data(reply.utf8), completion: .contentProcessed { _ in connection.cancel() })
+                    return
+                }
                 let length = head.split(separator: "\r\n").first { $0.hasPrefix("content-length:") }
                     .flatMap { Int($0.dropFirst("content-length:".count).trimmingCharacters(in: .whitespaces)) } ?? 0
                 let body = buffer[end.upperBound...]
                 if body.count >= length {
-                    lock.withLock { received.append(Data(body.prefix(length))) }
+                    lock.withLock {
+                        received.append(Data(body.prefix(length)))
+                        requestedKeys.append(head.components(separatedBy: "\r\n").first { $0.hasPrefix("authorization:") } ?? "")
+                    }
                     respond(connection)
                     return
                 }
@@ -184,7 +200,7 @@ extension SelfTest {
         var options = NativeChatRequestOptions.none
         options.kwargs = kwargs
         let config = NativeChatConfig(baseURL: wire.base, apiKey: "limits-key", model: "limits-model",
-                                      chatTemplateKwargs: template, streaming: false, options: options)
+                                      chatTemplateKwargs: template, streaming: true, options: options)
         return try await NativeTaskProvider.completion(config: config, binding: binding, job: job, limits: limits,
                                                        diagnostics: { capture.append($0) })
     }

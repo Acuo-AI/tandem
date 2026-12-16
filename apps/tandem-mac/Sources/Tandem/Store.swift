@@ -458,8 +458,7 @@ final class ChatStore: ObservableObject {
                 profileState: { await nativeTaskConfiguration.state($0) },
                 stopPressed: { presses.contains($0) },
                 complete: { profile, job in
-                    let config = try await nativeTaskConfiguration.load(profile)
-                    return try await NativeTaskProvider.completion(config: config, binding: profile, job: job)
+                    try await nativeTaskConfiguration.complete(profile, job: job)
                 })
         } else {
             nativeTaskBroker = nil
@@ -2016,6 +2015,7 @@ final class ChatStore: ObservableObject {
         case nil:
             return "Choose a model in Settings to send this screenshot."
         case .needsDecision:
+            if imageSelection != nil && attachmentRoute(imageCount: 1) == .needsDecision { return Self.imageModelUnavailable }
             return "This model can’t take the current images. Remove an image, switch models or set up a vision bridge in Settings."
         }
     }
@@ -2152,7 +2152,12 @@ final class ChatStore: ObservableObject {
         let imageCount = atts.filter { $0.nativeRecord?.isImage == true }.count
         let route = attachmentRoute(imageCount: imageCount)
         if route == .needsDecision {
-            companionError = "This model can't take images from here. Open in Tandem to send them."
+            if attachmentRoute(imageCount: 1) == .direct, let profile = activeCapabilityResolution?.profile {
+                let limit = max(profile.maxImagesPerRequest, 1)
+                companionError = "Send up to \(limit) image\(limit == 1 ? "" : "s") at a time."
+            } else {
+                companionError = imageSelection == nil ? "This model can't take images from here. Open in Tandem to send them." : Self.imageModelUnavailable
+            }
             return false
         }
         let note: MessageRouteNote?
@@ -2198,6 +2203,7 @@ final class ChatStore: ObservableObject {
         let modelID: String
         let imageCount: Int
         let imageLimit: Int?
+        var unavailable = false
     }
 
     struct BridgeTurnFailure: LocalizedError {
@@ -2219,8 +2225,19 @@ final class ChatStore: ObservableObject {
             model: nativeConfig.model, overrides: nativeCapabilityOverrides)
     }
 
+    var imageSelection: NativeModelChoice? { nativeTaskConfiguration?.settings().modelRoles.images }
+
     var effectiveBridgeConfig: VisionBridgeConfig? {
-        guard let bridge = visionBridgeConfig else { return nil }
+        let selected: VisionBridgeConfig?
+        if let saved = nativeTaskConfiguration?.savedBridge { selected = saved() }
+        else { selected = visionBridgeConfig }
+        guard let bridge = selected else { return nil }
+        if let image = imageSelection {
+            guard let saved = nativeTaskConfiguration?.settings(), image.available(in: saved.profiles),
+                  saved.resolveCapabilities(model: image.model).profile.acceptsImages,
+                  (try? NativeTaskEngineIdentity(bridge.baseURL)) == image.provider, bridge.model == image.model else { return nil }
+            if saved.activeProfileID != image.profileID { return bridge }
+        }
         if let nativeConfig, bridge.isSameEndpoint(as: nativeConfig) {
             return nil
         }
@@ -2230,6 +2247,12 @@ final class ChatStore: ObservableObject {
     func attachmentRoute(imageCount: Int) -> AttachmentRoute? {
         guard imageCount > 0 else { return nil }
         guard let resolution = activeCapabilityResolution else { return nil }
+        if let image = imageSelection {
+            if effectiveBridgeConfig != nil { return .bridged }
+            guard let config = nativeConfig, let saved = nativeTaskConfiguration?.settings(),
+                  saved.activeProfileID == image.profileID, image.available(in: saved.profiles),
+                  config.model == image.model, (try? NativeTaskEngineIdentity(config.baseURL)) == image.provider else { return .needsDecision }
+        }
         return AttachmentPreflight.route(
             profile: resolution.profile, imageCount: imageCount,
             bridgeConfigured: effectiveBridgeConfig != nil)
@@ -2255,7 +2278,8 @@ final class ChatStore: ObservableObject {
             pendingSendDecision = PendingSendDecision(
                 text: text, modelID: model, imageCount: imageCount,
                 imageLimit: profile?.acceptsImages == true
-                    ? max(profile?.maxImagesPerRequest ?? 1, 1) : nil)
+                    ? max(profile?.maxImagesPerRequest ?? 1, 1) : nil,
+                unavailable: imageSelection != nil && attachmentRoute(imageCount: 1) == .needsDecision)
             return
         }
         let note: MessageRouteNote?
@@ -2411,6 +2435,20 @@ final class ChatStore: ObservableObject {
             chatConfigurationError = "The saved answer couldn't retry: \(error.localizedDescription)"
             return false
         }
+    }
+
+    func applySavedModel(_ config: NativeChatConfig?, overrides: [String: ModelCapabilityProfile]) {
+        if nativeCapabilityOverrides != overrides {
+            objectWillChange.send()
+            nativeCapabilityOverrides = overrides
+        }
+        guard config != nativeConfig else { return }
+        guard let config else {
+            disconnectNativeChat()
+            return
+        }
+        applyNativeOptions(config)
+        client?.model = config.model
     }
 
     func applyNativeOptions(_ cfg: NativeChatConfig) {
@@ -2582,6 +2620,13 @@ final class ChatStore: ObservableObject {
             let origin = NativeTaskOrigin(conversationID: id,
                 userMessageID: turn.userMessageID, assistantMessageID: turn.assistantMessageID)
             let profile = nativeTaskEnrollment ?? nativeConfig.flatMap { config in try? nativeTaskConfiguration?.enroll(config: config) }
+            if prepareTasks {
+                if profile == nil, nativeTaskConfiguration?.settings().modelRoles.work != nil {
+                    chatConfigurationError = Self.workModelUnavailable
+                } else if chatConfigurationError == Self.workModelUnavailable {
+                    chatConfigurationError = nil
+                }
+            }
             if nativeTaskConfiguration == nil || profile != nil {
                 if prepareTasks, nativeTaskConfiguration != nil, let nativeConfig, let nativeTransport { Task { await NativeModelContext.shared.prepare(nativeConfig, transport: nativeTransport) } }
                 let workerTypes = turnToolAuthority(for: turn).0.allowedWorkerTypes
@@ -2875,6 +2920,10 @@ final class ChatStore: ObservableObject {
                     var descriptions: [(name: String, text: String)] = []
                     do {
                         for record in records where record.isImage {
+                            try await ensureTurnCurrent(turn)
+                            guard turn.profile == turnProfile(for: routeNote), self.effectiveBridgeConfig == bridgeConfig else {
+                                throw BridgeTurnFailure(message: "The image destination changed. Review the message and send it again.")
+                            }
                             guard let dataURL = attachmentStore.requestDataURL(for: record) else {
                                 throw VisionBridgeError.emptyDescription(record.name)
                             }
@@ -3182,13 +3231,6 @@ final class ChatStore: ObservableObject {
                         ? ReplyStatus.stoppedBeforeStep(toolTurnedOff: turnExecutions[turn.id]?.toolTurnedOff == true)
                         : ReplyStatus.failed(error)
                     conversations[i].updatedAt = Date()
-                    if let userIndex, userIndex >= 0, userIndex < conversations[i].messages.count,
-                       conversations[i].messages[userIndex].routeNote?.route == .bridged,
-                       conversations[i].messages[userIndex].routeNote?.disclosure == nil {
-                        conversations[i].messages[userIndex].routeNote = nil
-                        try? repository.saveMessage(
-                            conversations[i].messages[userIndex], conversationID: id, ordinal: userIndex)
-                    }
                     try? turnRepository?.finishTurn(turn.id, attempt: turn.attempt, state: .interrupted,
                         message: conversations[i].messages[replyIndex], ordinal: replyIndex)
                     try? repository.saveConversation(conversations[i])

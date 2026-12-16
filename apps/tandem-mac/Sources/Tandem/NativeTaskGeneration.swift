@@ -348,7 +348,7 @@ struct NativeTaskGenerationJob: Codable, Equatable, Sendable {
 
     func validate(reference: NativeTaskReference, enforceInputLimit: Bool = true) throws {
         let workerType = reference.createRequest.workerType
-        let budget = NativeTaskGenerationBudget.forWorker(workerType, binding: reference.createRequest.payload.nativeBinding)
+        let budget = NativeTaskGenerationBudget.forWorker(workerType, binding: reference.createRequest.payload.nativeBinding?.forPhase(phase))
         guard let profile = reference.profile, let binding = reference.createRequest.payload.nativeBinding,
               reference.remoteTaskID == taskID, reference.deliveryState == .accepted,
               !reference.cancelRequested, reference.snapshot?.state.isTerminal != true,
@@ -362,7 +362,15 @@ struct NativeTaskGenerationJob: Codable, Equatable, Sendable {
               deadlineSeconds.isFinite, deadlineSeconds > 0, deadlineSeconds <= NativeTaskTransportLimits.configured.request,
               Self.validShape(messages, tools: tools, toolChoice: toolChoice, budget: budget),
               Self.digest(messages, tools: tools, toolChoice: toolChoice) == messagesDigest else { throw NativeTaskHTTPError.invalidResponse }
-        let limit = budget.allowsTools || !NativeResourcePolicy(binding).legacy ? budget.maximumBytes : profile.limits.maximumInputBytes
+        if profile.planner != nil, NativeModelRoles.plans(phase) {
+            guard (workerType == "document" && phase == "outline") || (workerType == "research" && phase == "plan")
+                || (workerType == "companion" && phase == "plan" && reference.engine == NativeTaskLocalEngine.identity),
+                  tools == nil, toolChoice == nil,
+                  messages.allSatisfy({ ["system", "user"].contains($0.role) && $0.toolCalls == nil && $0.toolCallID == nil }) else {
+                throw NativeTaskHTTPError.invalidResponse
+            }
+        }
+        let limit = budget.allowsTools || !NativeResourcePolicy(binding.forPhase(phase)).legacy ? budget.maximumBytes : profile.limits.maximumInputBytes
         if enforceInputLimit, try Self.wireBytes(messages, tools: tools) > limit {
             throw NativeTaskGenerationFailure(code: "input_limit")
         }

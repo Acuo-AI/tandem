@@ -84,13 +84,15 @@ struct TandemApp: App {
             capabilityDeclarations: configInstance.capabilityTools.declarations,
             attachmentStore: attachmentStore,
             nativeTaskConfiguration: NativeMCPUIFixture.current == nil ? NativeTaskConfiguration(
-                settings: { configInstance.nativeSettings },
-                savedTemplate: { configInstance["chat_template_kwargs"] }) : nil,
+                settings: { configInstance.savedModelSettings },
+                needsKey: { configInstance.modelNeedsKey($0) },
+                savedTemplate: { configInstance["chat_template_kwargs"] },
+                savedBridge: { configInstance.savedImageConfiguration }) : nil,
             artifactPersistenceEnabled: fixture == nil)
         storeInstance.followSavedCompanionName(of: configInstance)
         storeInstance.followServiceRemovals(of: configInstance)
         storeInstance.followServiceSettings(of: configInstance)
-        if live { configInstance.followSavedProfiles() }
+        if live { configInstance.followSavedProfiles(in: NativeMCPUIFixture.current == nil ? storeInstance : nil) }
         storeInstance.asksForCompanionName = live
         storeInstance.compactAt = configInstance.nativeSettings.compactAt
         storeInstance.asksForSystemAccess = live

@@ -12,7 +12,7 @@ struct NativeTaskExecutorUnavailable: Error, Sendable {
 actor NativeTaskGenerationExchange {
     static let failures = Set<String>(["provider_unavailable", "provider_auth", "provider_quota", "provider_response",
         "canceled", "request_timeout", "profile_changed", "credential_unavailable", "request_conflict",
-        "previous_request_uncertain", "request_limit", "input_limit"]).union(NativeTaskWorkerFailures.replyCodes)
+        "previous_request_uncertain", "request_limit", "input_limit", NativeTaskWorkerFailures.toolsDisabled]).union(NativeTaskWorkerFailures.replyCodes)
     static let presenceSeconds: Double = 3
     static let maximumPending = 200
 
@@ -164,7 +164,7 @@ actor NativeTaskGenerationExchange {
     func completeTurn(task: NativeTaskRecord, binding: NativeTaskAdmissionBinding, phase: String, attempt: String,
                       ordinal: Int, messages: [NativeTaskGenerationMessage],
                       tools: [NativeTaskGenerationTool]? = nil, toolChoice: String? = nil) async throws -> NativeTaskGenerationCompletion {
-        let budget = NativeTaskGenerationBudget.forWorker(task.workerType, binding: binding)
+        let budget = NativeTaskGenerationBudget.forWorker(task.workerType, binding: binding.forPhase(phase))
         guard NativeTaskGenerationJob.validShape(messages, tools: tools, toolChoice: toolChoice, budget: budget) else {
             throw NativeTaskGenerationFailure(code: "provider_response")
         }
@@ -179,7 +179,8 @@ actor NativeTaskGenerationExchange {
         defer { issued[task.id] = nil }
         do {
             let ceiling = NativeTaskTransportLimits.configured.request
-            return try await admission.perform(endpoint: binding.admissionBase, priority: .background, requestedSeconds: ceiling,
+            let endpoint = NativeModelRoles.plans(phase) ? binding.planner?.base ?? binding.admissionBase : binding.admissionBase
+            return try await admission.perform(endpoint: endpoint, priority: .background, requestedSeconds: ceiling,
                                                queueSeconds: min(queueSeconds, ceiling)) { budget in
                 let sent = try prepare.map { try $0(messages) } ?? messages
                 if sent != messages {

@@ -100,6 +100,8 @@ struct ConnectionTab: View {
 }
 
 struct ModelTab: View {
+    @EnvironmentObject var config: ConfigStore
+
     var body: some View {
         Form {
             Section("Choose a model") {
@@ -113,12 +115,15 @@ struct ModelTab: View {
                     InfoTip(text: ModelSettingsCopy.capabilitiesTip)
                 }
             }
-            Section {
-                NativeVisionBridgeEditor()
-            } header: {
-                HStack(spacing: 6) {
-                    Text("Vision bridge")
-                    InfoTip(text: ModelSettingsCopy.visionBridgeTip)
+            NativeModelRolesEditor(settings: $config.nativeSettings)
+            if config.nativeSettings.modelRoles.images == nil {
+                Section {
+                    NativeVisionBridgeEditor()
+                } header: {
+                    HStack(spacing: 6) {
+                        Text("Vision bridge")
+                        InfoTip(text: ModelSettingsCopy.visionBridgeTip)
+                    }
                 }
             }
             Section {

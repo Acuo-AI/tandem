@@ -276,6 +276,18 @@ In the companion conversation, a long press or right click on a message brings u
 
 Settings, Models keeps the last successful discovery result, shows the active model and whether it was restored, recommended, or chosen by you, and distinguishes an empty response, unusable model entries, authentication failure, network failure, and malformed data. Refresh never clears a known selection just because discovery fails. Settings, Persona holds the prompt library: personas with one active selection, user context, and reusable prompts, each with revision history and markdown import and export. A persona sets how the assistant talks and works; it never gives the assistant a name. Ordinary chats have no name, and the companion's conversation uses the companion's name. View full prompt shows exactly what is sent, for an ordinary chat or the companion, with a link to edit each part you can change. Settings, Tools clearly separates callable tools from unavailable integrations and persists enabled choices. Apple Reminders starts disabled. Enabling it deliberately requests macOS Reminders access. Denied or unavailable tools are omitted from model requests even when their saved preference remains on.
 
+### Models by role
+
+For a single local model, leave the three choices on their defaults. Chat uses the selected model. If that model can't read an attachment, the optional vision bridge can describe it. With no bridge you can decide whether to send just the text.
+
+To split the work, save the endpoints and choose models under **Models by role**. For example, keep chat and execution on your Mac and choose a second local model for planning. **Planning** receives the request and material needed for research plans and document outlines. A different planner also gets one tool-free pass at a delegated assignment. Its advice can’t authorize an action. **Doing the work** receives the assignment, plans, documents and tool results. Both models receive the rules and standing preferences that apply to the job. The same permission checks apply. Ordinary chat replies stay on the chat model.
+
+**Images** can send your attachments to a saved model with image support. If you choose a separate model, it receives the image and chat gets its description. When you switch chat models, the new model receives the conversation, including earlier images sent directly if it supports them. Images you withheld stay out. A bridged image stays a description. To undo a choice, return its menu to the first option and save.
+
+If an endpoint stops answering, restore that connection and retry. Work already under way keeps its original destinations. To use a different destination, check what already happened and start a new request after saving your choices.
+
+A model with tools turned off can still write and plan. If a step needs tools and the work model supports them, turn on **Can use tools** for that model in Settings, save and retry the step. If you switched the chat model while work was waiting on it, picking the original model again restores that connection immediately.
+
 ### Search tab
 
 Settings, Search holds the SearXNG URL the app uses for web search, page reading and research. The same value can come from `search_base` in `~/.tandem/config.json` or the `TANDEM_SEARXNG_BASE` environment variable. Use **Test search** to run a query against the URL before relying on it. The instance must have its JSON format enabled.

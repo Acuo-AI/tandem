@@ -180,6 +180,8 @@ enum Shot {
             size = CGSize(width: 920, height: 760)
         } else if view.hasPrefix("integrations-manage") {
             size = CGSize(width: 1180, height: 1320)
+        } else if view.hasPrefix("settings-roles") {
+            size = CGSize(width: view.hasSuffix("narrow") ? 490 : 690, height: 385)
         } else if view.hasPrefix("settings-advanced") {
             size = CGSize(width: 1180, height: 1500)
         } else if view == IconSheetShot.view {
@@ -511,6 +513,29 @@ enum Shot {
                     .environmentObject(seed.store)
                     .environmentObject(seed.config)
             )
+        } else if view.hasPrefix("settings-roles") {
+            var saved = NativeChatSettings.fresh
+            saved.profiles = ["writing", "vision", "reasoning"].map { name in
+                NativeEndpointProfile(id: name, name: name.capitalized, baseURL: "https://\(name).example/v1",
+                                      discoveredModels: [name], selectedModel: name)
+            }
+            saved.activeProfileID = "writing"
+            saved.capabilityOverrides["vision"] = .vision
+            if view.contains("tools-off") {
+                saved.capabilityOverrides["writing"] = .textOnly
+                saved.capabilityOverrides["writing"]?.supportsTools = false
+            }
+            if !view.hasSuffix("automatic") {
+                saved.modelRoles.planner = NativeModelChoice(saved.profiles[2], model: "reasoning")
+                saved.modelRoles.images = NativeModelChoice(saved.profiles[1], model: "vision")
+            }
+            let settings = saved
+            let scheme: ColorScheme = appearance == "light" ? .light : .dark
+            NSApplication.shared.appearance = NSAppearance(named: scheme == .light ? .aqua : .darkAqua)
+            let root = Form { NativeModelRolesEditor(settings: .constant(settings)) }.formStyle(.grouped)
+                .environment(\.colorScheme, scheme).frame(width: size.width, height: size.height).background(Theme.bg)
+            EndpointsShot.render(root, size: size, to: path)
+            return
         } else if view == "settings-endpoints-empty" {
             EndpointsShot.render(to: path, appearance: appearance)
             return

@@ -21,18 +21,24 @@ enum NativeTaskWaiting {
 
 struct NativeSavedProfiles: Sendable {
     let profiles: [NativeEndpointProfile]
+    var roles: NativeModelRoles? = nil
 
     @TaskLocal static var scoped: NativeSavedProfiles?
     private static let followed = NativeSavedProfilesBox()
 
     static var current: NativeSavedProfiles? { scoped ?? followed.value }
 
-    static func follow(_ profiles: [NativeEndpointProfile]) {
-        followed.set(NativeSavedProfiles(profiles: profiles))
-    }
+    static func follow(_ profiles: NativeSavedProfiles?) { followed.set(profiles) }
 
     func holds(_ binding: NativeTaskProfileBinding) -> Bool {
-        Self.matches(profiles, binding)
+        if let selected = binding.roles {
+            guard selected == roles?.work, selected.planner?.available(in: profiles) != false else { return false }
+            if let work = selected.execution {
+                return work.available(in: profiles) && work.profileID == binding.profileID
+                    && work.provider == binding.provider && work.model == binding.executionModel
+            }
+        }
+        return Self.matches(profiles, binding)
     }
 
     static func matches(_ profiles: [NativeEndpointProfile], _ binding: NativeTaskProfileBinding) -> Bool {
@@ -49,5 +55,5 @@ final class NativeSavedProfilesBox: @unchecked Sendable {
 
     var value: NativeSavedProfiles? { lock.withLock { saved } }
 
-    func set(_ next: NativeSavedProfiles) { lock.withLock { saved = next } }
+    func set(_ next: NativeSavedProfiles?) { lock.withLock { saved = next } }
 }
