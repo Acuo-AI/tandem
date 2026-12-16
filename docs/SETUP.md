@@ -308,7 +308,37 @@ A model with tools turned off can still write and plan. If a step needs tools an
 
 ### Search tab
 
-Settings, Search holds the SearXNG URL the app uses for web search, page reading and research. The same value can come from `search_base` in `~/.tandem/config.json` or the `TANDEM_SEARXNG_BASE` environment variable. Use **Test search** to run a query against the URL before relying on it. The instance must have its JSON format enabled.
+In **Settings, Search**, enter the SearXNG base URL, such as `https://search.example`. Keep any path prefix and leave off `/search`. The Mac app adds it. A nonempty `TANDEM_SEARXNG_BASE` overrides `search_base` in `~/.tandem/config.json`. The optional vera-api service takes the full endpoint in `SEARXNG_BASE`, such as `https://search.example/search`. If the service alone fails, check name resolution from the container as described in [Integrations](#4-integrations-one-by-one).
+
+Enable `json` in SearXNG’s `search.formats` and try **Test search**. The app searches for `weather today` and needs at least one result with a usable web address. To inspect the same query with Python 3, replace the example URL with the Mac base URL.
+
+```sh
+python3 - 'https://search.example' <<'PY'
+import json, sys, urllib.error, urllib.parse, urllib.request
+
+query = urllib.parse.urlencode(dict(q="weather today", format="json", language="en", categories="general,news"))
+url = sys.argv[1].rstrip("/") + "/search?" + query
+try:
+    with urllib.request.urlopen(urllib.request.Request(url, headers={"Accept": "application/json"}), timeout=15) as response:
+        print("HTTP", response.status)
+        body = json.load(response)
+except urllib.error.HTTPError as error:
+    sys.exit(f"HTTP {error.code}")
+except OSError as error:
+    sys.exit(f"Could not reach the server. {error}")
+except ValueError:
+    sys.exit("The response was not JSON.")
+results = body.get("results") if isinstance(body, dict) else None
+if not isinstance(results, list) or not all(isinstance(item, dict) for item in results):
+    sys.exit("Expected a results array of objects.")
+print(len(results), "result" if len(results) == 1 else "results")
+PY
+```
+
+* If the **connection fails**, check the host, port and path from the machine making the request.
+* For **403, HTML or a missing results array**, check the endpoint, enabled formats and proxy access rules. An HTTP 200 can still be a sign-in page.
+* If **results are empty**, try another query and check the enabled engines. If the count is positive but Test search still fails, check that the results include valid HTTP or HTTPS URLs.
+* For **429**, wait before trying again. Check the SearXNG limiter and proxy logs to see which layer throttled the request and which client address it saw.
 
 Saving a URL turns on Web search, Read web pages and Research and documents in Settings, Tools. While it is unset, the web search tool is not offered to the model, the model is told search is not set up, and research is refused with a plain explanation. Page reading only fetches public http and https pages. It refuses private, loopback, link-local and `.local` hosts, follows at most five redirects, and returns at most 8,000 characters by default (20,000 at most) labelled as untrusted page content.
 
