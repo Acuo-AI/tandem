@@ -239,6 +239,19 @@ extension OutboundGuard {
     }
 
     @MainActor
+    static func privateWebView(blocking rules: WKContentRuleList? = nil) -> WKWebView {
+        if rules == nil, policy != .open { return GuardedWebView(policy: policy) }
+        let configuration = WKWebViewConfiguration()
+        configuration.websiteDataStore = .nonPersistent()
+        configuration.preferences.javaScriptCanOpenWindowsAutomatically = false
+        if let rules {
+            configuration.defaultWebpagePreferences.allowsContentJavaScript = false
+            configuration.userContentController.add(rules)
+        }
+        return WKWebView(frame: .init(x: 0, y: 0, width: 760, height: 600), configuration: configuration)
+    }
+
+    @MainActor
     static func webView(policy chosen: Policy = policy) -> WKWebView {
         guard chosen != .open else { return WKWebView() }
         return GuardedWebView(policy: chosen)

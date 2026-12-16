@@ -28,7 +28,10 @@ final class ChatStore: ObservableObject {
             }
         }
     }
-    @Published private(set) var companionThreadID: String?
+    let privateSites = PrivateSites()
+    @Published private(set) var companionThreadID: String? {
+        didSet { if companionThreadID != oldValue { privateSites.endAll() } }
+    }
     var lastFocusedConversationID: String?
     var drafts: [String: String] = [:]
     nonisolated static let companionThreadOriginType = "assistant"
@@ -3256,6 +3259,21 @@ final class ChatStore: ObservableObject {
             var partialAnswer = false
             do {
                 try await ensureTurnCurrent(turn)
+                if let trusted, turn.mode == .chat, turn.workflow == nil, turn.sharedWindowID == nil,
+                   let request = NativePrivateSiteTool.request(trusted) {
+                    let answer = try await privateSiteReply(request, turn: turn)
+                    try await ensureTurnCurrent(turn)
+                    guard let location = turnLocation(turn) else { throw CancellationError() }
+                    setTurnStatus(nil, turn: turn)
+                    conversations[location.conversation].messages[location.reply].text = answer
+                    conversations[location.conversation].messages[location.reply].state = .complete
+                    conversations[location.conversation].updatedAt = Date()
+                    let reply = conversations[location.conversation].messages[location.reply]
+                    let updated = conversations[location.conversation].updatedAt
+                    await awaitTurnCheckpoint(turn)
+                    try await finishTurnOffMain(turn, state: .complete, message: reply, ordinal: location.reply, updatedAt: updated)
+                    return
+                }
                 let workflow = try turn.workflow.map { link in
                     guard let local = repository as? LocalChatRepository else { throw WorkflowProblem.missing }
                     return try local.workflow(link).draft.guidance

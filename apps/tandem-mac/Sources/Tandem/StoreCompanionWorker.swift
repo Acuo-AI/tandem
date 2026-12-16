@@ -63,6 +63,10 @@ final class NativeCompanionWorkerRelay: @unchecked Sendable {
             let sink: NativePermissionCheckSink? = self?.lock.withLock { self?.sink }
             sink?.note(record)
         }
+        environment.privateSite = { [weak self] request, job in
+            guard let store = self?.lock.withLock({ self?.store }) else { return PrivateSiteError.closed.message }
+            return await store.usePrivateSite(request, job: job)
+        }
         environment.typedMessage = { [weak self] conversation, message in
             guard let store = self?.lock.withLock({ self?.store }) else { return nil }
             return await MainActor.run { store.typedMessageText(conversationID: conversation, messageID: message) }

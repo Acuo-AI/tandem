@@ -37,6 +37,7 @@ struct NativeCompanionWorkerEnvironment: Sendable {
     var authority: @Sendable (_ conversationID: String, _ requestText: String) -> NativeCompanionWorkerAuthority
     var ledger: NativeEffectLedgerStore
     var tasks: NativeTaskStore
+    var privateSite: (@Sendable (PrivateSiteRequest, PrivateSiteJob) async -> String)? = nil
     var now: @Sendable () -> Date = { Date() }
     var pause: @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
     var budget: NativeCompanionWorkerBudget = .standard
@@ -476,6 +477,7 @@ enum NativeCompanionWorker {
         var run = NativeCompanionRun(task: task, dot: dot, context: context, environment: environment, model: model, needsReport: checkpoint.needsReport == true, workPlan: checkpoint.workPlan,
                                      activeBudget: await environment.tasks.currentBudget(for: task))
         do {
+            if let step = try await run.privateSiteResult(checkpoint) { return step }
             if let step = try await run.prepareAssignment(&checkpoint) { return step }
             return try await run.advance(&checkpoint)
         } catch let loss as NativeAssignmentLoss {

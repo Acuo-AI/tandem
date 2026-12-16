@@ -215,8 +215,13 @@ struct VaultEntry: Identifiable, Sendable, VaultPrivateValue {
 
     @discardableResult
     func save(in store: CompanionVaultStore) throws -> Vault.Selection {
+        let (item, change) = try contents(prior: source.map { try store.read($0.selection, for: $0.use) })
+        if let source { return try store.replace(source.selection, with: item, securityCode: change) }
+        return try store.add(item, savingSecurityCode: category == .card && keepCode ? code : nil)
+    }
+
+    func contents(prior: Vault.Item? = nil) throws -> (Vault.Item, Vault.SecurityCodeChange) {
         guard error == nil else { throw Vault.Failure.invalid }
-        let prior = try source.map { try store.read($0.selection, for: $0.use) }
         let item: Vault.Item
         var change: Vault.SecurityCodeChange = .keep
         switch category {
@@ -241,7 +246,6 @@ struct VaultEntry: Identifiable, Sendable, VaultPrivateValue {
                                   emails: emails.map { clean($0.text) }.filter { !$0.isEmpty }))
         case .all: throw Vault.Failure.invalid
         }
-        if let source { return try store.replace(source.selection, with: item, securityCode: change) }
-        return try store.add(item, savingSecurityCode: category == .card && keepCode ? code : nil)
+        return (item, change)
     }
 }
