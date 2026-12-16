@@ -144,6 +144,7 @@ struct NativeDotProfileStore: Sendable {
                 INSERT INTO native_dot_profile(id, profile_json, updated_at) VALUES(?, ?, ?)
                 ON CONFLICT(id) DO UPDATE SET profile_json = excluded.profile_json, updated_at = excluded.updated_at
                 """, arguments: [Self.rowID, raw, profile.updatedAt.timeIntervalSince1970])
+            try NativeTaskStore.holdSchedules(db, paused: profile.isPaused)
         }
     }
 

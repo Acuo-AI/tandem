@@ -660,11 +660,13 @@ struct NativeTaskReference: Codable, Equatable, Hashable, Identifiable, Sendable
     var snapshot: NativeTaskSnapshot?
     var replacedBy: UUID? = nil
     var pendingChange: NativeTaskPendingChange? = nil
+    var assignmentGeneration: Int? = nil
+    var revoked: Bool? = nil
     var asked: String? = nil
 
     private enum CodingKeys: String, CodingKey {
         case id, origin, engine, request, createRequest, body, profile, remoteTaskID, deliveryState, cancelRequested, cancelDelivered
-        case lastDeliveryError, snapshot, replacedBy, pendingChange
+        case lastDeliveryError, snapshot, replacedBy, pendingChange, assignmentGeneration, revoked
     }
 }
 

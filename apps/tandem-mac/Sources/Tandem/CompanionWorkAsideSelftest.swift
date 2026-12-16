@@ -61,6 +61,11 @@ enum CompanionWorkAsideFixture {
     static let require = NativeTaskFixture.require
 
     static func run() async throws {
+        try stopBeforeRefresh()
+        try profilePauseBoundary()
+        try await pausedHandoff()
+        try await waitForReset()
+        try await changeBeforeStop()
         try asideBeforeStart()
         try await asideDuringModelRequest()
         try await asideDuringOutsideCall()
@@ -1389,6 +1394,281 @@ enum CompanionWorkAsideFixture {
         try ChatStore.companionRequest(work, said: "Change it.")
     }
 
+    static func stopBeforeRefresh() throws {
+        let repository = try LocalChatRepository(inMemory: true)
+        let engine = NativeTaskStore(database: repository.database)
+        let ledger = NativeEffectLedgerStore(database: repository.database)
+        func stage() throws -> NativeTaskReference {
+            try repository.prepareTaskReference(origin: NativeTaskFixture.origin(repository), engine: NativeTaskLocalEngine.identity,
+                                                request: changeRequest("Check the beds"), profile: nil)
+        }
+        let old = try stage()
+        let row = try engine.create(workerType: "companion", payload: Data("{}".utf8), idempotencyKey: old.id.uuidString)
+        guard let claimed = try engine.claim(workerTypes: ["companion"]) else { throw NativeTaskFixture.Failure.assertion("Work starts") }
+        let proposed = try ledger.propose(proposal(task: row.id, generation: claimed.generation, key: "watering"))
+        _ = try repository.requestTaskCancellation(id: old.id)
+        let answer = try ledger.admit(digest: proposed.digest, generation: claimed.generation, rulesRevision: 0, grantsRevision: 0,
+                                     decision: .act(.rule), decisionID: nil, reply: nil)
+        guard case .refused(.taskInactive) = answer else { throw NativeTaskFixture.Failure.assertion("Stop closes admission before refreshing chat") }
+        _ = try engine.recover()
+        try require(try engine.get(row.id).state == .canceled, "A restart after Stop cannot requeue the write")
+        let late = try stage()
+        _ = try repository.requestTaskCancellation(id: late.id)
+        let handed = try engine.create(workerType: "companion", payload: Data("{}".utf8), idempotencyKey: late.id.uuidString)
+        try require(handed.state == .canceled, "Stop also covers a late handoff")
+    }
+
+    static func queuedWork(_ repository: LocalChatRepository, thread: String, kind: String) throws -> (NativeTaskReference, NativeTaskRecord) {
+        let origin = try NativeTaskDeliverySelftest.origin(repository, conversationID: thread)
+        let request = try NativeResearchTaskRequest(objective: "Check the seedlings", deliverables: [], workerType: kind, title: "Planting guide")
+        let reference = try repository.prepareTaskReference(origin: origin, engine: NativeTaskLocalEngine.identity, request: request, profile: nil)
+        let task = try NativeTaskStore(database: repository.database).create(workerType: kind, payload: nativeTaskEncoded(reference.createRequest.payload),
+                                                                           idempotencyKey: reference.createRequest.idempotencyKey)
+        return (reference, task)
+    }
+
+    static func stoppedDocument(_ repository: LocalChatRepository, thread: String) throws -> NativeTaskReference {
+        let engine = NativeTaskStore(database: repository.database)
+        let (reference, task) = try queuedWork(repository, thread: thread, kind: "document")
+        guard let active = try engine.claim(workerTypes: ["document"]), active.id == task.id else {
+            throw NativeTaskFixture.Failure.assertion("The document started")
+        }
+        let checkpoint = try NativeTaskStore.canonical(["phase": "draft", "outline": [
+            ["heading": "Beds", "instructions": "Plan the layout"], ["heading": "Soil", "instructions": "Choose compost"]
+        ], "drafts": ["Start with a raised bed."]])
+        _ = try engine.commitStep(task.id, generation: active.generation, step: NativeTaskStepResult(checkpoint: checkpoint))
+        let stopped = try JSONDecoder().decode(NativeTaskSnapshot.self, from: engine.cancel(task.id).snapshotJSON())
+        let saved = try repository.acknowledgeTaskReference(id: reference.id, snapshot: stopped)
+        _ = try repository.projectTask(id: saved.id, snapshot: stopped)
+        try require(NativeTaskProjection.reopens(reference: saved, snapshot: stopped), "Retry is available for the saved section")
+        return saved
+    }
+
+    static func pausedHandoff() async throws {
+        let repository = try LocalChatRepository(inMemory: true)
+        let store = ChatStore(nativeConfig: nil, nativeTransport: nil, repository: repository, artifactPersistenceEnabled: false)
+        store.loadDotProfile()
+        store.ensureCompanionThread()
+        let engine = NativeTaskStore(database: repository.database)
+        let payload = try nativeTaskEncoded(NativeResearchTaskPayload(request: changeRequest("Check the seedlings")))
+        guard let thread = store.companionThreadID else { throw NativeTaskFixture.Failure.assertion("Companion conversation") }
+        let stopped = try stoppedDocument(repository, thread: thread)
+        let (_, document) = try queuedWork(repository, thread: thread, kind: "document")
+        let (_, research) = try queuedWork(repository, thread: thread, kind: "research")
+        let local = NativeTaskLocalEngine(database: repository.database, pollSeconds: 0.05, workers: { _ in [:] })
+        let service = NativeTaskHandoffService(repository: repository, client: local.client, configuredBase: { NativeTaskLocalEngine.identity.base })
+        for kind in ["document", "research"] {
+            let origin = try NativeTaskDeliverySelftest.origin(repository, conversationID: thread)
+            let tool = NativeTaskTools.definition(service: service, origin: origin, profile: nil, searchAvailable: { true },
+                                                  general: store.companionHandOff(), mayHandOff: { await !store.dotProfile.isPaused },
+                                                  onItsOwn: { _ in
+                                                      await store.setDotState(.paused)
+                                                      return false
+                                                  }, didSave: { _ in })
+            let response = try await NativeToolCallContext.$sameToolOrdinal.withValue(0) {
+                try await tool.execute(["worker_type": .string(kind), "objective": .string("Check the seedlings"),
+                                        NativeTaskTools.placeKey: .string(NativeTaskTools.asDocument)])
+            }
+            try require(try response == .object(["message": .string(NativeTaskTools.pausedReply), "started": .bool(false)])
+                        && service.recorded(origin) == nil, "Pause during a decision prevents the handoff")
+            store.setDotState(.active)
+        }
+        store.setDotState(.paused)
+        let (_, second) = try queuedWork(repository, thread: thread, kind: "document")
+        let (_, third) = try queuedWork(repository, thread: thread, kind: "research")
+        guard let retried = try repository.reopenTask(id: stopped.id)?.remoteTaskID else {
+            throw NativeTaskFixture.Failure.assertion("Retry preserves the written section")
+        }
+        let work = [document.id, research.id, second.id, third.id, retried]
+        try require(try work.allSatisfy { try engine.get($0).state == .paused }, "Pause holds queued, late and retried companion documents and research")
+        let (_, ordinary) = try queuedWork(repository, thread: UUID().uuidString, kind: "research")
+        guard let current = try engine.claim(workerTypes: ["research", "document"]), current.id == ordinary.id else {
+            throw NativeTaskFixture.Failure.assertion("An ordinary chat can still start its own research")
+        }
+        _ = try engine.commitStep(current.id, generation: current.generation, step: NativeTaskStepResult(state: .completed))
+        let late = try engine.create(workerType: "companion", payload: payload, idempotencyKey: UUID().uuidString)
+        try require(try late.state == .paused && engine.claim(workerTypes: ["companion"]) == nil,
+                    "An assignment reaching the queue after Pause cannot start")
+        store.setDotState(.active)
+        try require(try work.allSatisfy { try engine.get($0).state == .queued }, "Resume releases the same work")
+        try require(try engine.claim(workerTypes: ["companion"])?.id == late.id,
+                    "Resuming releases the original assignment")
+    }
+
+    static func waitForReset() async throws {
+        let repository = try LocalChatRepository(inMemory: true)
+        let store = ChatStore(nativeConfig: nil, nativeTransport: nil, repository: repository, artifactPersistenceEnabled: false)
+        store.ensureCompanionThread()
+        guard let thread = store.companionThreadID else { throw NativeTaskFixture.Failure.assertion("A fresh companion thread opens") }
+        let work = try NativeTaskDeliverySelftest.origin(repository, conversationID: thread)
+        let engine = NativeTaskStore(database: repository.database)
+        func start(_ origin: NativeTaskOrigin) throws -> (NativeTaskReference, NativeTaskRecord) {
+            let reference = try repository.prepareTaskReference(origin: origin, engine: NativeTaskLocalEngine.identity,
+                                                                request: changeRequest("Check the seedlings"), profile: nil)
+            let row = try engine.create(workerType: "companion", payload: Data("{}".utf8), idempotencyKey: reference.id.uuidString)
+            return (reference, row)
+        }
+        let priorDocument = try stoppedDocument(repository, thread: thread)
+        let unrelated = try stoppedDocument(repository, thread: UUID().uuidString)
+        let schedule = try NativeSchedule(owner: .dot, workerType: "document", title: "Morning plan", instruction: "Write the planting plan",
+                                          cadence: .daily(minuteOfDay: 480), timeZone: .current)
+        store.nativeScheduleStore = NativeScheduleStore(database: repository.database)
+        try store.nativeScheduleStore?.save(schedule)
+        let (old, task) = try start(work)
+        let (_, other) = try start(NativeTaskFixture.origin(repository))
+        guard let active = try engine.claim(workerTypes: ["companion"]), active.id == task.id else {
+            throw NativeTaskFixture.Failure.assertion("The companion started work")
+        }
+        store.dotResetWaitLimit = .zero
+        for _ in 0..<2 {
+            try require(!store.resetDot(), "Reset cannot report success while work is still running")
+            await store.dotResetWait?.value
+            try require(store.companionThreadID == thread && store.companionError == CompanionResetWork.waiting
+                        && store.companionConfigurationError?.lead == CompanionResetWork.waiting,
+                        "Reset waits and preserves the thread on retry")
+            store.chatConfigurationError = nil
+            store.companionError = nil
+            try require(store.companionThreadNotice?.lead == CompanionResetWork.waiting, "The populated thread keeps its reset notice")
+            try require(store.chatConfigurationErrorLine == CompanionConfigurationError(lead: CompanionResetWork.waiting).line
+                        && store.companionErrorLine == CompanionConfigurationError(lead: CompanionResetWork.waiting).line,
+                        "Using another chat cannot erase the retry prompt")
+            store.retryAnswer(work.assistantMessageID)
+            try require(!store.conversationTurns.contains { $0.assistantMessageID == work.assistantMessageID && $0.state == .pending },
+                        "Retry cannot enqueue an old reply while starting over")
+            try require(try repository.taskReference(id: old.id)?.revoked == true && engine.get(task.id).cancelRequested,
+                        "Reset revokes the running assignment before waiting")
+        }
+        try require(try repository.reopenTask(id: priorDocument.id) == nil && repository.reopenTask(id: unrelated.id)?.snapshot?.state == .queued,
+                    "Start over closes Retry only for documents in the old conversation")
+        let late = NativeTaskStepResult(state: .completed, result: Data(#"{"text":"late"}"#.utf8), finishesOnStop: true)
+        let stopped = try engine.commitStep(task.id, generation: active.generation, step: late)
+        try require(stopped.state == .canceled && stopped.result == nil, "A late completion cannot publish after reset")
+        let run = NativeScheduleRun(scheduleID: schedule.id, scheduledFor: Date(), outcome: .running)
+        let fire = await store.fireSchedule(schedule, run: run, bind: { _, _ in })
+        try require(fire == .skipped(CompanionSavedText.marker + " is paused."), "A due schedule waits while Start over needs a retry")
+        store.selectedID = thread
+        store.section = .companion
+        _ = store.resetDot()
+        store.draft = "Tell me how to mulch the bed."
+        store.send()
+        store.companionDraft = "Include the depth."
+        _ = store.sendCompanion()
+        try require(try !repository.messages(conversationID: thread).contains { $0.text.contains("mulch") },
+                    "A new message stays out of the conversation being cleared")
+        await store.dotResetWait?.value
+        let fresh = try repository.messages(conversationID: store.companionThreadID ?? "")
+        try require(fresh.filter { $0.text == "Tell me how to mulch the bed." }.count == 1 &&
+                    fresh.filter { $0.text == "Include the depth." }.count == 1, "Both composers send once to the new conversation")
+        try require(store.companionThreadID != nil && store.companionThreadID != thread && store.companionError == nil,
+                    "Reset succeeds on retry after work settles")
+        try require(try engine.get(other.id).state == .queued, "Reset leaves unrelated work alone")
+    }
+
+    static func profilePauseBoundary() throws {
+        let repo = try LocalChatRepository(inMemory: true)
+        let engine = NativeTaskStore(database: repo.database)
+        let profile = NativeDotProfileStore(database: repo.database)
+        func schedule() throws -> NativeTaskRecord {
+            let body = Data(#"{"schedule_id":"morning","mode":"scheduled"}"#.utf8)
+            return try engine.create(workerType: "companion", payload: body, idempotencyKey: UUID().uuidString)
+        }
+        let first = try schedule()
+        let live = try engine.claim(workerTypes: ["companion"])!
+        let manual = try schedule()
+        _ = try engine.pause(manual.id)
+        let waiting = try schedule()
+        try profile.save(NativeDotProfile(state: .paused))
+        let late = try schedule()
+        try require(try engine.unpause(manual.id).state == .paused, "Picking up one schedule cannot override Pause")
+        try require(try engine.get(first.id).pauseRequested && engine.get(waiting.id).state == .paused && late.state == .paused,
+                    "Pause covers a running step, the queue and a late handoff in the same write")
+        _ = try engine.commitStep(live.id, generation: live.generation, step: NativeTaskStepResult(state: .queued, checkpoint: live.checkpoint))
+        try require(try engine.claim(workerTypes: ["companion"]) == nil, "No held work starts")
+        let normal = try engine.create(workerType: "companion", payload: Data("{}".utf8), idempotencyKey: UUID().uuidString)
+        try require(try engine.claim(workerTypes: ["companion"])?.id == normal.id, "Ordinary chat stays available")
+        try profile.save(NativeDotProfile(state: .active))
+        try require(try engine.get(first.id).state == .queued && engine.get(waiting.id).state == .queued
+                    && engine.get(late.id).state == .queued && engine.get(manual.id).state == .paused,
+                    "Resuming keeps an independent hold in place")
+    }
+
+    static func changeBeforeStop() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let file = root.appendingPathComponent("resume.sqlite")
+        let repository = try LocalChatRepository(url: file, artifactDirectory: root, projectsDirectory: root)
+        let engine = NativeTaskStore(database: repository.database)
+        let identity = NativeTaskLocalEngine.identity
+        func stage(_ title: String) throws -> NativeTaskReference {
+            try repository.prepareTaskReference(origin: try NativeTaskFixture.origin(repository), engine: identity,
+                                                request: try changeRequest(title), profile: nil)
+        }
+        let old = try stage("Sort the seed packets")
+        let turn = try NativeTaskFixture.origin(repository)
+        let change = NativeTaskPendingChange(work: "Sort the seed packets by colour", said: "By colour", origin: turn)
+        let row = try engine.create(workerType: "companion", payload: Data("{}".utf8), idempotencyKey: old.id.uuidString)
+        guard let first = try engine.claim(workerTypes: ["companion"]), first.id == row.id else {
+            throw NativeTaskFixture.Failure.assertion("The first assignment starts")
+        }
+        let ledger = NativeEffectLedgerStore(database: repository.database)
+        let attempted = try ledger.propose(proposal(task: row.id, generation: first.generation, key: "outside"))
+        guard case .admitted = try ledger.admit(digest: attempted.digest, generation: first.generation, rulesRevision: 0, grantsRevision: 0,
+                                                decision: .act(.rule), decisionID: nil, reply: nil) else {
+            throw NativeTaskFixture.Failure.assertion("The write was admitted")
+        }
+        try await repository.database.write { db in
+            try db.execute(sql: """
+                CREATE TRIGGER interrupt_change BEFORE UPDATE ON native_task_outbox BEGIN
+                  SELECT RAISE(ABORT, 'interrupted');
+                END;
+                """)
+        }
+        let interrupted = try? repository.saveTaskChange(id: old.id, change: change)
+        try require(try interrupted == nil && !engine.get(row.id).cancelRequested && repository.taskReference(id: old.id)?.cancelRequested == false,
+                    "An interrupted correction cannot leave the original stopped")
+        try await repository.database.write { db in try db.execute(sql: "DROP TRIGGER interrupt_change") }
+        _ = try repository.saveTaskChange(id: old.id, change: change)
+        let again = try LocalChatRepository(url: file, artifactDirectory: root, projectsDirectory: root)
+        let saved = try again.taskReference(id: old.id)
+        try require(try saved?.pendingChange == change && saved?.cancelRequested == true && engine.get(row.id).cancelRequested,
+                    "The exact correction and revocation survive a crash together before any cancellation reply")
+        let after = NativeTaskStore(database: again.database)
+        _ = try after.recover()
+        try require(try after.get(row.id).state == .canceled, "Recovery cannot start the superseded generation")
+        func install() throws -> NativeTaskReference? {
+            try again.prepareTaskChange(id: old.id, change: change, engine: identity, request: changeRequest(change.work), profile: nil, options: .standard)
+        }
+        let successor = try install()
+        try require(try successor?.assignmentGeneration == 1 && install() == nil && again.taskReference(id: old.id)?.replacedBy == successor?.id,
+                    "Retrying the correction starts only one successor")
+        let finished = try stage("Check the planter")
+        let last = try engine.create(workerType: "companion", payload: Data("{}".utf8), idempotencyKey: finished.id.uuidString)
+        let claimed = try engine.claim(workerTypes: ["companion"])
+        _ = try engine.commitStep(last.id, generation: claimed?.generation ?? -1, step: NativeTaskStepResult(
+            state: .completed, result: try NativeTaskStore.canonical(["done": true]), event: "completed"))
+        let missed = try? repository.saveTaskChange(id: finished.id, change: change)
+        try require(try missed == nil && repository.taskReference(id: finished.id)?.cancelRequested == false,
+                    "A finished result wins even before chat refreshes")
+        let late = try stage("Sort the herbs")
+        _ = try repository.saveTaskChange(id: late.id, change: NativeTaskPendingChange(
+            work: "Group by type", said: "By type", origin: try NativeTaskFixture.origin(repository)))
+        let queued = try engine.create(workerType: "companion", payload: Data("{}".utf8), idempotencyKey: late.id.uuidString)
+        try require(queued.state == .canceled, "An in-flight create cannot start revoked work after the correction")
+        guard let successor else { throw NativeTaskFixture.Failure.assertion("The successor is durable") }
+        let next = try after.create(workerType: "companion", payload: Data("{}".utf8), idempotencyKey: successor.id.uuidString)
+        let receipts = NativeEffectLedgerStore(database: again.database)
+        let water = waterTool(CompanionTalkBox(false), NativeSessionGate(), CompanionTalkBox([]))
+        func previous(_ bed: String) throws -> NativeCompanionWorker.Earlier {
+            try NativeCompanionWorker.earlier(receipts, taskID: next.id, key: "another", definition: water, arguments: ["bed": .string(bed)])
+        }
+        guard case .unsure(let uncertain) = try previous("north"), uncertain.digest == attempted.digest else {
+            throw NativeTaskFixture.Failure.assertion("Check the original uncertain outcome before repeating a write")
+        }
+        try receipts.observe(digest: uncertain.digest, .applied(.object(["watered": .string("north")])))
+        try require(try previous("north") == .happened && previous("south") == .free,
+                    "Reconciliation protects the observed action without blocking a different target")
+    }
+
     static func changeIsOneStep() async throws {
         let repository = try LocalChatRepository(inMemory: true)
         let identity = NativeTaskLocalEngine.identity
@@ -1522,7 +1802,10 @@ enum CompanionWorkAsideFixture {
                 if NativeRequestAuthorizer.isAuthorizationPrompt(job.messages.first?.content) { return .text("{\"decision\": \"not_authorized\"}") }
                 await recorder.record(job)
                 let opening = job.messages.dropFirst().first?.content ?? ""
-                if opening.contains(changedWork) { return .text("The five libraries are compared.") }
+                if opening.contains(changedWork) {
+                    if job.messages.contains(where: { $0.role == "tool" }) { return .text("The five libraries are compared.") }
+                    return NativeTaskGenerationCompletion(content: "", toolCalls: [calls[0]], finishReason: "tool_calls")
+                }
                 if job.messages.contains(where: { $0.role == "tool" }) { return .text("Done.") }
                 return NativeTaskGenerationCompletion(content: "", toolCalls: calls, finishReason: "tool_calls")
             })
@@ -1551,6 +1834,10 @@ enum CompanionWorkAsideFixture {
             if opening == nil { try await Task.sleep(for: .milliseconds(40)) }
         }
         try require(opening?.contains(expected) == true, "The replacement's first request names the carried action: \(String(describing: opening))")
+        try await poll("The replacement receives an answer to the duplicate call", seconds: 20) {
+            try harness.repository.taskReference(id: fresh[0].id)?.snapshot?.state.isTerminal == true
+        }
+        try require(watered.value == 1, "The same allowed write is not repeated after a correction")
     }
 
     static func combiningActionCarried() async throws {

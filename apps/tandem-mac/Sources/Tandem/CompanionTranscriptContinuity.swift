@@ -141,6 +141,7 @@ extension ChatStore {
     nonisolated static let companionNeedsConnection = "Choose a chat connection in Settings to start the conversation."
 
     var companionOpeningError: String? {
+        if let companionResetNotice { return companionResetNotice.plain(name: companionName) }
         if let chatConfigurationError { return chatConfigurationError }
         if repository == nil { return "Local history couldn't open. Reopen Tandem to try again." }
         if !pendingProfileAvailable { return Self.companionNeedsConnection }
@@ -148,7 +149,7 @@ extension ChatStore {
     }
 
     var companionOpeningErrorLine: CompanionLine? {
-        if chatConfigurationError != nil { return chatConfigurationErrorLine }
+        if chatConfigurationError != nil || companionResetNotice != nil { return chatConfigurationErrorLine }
         return companionOpeningError.map(CompanionLine.literal)
     }
 }

@@ -24,6 +24,7 @@ enum NativeWorkStopSelftest {
     nonisolated static let down = "down"
     nonisolated static let otherEngine = "elsewhere"
     nonisolated static let release = "release"
+    nonisolated static let drafting = "drafting"
     nonisolated static let partway = "partway"
     nonisolated static let finish = "finish"
 
@@ -56,6 +57,7 @@ enum NativeWorkStopSelftest {
                 if gate[NativeWorkStopSelftest.finish], job.phase.hasPrefix("draft") { return "{\"text\":\"Week two adds one long history.\"}" }
                 if gate[NativeWorkStopSelftest.finish], job.phase.hasPrefix("revise") { return SectionTextFixture.draft(in: job) ?? "" }
                 if job.phase.hasPrefix("draft") || job.phase.hasPrefix("revise") {
+                    gate[NativeWorkStopSelftest.drafting] = true
                     try await Task.sleep(for: .seconds(3600))
                     return ""
                 }
@@ -138,7 +140,9 @@ enum NativeWorkStopSelftest {
 
         func runningDocument(_ index: Int = 0) async throws -> NativeTaskReference {
             let reference = try await document(index)
-            let started = try await harness.wait(seconds: 20) { self.card(index)?.status == .working }
+            let started = try await harness.wait(seconds: 20) {
+                try self.gate[NativeWorkStopSelftest.drafting] && self.card(index)?.status == .working && self.engineState(reference) == "running"
+            }
             try NativeWorkStopSelftest.require(started, "The document is being written before Stop is pressed: \(String(describing: card(index)?.status))")
             return reference
         }

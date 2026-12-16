@@ -218,10 +218,11 @@ struct NativeEffectLedgerStore: Sendable {
                     try Self.transition(db, digest: digest, to: .expired, at: current)
                     return .refused(.expired)
                 }
-                guard let task = try Row.fetchOne(db, sql: "SELECT state, generation, cancel_requested, pause_requested FROM native_engine_tasks WHERE id = ?",
+                guard let task = try Row.fetchOne(db, sql: "SELECT state, generation, cancel_requested, pause_requested, creation_key FROM native_engine_tasks WHERE id = ?",
                                                   arguments: [record.proposal.taskID]),
                       (task["state"] as String) == NativeTaskState.running.rawValue, (task["cancel_requested"] as Int) == 0,
-                      (task["pause_requested"] as Int) == 0 else {
+                      (task["pause_requested"] as Int) == 0,
+                      try NativeTaskStore.assignment(db, key: task["creation_key"])?.cancelRequested != true else {
                     return .refused(.taskInactive)
                 }
                 if (task["generation"] as Int) != generation { return .refused(.staleGeneration) }
@@ -359,6 +360,23 @@ struct NativeEffectLedgerStore: Sendable {
             try db.execute(sql: "UPDATE native_effect_ledger SET state = 'uncertain', receipt_json = ?, updated_at = ? WHERE state = 'admitted' AND turn_id IS NULL",
                            arguments: [Self.reasonJSON("interrupted"), stamp])
             return try digests.compactMap { try Self.record(db, digest: $0) }
+        }
+    }
+
+    func earlierAssignments(taskID: String) throws -> [NativeEffectRecord] {
+        try database.read { db in
+            guard try db.tableExists("assignment_predecessors") else { return [] }
+            return try Row.fetchAll(db, sql: """
+                WITH RECURSIVE prior(key) AS (
+                    SELECT p.predecessor FROM native_engine_tasks t
+                    JOIN assignment_predecessors p ON p.successor = t.creation_key WHERE t.id = ?
+                    UNION
+                    SELECT p.predecessor FROM prior JOIN assignment_predecessors p ON p.successor = prior.key
+                )
+                SELECT e.* FROM prior JOIN native_engine_tasks t ON t.creation_key = prior.key
+                JOIN native_effect_ledger e ON e.task_id = t.id
+                WHERE e.state IN ('completed', 'uncertain', 'admitted') ORDER BY e.created_at DESC, e.id
+                """, arguments: [taskID]).map(Self.record(row:))
         }
     }
 

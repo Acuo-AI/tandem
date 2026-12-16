@@ -212,7 +212,10 @@ final class NativeTaskStore: Sendable {
                 """, arguments: [id, workerType, String(decoding: normalized, as: UTF8.self), idempotencyKey, NativeTaskState.queued.rawValue, now, now, String(decoding: body, as: UTF8.self)])
             let order = try Self.event(db, id, kind: "created", state: .queued, data: Self.emptyObject)
             try Self.setQueueOrder(db, id, order)
-            return try stopped ? Self.finishCancel(db, id) : Self.fetch(db, id)
+            let canceled = try Self.assignment(db, key: idempotencyKey)?.cancelRequested == true
+            if stopped || canceled { return try Self.finishCancel(db, id) }
+            if try Self.profilePaused(db) { try Self.holdSchedule(db, row: Self.row(db, id)) }
+            return try Self.fetch(db, id)
         }
     }
 
@@ -252,6 +255,11 @@ final class NativeTaskStore: Sendable {
                 SELECT * FROM native_engine_tasks WHERE state = 'queued' AND worker_type IN (\(placeholders)) ORDER BY queue_order LIMIT 1
                 """, arguments: StatementArguments(Array(workerTypes))) else { return nil }
             let id: String = row["id"]
+            if (row["cancel_requested"] as Int) == 0, let reference = try Self.assignment(db, key: row["creation_key"]),
+               reference.cancelRequested {
+                _ = try Self.cancel(db, id, revoked: reference.revoked == true)
+                return nil
+            }
             try db.execute(sql: "UPDATE native_engine_tasks SET state = 'running', generation = generation + 1, updated_at = ? WHERE id = ?",
                            arguments: [Self.now(), id])
             try Self.event(db, id, kind: "started", state: .running, data: Self.emptyObject)
@@ -279,6 +287,9 @@ final class NativeTaskStore: Sendable {
             let row = try Self.row(db, id)
             guard (row["state"] as String) == NativeTaskState.running.rawValue, (row["generation"] as Int) == generation else {
                 throw NativeTaskStoreError.conflict("Worker claim is no longer current")
+            }
+            if (row["cancel_requested"] as Int) != 0, try Self.revoked(db, key: row["creation_key"]) {
+                return try Self.finishCancel(db, id, checkpoint: checkpoint)
             }
             if (row["cancel_requested"] as Int) != 0, !(step.finishesOnStop && step.state == .completed) {
                 if Self.deliversOnStop(checkpoint) { return try Self.stopToDeliver(db, id, checkpoint: checkpoint) }
@@ -309,6 +320,66 @@ final class NativeTaskStore: Sendable {
             UPDATE native_engine_tasks SET state = 'paused', paused_from = ?, pause_requested = 0, generation = generation + 1, updated_at = ? WHERE id = ?
             """, arguments: [from.rawValue, now(), id])
         try event(db, id, kind: "paused", state: .paused, data: emptyObject)
+        if try heldByProfile(db, id), try !profilePaused(db) { try releaseSchedule(db, id) }
+    }
+
+    static func profilePaused(_ db: Database) throws -> Bool {
+        guard try db.tableExists("companion_schedule_holds"),
+              let data = try String.fetchOne(db, sql: "SELECT profile_json FROM native_dot_profile WHERE id = 'dot'") else { return false }
+        return (try? JSONDecoder().decode(NativeDotProfile.self, from: Data(data.utf8)))?.isPaused ?? true
+    }
+
+    private static func heldByProfile(_ db: Database, _ id: String) throws -> Bool {
+        guard try db.tableExists("companion_schedule_holds") else { return false }
+        return try Bool.fetchOne(db, sql: "SELECT 1 FROM companion_schedule_holds WHERE task_id = ?", arguments: [id]) == true
+    }
+
+    static func holdSchedules(_ db: Database, paused: Bool) throws {
+        guard try db.tableExists("companion_schedule_holds") else { return }
+        if paused {
+            for row in try Row.fetchAll(db, sql: """
+                SELECT * FROM native_engine_tasks WHERE state IN ('queued', 'running', 'blocked', 'needs_decision')
+                AND cancel_requested = 0 AND pause_requested = 0
+                """) {
+                try holdSchedule(db, row: row)
+            }
+        } else {
+            for id in try String.fetchAll(db, sql: "SELECT task_id FROM companion_schedule_holds") {
+                try releaseSchedule(db, id)
+            }
+        }
+    }
+
+    private static func companionWork(_ db: Database, row: Row, task: NativeTaskRecord) throws -> Bool {
+        let payload = try object(task.payload)
+        guard let schedule = payload["schedule_id"] as? String else {
+            if task.workerType == "companion" { return payload["mode"] as? String == "manual" && payload["assignment"] is String }
+            guard let reference = try assignment(db, key: row["creation_key"]) else { return false }
+            return try !NativeTaskDelivery.startedInOrdinaryChat(db, reference: reference)
+        }
+        let owned = try Bool.fetchOne(db, sql: "SELECT 1 FROM native_schedules WHERE id = ? AND (owner = ? OR worker_type = ?)",
+                                      arguments: [schedule, NativeScheduleOwner.dot.rawValue, NativeSchedule.companionWorkerType]) == true
+        return owned || (task.workerType == "companion" && payload["mode"] as? String == "scheduled")
+    }
+
+    private static func holdSchedule(_ db: Database, row: Row) throws {
+        let task = record(row)
+        guard try companionWork(db, row: row, task: task) else { return }
+        try db.execute(sql: "INSERT OR IGNORE INTO companion_schedule_holds(task_id) VALUES (?)", arguments: [task.id])
+        if task.state == .running {
+            try db.execute(sql: "UPDATE native_engine_tasks SET pause_requested = 1, updated_at = ? WHERE id = ?",
+                           arguments: [now(), task.id])
+            try event(db, task.id, kind: "pause_requested", state: .running, data: emptyObject)
+        } else {
+            try hold(db, task.id, from: task.state)
+        }
+    }
+
+    private static func releaseSchedule(_ db: Database, _ id: String) throws {
+        let task = try fetch(db, id)
+        guard !(task.state == .running && task.pauseRequested) else { return }
+        try db.execute(sql: "DELETE FROM companion_schedule_holds WHERE task_id = ?", arguments: [id])
+        _ = try resumeHeld(db, id)
     }
 
     func pause(_ id: String) throws -> NativeTaskRecord {
@@ -327,19 +398,22 @@ final class NativeTaskStore: Sendable {
     }
 
     func unpause(_ id: String) throws -> NativeTaskRecord {
-        try database.write { db in
-            let row = try Self.row(db, id)
-            let record = Self.record(row)
-            guard record.state == .paused else { return record }
-            let saved = (row["paused_from"] as String?).flatMap(NativeTaskState.init(rawValue:))
-            let waiting = saved == .needsDecision && record.decision != nil
-            let back: NativeTaskState = waiting ? .needsDecision : (saved == .blocked ? .blocked : .queued)
-            try db.execute(sql: "UPDATE native_engine_tasks SET state = ?, paused_from = NULL, updated_at = ? WHERE id = ?",
-                           arguments: [back.rawValue, Self.now(), id])
-            let order = try Self.event(db, id, kind: "picked_up", state: back, data: Self.emptyObject)
-            if back == .queued { try Self.setQueueOrder(db, id, order) }
-            return try Self.fetch(db, id)
-        }
+        try database.write { db in try Self.resumeHeld(db, id) }
+    }
+
+    private static func resumeHeld(_ db: Database, _ id: String) throws -> NativeTaskRecord {
+        let row = try Self.row(db, id)
+        let record = Self.record(row)
+        guard record.state == .paused, try !heldByProfile(db, id) else { return record }
+        if try profilePaused(db), try companionWork(db, row: row, task: record) { return record }
+        let saved = (row["paused_from"] as String?).flatMap(NativeTaskState.init(rawValue:))
+        let waiting = saved == .needsDecision && record.decision != nil
+        let back: NativeTaskState = waiting ? .needsDecision : (saved == .blocked ? .blocked : .queued)
+        try db.execute(sql: "UPDATE native_engine_tasks SET state = ?, paused_from = NULL, updated_at = ? WHERE id = ?",
+                       arguments: [back.rawValue, Self.now(), id])
+        let order = try Self.event(db, id, kind: "picked_up", state: back, data: Self.emptyObject)
+        if back == .queued { try Self.setQueueOrder(db, id, order) }
+        return try Self.fetch(db, id)
     }
 
     private static func finishCancel(_ db: Database, _ id: String, checkpoint: Data? = nil) throws -> NativeTaskRecord {
@@ -371,18 +445,39 @@ final class NativeTaskStore: Sendable {
         return try fetch(db, id)
     }
 
-    func cancel(_ id: String) throws -> NativeTaskRecord {
-        try database.write { db in
-            let record = try Self.fetch(db, id)
-            if record.state.isTerminal || record.cancelRequested || record.state == .unknown { return record }
-            if record.state != .running {
-                if [.queued, .blocked, .paused].contains(record.state), Self.deliversOnStop(record.checkpoint) { return try Self.stopToDeliver(db, id) }
-                return try Self.finishCancel(db, id)
+    static func revoked(_ db: Database, key: String) throws -> Bool {
+        try assignment(db, key: key)?.revoked == true
+    }
+
+    static func assignment(_ db: Database, key: String) throws -> NativeTaskReference? {
+        guard let id = UUID(uuidString: key), try db.tableExists("native_task_outbox") else { return nil }
+        return try LocalChatRepository.readTaskReference(db, id: id)
+    }
+
+    static func stop(_ db: Database, reference: NativeTaskReference) throws {
+        guard reference.engine == NativeTaskLocalEngine.identity,
+              let id = try String.fetchOne(db, sql: "SELECT id FROM native_engine_tasks WHERE creation_key = ?",
+                                           arguments: [reference.createRequest.idempotencyKey]) else { return }
+        _ = try cancel(db, id, revoked: reference.revoked == true)
+    }
+
+    private static func cancel(_ db: Database, _ id: String, revoked: Bool) throws -> NativeTaskRecord {
+        let record = try fetch(db, id)
+        if record.state.isTerminal || record.state == .unknown || (record.cancelRequested && !revoked) { return record }
+        if record.state != .running {
+            if !revoked && [.queued, .blocked, .paused].contains(record.state) && deliversOnStop(record.checkpoint) {
+                return try stopToDeliver(db, id)
             }
-            try db.execute(sql: "UPDATE native_engine_tasks SET cancel_requested = 1, updated_at = ? WHERE id = ?", arguments: [Self.now(), id])
-            try Self.event(db, id, kind: "cancel_requested", state: .running, data: Self.emptyObject)
-            return try Self.fetch(db, id)
+            return try finishCancel(db, id)
         }
+        if record.cancelRequested { return record }
+        try db.execute(sql: "UPDATE native_engine_tasks SET cancel_requested = 1, updated_at = ? WHERE id = ?", arguments: [now(), id])
+        try event(db, id, kind: "cancel_requested", state: .running, data: emptyObject)
+        return try fetch(db, id)
+    }
+
+    func cancel(_ id: String) throws -> NativeTaskRecord {
+        try database.write { db in try Self.cancel(db, id, revoked: false) }
     }
 
     func respond(_ id: String, decisionID: String, replyKey: String, reply: Data) throws -> NativeTaskRecord {
@@ -444,8 +539,9 @@ final class NativeTaskStore: Sendable {
             let rows = try Row.fetchAll(db, sql: "SELECT * FROM native_engine_tasks WHERE state = 'running' ORDER BY queue_order")
             for row in rows {
                 let id: String = row["id"]
-                if (row["cancel_requested"] as Int) != 0 {
-                    if Self.deliversOnStop(Data((row["checkpoint"] as String).utf8)) {
+                let reference = try Self.assignment(db, key: row["creation_key"])
+                if (row["cancel_requested"] as Int) != 0 || reference?.cancelRequested == true {
+                    if reference?.revoked != true, Self.deliversOnStop(Data((row["checkpoint"] as String).utf8)) {
                         _ = try Self.stopToDeliver(db, id)
                     } else {
                         _ = try Self.finishCancel(db, id)
@@ -487,6 +583,7 @@ extension NativeTaskStore {
             """, arguments: [String(decoding: saved, as: UTF8.self), now(), id])
         let order = try event(db, id, kind: reopenedEvent, state: .queued, data: emptyObject)
         try setQueueOrder(db, id, order)
+        if try profilePaused(db) { try holdSchedule(db, row: row(db, id)) }
         return try fetch(db, id)
     }
 }

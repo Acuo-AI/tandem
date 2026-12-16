@@ -536,8 +536,15 @@ extension ChatStore {
         scheduleConversationTurns()
     }
 
+    func resetHoldsReply(_ messageID: UUID) -> Bool {
+        guard dotResetSignals != nil, let thread = companionThreadID else { return false }
+        return conversationTurns.contains { $0.assistantMessageID == messageID && $0.conversationID == thread }
+            || conversations.first(where: { $0.id == thread })?.messages.contains { $0.id == messageID } == true
+    }
+
     func retryAnswer(_ messageID: UUID) {
         reloadConversationTurns()
+        guard !resetHoldsReply(messageID) else { return }
         dropComposerCapture(messageID)
         if !conversationTurns.contains(where: { $0.assistantMessageID == messageID }) {
             _ = enrollLegacyAnswer(messageID)

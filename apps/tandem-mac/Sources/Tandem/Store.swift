@@ -117,7 +117,14 @@ final class ChatStore: ObservableObject {
     }
     @Published private(set) var companionConfigurationError: CompanionConfigurationError?
 
+    @Published private(set) var companionResetNotice: CompanionConfigurationError?
+
+    var companionThreadNotice: CompanionConfigurationError? {
+        companionResetNotice ?? companionConfigurationError
+    }
+
     var chatConfigurationErrorLine: CompanionLine? {
+        if let companionResetNotice { return companionResetNotice.line }
         guard let chatConfigurationError else { return nil }
         return companionConfigurationError?.line ?? .literal(chatConfigurationError)
     }
@@ -127,8 +134,18 @@ final class ChatStore: ObservableObject {
     }
 
     var companionErrorLine: CompanionLine? {
+        if let companionResetNotice { return companionResetNotice.line }
         guard let companionError else { return nil }
         return companionPanelError?.line ?? .literal(companionError)
+    }
+
+    func showResetWait(_ lead: String) {
+        let notice = CompanionConfigurationError(lead: lead)
+        companionResetNotice = notice
+        companionConfigurationError = notice
+        chatConfigurationError = notice.plain(name: companionName)
+        companionPanelError = notice
+        companionError = notice.plain(name: companionName)
     }
 
     func resolveCompanionConfigurationError(_ lead: String) {
@@ -339,6 +356,9 @@ final class ChatStore: ObservableObject {
     @Published var dotProfileLoaded = false
     @Published var dotProfileReady = true
     var dotResetGeneration = 0
+    @Published var dotResetWait: Task<Void, Never>?
+    var dotResetSignals: CompanionResetSignals?
+    var dotResetWaitLimit: Duration = .seconds(10)
     var companionNameWriter: ((String) throws -> Void)?
     var serviceSettingWriter: ((NativeServiceSetting) -> Bool)?
     var movingServiceRules = false
@@ -1921,6 +1941,46 @@ final class ChatStore: ObservableObject {
         }
     }
 
+    func resetDraft(_ thread: String) -> (text: String, images: [Attachment]) {
+        if selectedID == thread { return (draft, attachments.filter(\.isScreenshot)) }
+        return (drafts[thread] ?? "", screenshotDrafts[thread] ?? [])
+    }
+
+    func finishWaitingReset(_ thread: String?, signals: CompanionResetSignals) {
+        let pending = thread.map(resetDraft)
+        let keep = pending.map { signals.mainSend != nil || CompanionResetDraft($0.text, $0.images) != signals.initialDraft } ?? false
+        if keep, let thread {
+            if selectedID == thread { attachments.removeAll(where: \.isScreenshot) }
+            screenshotDrafts[thread] = nil
+        }
+        resolveCompanionConfigurationError(CompanionResetWork.stopping)
+        resolveCompanionConfigurationError(CompanionResetWork.waiting)
+        dotResetSignals = nil
+        companionResetNotice = nil
+        guard finishReset(thread), let next = companionThreadID else { return }
+        if keep, let pending {
+            if selectedID == next {
+                draft = pending.text
+                attachments += pending.images
+                if signals.mainSend == CompanionResetDraft(draft, attachments) {
+                    if signals.withheld {
+                        if sendText(draft.trimmingCharacters(in: .whitespacesAndNewlines), attachments: attachments,
+                                    routeNote: MessageRouteNote(route: .withheld), fromComposer: true) {
+                            draft = ""
+                            attachments = []
+                        }
+                    } else {
+                        send()
+                    }
+                }
+            } else {
+                drafts[next] = pending.text
+                if !pending.images.isEmpty { screenshotDrafts[next] = pending.images }
+            }
+        }
+        if signals.panelSend == CompanionResetDraft(companionDraft, companionAttachments) { _ = sendCompanion() }
+    }
+
     func discardCompanionThread() {
         guard let id = companionThreadID else { return }
         do {
@@ -2141,6 +2201,10 @@ final class ChatStore: ObservableObject {
 
     @discardableResult
     func sendCompanion() -> Bool {
+        if let signals = dotResetSignals {
+            signals.panelSend = CompanionResetDraft(companionDraft, companionAttachments)
+            return false
+        }
         prepareCompanionThread(askForName: false)
         guard let companionThreadID else {
             reportCompanionPanelError(fallback: repositoryInitializationError ?? "Local history couldn't open")
@@ -2266,6 +2330,11 @@ final class ChatStore: ObservableObject {
             chatConfigurationError = repositoryInitializationError ?? "Local history couldn't open"
             return
         }
+        if let signals = dotResetSignals, isCompanionThread(selectedID) {
+            signals.mainSend = CompanionResetDraft(draft, attachments)
+            signals.withheld = false
+            return
+        }
         if compactFromComposer(text) {
             draft = ""
             return
@@ -2347,6 +2416,13 @@ final class ChatStore: ObservableObject {
         }
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !atts.isEmpty,
               let id = conversationID ?? selectedID, let index = conversations.firstIndex(where: { $0.id == id }) else { return false }
+        if let signals = dotResetSignals, isCompanionThread(id) {
+            if fromComposer {
+                signals.mainSend = CompanionResetDraft(draft, atts)
+                signals.withheld = routeNote?.route == .withheld
+            }
+            return false
+        }
         for active in conversationTurns.filter({ $0.conversationID == id && $0.companionEvent?.kind == .refinement && ($0.state == .pending || $0.state == .running) }) {
             stopAnswer(active.assistantMessageID, reason: "Stopped to answer your message.")
         }
@@ -2637,6 +2713,13 @@ final class ChatStore: ObservableObject {
                     NativeTaskRestartCheck.checked(NativeTaskTools.definition(service: service, origin: origin, profile: profile,
                         searchAvailable: nativeSearchAvailable, allowedWorkerTypes: { workerTypes },
                         general: isCompanionThread(id) ? companionHandOff(said: typed.said, restrictions: restrictions, profile: profile) : nil,
+                        mayHandOff: { [weak self, generation = dotResetGeneration] in
+                            guard companion else { return true }
+                            return await MainActor.run { [weak self] in
+                                guard let self else { return false }
+                                return generation == self.dotResetGeneration && self.dotResetSignals == nil && !self.dotProfile.isPaused
+                            }
+                        },
                         refusals: handOffRefusals(said: typed.said, restrictions: restrictions),
                         onItsOwn: onItsOwnChecks(turn, said: typed.said),
                         documents: {

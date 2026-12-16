@@ -16,7 +16,7 @@ enum NativeTaskProjection {
 
     static func reopens(reference: NativeTaskReference, snapshot: NativeTaskSnapshot?) -> Bool {
         guard let snapshot, reference.createRequest.workerType == "document", reference.request.scheduleID == nil,
-              reference.replacedBy == nil, reference.pendingChange == nil, reference.engine == NativeTaskLocalEngine.identity,
+              reference.revoked != true, reference.replacedBy == nil, reference.pendingChange == nil, reference.engine == NativeTaskLocalEngine.identity,
               reference.remoteTaskID == snapshot.id, WorkDocument.writtenSections(snapshot.checkpoint) > 0 else { return false }
         switch snapshot.state {
         case .canceled: return true

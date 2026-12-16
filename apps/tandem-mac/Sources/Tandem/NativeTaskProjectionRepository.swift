@@ -211,7 +211,9 @@ extension LocalChatRepository: NativeTaskProjectionRepository {
                 """, arguments: [id.uuidString, canonical?.decision?.id ?? ""])
             var display = try NativeTaskProjection.display(reference: reference, snapshot: canonical,
                                                             connectionNote: connectionNote, retryPending: pendingChoice != nil)
-            if let canonical, canonical.state == .needsDecision, let decision = canonical.decision {
+            if reference.cancelRequested {
+                display.card.choices = []
+            } else if let canonical, canonical.state == .needsDecision, let decision = canonical.decision {
                 display.card.choices = pendingChoice == nil
                     ? decision.choices.filter { NativeTaskCardPresentation.choiceTitle($0) != nil } : []
                 if let pendingChoice, pendingChoice != "retry", !NativeTaskProjection.carriesOn(canonical) {

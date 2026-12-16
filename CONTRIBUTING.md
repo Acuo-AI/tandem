@@ -49,6 +49,8 @@ Run `TANDEM_MODEL_ROLES_SELFTEST=1 .build/debug/Tandem --selftest` after buildin
 
 `mise run dsh-test` tests the pinned DSH plugins, compaction, incremental checkpoints, receipt recovery and protocol failures. The Mac self-tests compare outgoing tool allowances with admitted calls, and the API suite checks both OpenAI and Hermes prompts. `mise run native-dsh-test` builds the Mac app and verifies the runtime through Tandem permission decisions, effect recovery and cancellation. Both are part of `mise run check`. Runtime changes should extend the supported plugin composition and keep tool authority in the app. See [the runtime contract](services/dsh-runtime/README.md).
 
+From `apps/tandem-mac` after `swift build`, run `TANDEM_COMPANION_WORK_ASIDE_SELFTEST=1 .build/debug/Tandem --selftest` to check pausing, correcting work across a restart and retrying Start over while a worker is still running.
+
 **vera-api** (Python 3.12):
 
 ```sh
