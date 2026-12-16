@@ -338,10 +338,12 @@ enum FalseDoneSelftest {
         _ = try await settle(harness, trashAgain, id)
         let turns = asked(harness, trashAgain)
         let note = turns.count == 2 ? turns[1].messages.first?.content ?? "" : ""
-        try require(turns.count == 2 && askedFresh(turns[1].messages) && note.hasSuffix("\n\n" + NativeCompanionClaim.workCarryOnNote)
+        let allowance = NativeToolAllowance(round: 2, limit: NativeToolLoop.maximumRounds + 1, used: 0)
+        let suffix = turns.last?.tools.isEmpty == false ? "\n\n" + allowance.instruction : ""
+        try require(turns.count == 2 && askedFresh(turns[1].messages) && note.hasSuffix("\n\n" + NativeCompanionClaim.workCarryOnNote + suffix)
                     && !note.contains(NativeCompanionClaim.workCarryOnEarlier)
                     && turns[1].messages.last?.content == trashAgain && !turns[1].messages.contains { $0.role == "assistant" && $0.content == goneThrough },
-                    "\(label), with nothing run earlier the extra ask carries the note alone, drops the withdrawn answer and ends on the person's message: \(note)")
+                    "\(label), with nothing run earlier the extra ask carries the note and current allowance, drops the withdrawn answer and ends on the person's message: \(note)")
         try require(NativeCompanionClaim.workCarryOn([]) == NativeCompanionClaim.workCarryOnNote
                     && NativeCompanionClaim.earlier((0..<30).map { index in
                         Message(role: .assistant, text: "", toolActivities: [NativeToolActivity(id: "\(index)", toolID: "t", name: "t", title: "Step \(index)", round: 1,
@@ -417,6 +419,12 @@ enum FalseDoneSelftest {
         }
         let (saved, _) = try await settle(harness, trashAgain, id)
         let ran = saved.toolActivities.filter { $0.toolID == trashID && $0.state == .succeeded }
+        let offered = asked(harness, trashAgain).filter { !$0.tools.isEmpty }
+        try require(offered.count == 5 && offered.enumerated().allSatisfy { index, request in
+            let allowance = NativeToolAllowance(round: index + 1, limit: NativeToolLoop.maximumRounds + (index == 0 ? 0 : 1),
+                                                used: max(0, index - 1))
+            return request.messages.first?.content.contains(allowance.instruction) == true
+        }, "Only a correction granted an extra opportunity retains all four rounds")
         try require(ran.count == 4 && files.allSatisfy { !FileManager.default.fileExists(atPath: $0.path) } && Set(ran.map(\.round)).count == 4,
                     "\(label), the turn still makes four tool rounds and the fourth runs: \(saved.toolActivities.map { "\($0.round) \($0.state)" })")
         try require(saved.failure == nil, "\(label), the reply has no status line: \(saved.failure ?? "none")")

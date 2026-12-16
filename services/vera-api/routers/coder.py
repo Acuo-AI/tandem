@@ -106,6 +106,13 @@ async def _tool_result(call):
     return out
 
 
+def _with_allowance(messages: list[dict], remaining: int) -> list[dict]:
+    opening = messages[0]
+    hint = (f"You have {remaining} tool {'round' if remaining == 1 else 'rounds'} left, including this reply."
+            if remaining > 0 else "Answer only. No more tools are available.")
+    return [{**opening, "content": f"{opening['content']}\n\n{hint}"}, *messages[1:]]
+
+
 async def _chat_agent_openai(system, user, max_steps, temperature):
     """Standard tool calling. A reply without tool_calls is the final answer; the out-of-steps
     fallback re-asks without advertising tools so a compliant server cannot call again."""
@@ -113,8 +120,8 @@ async def _chat_agent_openai(system, user, max_steps, temperature):
         {"role": "system", "content": system},
         {"role": "user", "content": user},
     ]
-    for _ in range(max_steps):
-        msg = await _llm(messages, temperature, tools=tool_schemas())
+    for remaining in range(max_steps, 0, -1):
+        msg = await _llm(_with_allowance(messages, remaining), temperature, tools=tool_schemas())
         calls = msg.get("tool_calls") or []
         if not calls:
             return msg.get("content") or ""
@@ -122,9 +129,8 @@ async def _chat_agent_openai(system, user, max_steps, temperature):
         for call in calls:
             messages.append({"role": "tool", "tool_call_id": call.get("id") or "",
                              "content": await _tool_result(call)})
-    # out of steps — force a final answer with no more tools
-    messages.append({"role": "user", "content": "Give your final answer now — do not call the tool again."})
-    return (await _llm(messages, temperature)).get("content") or ""
+    messages.append({"role": "user", "content": "Give your final answer now without calling another tool."})
+    return (await _llm(_with_allowance(messages, 0), temperature)).get("content") or ""
 
 
 async def _hermes_response(call):
@@ -140,8 +146,8 @@ async def _chat_agent_hermes(system, user, max_steps, temperature):
         {"role": "system", "content": f"{render_tools(tool_schemas())}\n\n{system}"},
         {"role": "user", "content": user},
     ]
-    for _ in range(max_steps):
-        text = (await _llm(messages, temperature)).get("content") or ""
+    for remaining in range(max_steps, 0, -1):
+        text = (await _llm(_with_allowance(messages, remaining), temperature)).get("content") or ""
         calls, errors = parse_tool_calls(text)
         if not calls and not errors:
             return text
@@ -149,8 +155,8 @@ async def _chat_agent_hermes(system, user, max_steps, temperature):
         responses += [render_response("error", f'{reason}; emit {{"arguments": {{...}}, "name": "..."}}')
                       for reason in errors]
         messages.append({"role": "assistant", "content": text})
-        messages.append({"role": "user", "content":
-                         "\n".join(responses) + "\n\n"
-                         "Call another tool if you still need to, or give your final answer now."})
-    messages.append({"role": "user", "content": "Give your final answer now — do not call the tool again."})
-    return (await _llm(messages, temperature)).get("content") or ""
+        follow = "Call another tool if you still need to, or give your final answer now." if remaining > 1 else "Answer from the results already returned."
+        messages.append({"role": "user", "content": "\n".join(responses) + "\n\n" + follow})
+    messages[0] = {"role": "system", "content": system}
+    messages.append({"role": "user", "content": "Give your final answer now without calling another tool."})
+    return (await _llm(_with_allowance(messages, 0), temperature)).get("content") or ""

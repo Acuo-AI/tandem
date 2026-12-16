@@ -64,7 +64,7 @@ def test_openai_no_tool_is_final_answer(monkeypatch):
     assert len(requests) == 1
     messages, tools = requests[0]
     assert tools == tool_protocol.tool_schemas()      # the request advertises the tool
-    assert messages[0] == {"role": "system", "content": "sys prompt"}  # no protocol text injected
+    assert messages[0] == {"role": "system", "content": "sys prompt\n\nYou have 3 tool rounds left, including this reply."}
 
 
 def test_openai_single_call_round_trip(monkeypatch):
@@ -134,7 +134,7 @@ def test_hermes_loop_uses_text_protocol(monkeypatch):
     first_messages, first_tools = requests[0]
     assert first_tools is None
     assert first_messages[0]["content"].startswith(tool_protocol.render_tools(tool_protocol.tool_schemas()))
-    assert first_messages[0]["content"].endswith("sys prompt")
+    assert first_messages[0]["content"].endswith("sys prompt\n\nYou have 3 tool rounds left, including this reply.")
     follow = requests[1][0][-1]
     assert follow["role"] == "user" and "<tool_response>" in follow["content"]
     assert "results for <beta>" in follow["content"]
@@ -183,6 +183,33 @@ def test_hermes_multiple_calls_all_answered(monkeypatch):
     assert answer == "combined."
     follow = requests[1][0][-1]["content"]
     assert "results for <one>" in follow and "results for <two>" in follow
+
+
+def test_real_allowances_use_rounds_even_for_multiple_calls_and_errors(monkeypatch):
+    for protocol in ("openai", "hermes"):
+        first = _call(json.dumps({"query": "one"}))
+        second = {**_call(json.dumps({"query": "two"})), "id": "second"}
+        calls = [{"tool_calls": [first, second]}, {"tool_calls": [_call("{")]}, {"tool_calls": [first]}]
+        if protocol == "hermes":
+            calls = [{"content": _hermes_call("one") + _hermes_call("two")},
+                     {"content": "<tool_call>{</tool_call>"}, {"content": _hermes_call("three")}]
+        answer, requests = _agent(monkeypatch, calls + [{"content": "Ready."}], protocol=protocol)
+        assert answer == "Ready."
+        assert len(requests) == 4
+        for index, (messages, tools) in enumerate(requests):
+            system = messages[0]["content"]
+            assert tools == (tool_protocol.tool_schemas() if protocol == "openai" and index < 3 else None)
+            if index < 3:
+                prefix = tool_protocol.render_tools(tool_protocol.tool_schemas()) + "\n\n" if protocol == "hermes" else ""
+                rounds = ("3 tool rounds", "2 tool rounds", "1 tool round")[index]
+                assert system == f"{prefix}sys prompt\n\nYou have {rounds} left, including this reply."
+            else:
+                assert system == "sys prompt\n\nAnswer only. No more tools are available."
+            if index > 0:
+                previous = requests[index - 1][0]
+                assert messages[1:len(previous)] == previous[1:]
+                evidence = "\n".join(message["content"] for message in messages[1:] if message["content"])
+                assert evidence.index("results for <one>") < evidence.index("results for <two>")
 
 
 def test_hermes_out_of_steps_forces_final(monkeypatch):

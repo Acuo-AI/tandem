@@ -45,6 +45,7 @@ enum NativeChatBudgetSelftest {
         try windows()
         try ceiling()
         try await everySend()
+        try await allowance()
         try await wrapUp()
     }
 
@@ -188,6 +189,41 @@ enum NativeChatBudgetSelftest {
         try require(unmeasured.count == 1, "nothing has to listen for a request to go out")
     }
 
+    static func allowance() async throws {
+        let look = NativeRulePromptSelftest.definition("look") {}
+        func run(_ batches: [[String]]) async throws -> ScriptedNativeToolTransport {
+            var rounds = batches.map { ids in
+                [NativeChatStreamSnapshot(content: "", toolCalls: ids.map { NativeChatToolCall(id: $0, name: "look", arguments: "{}") },
+                                          finishReason: "tool_calls")]
+            }
+            rounds.append([NativeChatStreamSnapshot(content: "Found.", toolCalls: [], finishReason: "stop")])
+            let transport = ScriptedNativeToolTransport(rounds: rounds)
+            let loop = NativeToolLoop(transport: transport, registry: NativeToolRegistry(definitions: [look]))
+            for try await _ in loop.stream(messages: [NativeChatMessage(role: "user", content: "Check the shelf")],
+                                            model: "local-model", enabledToolIDs: ["look"]) {}
+            return transport
+        }
+        let batches = [["a", "b"], ["c", "d", "e", "f", "g"], ["h"]]
+        let measured = try await run(batches)
+        let requests = measured.histories
+        try require(requests.count == 4 && measured.schemas.map(\.isEmpty) == [false, false, false, true],
+                    "The eighth call triggers a final answer while one round remains")
+        let hints = requests.map { $0.first?.content ?? "" }
+        try require(hints == ["Including this reply, you have 4 tool rounds and 8 calls left in total.",
+                              "Including this reply, you have 3 tool rounds and 6 calls left in total.",
+                              "Including this reply, you have 2 tool rounds and 1 call left in total.",
+                              NativeToolLoop.wrapUpInstruction],
+                    "Only one current allowance is visible per request and final synthesis offers no tools")
+        let delivered = requests.last?.filter { $0.role == "tool" } ?? []
+        try require(delivered.compactMap(\.toolCallID) == batches.flatMap { $0 } && delivered.allSatisfy { $0.content == #"{"ok":true}"# },
+                    "Remaining allowances leave each ordered response intact")
+        let duplicate = try await run([["first"], ["first"]])
+        try require(duplicate.histories.count == 3 && duplicate.schemas.last?.isEmpty == true
+                    && duplicate.histories.last?.filter { $0.role == "tool" }.count == 1
+                    && duplicate.histories.last?.first?.content == NativeToolLoop.wrapUpInstruction,
+                    "A duplicate call identifier goes directly to a final answer with one receipt")
+    }
+
     static func wrapUp() async throws {
         let log = NativeChatBudgetLog()
         let script = NativeWrapUpTransport(rounds: SelfTest.wrapUpExhausting, final: .answer("The packets are on shelf B3."))
@@ -202,6 +238,10 @@ enum NativeChatBudgetSelftest {
         let requests = strict.requests
         try require(requests.count == NativeToolLoop.maximumRounds + 1 && budgets.count == requests.count,
                     "the wrap-up request is measured like every round before it: \(budgets.count) of \(requests.count)")
+        for (index, request) in requests.dropLast().enumerated() {
+            let hint = NativeToolAllowance(round: index + 1, limit: NativeToolLoop.maximumRounds, used: index).instruction
+            try require(request.first?.content.contains(hint) == true, "The last allowed round still has a real allowance")
+        }
         let closing = budgets.last
         try require(closing?.used == NativeChatBudget.cost(requests.last ?? []) && closing?.tools == 0 && (budgets.first?.tools ?? 0) > 0
                     && requests.last?.first?.content.hasSuffix(NativeToolLoop.wrapUpInstruction) == true,

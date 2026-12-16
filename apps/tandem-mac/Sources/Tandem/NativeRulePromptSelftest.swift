@@ -200,8 +200,10 @@ enum NativeRulePromptSelftest {
                                               model: "local-model", enabledToolIDs: ["look"]) { final = snapshot }
         let systems = transport.histories.map { $0.first?.content ?? "" }
         try require(final?.content == "Done." && systems.count == 2, "the scripted turn finishes in two rounds")
-        try require(systems[0] == compose(block(["Never email my landlord."])), "the first round carries the rules in effect")
-        try require(systems[1] == compose(block(["Never email my landlord.", "Reply in French."])),
+        let firstAllowance = "\n\n" + NativeToolAllowance(round: 1, limit: NativeToolLoop.maximumRounds, used: 0).instruction
+        let nextAllowance = "\n\n" + NativeToolAllowance(round: 2, limit: NativeToolLoop.maximumRounds, used: 1).instruction
+        try require(systems[0] == compose(block(["Never email my landlord."])) + firstAllowance, "the first round carries the rules in effect")
+        try require(systems[1] == compose(block(["Never email my landlord.", "Reply in French."])) + nextAllowance,
                     "a rule added during the turn reaches the next round without restarting it")
 
         let removed = NativeRuleSource()
@@ -217,7 +219,7 @@ enum NativeRulePromptSelftest {
         }
         for try await _ in unruled.stream(messages: [NativeChatMessage(role: "system", content: "stale"), NativeChatMessage(role: "user", content: "Go")],
                                           model: "local-model", enabledToolIDs: ["look"]) {}
-        try require(dropping.histories.last?.first?.content == "Base prompt.", "a rule removed during the turn is gone from the next round")
+        try require(dropping.histories.last?.first?.content == "Base prompt." + nextAllowance, "a rule removed during the turn is gone from the next round")
 
         let missing = NativeRuleResolver(global: .defaults, conversation: NativeConversationRules(), requestText: "", revision: -1)
         let blocked = ScriptedNativeToolTransport(rounds: [[NativeChatStreamSnapshot(content: "Hi.", toolCalls: [], finishReason: "stop")]])
