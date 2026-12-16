@@ -106,6 +106,7 @@ struct NativeEffectRecord: Equatable, Sendable {
     let modelClaim: NativeJSONValue?
     let createdAt: Date
     let updatedAt: Date
+    var supersededEdits: [String] = []
 }
 
 enum NativeEffectAdmission: Equatable, Sendable {
@@ -274,14 +275,21 @@ struct NativeEffectLedgerStore: Sendable {
         }
     }
 
-    func settle(digest: String, receipt: NativeJSONValue?, modelClaim: NativeJSONValue?) throws {
+    func settle(digest: String, receipt: NativeJSONValue?, modelClaim: NativeJSONValue?, supersededEdits: [String] = []) throws {
+        let stored: NativeJSONValue?
+        if !supersededEdits.isEmpty, case .object(var fields)? = receipt {
+            fields["_superseded_edits"] = .array(supersededEdits.map(NativeJSONValue.string))
+            stored = .object(fields)
+        } else {
+            stored = receipt
+        }
         let stamp = now().timeIntervalSince1970
         try database.write { db in
             try Self.require(db, digest: digest, in: .admitted)
             try db.execute(sql: """
                 UPDATE native_effect_ledger SET state = 'completed', receipt_json = ?, model_claim_json = ?, updated_at = ?
                 WHERE digest = ? AND state = 'admitted'
-                """, arguments: [receipt.map(NativeEffectProposal.canonicalArguments), modelClaim.map(NativeEffectProposal.canonicalArguments), stamp, digest])
+                """, arguments: [stored.map(NativeEffectProposal.canonicalArguments), modelClaim.map(NativeEffectProposal.canonicalArguments), stamp, digest])
         }
     }
 
@@ -375,14 +383,14 @@ struct NativeEffectLedgerStore: Sendable {
                 )
                 SELECT e.* FROM prior JOIN native_engine_tasks t ON t.creation_key = prior.key
                 JOIN native_effect_ledger e ON e.task_id = t.id
-                WHERE e.state IN ('completed', 'uncertain', 'admitted') ORDER BY e.created_at DESC, e.id
+                WHERE e.state IN ('completed', 'uncertain', 'admitted') ORDER BY t.rowid DESC, e.rowid DESC
                 """, arguments: [taskID]).map(Self.record(row:))
         }
     }
 
     func records(taskID: String) throws -> [NativeEffectRecord] {
         try database.read { db in
-            try Row.fetchAll(db, sql: "SELECT * FROM native_effect_ledger WHERE task_id = ? ORDER BY created_at, id", arguments: [taskID])
+            try Row.fetchAll(db, sql: "SELECT * FROM native_effect_ledger WHERE task_id = ? ORDER BY created_at, rowid", arguments: [taskID])
                 .map(Self.record(row:))
         }
     }
@@ -473,10 +481,21 @@ struct NativeEffectLedgerStore: Sendable {
             grantsRevision: row["grants_revision"], conversationID: row["conversation_id"],
             expiresAtMilliseconds: Int64((expires * 1000).rounded()), idempotencyKey: row["idempotency_key"],
             turnID: row["turn_id"], turnAttempt: row["turn_attempt"])
+        var receipt = json(row["receipt_json"])
+        var supersededEdits: [String] = []
+        if proposal.toolID == NativeFolderTools.toolID, proposal.function == NativeFolderTools.editName,
+           case .object(var fields)? = receipt, case .array(let edits)? = fields.removeValue(forKey: "_superseded_edits") {
+            supersededEdits = edits.compactMap {
+                guard case .string(let digest) = $0 else { return nil }
+                return digest
+            }
+            receipt = .object(fields)
+        }
         return NativeEffectRecord(
             proposal: proposal, digest: row["digest"], state: state, decisionID: row["decision_id"],
-            decisionReply: json(row["decision_reply_json"]), receipt: json(row["receipt_json"]), modelClaim: json(row["model_claim_json"]),
-            createdAt: Date(timeIntervalSince1970: row["created_at"]), updatedAt: Date(timeIntervalSince1970: row["updated_at"]))
+            decisionReply: json(row["decision_reply_json"]), receipt: receipt, modelClaim: json(row["model_claim_json"]),
+            createdAt: Date(timeIntervalSince1970: row["created_at"]), updatedAt: Date(timeIntervalSince1970: row["updated_at"]),
+            supersededEdits: supersededEdits)
     }
 
     private static func json(_ text: String?) -> NativeJSONValue? {

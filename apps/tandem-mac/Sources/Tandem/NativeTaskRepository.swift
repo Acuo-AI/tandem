@@ -57,8 +57,14 @@ extension LocalChatRepository: NativeTaskRepository {
                let state = try String.fetchOne(db, sql: "SELECT state FROM native_engine_tasks WHERE creation_key = ?",
                                                arguments: [old.createRequest.idempotencyKey]),
                NativeTaskState(rawValue: state)?.isTerminal != true { return nil }
-            var prepared = try Self.prepareTaskReference(db, origin: change.origin, engine: engine, request: request, profile: profile, options: options)
-            guard prepared.id != id else { throw NativeTaskError.persistenceUnavailable }
+            var prepared = try Self.prepareTaskReference(db, origin: change.origin, engine: engine, request: request,
+                                                         profile: profile, options: options, replacing: old, change: change)
+            guard prepared.id != id, prepared.request == request else { throw NativeTaskError.persistenceUnavailable }
+            if engine == NativeTaskLocalEngine.identity, old.request.dot != nil {
+                guard try NativeAssignmentSource.saved(db, id: prepared.id)?.previousID == old.id else {
+                    throw NativeTaskError.persistenceUnavailable
+                }
+            }
             prepared.assignmentGeneration = (old.assignmentGeneration ?? 0) + 1
             try Self.persistReference(db, prepared)
             try db.execute(sql: "INSERT INTO assignment_predecessors(successor, predecessor) VALUES (?, ?)",
@@ -73,7 +79,8 @@ extension LocalChatRepository: NativeTaskRepository {
 
     static func prepareTaskReference(_ db: Database, origin: NativeTaskOrigin, engine: NativeTaskEngineIdentity,
                                      request: NativeResearchTaskRequest, profile: NativeTaskProfileBinding?,
-                                     options: NativeTaskResearchOptions) throws -> NativeTaskReference {
+                                     options: NativeTaskResearchOptions, replacing: NativeTaskReference? = nil,
+                                     change: NativeTaskPendingChange? = nil) throws -> NativeTaskReference {
         struct Intent: Encodable {
             let userMessageID: UUID
             let engine: NativeTaskEngineIdentity
@@ -121,6 +128,8 @@ extension LocalChatRepository: NativeTaskRepository {
             INSERT INTO native_task_outbox(id, intent_key, conversation_id, reference_json)
             VALUES (?, ?, ?, ?)
             """, arguments: [id.uuidString, intentKey, origin.conversationID, try nativeTaskEncoded(reference)])
+        let previous = try replacing.flatMap { try NativeAssignmentSource.ensure(db, $0) }
+        try NativeAssignmentSource.capture(db, reference, previous: previous, change: change)
         return try Self.asked(db, reference)
     }
 
@@ -290,7 +299,8 @@ extension LocalChatRepository: NativeTaskRepository {
             reference.cancelRequested = true
             reference.snapshot = reference.snapshot?.state.isTerminal == true ? reference.snapshot : nil
             try db.execute(sql: """
-                UPDATE native_task_outbox SET conversation_id = NULL, orphaned = 1, reference_json = ? WHERE id = ?
+                UPDATE native_task_outbox SET conversation_id = NULL, orphaned = 1, reference_json = ?,
+                    assignment_source = NULL, assignment_digest = NULL WHERE id = ?
                 """, arguments: [try nativeTaskEncoded(reference), text])
             try db.execute(sql: "UPDATE native_task_generations SET response = NULL, failure = NULL WHERE request_id = ?",
                            arguments: [text])

@@ -11,7 +11,11 @@ enum NativeKeptAssignmentSelftest {
     @MainActor
     static func run() async throws {
         try text()
+        try await NativeAssignmentSelftest.run()
         try await bridge()
+        try await bridge(assignment: "Keep the original totals. " + String(repeating: "🌱", count: 1_020)
+            + " Sort the second sheet. " + String(repeating: "Graines. ", count: 900)
+            + " Leave column F alone.")
     }
 
     static func text() throws {
@@ -32,7 +36,7 @@ enum NativeKeptAssignmentSelftest {
     }
 
     @MainActor
-    static func queue(_ harness: NativeCompanionHarness) throws {
+    static func queue(_ harness: NativeCompanionHarness, assignment: String) throws {
         let dot = try NativeCompanionTaskPayload(assignment: assignment, mode: "manual", refusals: NativeCarriedRefusals(items: [limit]), readsMessage: true)
         let binding = NativeTaskAdmissionBinding(id: "reserve", admissionBase: URL(string: "https://provider.test/v1")!, enrollmentDigest: "digest",
                                                  outputTokens: 4096, contextTokens: 32768)
@@ -52,9 +56,9 @@ enum NativeKeptAssignmentSelftest {
     }
 
     @MainActor
-    static func bridge() async throws {
+    static func bridge(assignment: String = assignment) async throws {
         let harness = try NativeCompanionHarness(rules: [:]) { _ in .text("Done.") }
-        try queue(harness)
+        try queue(harness, assignment: assignment)
         let seen = NativeRulePromptRecorder()
         let model = harness.model
         guard let task = try harness.store.claim(workerTypes: ["companion"]) else { throw NativeTaskFixture.Failure.assertion("A step is queued") }
@@ -68,6 +72,8 @@ enum NativeKeptAssignmentSelftest {
             _ = try await call(try request(system, user: "Assignment: " + assignment, id: "first"))
             _ = try await call(try request(system, user: "Earlier steps to summarize.", purpose: "compaction", id: "squeeze"))
             _ = try await call(try request(system, user: summary, id: "after"))
+            _ = try await call(try request(system, user: summary, purpose: "compaction", id: "second"))
+            _ = try await call(try request(system, user: "The totals are ready.", id: "resumed"))
             return try JSONSerialization.data(withJSONObject: ["type": "final", "snapshot": ["log": [:]], "content": "Done."])
         }
         let stepped = try await NativeDSHWorker.step(task, environment: harness.environment, driver: driver) { phase, attempt, ordinal, messages, tools, _ in
@@ -75,18 +81,19 @@ enum NativeKeptAssignmentSelftest {
             return try model.complete(phase, attempt + "-\(ordinal)", messages, tools)
         }
         let quoted = "- " + CompanionTalkTools.quoted(limit)
-        let requests = Array(seen.requests.prefix(3))
+        let requests = Array(seen.requests.prefix(5))
         let systems = requests.map { $0.first { $0.role == "system" }?.content ?? "" }
-        try require(stepped.state != .failed && requests.count == 3, "every request reaches the model: \(requests.count)")
+        try require(stepped.state != .failed && requests.count == 5, "every request reaches the model: \(requests.count)")
         try require(started.value?.contains(NativeAskedRequest.keptLead) == true && started.value?.contains(quoted) == true,
                     "each start of the work, the first and every resume, builds the kept assignment into its instructions")
         try require(first.value?.contains(quoted) == true, "the first message still carries the assignment and its limits as before")
-        try require(systems[1].contains(NativeAskedRequest.keptLead) && systems[1].contains(quoted) && systems[1].contains(CompanionTalkTools.quoted(assignment)),
+        let exact = CompanionTalkTools.quoted(assignment)
+        try require(systems[1].contains(NativeAskedRequest.keptLead) && systems[1].contains(quoted) && systems[1].contains(exact),
                     "the summarizer's own request holds the assignment and its limits")
         let after = requests[2].filter { $0.role == "user" }.map(\.content)
         try require(!summary.contains(limit) && after.last == summary && after.filter { $0.contains(limit) } == [first.value].compactMap { $0 },
                     "the host restores the original request once beside a summary that lost its limit")
-        try require(systems[2].contains(NativeAskedRequest.keptLead) && systems[2].contains(quoted) && systems[2].contains(CompanionTalkTools.quoted(assignment)),
-                    "and the next request still has the assignment and its limits word for word")
+        try require(systems.dropFirst(2).allSatisfy { $0.contains(NativeAskedRequest.keptLead) && $0.contains(quoted) && $0.contains(exact) },
+                    "the assignment and its limits survive both summaries word for word")
     }
 }

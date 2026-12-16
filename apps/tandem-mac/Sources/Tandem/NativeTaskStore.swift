@@ -328,7 +328,7 @@ final class NativeTaskStore: Sendable {
                 return try Self.finishCancel(db, id, checkpoint: checkpoint)
             }
             let held = (row["pause_requested"] as Int) != 0
-            let reply: String? = held && step.keepsReply && step.state == .queued ? row["decision_reply"] : nil
+            let reply: String? = step.keepsReply && step.state == .queued ? row["decision_reply"] : nil
             try db.execute(sql: """
                 UPDATE native_engine_tasks SET state = ?, checkpoint = ?, result = ?, decision = ?, decision_reply = ?, updated_at = ? WHERE id = ?
                 """, arguments: [step.state.rawValue, String(decoding: checkpoint, as: UTF8.self),

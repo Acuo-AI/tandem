@@ -42,7 +42,13 @@ enum NativeDocumentSaveSelftest {
         try await settingsAskFirst(require, baseline: baseline)
         try await settingsNotAllowed(require)
         try await noQuestion(require)
-        try await unattachedRules(require, baseline: baseline)
+        for dsh in [false, true] {
+            try await unattachedRules(require, dsh: dsh, duringClassification: false)
+            try await unattachedRules(require, dsh: dsh, duringClassification: true)
+            for change in RuleChange.allCases {
+                try await revisedRule(require, dsh: dsh, change: change)
+            }
+        }
         print("NATIVE DOCUMENT SAVE SELFTEST OK (\(counter.value) checks)")
     }
 
@@ -93,6 +99,8 @@ enum NativeDocumentSaveSelftest {
         try require(done.record.state == .completed && result["shape"] as? String == NativeCompanionShape.document && done.record.decision == nil,
                     "Without a rule the guide finishes as a document and nothing asks")
         try require(try shown(result).artifact != nil, "Without a rule the guide shows as a document")
+        try require(Set(result.keys) == resultKeys, "The default run's result carries only the fields it always had: \(result.keys.sorted())")
+        try require(try pending(done.record) == nil, "The default run leaves nothing waiting")
         return done
     }
 
@@ -244,8 +252,12 @@ enum NativeDocumentSaveSelftest {
     static func settingsAskFirst(_ require: Require, baseline: (record: NativeTaskRecord, steps: Int)) async throws {
         var asking = try harness([.documents: .ask])
         let drafts = NativeDocumentSaveDrafts()
+        let store = asking.records
+        let rules = asking.rules
         asking.environment.saveRules = { next in
-            drafts.add(next)
+            guard let saved = try? next.map({ try store.add($0) }) else { return false }
+            drafts.add(saved)
+            rules.setRecords(saved)
             return true
         }
         let id = try asking.create(assignment)
@@ -264,8 +276,8 @@ enum NativeDocumentSaveSelftest {
 
         try asking.reply(paused.record, "allow_always")
         let allowed = try await settle(asking)
-        try require(allowed.record.state == .completed && allowed.record.result == baseline.record.result,
-                    "Always allow delivers the same document")
+        try require(allowed.record.state == .completed && allowed.record.result == baseline.record.result && asking.model.callCount == 1,
+                    "Saving the approval itself delivers the same document without rewriting it")
         let saved = drafts.records
         try require(saved.count == 1 && saved.first?.action == .documents && saved.first?.effect == .allow && saved.first?.scope == .everywhere,
                     "Always allow saves one rule to allow documents everywhere")
@@ -319,33 +331,126 @@ enum NativeDocumentSaveSelftest {
                     "Stopped work finishes without a question about a document")
     }
 
-    static func unattachedRules(_ require: Require, baseline: (record: NativeTaskRecord, steps: Int)) async throws {
-        let flip = NativeDocumentSaveFlip()
-        let reply = essay
-        var unattached = try NativeCompanionHarness(rules: [:]) { _ in
-            flip.turnOn()
-            return .text(reply)
-        }
-        unattached.model.classifier { .text("{\"keep\": true}") }
-        try unattached.setRecords([spokenRule(unattached.thread.current)])
-        let rules = unattached.rules
-        let grants = unattached.grants
-        unattached.environment.authority = { conversation, request in
-            guard flip.isOn else {
-                return NativeCompanionWorkerAuthority(resolver: rules.resolver(for: conversation, requestText: request), grantsRevision: grants.revision)
+    enum RuleChange: CaseIterable {
+        case classifying, approve, decline, never, handOff, duringSave
+    }
+
+    static func revisedRule(_ require: Require, dsh: Bool, change: RuleChange) async throws {
+        let waitingForApproval = change != .classifying
+        let answerOnly = change != .classifying && change != .approve
+        let french = "# Conservation des graines\n\nGardez les graines au sec."
+        var harness = try NativeCompanionHarness(rules: [.networkSends: .act, .documents: waitingForApproval ? .ask : .act]) { messages in
+            if NativeCompanionScriptedModel.toolResults(messages).isEmpty {
+                return NativeCompanionScriptedModel.call("water_bed", "{\"bed\":\"north\"}")
             }
+            return .text(messages.first?.content.contains("Reply in French.") == true ? french : essay)
+        }
+        let rules = harness.rules
+        let language = NativeRulePromptSelftest.record("Reply in French.")
+        let drafts = NativeDocumentSaveDrafts()
+        harness.environment.saveRules = { next in
+            drafts.add(next)
+            if change == .duringSave {
+                rules.setRecords([language])
+                rules.setGlobal(NativeRules(choices: [.networkSends: .act, .documents: .handOff]))
+            }
+            return true
+        }
+        harness.model.classifier {
+            if !waitingForApproval, rules.currentRecords.isEmpty { rules.setRecords([language]) }
+            return .text("{\"keep\":true}")
+        }
+        let id = try harness.create("Water the north bed, then write me a short guide to saving seeds.")
+        func next() async throws -> NativeTaskRecord {
+            try await dsh ? NativeDSHSelftest.settle(harness) : harness.runUntilSettled()
+        }
+        if waitingForApproval {
+            let first = try await next()
+            try require(first.state == .needsDecision && (try harness.decision(first))["prompt"] as? String == prompt,
+                        "The English draft waits for save approval")
+            if change != .duringSave { rules.setRecords([language]) }
+            if change == .handOff { rules.setGlobal(NativeRules(choices: [.networkSends: .act, .documents: .handOff])) }
+            let choice = switch change {
+            case .decline: "decline"
+            case .never: "never"
+            case .duringSave: "allow_always"
+            default: "approve"
+            }
+            try harness.reply(first, choice)
+            if !answerOnly {
+                let replacement = try await next()
+                try require(replacement.state == .needsDecision && replacement.result == nil
+                            && ((try harness.decision(replacement))["prompt"] as? String)?.contains("Conservation des graines") == true,
+                            "A changed rule needs a fresh decision on the replacement (DSH \(dsh))")
+                try harness.reply(replacement, "approve")
+            }
+        }
+        let done = try await next()
+        let result = try harness.result(done)
+        let latest = harness.model.allRequests.last ?? []
+        try require(done.state == .completed && harness.model.callCount == 3 && !latest.contains(where: { $0.content.contains(essay) }),
+                    "A new rule replaces the outdated draft (DSH \(dsh), \(change))")
+        if answerOnly {
+            let report = result["report"] as? String ?? ""
+            try require(result["shape"] as? String == NativeCompanionShape.answer && result["keep"] as? Bool == false
+                        && report.contains("Gardez les graines au sec.") && !report.contains(line)
+                        && harness.model.allOffered.last?.isEmpty == true,
+                        "Only a current answer is delivered without another action or question (DSH \(dsh), \(change))")
+            if change == .handOff || change == .duringSave { try require(result["why"] != nil, "The answer preserves the reason saving stopped") }
+            if change == .never { try require(drafts.records.map(\.effect) == [.forbid], "The standing refusal is saved only once") }
+        } else {
+            try require(result["report"] as? String == french && harness.model.classifierCalls.count == 2, "The replacement was classified and delivered")
+        }
+        let receipts = try harness.effects(id)
+        try require(harness.service.count("water_bed") == 1 && receipts.count == 1 && receipts.first?.state == .completed
+                    && receipts.first?.receipt == .object(["watered": .string("north")]),
+                    "The replacement uses the existing action and its receipt")
+    }
+
+    static func unattachedRules(_ require: Require, dsh: Bool, duringClassification: Bool) async throws {
+        let flip = NativeDocumentSaveFlip()
+        var unattached = try NativeCompanionHarness(rules: [.networkSends: .act]) { messages in
+            if NativeCompanionScriptedModel.toolResults(messages).isEmpty {
+                return NativeCompanionScriptedModel.call("water_bed", "{\"bed\":\"north\"}")
+            }
+            if flip.isOn { return .text(essay) }
+            if !duringClassification { flip.turnOn() }
+            return .text("# Outdated guide\n\nDo not save this version.")
+        }
+        unattached.model.classifier {
+            if duringClassification { flip.turnOn() }
+            return .text("{\"keep\": true}")
+        }
+        try unattached.setRecords([spokenRule(unattached.thread.current)])
+        let connected = unattached.environment.authority
+        unattached.environment.authority = { conversation, request in
+            guard flip.isOn else { return connected(conversation, request) }
             let closed = NativeRules(choices: Dictionary(uniqueKeysWithValues: NativeActionClass.allCases.map { ($0, NativeRuleChoice.handOff) }))
             return NativeCompanionWorkerAuthority(resolver: NativeRuleResolver(global: closed, conversation: NativeConversationRules(),
                                                                                requestText: request, revision: -1), grantsRevision: -1)
         }
-        _ = try unattached.create(assignment)
-        let done = try await settle(unattached)
-        try require(done.record.state == .completed && done.record.decision == nil, "With no rules attached nothing asks")
-        try require(done.record.result == baseline.record.result && done.record.checkpoint == baseline.record.checkpoint && done.steps == baseline.steps,
-                    "With no rules attached the result, saved progress and number of steps match a run under the default settings")
-        let result = try NativeTaskStore.object(baseline.record.result ?? NativeTaskStore.emptyObject)
-        try require(Set(result.keys) == resultKeys, "The default run's result carries only the fields it always had: \(result.keys.sorted())")
-        let checkpoint = try JSONDecoder().decode(NativeCompanionCheckpoint.self, from: baseline.record.checkpoint)
-        try require(checkpoint.pending == nil, "The default run leaves nothing waiting")
+        func next() async throws -> NativeTaskRecord {
+            try await dsh ? NativeDSHSelftest.settle(unattached) : unattached.runUntilSettled()
+        }
+        let id = try unattached.create("Water the north bed, then write me a short guide to saving seeds.")
+        let waiting = try await next()
+        try require(waiting.state == .needsDecision && waiting.result == nil && (try pending(waiting))?.kind == "retry",
+                    "A missing rule source pauses the save for retry (DSH \(dsh), classifying \(duringClassification))")
+        let receipts = try unattached.effects(id)
+        try require(unattached.model.callCount == 2 && receipts.count == 1 && receipts.first?.state == .completed
+                    && receipts.first?.receipt == .object(["watered": .string("north")]),
+                    "The completed action still has its receipt and the draft waits")
+        unattached.environment.authority = connected
+        try unattached.reply(waiting, "retry")
+        let asking = try await next()
+        try require(asking.state == .needsDecision && asking.result == nil && (try unattached.decision(asking))["prompt"] as? String == prompt,
+                    "Retry asks under the restored rule before saving the current guide")
+        try unattached.reply(asking, "approve")
+        let done = try await next()
+        let result = try unattached.result(done)
+        try require(done.state == .completed && result["report"] as? String == essay && result["shape"] as? String == NativeCompanionShape.document
+                    && unattached.model.callCount == 3, "Only the approved replacement is delivered, without rewriting it")
+        try require(unattached.service.count("water_bed") == 1 && (try unattached.effects(id)) == receipts,
+                    "Retry preserves the receipt and never repeats the earlier action")
     }
 }

@@ -324,6 +324,7 @@ final class LocalChatRepository: ChatRepository, NativeMemoryRepository, NativeP
         migrator.registerMigration("projectNotes") { db in try ProjectNote.migrate(db) }
         migrator.registerMigration("chatHistoryLoss") { db in try NativeHistoryLoss.migrate(db) }
         migrator.registerMigration("projectPassages") { db in try PassageCatalog.migrate(db) }
+        migrator.registerMigration("assignmentSources") { db in try NativeAssignmentSource.migrate(db) }
         return migrator
     }
 

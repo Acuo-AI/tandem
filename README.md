@@ -152,6 +152,8 @@ The companion hands off lookups and actions while keeping the conversation avail
 
 While work is going, you can ask in the companion conversation how something is going, answer a question it's waiting on, or stop it, in your own words. Approvals still use their buttons. You can also ask your companion to put one thing aside. It stays where it got to until you ask for it again, with no reminder or schedule. Ask to pick it back up or tell it what to change. Tandem saves the correction as it stops the old work. It keeps what was already found and checks which actions have already happened before continuing, even after a restart. Put aside and Pick back up are also buttons for that work in your companion's profile.
 
+To correct a running task, name the work and say what changed. For example, “For the seed list, sort by planting date and leave column F alone.” Tandem keeps the original wording and the correction together when you reopen the app. An earlier approval stays with the action you approved.
+
 In the companion conversation, a long press or right click on a message brings up reactions and a menu with Copy, Select text and Reply. Reactions are saved with the conversation, and Reply answers that specific message.
 
 ### Durable background task storage

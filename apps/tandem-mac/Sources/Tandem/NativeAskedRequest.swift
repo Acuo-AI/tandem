@@ -7,7 +7,7 @@ enum NativeAskedRequest {
 
     static let keptLead = "Kept by Tandem for the whole of this work. It stays in force whatever a summary of earlier steps says."
     static let keptAssignmentLead = "The assignment:"
-    static let keptAssignmentCut = "(This is the start of the assignment. The rest is in the first message.)"
+    static let keptAssignmentCut = "(This is the beginning. Check the full assignment for the remaining requirements.)"
     static let keptAssignmentBytes = 4_096
 
     static func kept(assignment: String, refusals: NativeCarriedRefusals?) -> String? {
@@ -87,6 +87,10 @@ extension NativeResearchTaskPayload {
 }
 
 extension NativeCompanionRun {
+    var carriedSection: String {
+        NativeCompanionWorker.carriedSection(brief == nil ? dot.carried : brief?.carried)
+    }
+
     func askedSection(planningWith instructions: String? = nil) -> String {
         guard dot.readsMessage else { return "" }
         let ruledOut = NativeAskedRequest.ruledOut(dot.refusals).map { "\n\n" + $0 } ?? ""
@@ -94,7 +98,7 @@ extension NativeCompanionRun {
         let binding = instructions == nil ? currentBudget : currentBudget?.forPhase("plan")
         let contextTokens = binding?.contextTokens ?? NativeDSHWorker.assumedContextTokens
         let room = NativeToolResultBudget.promptRoom(contextTokens, binding?.outputTokens ?? NativeDSHWorker.defaultOutputTokens(contextTokens: contextTokens))
-        let carried = instructions == nil ? NativeCompanionWorker.carriedSection(dot.carried) : ""
+        let carried = instructions == nil ? carriedSection : ""
         let toolBytes = instructions == nil ? ((try? JSONEncoder().encode(offered).count) ?? room) : 0
         let beside = NativeRulePrompt.requestBytes([
             NativeTaskGenerationMessage(role: "system", content: system),
@@ -105,6 +109,10 @@ extension NativeCompanionRun {
     }
 
     func assignmentText(_ checkpoint: NativeCompanionCheckpoint) -> String {
-        "Assignment:\n" + dot.assignment + askedSection() + NativeCompanionWorker.carriedSection(dot.carried) + NativeCompanionPromise.note(checkpoint, unattended: origin.unattended)
+        let note = NativeCompanionPromise.note(checkpoint, unattended: origin.unattended)
+        if let brief, !brief.pages.isEmpty {
+            return "Use the current assignment and check its exact pages as needed." + note
+        }
+        return "Assignment:\n" + dot.assignment + askedSection() + carriedSection + note
     }
 }
