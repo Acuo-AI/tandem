@@ -178,25 +178,64 @@ async def test_actual_admission_timeout_remains_recoverable(native_task, monkeyp
     assert not relay._pending
 
 
+async def wait_for_generation(task_id, running):
+    async with asyncio.timeout(5):
+        while task_id not in relay._pending:
+            if running.done():
+                await running
+                pytest.fail('Generation finished without publishing a request')
+            await asyncio.sleep(0)
+        return relay._pending[task_id]
+
+
+@pytest.mark.asyncio
+async def test_generation_wait_reports_failure_before_publication(native_task):
+    _, task, _ = native_task
+    running = asyncio.create_task(relay.caller(task, 'synthesize', 'initial')(
+        [{'role': 'user', 'content': 'Question'}]))
+    with pytest.raises(relay.NativeExecutorUnavailable):
+        await wait_for_generation(task['id'], running)
+    assert not relay._pending
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize('managed', [False, True])
 async def test_delivered_generation_timeout_is_known_and_rejects_late_success(native_task, monkeypatch, managed):
     from routers import inference_admission as admission
     store, task, binding = native_task
-    monkeypatch.setattr(admission, '_policy', admission.AdmissionPolicy(store, admission.Settings(
-        background_seconds=0.08, research_plan_seconds=0.08, research_synthesis_seconds=0.08, cleanup_seconds=0.01, poll_seconds=0.005)))
+    if managed:
+        expire = asyncio.get_running_loop().create_future()
+        scheduler = SimpleNamespace(**vars(asyncio))
+
+        async def wait_for_deadline(active, *, timeout):
+            scheduler.wait = asyncio.wait
+            await asyncio.wait([*active, expire], timeout=timeout, return_when=asyncio.FIRST_COMPLETED)
+            return await asyncio.wait(active, timeout=0)
+
+        scheduler.wait = wait_for_deadline
+        monkeypatch.setattr(admission, 'asyncio', scheduler)
+        monkeypatch.setattr(admission, '_policy', admission.AdmissionPolicy(store))
     await relay.ready(task['id'], binding)
 
-    async def short_admission(base, operation, seconds, priority, research_budget=None):
-        return await operation(0.08)
+    async def direct(base, operation, seconds, priority, research_budget=None):
+        return await operation(seconds)
 
-    running = asyncio.create_task(relay.caller(task, 'synthesize', 'initial', None if managed else short_admission)(
+    running = asyncio.create_task(relay.caller(task, 'synthesize', 'initial', None if managed else direct)(
         [{'role': 'user', 'content': 'Question'}]))
-    while task['id'] not in relay._pending:
-        await asyncio.sleep(0)
-    wire = await relay.ready(task['id'], binding)
-    with pytest.raises(relay.NativeGenerationFailed, match='request_timeout'):
-        await running
+    try:
+        pending = await wait_for_generation(task['id'], running)
+        wire = await relay.ready(task['id'], binding)
+        assert pending.delivered and wire['id'] == pending.wire['id']
+        if managed:
+            expire.set_result(None)
+        else:
+            pending.deadline = 0
+        with pytest.raises(relay.NativeGenerationFailed, match='request_timeout'):
+            await asyncio.wait_for(running, timeout=5)
+    finally:
+        if not running.done():
+            running.cancel()
+        await asyncio.gather(running, return_exceptions=True)
     assert not relay._pending
     with pytest.raises(HTTPException) as error:
         await relay.result(task['id'], relay.GenerationResponse(job_id=wire['id'], binding_id=binding.id,
