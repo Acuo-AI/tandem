@@ -22,6 +22,7 @@ enum NativeAssignmentSelftest {
         try await recoveryAfterChange()
         try await revokedTitles()
         try await commandReceipt(revoke: false)
+        try await commandReceipt(revoke: false, fromOtherFolder: true)
         try await commandReceipt(revoke: true)
         try await commandReceipt(revoke: true, fromOtherFolder: true)
         for dsh in [true, false] {
@@ -554,7 +555,15 @@ enum NativeAssignmentSelftest {
                                               done: ["Save: " + location], unsure: ["Copy: " + location])
         let changed = try change(harness, first, "Tell me what was done.", carried: carried)
         try start(harness, changed)
-        _ = try await harness.runUntilSettled()
+        let finished = try await harness.runUntilSettled()
+        let snapshot = try JSONDecoder().decode(NativeTaskSnapshot.self, from: finished.snapshotJSON())
+        let context = await harness.environment.context("manual")
+        let update = snapshot.progress(context: context)
+        let progress = update?.text ?? ""
+        let checked = update?.confirmed ?? []
+        try require(progress.contains("Confirmed: Save") && progress.contains("Unconfirmed: Copy")
+                    && !progress.contains(location) && checked.count == 1 && checked[0].contains("Save") && !checked[0].contains(location),
+                    "progress and its reply check keep the confirmed save separate from the uncertain copy without the revoked path")
         let messages = seen.requests.first?.map(\.content).joined() ?? ""
         try require(!messages.contains(location) && messages.contains("Two rows are missing.")
                     && messages.contains("Earlier work was completed") && messages.contains("unconfirmed"),
@@ -591,15 +600,32 @@ enum NativeAssignmentSelftest {
         let snapshot = try JSONDecoder().decode(NativeTaskSnapshot.self, from: progress.snapshotJSON())
         let receipts = try harness.effects(id)
         try require(receipts.count == 1 && receipts.first?.state == .completed, "the first command has a receipt")
-        if revoke { grants.set([other], for: thread) }
-        var carried = CompanionHoldTools.carried(reference: first, firstAsked: "Check the repository.", snapshots: [snapshot],
-                                                 done: ["Run a command: " + command], unsure: [])
+        var linked = first
+        linked.remoteTaskID = id
+        guard let mode = first.request.dot?.mode, let context = await harness.environment.context(mode) else {
+            throw NativeTaskFixture.Failure.assertion("The running command has a conversation")
+        }
+        var carried = CompanionHoldTools.carried(reference: linked, firstAsked: "Check the repository.", snapshots: [snapshot],
+                                                 done: ["Run a command: " + command], unsure: [], context: context, correction: correction)
         try require(carried.note == note, "the previous command left a progress note")
+        if revoke { grants.set([other], for: thread) }
         carried.sources = [.init(n: 1, title: "Guide for \(old.path)", url: "https://example.org/guide"),
                            .init(n: 2, title: "Local report", url: URL(fileURLWithPath: old.path).absoluteString)]
         let changed = try change(harness, first, correction, carried: carried)
         try start(harness, changed)
-        _ = try await fromOtherFolder ? NativeDSHSelftest.settle(harness) : harness.runUntilSettled()
+        let finished = try await fromOtherFolder ? NativeDSHSelftest.settle(harness) : harness.runUntilSettled()
+        let amended = try JSONDecoder().decode(NativeTaskSnapshot.self, from: finished.snapshotJSON())
+        guard let update = amended.progress(context: await harness.environment.context(mode)) else {
+            throw NativeTaskFixture.Failure.assertion("The command outcome remains available after the correction")
+        }
+        let evidence = update.confirmed.joined()
+        try require(update.text.contains("Confirmed: Run a command") && evidence.contains("Run a command")
+                    && update.text.contains(command) == !revoke && evidence.contains(command) == !revoke,
+                    "both progress inputs keep command details only while the folder is shared")
+        if revoke {
+            try require(![update.text, evidence].contains { $0.contains("git -C ") || $0.contains("account' status") || $0.contains(old.path) },
+                        "a revoked command argument leaves no partial folder name in progress")
+        }
         let messages = harness.model.allRequests.flatMap { $0 }.map(\.content).joined()
         try require(messages.contains("Two files changed.") && messages.contains("Next is \(other.path)")
                     && messages.contains("https://example.org/guide"), "useful progress, current folders and web sources survive")

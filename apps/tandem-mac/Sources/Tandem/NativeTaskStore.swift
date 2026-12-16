@@ -198,7 +198,7 @@ final class NativeTaskStore: Sendable {
         return row
     }
 
-    private static func fetch(_ db: Database, _ id: String) throws -> NativeTaskRecord {
+    static func fetch(_ db: Database, _ id: String) throws -> NativeTaskRecord {
         record(try row(db, id))
     }
 

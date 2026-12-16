@@ -394,6 +394,11 @@ enum SelfTest {
             catch { print("CHAT COMPACTION SELFTEST FAILED: \(error)"); exit(1) }
             exit(0)
         }
+        if ProcessInfo.processInfo.environment["TANDEM_WORKING_NOTES_SELFTEST"] == "1" {
+            do { try await NativeWorkingNotesSelftest.run(); print("WORKING NOTES SELFTEST OK") }
+            catch { print("WORKING NOTES SELFTEST FAILED: \(error)"); exit(1) }
+            exit(0)
+        }
         if ProcessInfo.processInfo.environment["TANDEM_COMPANION_CLAIMS_SELFTEST"] == "1" {
             do { try await CompanionClaimSelftest.run(); try await ReplyClaimEveryChatSelftest.run(); try await ReplyClaimPreferenceSelftest.run(); try await ReplyMatchesWhatRanSelftest.run(); try await OrdinaryReplyWordsSelftest.run(); print("COMPANION CLAIMS SELFTEST OK") }
             catch { print("COMPANION CLAIMS SELFTEST FAILED: \(error)"); exit(1) }
@@ -4655,7 +4660,7 @@ enum SelfTestGroup {
     static let dispatchKeys: Set<String> = [
         "\"TANDEM_DSH_SELFTEST\"", "\"TANDEM_ASKED_REQUEST_SELFTEST\"", "\"TANDEM_TOOL_NAMES_SELFTEST\"","OwnSettingsSelftest.probeSetting", "\"TANDEM_OWN_SETTINGS_SELFTEST\"",
         "\"TANDEM_ATTENTION_SELFTEST\"", "\"TANDEM_ASKED_WORK_SELFTEST\"", "\"TANDEM_TALK_CONTROL_SELFTEST\"",
-        "\"TANDEM_RULES_WORDING_SELFTEST\"", "\"TANDEM_OUTPUT_CHECK_SELFTEST\"", "\"TANDEM_COMPANION_CLAIMS_SELFTEST\"", "\"TANDEM_HUNG_GENERATION_SELFTEST\"", "\"TANDEM_RULE_ASK_SELFTEST\"", "\"TANDEM_COMPANION_WORK_ASIDE_SELFTEST\"",
+        "\"TANDEM_RULES_WORDING_SELFTEST\"", "\"TANDEM_OUTPUT_CHECK_SELFTEST\"", "\"TANDEM_COMPANION_CLAIMS_SELFTEST\"", "\"TANDEM_WORKING_NOTES_SELFTEST\"", "\"TANDEM_HUNG_GENERATION_SELFTEST\"", "\"TANDEM_RULE_ASK_SELFTEST\"", "\"TANDEM_COMPANION_WORK_ASIDE_SELFTEST\"",
         "\"TANDEM_PROJECT_CONTEXT_SELFTEST\"", "\"TANDEM_TASK_TRANSPORT_FIXTURE\"", "\"TANDEM_MEMORY_LIVE_BASE\"",
         "\"TANDEM_IMAGE_LIVE_BASE\"", "\"TANDEM_MODEL_ROLES_SELFTEST\"", "\"TANDEM_TASK_ENGINE_SELFTEST\"", "\"TANDEM_SHELL_SELFTEST\"",
         "\"TANDEM_CREDENTIAL_SELFTEST\"", "\"TANDEM_SESSION_RESTART_FIXTURE\"", "\"TANDEM_SESSION_HTTP_FIXTURE\"",

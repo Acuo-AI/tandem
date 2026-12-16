@@ -731,6 +731,7 @@ struct NativeRunStep: Codable, Equatable, Hashable, Sendable {
     var service: String? = nil
     var subject: String? = nil
     var call: String? = nil
+    var lookup: Bool? = nil
 
     var isCommand: Bool { tool == NativeCommandTools.toolID }
     var shown: String { subject.map { line + " \"" + $0 + "\"" } ?? line }
@@ -776,6 +777,7 @@ struct NativeTaskCheckpoint: Codable, Equatable, Hashable, Sendable {
     var effects: [NativeCompanionEffectNote] = []
     var pending: NativeCompanionPending? = nil
     var note: NativeTaskNote? = nil
+    var workingNotes: NativeWorkingNotes? = nil
     var shrinkStep: String? = nil
     var steps: [NativeRunStep] = []
     var reaskReason: String? = nil
@@ -787,7 +789,7 @@ struct NativeTaskCheckpoint: Codable, Equatable, Hashable, Sendable {
     var named: Bool? = nil
 
     private enum CodingKeys: String, CodingKey {
-        case phase, sources, outline, drafts, revisions, effects, pending, note, unrevised, oversize, splitting, rewrite, steps
+        case phase, sources, outline, drafts, revisions, effects, pending, note, workingNotes, unrevised, oversize, splitting, rewrite, steps
         case name = "document_name"
         case named = "document_named"
         case shrinkStep = "shrink_step"
@@ -815,6 +817,7 @@ struct NativeTaskCheckpoint: Codable, Equatable, Hashable, Sendable {
         effects = (try? container.decodeIfPresent([NativeCompanionEffectNote].self, forKey: .effects)) ?? []
         pending = try? container.decodeIfPresent(NativeCompanionPending.self, forKey: .pending)
         note = try? container.decodeIfPresent(NativeTaskNote.self, forKey: .note)
+        workingNotes = try? container.decodeIfPresent(NativeWorkingNotes.self, forKey: .workingNotes)
         shrinkStep = try? container.decodeIfPresent(String.self, forKey: .shrinkStep)
         reaskReason = try? container.decodeIfPresent(String.self, forKey: .reaskReason)
         splitting = try? container.decodeIfPresent(Bool.self, forKey: .splitting)
@@ -867,7 +870,7 @@ struct NativeTaskSnapshot: Codable, Equatable, Hashable, Sendable {
     let workerType: String
     let payload: NativeResearchTaskPayload
     let state: NativeTaskState
-    let checkpoint: NativeTaskCheckpoint
+    var checkpoint: NativeTaskCheckpoint
     let result: NativeResearchTaskResult?
     let decision: NativeTaskDecision?
     let cancelRequested: Bool
