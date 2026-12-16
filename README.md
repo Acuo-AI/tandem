@@ -66,7 +66,7 @@ Additional tools are config, not code: drop a JSON declaration in `~/.tandem/too
 
 In a chat or the main companion conversation, choose **+** then **Take Screenshot** to share a window, one screen or a selected area. Review the picture, then choose **Add to Message**. You can remove it before sending. Tandem takes one still and leaves you in control of the app.
 
-For step-by-step help, choose **+** then **Share Window**. Pick a window and check the destination before sharing. Ask a question to send the current view. Tandem answers in words and can point out a control. To have Tandem work in that window, choose **Control** and confirm. Move your pointer, use the keyboard or choose **Take Over** to take control back. **Stop** ends sharing.
+For step-by-step help, choose **+** then **Share Window**. Pick a window and check the destination before sharing. Ask a question to send the current view. Tandem answers in words and can point out a control. To have Tandem work in that window, choose **Control** and confirm. Move your pointer, use the keyboard or choose **Take Over** to take control back. Use the microphone to interrupt and dictate a correction on your Mac. Check the draft and send it when you’re ready. **Stop** ends sharing.
 
 You can also pick, drop or paste PNG, JPEG, HEIC, WebP or GIF images into the message box. Each image has a 20 MB limit. The Mac app stores images in Application Support and keeps sent attachments with the conversation across relaunches. Local, remote and Pulse media render natively.
 

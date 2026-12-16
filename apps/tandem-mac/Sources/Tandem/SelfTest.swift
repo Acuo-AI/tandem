@@ -2671,6 +2671,7 @@ enum SelfTest {
             }
             try await runScreenshotSharing(pngData, directory: directory.appendingPathComponent("screenshots"))
             try await WindowGuidanceSelftest.run()
+            try await WindowDictationSelftest.run()
             let record = try attachmentStore.save(data: pngData, preferredName: "swatch.png")
             let loader: (MessageAttachment) -> String? = { attachmentStore.requestDataURL(for: $0) }
 

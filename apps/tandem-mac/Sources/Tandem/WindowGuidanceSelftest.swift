@@ -219,6 +219,10 @@ enum WindowGuidanceSelftest {
     }
 
     static func run() async throws {
+        if CommandLine.arguments.contains("--exercise-window-dictation") {
+            try await WindowDictationSelftest.run()
+            return
+        }
         if CommandLine.arguments.contains("--exercise-window-input") {
             try await WindowInputWalkthrough.run()
             return
