@@ -266,7 +266,7 @@ extension ChatStore {
             return CompanionTalkTools.refusal(CompanionHoldCopy.couldNotChange)
         }
         let change = NativeTaskPendingChange(work: work, said: gate.said, origin: origin, refusals: refusals)
-        let stopped = await companionTalkStop(id)
+        let stopped = await companionTalkStop(id, change: change)
         guard case .object(let stopFields) = stopped, stopFields["changed"] == .bool(true) else {
             let ended = companionTalkLive(id).map { !$0.phase.ongoing } ?? true
             return CompanionTalkTools.refusal(ended ? CompanionHoldCopy.cannotChange : CompanionHoldCopy.couldNotChange)
@@ -280,11 +280,6 @@ extension ChatStore {
         if let unsure = stopFields["may_have_happened"] {
             tail += CompanionTalkCopy.maybeDone
             outcome["may_have_happened"] = unsure
-        }
-        guard (try? projection.saveTaskChange(id: id, change: change)) != nil else {
-            reloadNativeTaskReferences()
-            outcome["result"] = .string(CompanionHoldCopy.stoppedOnly + tail)
-            return .object(outcome)
         }
         for _ in 0..<CompanionHoldTools.promptChecks {
             _ = await nativeTaskTracker?.fresh(id)

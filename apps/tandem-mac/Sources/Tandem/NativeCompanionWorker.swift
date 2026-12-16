@@ -358,6 +358,16 @@ enum NativeCompanionWorker {
         if identical.contains(where: { $0.state == .declined }) { return .declined }
         if identical.contains(where: observedApplied) { return .happened }
         if let open = identical.first(where: { $0.state == .uncertain && !observedAbsent($0) }) { return .unsure(open) }
+        let prior = try ledger.earlierAssignments(taskID: taskID).filter {
+            $0.proposal.toolID == definition.id && $0.proposal.function == definition.name && $0.proposal.argumentsJSON == canonical
+        }
+        if prior.contains(where: { $0.state == .completed && !ranWithFailure($0.receipt ?? .null) }) { return .happened }
+        if let open = prior.first(where: { $0.state == .admitted || ($0.state == .uncertain && !observedAbsent($0)) }) {
+            if open.state == .admitted {
+                try ledger.markUncertain(digest: open.digest, reason: "interrupted")
+            }
+            return .unsure(open)
+        }
         if sameTool.contains(where: { $0.state == .declined }) { return .asks }
         return .free
     }

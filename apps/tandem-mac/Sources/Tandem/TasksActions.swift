@@ -211,7 +211,9 @@ extension ChatStore {
     }
 
     func disabledTaskActions(_ row: TasksRow) -> Set<TasksAction> {
-        TasksActions.disabled(row, chat: chatCard(row), connected: taskConnected(row), busy: taskRowsCache.busy.contains(row.id))
+        var disabled = TasksActions.disabled(row, chat: chatCard(row), connected: taskConnected(row), busy: taskRowsCache.busy.contains(row.id))
+        if isResettingCompanion, isCompanionThread(row.reference.origin.conversationID) { disabled.insert(.retry) }
+        return disabled
     }
 
     func taskDecision(_ row: TasksRow) -> NativeTaskCardPresentation? {

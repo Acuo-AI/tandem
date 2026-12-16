@@ -52,8 +52,16 @@ extension LocalChatRepository: NativeTaskRepository {
         try database.write { db in
             guard var old = try Self.readTaskReference(db, id: id), old.pendingChange == change, old.replacedBy == nil,
                   old.cancelRequested else { return nil }
-            let prepared = try Self.prepareTaskReference(db, origin: change.origin, engine: engine, request: request, profile: profile, options: options)
+            if old.engine == NativeTaskLocalEngine.identity,
+               let state = try String.fetchOne(db, sql: "SELECT state FROM native_engine_tasks WHERE creation_key = ?",
+                                               arguments: [old.createRequest.idempotencyKey]),
+               NativeTaskState(rawValue: state)?.isTerminal != true { return nil }
+            var prepared = try Self.prepareTaskReference(db, origin: change.origin, engine: engine, request: request, profile: profile, options: options)
             guard prepared.id != id else { throw NativeTaskError.persistenceUnavailable }
+            prepared.assignmentGeneration = (old.assignmentGeneration ?? 0) + 1
+            try Self.persistReference(db, prepared)
+            try db.execute(sql: "INSERT INTO assignment_predecessors(successor, predecessor) VALUES (?, ?)",
+                           arguments: [prepared.id.uuidString, old.id.uuidString])
             old.replacedBy = prepared.id
             old.pendingChange = nil
             try db.execute(sql: "UPDATE native_task_outbox SET reference_json = ? WHERE id = ?",
@@ -165,7 +173,16 @@ extension LocalChatRepository: NativeTaskRepository {
     }
 
     func requestTaskCancellation(id: UUID) throws -> NativeTaskReference {
-        try mutateTaskReference(id) { $0.cancelRequested = true }
+        try database.write { db in
+            guard var reference = try Self.readTaskReference(db, id: id) else { throw NativeTaskError.persistenceUnavailable }
+            if !reference.cancelRequested {
+                reference.cancelRequested = true
+                try Self.persistReference(db, reference)
+            }
+            if reference.createRequest.workerType == "companion" { try NativeTaskStore.stop(db, reference: reference) }
+            try Self.cleanOrphanedTask(db, reference: reference)
+            return reference
+        }
     }
 
     func withdrawTaskChange(id: UUID) throws -> Bool {
@@ -177,12 +194,40 @@ extension LocalChatRepository: NativeTaskRepository {
         return withdrawn
     }
 
+    static func persistReference(_ db: Database, _ reference: NativeTaskReference) throws {
+        try db.execute(sql: "UPDATE native_task_outbox SET reference_json = ? WHERE id = ?",
+                       arguments: [try nativeTaskEncoded(reference), reference.id.uuidString])
+    }
+
+    static func revokeAssignment(_ db: Database, reference: inout NativeTaskReference) throws {
+        reference.revoked = true
+        reference.cancelRequested = true
+        try persistReference(db, reference)
+        try NativeTaskStore.stop(db, reference: reference)
+        try db.execute(sql: "UPDATE native_task_retries SET pending = 0 WHERE reference_id = ?", arguments: [reference.id.uuidString])
+        try db.execute(sql: "UPDATE native_task_projections SET request_generation = request_generation + 1 WHERE reference_id = ?",
+                       arguments: [reference.id.uuidString])
+    }
+
     func saveTaskChange(id: UUID, change: NativeTaskPendingChange) throws -> NativeTaskReference {
-        try mutateTaskReference(id) { reference in
-            guard reference.cancelRequested, reference.replacedBy == nil, reference.pendingChange == nil || reference.pendingChange == change else {
+        try database.write { db in
+            guard var reference = try Self.readTaskReference(db, id: id), reference.replacedBy == nil else {
                 throw NativeTaskError.persistenceUnavailable
             }
+            if reference.pendingChange == change { return reference }
+            guard reference.pendingChange == nil, reference.revoked != true else { throw NativeTaskError.persistenceUnavailable }
+            let projected = try Self.readTaskProjection(db, id: id)?.snapshot
+            var states = [projected?.state, reference.snapshot?.state].compactMap { $0 }
+            if reference.engine == NativeTaskLocalEngine.identity,
+               let raw = try String.fetchOne(db, sql: "SELECT state FROM native_engine_tasks WHERE creation_key = ?",
+                                             arguments: [reference.createRequest.idempotencyKey]),
+               let local = NativeTaskState(rawValue: raw) {
+                states.append(local)
+            }
+            guard !states.contains(where: { $0.isTerminal && $0 != .canceled }) else { throw NativeTaskError.persistenceUnavailable }
             reference.pendingChange = change
+            try Self.revokeAssignment(db, reference: &reference)
+            return reference
         }
     }
 

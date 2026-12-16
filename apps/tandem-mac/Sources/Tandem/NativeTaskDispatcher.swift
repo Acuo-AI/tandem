@@ -46,6 +46,7 @@ actor NativeTaskDispatcher {
     private(set) var owned = false
     private var loop: Task<Void, Never>?
     private var active: (task: Task<Void, Never>, signal: NativeTaskStepSignal)?
+    private var activeID: String?
     private var retirement: Task<Void, Never>?
     private var shuttingDown = false
     private let onRetire: @Sendable () -> Void
@@ -71,6 +72,12 @@ actor NativeTaskDispatcher {
 
     var isRunning: Bool { loop != nil }
     var isRetiring: Bool { retirement != nil }
+
+    func stopIfActive(_ ids: Set<String>) async -> Bool {
+        guard let activeID, ids.contains(activeID), let active else { return true }
+        active.task.cancel()
+        return await active.signal.isSettled
+    }
 
     func start() throws {
         guard loop == nil else { return }
@@ -170,6 +177,7 @@ actor NativeTaskDispatcher {
             do { await signal.settle(.success(try await worker.step(task))) }
             catch { await signal.settle(.failure(error)) }
         }
+        activeID = task.id
         active = (step, signal)
         let timeout = worker.timeoutSeconds
         let outcome: NativeTaskStepResult

@@ -18,7 +18,8 @@ enum CompanionErrorCopy {
 }
 
 extension ChatStore {
-    var isDotPaused: Bool { dotProfile.isPaused || !dotProfileReady }
+    var isResettingCompanion: Bool { dotResetSignals != nil || dotResetWait != nil }
+    var isDotPaused: Bool { dotProfile.isPaused || !dotProfileReady || isResettingCompanion }
 
     func loadDotProfile() {
         if let local = repository as? LocalChatRepository {
@@ -148,6 +149,7 @@ extension ChatStore {
 
     @discardableResult
     func resetDot() -> Bool {
+        guard dotResetWait == nil else { return false }
         let threadID = companionThreadID
         if let threadID {
             do {
@@ -159,16 +161,53 @@ extension ChatStore {
                 return false
             }
         }
-        let viewing = section
-        let wasShowing = threadID != nil && selectedID == threadID && (viewing == .companion || viewing == .chat)
+        let pending: CompanionResetWork
+        do {
+            let owned = Set((try nativeScheduleStore?.all() ?? schedules).filter(\.runsAsCompanion).map(\.id))
+            pending = try (repository as? LocalChatRepository)?.revokeCompanionWork(thread: threadID, schedules: owned) ?? CompanionResetWork()
+        } catch {
+            reportCompanionConfigurationError(CompanionErrorCopy.resetLead, cause: error)
+            return false
+        }
         dotResetGeneration += 1
-        suspendsTurnScheduling = true
-        cancelCompanionWork()
-        if let threadID {
-            for turn in conversationTurns where turn.conversationID == threadID {
-                stopAnswer(turn.assistantMessageID)
+        let generation = dotResetGeneration
+        let turns = conversationTurns.filter { $0.conversationID == threadID }
+        let running = turns.compactMap { turnExecutions[$0.id]?.task }
+        for turn in turns { stopAnswer(turn.assistantMessageID) }
+        for id in pending.references { cancelNativeTask(id.uuidString) }
+        if pending.isEmpty && running.isEmpty && dotResetSignals == nil { return finishReset(threadID) }
+        let deadline = ContinuousClock.now.advanced(by: dotResetWaitLimit)
+        let drained = dotResetSignals ?? CompanionResetSignals()
+        if drained.initialDraft == nil, let threadID {
+            let initial = resetDraft(threadID)
+            drained.initialDraft = CompanionResetDraft(initial.text, initial.images)
+        }
+        drained.watch(running, workers: pending.local)
+        showResetWait(CompanionResetWork.stopping)
+        dotResetSignals = drained
+        dotResetWait = Task { [weak self] in
+            guard let self else { return }
+            defer { self.dotResetWait = nil }
+            while !Task.isCancelled && self.dotResetGeneration == generation && self.companionThreadID == threadID {
+                let stopped = await self.nativeTaskLocalEngine?.dispatcher.stopIfActive(drained.local) ?? true
+                if stopped && drained.settled && pending.settled(self.repository as? LocalChatRepository) {
+                    self.finishWaitingReset(threadID, signals: drained)
+                    return
+                }
+                guard ContinuousClock.now < deadline else {
+                    self.showResetWait(CompanionResetWork.waiting)
+                    return
+                }
+                try? await Task.sleep(for: min(.milliseconds(50), ContinuousClock.now.duration(to: deadline)))
             }
         }
+        return false
+    }
+
+    func finishReset(_ threadID: String?) -> Bool {
+        let viewing = section
+        let wasShowing = threadID != nil && selectedID == threadID && (viewing == .companion || viewing == .chat)
+        suspendsTurnScheduling = true
         for schedule in ((try? nativeScheduleStore?.all()) ?? schedules) where schedule.runsAsCompanion {
             deleteSchedule(schedule.id)
         }

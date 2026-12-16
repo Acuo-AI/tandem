@@ -255,11 +255,15 @@ extension ChatStore {
         return [stop, answer] + companionHoldTools(gate)
     }
 
-    func companionTalkStop(_ id: UUID) async -> NativeJSONValue {
+    func companionTalkStop(_ id: UUID, change: NativeTaskPendingChange? = nil) async -> NativeJSONValue {
         guard let tracker = nativeTaskTracker, let projection = repository as? any NativeTaskProjectionRepository else {
             return CompanionTalkTools.refusal(CompanionTalkCopy.couldNotStop)
         }
-        if (try? projection.withdrawTaskChange(id: id)) == true {
+        if let change {
+            guard (try? projection.saveTaskChange(id: id, change: change)) != nil else {
+                return CompanionTalkTools.refusal(CompanionHoldCopy.couldNotChange)
+            }
+        } else if (try? projection.withdrawTaskChange(id: id)) == true {
             reloadNativeTaskReferences()
             return .object(["result": .string(CompanionHoldCopy.changeWithdrawn), "changed": .bool(true)])
         }

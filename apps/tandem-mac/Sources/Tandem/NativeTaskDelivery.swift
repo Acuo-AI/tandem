@@ -621,7 +621,7 @@ extension LocalChatRepository {
                 guard let id = UUID(uuidString: row["id"]), let conversationID: String = row["conversation_id"],
                       let snapshot = try Self.readTaskProjection(db, id: id)?.snapshot, snapshot.state.isTerminal,
                       let reference = try Self.readTaskReference(db, id: id),
-                      reference.origin.conversationID == conversationID, snapshot.id == reference.remoteTaskID else { continue }
+                      reference.revoked != true, reference.origin.conversationID == conversationID, snapshot.id == reference.remoteTaskID else { continue }
                 return true
             }
             return false
@@ -641,7 +641,7 @@ extension LocalChatRepository {
                   (row["orphaned"] as Int?) ?? 0 == 0,
                   let conversationID: String = row["conversation_id"],
                   let reference = try Self.readTaskReference(db, id: id),
-                  reference.origin.conversationID == conversationID,
+                  reference.revoked != true, reference.origin.conversationID == conversationID,
                   try Bool.fetchOne(db, sql: "SELECT 1 FROM conversations WHERE id = ?", arguments: [conversationID]) == true,
                   let snapshot = try Self.readTaskProjection(db, id: id)?.snapshot,
                   snapshot.id == reference.remoteTaskID else { return [] }

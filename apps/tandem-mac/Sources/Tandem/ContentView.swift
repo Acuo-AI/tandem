@@ -684,7 +684,7 @@ struct ChatPane: View {
     private var showsNotice: Bool {
         if let notice = store.pendingSourceNotice, notice.conversationID == conversation?.id { return true }
         guard let convo = conversation, !convo.messages.isEmpty else { return false }
-        return store.isCompanionThread(convo.id) ? store.companionConfigurationError != nil : store.focusedChatConfigurationError != nil
+        return store.isCompanionThread(convo.id) ? store.companionThreadNotice != nil : store.focusedChatConfigurationError != nil
     }
 
     var body: some View {
@@ -705,7 +705,7 @@ struct ChatPane: View {
                 .padding(.horizontal, 28).padding(.top, ConversationTopBarMetrics.clearance)
                 .accessibilityElement(children: .contain)
             }
-            if let convo = conversation, !convo.messages.isEmpty, store.isCompanionThread(convo.id), let error = store.companionConfigurationError {
+            if let convo = conversation, !convo.messages.isEmpty, store.isCompanionThread(convo.id), let error = store.companionThreadNotice {
                 HStack(alignment: .top, spacing: 8) {
                     InterfaceIconView(icon: .warning, size: InterfaceIconSize.regular).foregroundStyle(Theme.textSecondary)
                     CompanionLineText(line: error.line).font(.system(size: 12)).foregroundStyle(Theme.textPrimary)
@@ -767,7 +767,7 @@ struct ChatPane: View {
                 CompanionOpeningView(error: store.companionOpeningErrorLine,
                                      needsConnection: store.repository != nil && !store.pendingProfileAvailable,
                                      canRetry: store.repository != nil,
-                                     resume: store.companionConfigurationError?.lead == CompanionErrorCopy.loadLead ? {
+                                     resume: store.companionThreadNotice?.lead == CompanionErrorCopy.loadLead ? {
                                          store.setDotState(.active)
                                          store.openCompanionThread()
                                      } : nil) {
@@ -1217,6 +1217,7 @@ struct MessageRow: View {
                         }
                         if ReplyStatus.offersRetry(message) {
                             Button("Retry") { store.retryAnswer(message.id) }
+                                .disabled(store.resetHoldsReply(message.id))
                                 .buttonStyle(ConversationButtonStyle(kind: .secondary))
                         }
                     }

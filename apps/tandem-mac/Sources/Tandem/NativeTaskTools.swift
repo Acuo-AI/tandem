@@ -83,6 +83,7 @@ enum NativeTaskTools {
                            searchAvailable: @escaping @Sendable () -> Bool = { NativeWebSearch.resolvedBase() != nil },
                            allowedWorkerTypes: @escaping @Sendable () -> Set<String> = { NativeResearchTaskRequest.chatWorkerTypes },
                            general: (@Sendable (_ assignment: String) async throws -> NativeResearchTaskRequest)? = nil,
+                           mayHandOff: (@Sendable () async -> Bool)? = nil,
                            refusals: (@Sendable () async throws -> NativeCarriedRefusals)? = nil,
                            onItsOwn: (@Sendable (String) async -> Bool)? = nil,
                            documents: (@Sendable () -> (outcome: NativeSpokenAskOutcome, why: NativeRuleWhy?))? = nil,
@@ -243,6 +244,9 @@ enum NativeTaskTools {
                 let sized = await NativeModelContext.reported(profile)
                 var from = placed(position)
                 if let deciding, await deciding.value { from.onItsOwn = true }
+                if let mayHandOff, !(await mayHandOff()) {
+                    return .object(["message": .string(pausedReply), "started": .bool(false)])
+                }
                 try Task.checkCancellation()
                 let reference = try await service.submit(origin: from, request: request, profile: sized)
                 ledger.recordIfAbsent(arguments, position: position, activity: NativeToolCallContext.activityID)

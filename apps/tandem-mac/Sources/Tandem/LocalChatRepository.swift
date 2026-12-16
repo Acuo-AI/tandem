@@ -307,6 +307,20 @@ final class LocalChatRepository: ChatRepository, NativeMemoryRepository, NativeP
         migrator.registerMigration(TasksSuggestionsStore.migration) { db in try TasksSuggestionsStore.migrate(db) }
         migrator.registerMigration("savedNamesV60") { _ in }
         migrator.registerMigration("incrementalDSHHistory") { db in try NativeDSHHistory.migrate(db) }
+        migrator.registerMigration("companionScheduleHolds") { db in
+            try db.execute(sql: """
+                CREATE TABLE companion_schedule_holds(task_id TEXT PRIMARY KEY REFERENCES native_engine_tasks(id) ON DELETE CASCADE);
+                CREATE TABLE assignment_predecessors(
+                    successor TEXT PRIMARY KEY NOT NULL REFERENCES native_task_outbox(id) ON DELETE CASCADE,
+                    predecessor TEXT NOT NULL REFERENCES native_task_outbox(id) ON DELETE CASCADE
+                );
+                INSERT OR IGNORE INTO assignment_predecessors(successor, predecessor)
+                SELECT next.id, old.id FROM native_task_outbox old
+                JOIN native_task_outbox next ON next.id = json_extract(CAST(old.reference_json AS TEXT), '$.replacedBy')
+                WHERE old.reference_json IS NOT NULL AND json_valid(CAST(old.reference_json AS TEXT));
+                """)
+            if try NativeTaskStore.profilePaused(db) { try NativeTaskStore.holdSchedules(db, paused: true) }
+        }
         return migrator
     }
 
@@ -498,7 +512,8 @@ final class LocalChatRepository: ChatRepository, NativeMemoryRepository, NativeP
 
     func postScheduleCheckIn(_ message: Message, conversationID: String, runID: String, key: String, referenceID: UUID, decisionID: String) throws -> Bool {
         try database.write { db in
-            guard let snapshot = try Self.readTaskProjection(db, id: referenceID)?.snapshot,
+            guard let reference = try Self.readTaskReference(db, id: referenceID), !reference.cancelRequested,
+                  let snapshot = try Self.readTaskProjection(db, id: referenceID)?.snapshot,
                   snapshot.state == .needsDecision, snapshot.decision?.id == decisionID else { return false }
             guard try NativeScheduleStore.claimCheckIn(db, runID: runID, key: key) else { return false }
             let ordinal = try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM messages WHERE conversation_id = ?", arguments: [conversationID]) ?? 0
@@ -511,7 +526,8 @@ final class LocalChatRepository: ChatRepository, NativeMemoryRepository, NativeP
 
     func claimScheduleCheckIn(runID: String, key: String, referenceID: UUID, decisionID: String) throws -> Bool {
         try database.write { db in
-            guard let snapshot = try Self.readTaskProjection(db, id: referenceID)?.snapshot,
+            guard let reference = try Self.readTaskReference(db, id: referenceID), !reference.cancelRequested,
+                  let snapshot = try Self.readTaskProjection(db, id: referenceID)?.snapshot,
                   snapshot.state == .needsDecision, snapshot.decision?.id == decisionID else { return false }
             return try NativeScheduleStore.claimCheckIn(db, runID: runID, key: key)
         }
