@@ -51,6 +51,7 @@ extension ChatStore {
             try ledger.observe(digest: action.digest, answer)
         }
         sharing.guardedActions = (sharing.guardedActions ?? []).union(original.guardedActions ?? [])
+        if original.needsPersonalPayment { sharing.personalPayment = true }
         sharing.control = control.id
         return sharing
     }
@@ -167,7 +168,10 @@ extension ChatStore {
             let actions = step.categories(label: prepared.label, question: question, window: windowTitle,
                                           guarded: turn.sharedWindow?.guardedActions ?? [], editField: prepared.editField)
             let resolver = nativeRuleSource.resolver(for: turn.conversationID, requestText: question)
-            guard let action = actions.first, actions.allSatisfy({ resolver.decision(for: $0) != .handOff }) else {
+            let personal = turn.sharedWindow?.needsPersonalPayment == true ||
+                WindowStep.personalPayment(label: prepared.label, request: question, window: windowTitle)
+            guard !(personal && actions.contains(.payments)),
+                  let action = actions.first, actions.allSatisfy({ resolver.decision(for: $0) != .handOff }) else {
                 throw WindowInputError.protectedField
             }
             let decision = NativeRuleDecision.ask
@@ -335,14 +339,29 @@ extension WindowStep {
         return actions.isEmpty ? [.otherChanges] : actions
     }
 
+    static func personalPayment(label: String, request: String, window: String = "") -> Bool {
+        let combined = (label + "\n" + request + "\n" + window).lowercased()
+        if transfer(label: label, request: request + "\n" + window) { return true }
+        if combined.contains(#/\b(?:repay|reimburse|pay[^\n]*\bback|payments? to|pay \p{Sc}?\d[\d,.]*(?: \w+)? to)\b/#) { return true }
+        if combined.contains(#/\bpay[ \t]+(?!(?:for|with|using|via|by|at|on|in|now|button|and)\b|(?:(?:a|the|my|this) )?(?:order|invoice|merchant|purchase|balance|total)\b)\p{L}/#) { return true }
+        return combined.contains(#/\bpay(?:ments?)?\b/#)
+            && !combined.contains(#/\b(?:checkout|check out|buy|purchase|cart|basket|order|invoice|merchant)\b/#)
+    }
+
+    private static func transfer(label: String, request: String) -> Bool {
+        let text = (label + "\n" + request).lowercased()
+        return text.contains(#/\b(?:(?:money|bank|wire|funds) transfers?|transfer (?:the )?(?:money|funds)|send money|(?:make|authorize|approve|submit|confirm|complete|send|schedule|process) (?:a |the |my |this )?transfer)\b/#)
+            || text.contains(#/\b(?:transfer|wire|send|deposit|withdraw)\b[^\n]*?(?:\p{Sc}|\d[\d,.]*\s*(?:dollars?|euros?|pounds?|usd|gbp|eur)\b)/#)
+            || label.trimmingCharacters(in: .whitespacesAndNewlines).lowercased().contains(#/^transfer(?: now)?$/#)
+    }
+
     static func matches(label: String, request: String) -> [NativeActionClass] {
         var matches = [NativeActionClass]()
         let text = (label + "\n" + request).lowercased()
         if text.contains(#/\b(password|passphrase|passcode|credentials?|one[ -]?time[ -]?(?:code|password|passcode)|otp|2fa|mfa|two[ -]factor|authenticator|card number|credit card|debit card|cvv|cvc|pin|api key|access token)\b/#)
             || text.contains(#/\b(?:security|authentication|auth|login|verification|sign[ -]?in|backup|recovery|confirmation) (?:pin|code)\b/#) { matches.append(.credentialEntry) }
-        if text.contains(#/\b(pay|purchase(?! (?:orders?|history|date|price|records?|reports?)\b)|checkout|buy|place (?:the |my )?order|(?:make|authorize|approve|submit|confirm|complete|send|schedule|process) (?:a |the |my |this )?(?:payments?|transfer)|(?:money|bank|wire) transfer|transfer (?:the )?(?:money|funds)|send money)\b/#)
-            || text.contains(#/\b(?:transfer|wire|send|deposit|withdraw)\b[^\n]*?(?:\p{Sc}|\d[\d,.]*\s*(?:dollars?|euros?|pounds?|usd|gbp|eur)\b)/#)
-            || label.trimmingCharacters(in: .whitespacesAndNewlines).lowercased().contains(#/^transfer(?: now)?$/#) { matches.append(.payments) }
+        if text.contains(#/\b(pay|purchase(?! (?:orders?|history|date|price|records?|reports?)\b)|checkout|buy|place (?:the |my )?order|(?:make|authorize|approve|submit|confirm|complete|send|schedule|process) (?:a |the |my |this )?payments?)\b/#)
+            || transfer(label: label, request: request) { matches.append(.payments) }
         let destructive = text.contains(#/\b(delet(?:e|ing|ion)|remov(?:e|ing|al)|discard|destroy|purge)\b/#)
         let irreversible = text.contains(#/\b(permanent(?:ly)?|forever|for good|immediately|without recovery|irreversib(?:ly|le)|cannot be undone|can’t be undone|can't be undone)\b/#)
         if destructive && irreversible || text.contains(#/\b(erase|shred|purge|empty (?:the |my )?(?:trash|bin|recycle bin))\b/#) {

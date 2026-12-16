@@ -5,12 +5,14 @@ import os
 struct SettingsView: View {
     @EnvironmentObject var store: ChatStore
     @EnvironmentObject var config: ConfigStore
+    var vaultFixture: VaultModel?
     var body: some View {
         TabView(selection: $store.settingsTab) {
             ForEach(SettingsTab.allCases) { tab in
                 page(tab).tabItem { Label { Text(tab.title) } icon: { InterfaceTabImage.image(tab.icon) } }.tag(tab)
             }
         }
+        .tabViewStyle(.grouped)
         .frame(width: 860, height: 640)
         .onChange(of: config.serverRevision) { _, _ in store.resetChatCheck() }
         .onChange(of: config.activeNativeProfile?.selectedModel) { _, _ in store.resetChatCheck() }
@@ -24,6 +26,7 @@ struct SettingsView: View {
         case .memory: NativeMemorySettingsTab()
         case .nativeTools: NativeToolsTab()
         case .rules: RulesSettingsTab()
+        case .vault: VaultSettingsTab(fixture: vaultFixture)
         case .image: ImageTab()
         case .search: SearchTab()
         case .identity: IdentityTab()
@@ -41,6 +44,7 @@ extension SettingsTab {
         case .memory: MemorySettingsCopy.tab
         case .nativeTools: "Tools"
         case .rules: "Rules"
+        case .vault: "Vault"
         case .image: "Image"
         case .search: "Search"
         case .identity: "Identity"
@@ -56,6 +60,7 @@ extension SettingsTab {
         case .memory: .memory
         case .nativeTools: .tool
         case .rules: .rules
+        case .vault: .key
         case .image: .image
         case .search: .search
         case .identity: .person

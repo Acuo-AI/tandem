@@ -18,7 +18,7 @@ enum SettingsPlainWordsSelftest {
             }
         }
 
-        try check(SettingsTab.allCases == [.connection, .model, .persona, .memory, .nativeTools, .rules, .image, .search, .identity, .about],
+        try check(SettingsTab.allCases == [.connection, .model, .persona, .memory, .nativeTools, .rules, .vault, .image, .search, .identity, .about],
                   "Settings lists the same tabs with or without a server address")
 
         try check(IntegrationsText.rowTitle(description: "List the documentation topics.", title: "Wiki structure", remoteName: "read_wiki_structure")

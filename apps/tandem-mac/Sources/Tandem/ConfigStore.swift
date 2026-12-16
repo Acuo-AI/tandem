@@ -1134,9 +1134,9 @@ final class ConfigStore: ObservableObject {
         changeRules(store: store) { $0.set(choice, for: action) }
     }
 
-    func letThrough(_ item: NativeFloorItem, store: ChatStore) {
+    func letThrough(_ item: NativeFloorItem, store: ChatStore, choice: NativeRuleChoice = NativeRules.liftedDefault) {
         guard item.isLiftable, !nativeSettings.rules.isLifted(item) else { return }
-        changeRules(store: store) { $0.lift(item) }
+        changeRules(store: store) { $0.lift(item, choice: item == .payments ? choice : NativeRules.liftedDefault) }
     }
 
     func leaveToMe(_ item: NativeFloorItem, store: ChatStore) {
@@ -1159,6 +1159,13 @@ final class ConfigStore: ObservableObject {
         store.compactAt = settings.compactAt
     }
 
+    var unsavedPurchaseNotice: String? {
+        let current = nativeSettings.rules.choice(for: .payments)
+        let persisted = piCommittedSettings.rules.choice(for: .payments)
+        guard current != persisted else { return nil }
+        return "Couldn’t save the change. Purchases use \(current.purchaseTitle) now. After a restart, they’ll use \(persisted.purchaseTitle)."
+    }
+
     @discardableResult
     private func changeRules(store: ChatStore, _ update: (inout NativeRules) -> Void) -> Bool {
         var settings = nativeSettings
@@ -1166,7 +1173,7 @@ final class ConfigStore: ObservableObject {
         nativeSettings = settings
         let saved = (try? save()) != nil
         store.updateNativeRules(settings.rules)
-        store.rulesNotice = saved ? nil : "This change applies now, but it couldn't be saved for the next launch."
+        store.rulesNotice = saved || unsavedPurchaseNotice != nil ? nil : "This change applies now, but it couldn't be saved for the next launch."
         return saved
     }
 

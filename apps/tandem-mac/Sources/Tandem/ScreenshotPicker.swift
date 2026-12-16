@@ -45,6 +45,7 @@ final class ScreenshotPicker: NSObject, SCContentSharingPickerObserver {
     enum Source { case windowOrScreen, area }
 
     private static weak var active: ScreenshotPicker?
+    static var isCapturing: Bool { active != nil }
     private var selecting = false
     private var observing = false
     private var process: Process?
@@ -67,6 +68,7 @@ final class ScreenshotPicker: NSObject, SCContentSharingPickerObserver {
             return
         }
         Self.active = self
+        VaultPrivacy.hideForCapture()
         self.completion = completion
         switch source {
         case .windowOrScreen:

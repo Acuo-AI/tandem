@@ -157,7 +157,7 @@ extension SelfTest {
         let payments = NativeRuleRecord(action: .payments, effect: .handOff, statement: "Action")
         let nothing = NativeRuleRecord(action: nil, effect: .handOff, statement: "Nothing")
         try require(RuleRows.sentence(fileEdits) == "Not allowed: file edits", "A whole kind: \(RuleRows.sentence(fileEdits))")
-        try require(RuleRows.sentence(payments) == "Not allowed: pay or transfer money", "Another kind: \(RuleRows.sentence(payments))")
+        try require(RuleRows.sentence(payments) == "Not allowed: make purchases", "Another kind: \(RuleRows.sentence(payments))")
         try require(RuleRows.sentence(nothing) == "Not allowed: this action", "No kind: \(RuleRows.sentence(nothing))")
         for sentence in sentences {
             try require(!sentence.contains("::"), "No double colon: \(sentence)")
@@ -172,15 +172,15 @@ extension SelfTest {
         try require(RuleRows.chatSentence(.trash, .ask) == "Always ask before moving files to the Trash", "Ask chat rows are unchanged")
 
         try require(RulesAdvancedCopy.confirm(.withoutAsking(.payments), name: "Sprout") == "Allow", "The Advanced confirm reads Allow")
-        try require(RulesAdvancedCopy.question(.withoutAsking(.payments), name: "Sprout") == "Let Sprout pay or transfer money without asking?", "The question stays")
+        try require(RulesAdvancedCopy.question(.withoutAsking(.payments), name: "Sprout") == "Let Sprout make purchases without asking?", "The question stays")
         try require(RulesAdvancedCopy.takeBack == "Set back to Not allowed", "The take back button")
-        try require("\(RulesAdvancedCopy.takeBack): \(NativeFloorItem.payments.title)" == "Set back to Not allowed: Pay or transfer money", "The take back label")
+        try require("\(RulesAdvancedCopy.takeBack): \(NativeFloorItem.payments.title)" == "Set back to Not allowed: Make purchases", "The take back label")
         let detail: String = RulesAdvancedCopy.detail(.open, name: "Sprout")
         try require(detail == "This is where you can let Sprout do things that are otherwise not allowed.", "The Advanced detail: \(detail)")
         try require(RulesCopy.floorSectionTitle == "Not allowed", "The floor section title")
 
         let held = NativeRuleWhy(kind: .held, action: .payments, handsOff: true, item: .payments)
-        try require(RefusalCopy.plain(held) == "\"Pay or transfer money\" isn't allowed unless you turn it on under Advanced in Rules.", "The held line")
+        try require(RefusalCopy.plain(held) == "\"Make purchases\" isn't allowed unless you turn it on under Advanced in Rules.", "The held line")
         let risky = NativeRuleWhy(kind: .unsaved, action: .riskyCommands, handsOff: true, choice: .handOff, source: .settings, trigger: .init(.program, "sudo"))
         try require(RefusalCopy.plain(risky) == "\"Run risky commands\" is set to Not allowed, and this command asks for administrator rights.", "The risky line")
         let tightened = NativeRuleWhy(kind: .unsaved, action: .fileEdits, handsOff: true, choice: .handOff, source: .chat)

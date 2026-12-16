@@ -64,12 +64,16 @@ enum SettingsTabShot {
         let companion = CompanionCoordinator(store: store, config: config)
         let presence = TandemLogoPresence(store: store)
         let height: CGFloat = ["model", "memory", "tools", "persona"].contains(tab) ? 1500 : 760
-        let size = tab == "passage" || tab == "passage-changed"
+        let size = tab.hasPrefix("vault-edit-") ? NSSize(width: 506, height: tab == "vault-edit-login" ? 363 : 558) :
+            tab == "passage" || tab == "passage-changed"
             ? NSSize(width: 540, height: tab == "passage" ? 360 : 124)
             : NSSize(width: 860, height: window ? 640 : height)
         NSApplication.shared.appearance = NSAppearance(named: scheme == .light ? .aqua : .darkAqua)
         let content: AnyView
         switch tab {
+        case let name where name.hasPrefix("vault"):
+            guard let preview = try? VaultSettingsSelftest.preview(name, root: directory, store: store, config: config) else { exit(1) }
+            content = preview
         case "endpoints": content = AnyView(ConnectionTab())
         case "model": content = AnyView(ModelTab())
         case "persona": content = AnyView(PersonaTab())

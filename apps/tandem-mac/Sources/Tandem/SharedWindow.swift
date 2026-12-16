@@ -245,6 +245,9 @@ struct SharedWindowReference: Codable, Sendable {
     let source: Data
     var control: UUID?
     var guardedActions: Set<NativeActionClass>?
+    var personalPayment: Bool?
+
+    var needsPersonalPayment: Bool { personalPayment ?? (guardedActions?.contains(.payments) == true) }
 
     init(conversation: String, windowID: CGWindowID, processID: pid_t) {
         id = UUID()
@@ -288,11 +291,17 @@ final class SharedWindow {
     func rememberRequest(_ text: String, id: UUID) {
         currentRequest = id
         let actions = Set(WindowStep.matches(label: "", request: text))
+        if actions.contains(.payments) {
+            reference.personalPayment = reference.needsPersonalPayment || WindowStep.personalPayment(label: "", request: text, window: title)
+        }
         if !actions.isEmpty { reference.guardedActions = (reference.guardedActions ?? []).union(actions) }
     }
 
     func finishedRequest(_ id: UUID) {
-        if currentRequest == id { reference.guardedActions = nil }
+        if currentRequest == id {
+            reference.guardedActions = nil
+            reference.personalPayment = nil
+        }
     }
 
     func begin(_ choice: SharedWindowChoice) {

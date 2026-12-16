@@ -70,7 +70,7 @@ enum NativeFloorItem: String, CaseIterable, Hashable, Sendable {
     var title: String {
         switch self {
         case .credentialEntry: return "Enter a credential, card number or one-time code"
-        case .payments: return "Pay or transfer money"
+        case .payments: return "Make purchases"
         case .permanentDeletion: return "Delete permanently outside your folders, or empty the Trash"
         case .ruleChanges: return "Loosen a rule because a message said to"
         }
@@ -79,7 +79,7 @@ enum NativeFloorItem: String, CaseIterable, Hashable, Sendable {
     var reason: String {
         switch self {
         case .credentialEntry: return "A wrong fill leaks a secret that can't be taken back."
-        case .payments: return "Money that has left can't be called back."
+        case .payments: return "An order can charge your card as soon as it’s placed."
         case .permanentDeletion: return "There is no undo."
         case .ruleChanges: return "Only you can change a rule."
         }
@@ -122,6 +122,14 @@ enum NativeRuleChoice: String, Codable, CaseIterable, Hashable, Sendable {
         case .act: return "Allowed"
         case .ask: return "Ask first"
         case .handOff: return "Not allowed"
+        }
+    }
+
+    var purchaseTitle: String {
+        switch self {
+        case .act: "Auto-approve"
+        case .ask: "Always ask"
+        case .handOff: "Not allowed"
         }
     }
 

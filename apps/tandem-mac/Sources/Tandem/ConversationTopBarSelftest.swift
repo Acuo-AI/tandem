@@ -158,6 +158,7 @@ extension SelfTest {
         .sort: IconGeometry(bytes: 628, hash: 2182408223912166480),
         .download: IconGeometry(bytes: 1379, hash: 3273267755382260932),
         .key: IconGeometry(bytes: 987, hash: 8017332880224367196),
+        .paymentCard: IconGeometry(bytes: 85, hash: 12282271768689256205),
         .resume: IconGeometry(bytes: 168, hash: 7075289283256397999),
         .missed: IconGeometry(bytes: 2208, hash: 12317463800173384696),
         .skipped: IconGeometry(bytes: 326, hash: 14719823673505904522),

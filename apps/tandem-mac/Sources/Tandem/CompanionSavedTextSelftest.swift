@@ -360,7 +360,7 @@ extension SelfTest {
                     "A hand off writes the name-free report: \(handReport["report"] as? String ?? "")")
         reports["handoff"] = handReport
         try require(NativeCompanionWorker.handOffText(title: "Pay it", why: NativeRuleWhy(kind: .held, action: .payments, handsOff: true, item: .payments))
-                        == "Stopped before this step: Pay it. \"Pay or transfer money\" isn't allowed unless you turn it on under Advanced in Rules.",
+                        == "Stopped before this step: Pay it. \"Make purchases\" isn't allowed unless you turn it on under Advanced in Rules.",
                     "The floor hand off needs no name either")
 
         for (label, report) in reports {

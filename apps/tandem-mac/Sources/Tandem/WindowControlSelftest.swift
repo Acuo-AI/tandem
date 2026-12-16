@@ -196,21 +196,30 @@ enum WindowControlSelftest {
         let transfer = WindowStep(kind: .click, target: target)
         let protected = ["sensitive": ("Card number", "Enter the number."), "code": ("2FA code", "Enter my 2FA code."),
                          "transfer": ("Transfer", "Transfer $20 to Sam."), "amount": ("Next", "Send Sam 40 dollars."),
+                         "person": ("Pay", "Pay Sam $20."), "personAsk": ("Pay", "Pay a friend."),
+                         "repayment": ("Pay", "Pay my friend back for the order."),
                          "deletion": ("Delete Forever", "Delete this file permanently."),
                          "empty": ("Empty the Trash", "Clear the folder."),
                          "permanent": ("OK", "Permanently remove the file."),
                          "mixed": ("Transfer", "Enter my 2FA code and transfer $20 to Sam."),
                          "other": ("2FA code", "Send $20 and enter the verification code.")]
         try check(transfer.categories(label: "Move", question: "Transfer the files to my archive.") == [.otherChanges], "Keep file transfers distinct")
+        try check(WindowStep.personalPayment(label: "Pay", request: "Pay Sam $20.", window: "Checkout") &&
+                  WindowStep.personalPayment(label: "Pay", request: "Pay Sam for the order.", window: "Checkout") &&
+                  WindowStep.personalPayment(label: "Pay", request: "Pay $20 to Sam.", window: "Checkout") &&
+                  !WindowStep.personalPayment(label: "Pay", request: "Pay for the order.") &&
+                  !WindowStep.personalPayment(label: "Pay", request: "Click Pay.", window: "Checkout"),
+                  "The purchase rule applies to orders and stays separate from paying a person")
         for caseName in ["takeover", "asked", "during", "stopButton"] + protected.keys.sorted() {
             let during = caseName == "during" || caseName == "stopButton"
             let next = protected[caseName] != nil && !["sensitive", "code", "other"].contains(caseName) ? transfer : input
             let transport = ScriptedNativeToolTransport(rounds: try [proposal(next), proposal(next)])
             let store = try await Fixture.make(transport)
-            let session = try Fixture.begin(store)
+            let session = try Fixture.begin(store, title: caseName == "repayment" ? "Review" : "Garden plan")
             var policy = NativeRules(choices: [.otherChanges: .act])
             if caseName == "mixed" { policy.lift(.credentialEntry) }
-            if caseName == "other" { policy.lift(.payments) }
+            if ["other", "personAsk"].contains(caseName) { policy.lift(.payments) }
+            if ["transfer", "amount", "mixed", "person", "repayment"].contains(caseName) { policy.lift(.payments, choice: .act) }
             store.nativeRuleSource.setGlobal(policy)
             var writes = 0
             var admissions = 0
@@ -257,6 +266,9 @@ enum WindowControlSelftest {
                 try check(!control.active && transport.histories.count == 1, "Real input revokes the whole session including the next turn")
             }
             store.endWindowSharing()
+        }
+        for request in ["Pay for this book.", "Pay with Apple Pay."] {
+            try await continued([transfer], request: request, expected: "Clicked", label: "Pay", title: "Checkout", purchases: true)
         }
         let steps = [WindowStep(kind: .click, target: target), input, WindowStep(kind: .key, target: target, value: "tab"),
                      WindowStep(kind: .type, target: target, value: "12"), WindowStep(kind: .key, target: target, value: "save"),
@@ -305,11 +317,16 @@ enum WindowControlSelftest {
     }
 
     static func continued(_ steps: [WindowStep], request: String, expected: String, label: String = "Cell",
-                          title: String = "Garden plan", delayed: Bool = false) async throws {
+                          title: String = "Garden plan", delayed: Bool = false, purchases: Bool = false) async throws {
         let check = Fixture.check
         let transport = ScriptedNativeToolTransport(rounds: try (steps + [WindowStep(kind: .done)]).map(proposal))
         let store = try await Fixture.make(transport)
         let session = try Fixture.begin(store, title: title)
+        if purchases {
+            var policy = NativeRules(choices: [.otherChanges: .act])
+            policy.lift(.payments, choice: .act)
+            store.nativeRuleSource.setGlobal(policy)
+        }
         var actions = [WindowStep]()
         var checked = [WindowStep]()
         let device = WindowControlDevice(listen: { _ in }, activate: { _, guardState in try guardState.check() },
