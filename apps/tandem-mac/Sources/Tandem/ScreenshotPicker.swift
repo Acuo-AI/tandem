@@ -29,11 +29,12 @@ struct ScreenshotImage: Identifiable {
 }
 
 enum ScreenshotError: LocalizedError {
-    case busy, unavailable, unreadable
+    case busy, unavailable, unreadable, sharedTab
 
     var errorDescription: String? {
         switch self {
         case .busy: "Finish choosing the other screenshot first."
+        case .sharedTab: "Stop sharing the Vault tab in Chrome or choose a window from another app."
         case .unavailable: "Couldn’t take a screenshot. Try again or check Screen Recording access in System Settings."
         case .unreadable: "Couldn’t read the screenshot. Try selecting the area again."
         }
@@ -46,6 +47,8 @@ final class ScreenshotPicker: NSObject, SCContentSharingPickerObserver {
 
     private static weak var active: ScreenshotPicker?
     static var isCapturing: Bool { active != nil }
+    private var generation: UInt64?
+    private var areaMonitor: Task<Void, Never>?
     private var selecting = false
     private var observing = false
     private var process: Process?
@@ -62,19 +65,34 @@ final class ScreenshotPicker: NSObject, SCContentSharingPickerObserver {
         start(.windowOrScreen) { _ in }
     }
 
+    static func permits(_ windowBundle: String?, since generation: UInt64?) -> Bool {
+        if let windowBundle, !windowBundle.isEmpty, windowBundle != ChromeHost.bundleID { return true }
+        guard let generation else { return false }
+        return generation == ChromeHost.captureGeneration
+    }
+
     func start(_ source: Source, completion: @escaping (Result<ScreenshotImage?, Error>) -> Void) {
         guard Self.active == nil else {
             completion(.failure(ScreenshotError.busy))
             return
         }
+        generation = ChromeHost.captureGeneration
+        guard source != .area || generation != nil else {
+            completion(.failure(ScreenshotError.sharedTab))
+            return
+        }
         Self.active = self
-        VaultPrivacy.hideForCapture()
+        if generation != nil { VaultPrivacy.hideForCapture() }
         self.completion = completion
         switch source {
         case .windowOrScreen:
             let picker = SCContentSharingPicker.shared
             var choices = SCContentSharingPickerConfiguration()
-            choices.allowedPickerModes = windowCompletion == nil ? [.singleWindow, .singleDisplay] : [.singleWindow]
+            choices.allowedPickerModes = windowCompletion == nil && generation != nil ? [.singleWindow, .singleDisplay] : [.singleWindow]
+            if generation == nil {
+                choices.excludedBundleIDs = [ChromeHost.bundleID]
+                choices.excludedWindowIDs = VaultPrivacy.windowIDs.map(Int.init)
+            }
             choices.allowsChangingSelectedContent = false
             picker.defaultConfiguration = choices
             observing = true
@@ -101,6 +119,8 @@ final class ScreenshotPicker: NSObject, SCContentSharingPickerObserver {
             observing = false
         }
         selecting = false
+        areaMonitor?.cancel()
+        areaMonitor = nil
         Self.active = nil
         process = nil
         let deliver = completion
@@ -129,8 +149,14 @@ final class ScreenshotPicker: NSObject, SCContentSharingPickerObserver {
         Task { @MainActor in
             guard selecting else { return }
             selecting = false
+            let choice = SharedWindowChoice(filter)
+            guard Self.permits(choice?.bundleID, since: generation),
+                  choice.map({ !VaultPrivacy.contains($0.windowID) }) ?? true else {
+                finish(.failure(ScreenshotError.sharedTab))
+                return
+            }
             if windowCompletion != nil {
-                guard let choice = SharedWindowChoice(filter) else {
+                guard let choice else {
                     finish(.failure(ScreenshotError.unavailable))
                     return
                 }
@@ -153,6 +179,11 @@ final class ScreenshotPicker: NSObject, SCContentSharingPickerObserver {
             do {
                 let image = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
                 guard Self.active === self else { return }
+                guard Self.permits(choice?.bundleID, since: generation),
+                      choice.map({ !VaultPrivacy.contains($0.windowID) }) ?? true else {
+                    finish(.failure(ScreenshotError.sharedTab))
+                    return
+                }
                 finish(Result { try ScreenshotImage(bitmap: NSBitmapImageRep(cgImage: image)) })
             } catch {
                 finish(.failure(ScreenshotError.unavailable))
@@ -180,6 +211,10 @@ final class ScreenshotPicker: NSObject, SCContentSharingPickerObserver {
             try? FileManager.default.removeItem(at: directory)
             Task { @MainActor in
                 guard let self, Self.active === self else { return }
+                guard Self.permits(nil, since: self.generation) else {
+                    self.finish(.failure(ScreenshotError.sharedTab))
+                    return
+                }
                 self.finish(Self.areaResult(bytes: bytes, problem: problem))
             }
         }
@@ -192,6 +227,16 @@ final class ScreenshotPicker: NSObject, SCContentSharingPickerObserver {
         do {
             process = task
             try task.run()
+            areaMonitor = Task { [weak self] in
+                while !Task.isCancelled, let self, Self.active === self {
+                    guard Self.permits(nil, since: generation) else {
+                        if task.isRunning { task.terminate() }
+                        finish(.failure(ScreenshotError.sharedTab))
+                        return
+                    }
+                    try? await Task.sleep(for: .milliseconds(100))
+                }
+            }
         } catch {
             try? FileManager.default.removeItem(at: directory)
             finish(.failure(ScreenshotError.unavailable))

@@ -69,6 +69,7 @@ final class PrivateSites: NSObject, ObservableObject {
     @Published private(set) var profiles: [String: PrivateBrowser] = [:]
     var fixture: (() -> VaultAccess)?
     private var active: (origin: String, panel: PrivatePanel)?
+    private var tab: ChromeTab?
 
     override init() {
         super.init()
@@ -81,6 +82,8 @@ final class PrivateSites: NSObject, ObservableObject {
 
     @objc func endAll() {
         active?.panel.stop()
+        tab?.stop()
+        tab = nil
         for profile in profiles.values { profile.revoke() }
         profiles.removeAll()
     }
@@ -102,9 +105,20 @@ final class PrivateSites: NSObject, ObservableObject {
             active = nil
             browser.takeOver()
         }
+        if tab?.connected != true { tab = try ChromeTab.shared() }
+        browser.chrome = nil
+        if let tab {
+            guard let shared = try await tab.call("hello").url, job.active(), profiles[origin] === browser else {
+                throw PrivateSiteError.closed
+            }
+            if try PrivateSiteRequest.origin(shared) == origin {
+                guard request.site == shared else { return "Share the Chrome tab with the page you asked me to use." }
+                browser.chrome = tab
+            }
+        }
         let monitor = Task { @MainActor in
             while !Task.isCancelled {
-                if !job.active() || (try? access.verify()) == nil {
+                if !job.active() || (try? access.verify()) == nil || browser.chrome?.connected == false {
                     self.revoke(origin)
                     return
                 }
@@ -120,11 +134,21 @@ final class PrivateSites: NSObject, ObservableObject {
         }
         if let personal, job.active(), profiles[origin] === browser {
             try access.verify()
-            let returned = try await browser.personalPage(personal, panel: panel)
+            if let chrome = browser.chrome {
+                chrome.stop()
+                self.tab = nil
+                browser.chrome = nil
+                return "You have control of the Chrome tab."
+            }
+            let returned = try await browser.personalPage(personal, present: panel.personal)
             if returned {
                 return "You handed the site back. Tell me what you’d like to do next."
             }
             return "I stopped controlling the site."
+        }
+        if let chrome = browser.chrome {
+            do { _ = try await chrome.call("finish") }
+            catch { chrome.stop(); tab = nil }
         }
         return result
     }
@@ -132,8 +156,25 @@ final class PrivateSites: NSObject, ObservableObject {
 
 struct PrivateSiteSessions: View {
     @ObservedObject var sites: PrivateSites
+    @State private var setup: String?
 
     var body: some View {
+        Section {
+            HStack {
+                Text("Use a Chrome tab")
+                Spacer()
+                Button("Set Up Chrome") {
+                    do {
+                        let source = try ChromeHost.setup()
+                        NSWorkspace.shared.activateFileViewerSelecting([source])
+                        setup = "In Chrome, open Extensions, turn on Developer mode and choose Load unpacked. Select the Chrome folder shown in Finder. Click Tandem in the tab you want to share. Click it again to stop."
+                    } catch {
+                        setup = "I couldn’t set up Chrome. Check that Tandem can write to Chrome’s application support folder."
+                    }
+                }
+            }
+            if let setup { Text(setup).foregroundStyle(.secondary).textSelection(.enabled) }
+        }
         if !sites.profiles.isEmpty {
             Section {
                 ForEach(sites.profiles.keys.sorted(), id: \.self) { origin in

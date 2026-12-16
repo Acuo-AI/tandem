@@ -253,11 +253,13 @@ enum VaultPrivacy {
     static weak var checkout: NSWindow?
     static let capture = Notification.Name("VaultWillCapture")
 
-    static func contains(_ id: CGWindowID) -> Bool {
-        [window, checkout].compactMap { $0 }.contains { host in
-            ([host] + (host.childWindows ?? [])).contains { CGWindowID($0.windowNumber) == id }
+    static var windowIDs: [CGWindowID] {
+        [window, checkout].compactMap { $0 }.flatMap { host in
+            ([host] + (host.childWindows ?? [])).compactMap { CGWindowID(exactly: $0.windowNumber) }
         }
     }
+
+    static func contains(_ id: CGWindowID) -> Bool { windowIDs.contains(id) }
 
     static func hideForCapture() {
         guard window != nil || checkout != nil else { return }

@@ -10,6 +10,7 @@ extension PrivateDelivery {
     func run() async -> String {
         do {
             try check()
+            browser.goal = intent.purpose
             let history = try job.ledger.privateOperations(conversation: intent.source.conversationID)
             if intent.purpose == .status {
                 let page = checkoutProof(intent.site)
@@ -65,7 +66,7 @@ extension PrivateDelivery {
                 let url = browser.current?.url ?? intent.site
                 let accepted = error == .handoff ? true : (try? await asksForControl(url)) == true
                 if accepted {
-                    browser.takeOver()
+                    if error != .challenge { browser.takeOver() }
                     return error == .challenge ? PrivateSiteError.challenge.message : PrivateSiteError.handoff.message
                 }
             }
@@ -110,7 +111,8 @@ extension PrivateDelivery {
         let body = try await fill(form, inputs: inputs, record: record)
         let reply: PrivateDocument
         do {
-            reply = try await browser.page(url, body: body, operation: record.proposal.idempotencyKey) { try self.valid(record) }
+            let post = try await form.prepare(body, to: url)
+            reply = try await browser.page(url, post: post, submitting: form, operation: record.proposal.idempotencyKey) { try self.valid(record) }
         } catch {
             try? job.ledger.markUncertain(digest: record.digest, reason: "sign_in_unknown")
             throw PrivateSiteError.uncertain
@@ -152,7 +154,14 @@ extension PrivateDelivery {
             browser.grant(origin)
         }
         try await document.validate()
-        let frame = try await open(url, parent: document)
+        let frame: PrivateDocument
+        if let chrome = document.chrome {
+            let reply = try await chrome.tab.call("card", document: chrome.token, fields: ["url":url.absoluteString])
+            guard reply.url == url else { throw PrivateSiteError.destination }
+            frame = try PrivateDocument(tab:chrome.tab, reply:reply, origin:origin)
+        } else {
+            frame = try await open(url, parent: document)
+        }
         guard frame.page.kind == "card", frame.page.card, !frame.page.delivery, !frame.page.billing,
               frame.page.fields.allSatisfy({ $0.purpose.hasPrefix("cc-") }) else { throw PrivateSiteError.destination }
         _ = try destination(frame)
@@ -191,7 +200,10 @@ extension PrivateDelivery {
             do {
                 try await document.validate()
                 let body = try await fill(frame, inputs: values.frame, record: entry)
-                let response = try await browser.page(try destination(frame), body: body, operation: entry.proposal.idempotencyKey, parent: document) {
+                let endpoint = try destination(frame)
+                let post = try await frame.prepare(body, to: endpoint)
+                try await document.validate()
+                let response = try await browser.page(endpoint, post: post, submitting: frame, operation: entry.proposal.idempotencyKey, parent: document) {
                     try self.valid(entry)
                 }
                 guard !response.page.token.isEmpty, response.page.status == "tokenized" else { throw PrivateSiteError.uncertain }
@@ -201,9 +213,17 @@ extension PrivateDelivery {
                 throw PrivateSiteError.uncertain
             }
         }
+        var staged: NativeEffectRecord?
         if let entry {
             _ = try await fill(document, inputs: topInputs, record: entry)
-            try finish(entry, "filled")
+            if document.chrome != nil { staged = entry }
+            else { try finish(entry, "filled") }
+        }
+        defer {
+            if let staged {
+                if frame != nil { try? finish(staged, "card_entered") }
+                else { try? absent(staged) }
+            }
         }
         try await document.validate()
         try check()
@@ -211,14 +231,18 @@ extension PrivateDelivery {
         details.purpose = "purchase"
         details.order = order
         let purchase = try await authorize(details, document: document)
-        let body: String
+        let post: PrivatePost
         do {
             if document.canRefresh {
                 let fresh = try await browser.page(document.url, preview: true) { try self.valid(purchase) }
                 guard fresh.url == document.url, fresh.page == page else { throw PrivateSiteError.changed }
             }
             try await document.validate()
-            body = try await document.encoded()
+            let body = try await document.encoded()
+            try valid(purchase)
+            if let staged { try valid(staged) }
+            post = try await document.prepare(body, to: url)
+            if let staged { try valid(staged) }
             try valid(purchase)
             guard try destination(document) == url else { throw PrivateSiteError.changed }
         } catch {
@@ -227,10 +251,19 @@ extension PrivateDelivery {
         }
         let result: PrivateDocument
         do {
-            result = try await browser.page(url, body: body, operation: purchase.proposal.idempotencyKey) {
+            result = try await browser.page(url, post: post, submitting: document, operation: purchase.proposal.idempotencyKey) {
                 try self.valid(purchase)
+                if let staged { try self.valid(staged) }
+            }
+            if let delivered = staged {
+                try finish(delivered, "filled")
+                staged = nil
             }
         } catch {
+            if let delivered = staged {
+                try? job.ledger.markUncertain(digest: delivered.digest, reason: "entry_interrupted")
+                staged = nil
+            }
             try? job.ledger.markUncertain(digest: purchase.digest, reason: "missing_reply")
             return try await reconcile(purchase, lookup: page.lookup)
         }

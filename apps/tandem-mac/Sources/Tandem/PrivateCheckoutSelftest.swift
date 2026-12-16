@@ -4,8 +4,27 @@ import Synchronization
 
 @MainActor
 enum PrivateCheckoutSelftest {
+    static func chromeBridge() throws {
+        let path = ChromeHost.path + ".\(getpid())"
+        let listener = try ChromeHost.socketAt(path, listening:true)
+        defer { unlink(path); try? listener.close() }
+        guard listen(listener.fileDescriptor, 1) == 0 else { throw PrivateSiteError.closed }
+        let sender = try ChromeHost.socketAt(path,listening:false)
+        let peer = accept(listener.fileDescriptor,nil,nil)
+        guard peer >= 0 else { throw PrivateSiteError.closed }
+        let receiver = FileHandle(fileDescriptor:peer,closeOnDealloc:true)
+        defer { try? receiver.close(); try? sender.close() }
+        try ChromeHost.verify(sender.fileDescriptor)
+        try ChromeHost.verify(peer)
+        let marker = Data(UUID().uuidString.utf8)
+        try ChromeHost.write(marker,to:sender)
+        let received = try ChromeHost.read(receiver)
+        try NativeTaskFixture.require(received == marker && !ChromeHost.isChrome(getpid()), "Only the matching Mac build and browser can connect")
+    }
+
     static func run() async throws {
         let check = NativeTaskFixture.require
+        try chromeBridge()
         let prose = NativeTypedWords(typed: String(repeating: "x", count: 65_536) + ".")
         let plain = NativeTrustedRequest.typed(prose, messageID: UUID(), conversationID: UUID().uuidString)!
         try check(PrivateSiteRequest(plain) == nil, "A long message with a full stop is not a website")
@@ -84,6 +103,7 @@ enum PrivateCheckoutSelftest {
             let respond: PrivateDelivery.Prompt = { question in
                 switch question {
                 case .review(let review):
+                    if path == "shop-expire" { clock.advance(NativeEffectProposal.lifetime * 0.6) }
                     reviews.append(review)
                     prompts.append(review.purpose)
                 case .estimate(let order, let site):
@@ -159,6 +179,104 @@ enum PrivateCheckoutSelftest {
             return result
         }
         rules(.act, .act)
+        func inlineCart() async throws {
+            let before = merchant.hits.filter { $0.path == "/shop-inline" }.count
+            let receipt = try await visit("shop-inline", "Sign in and buy 2 notebooks at", expected: 1)
+            let order = merchant.orders.last
+            try check(receipt.contains("confirmed") && prompts.isEmpty && order?.signedIn == true && order?.path == "/receive/select"
+                      && order?.fields == ["number":card.number,"month":"11","year":"2035"]
+                      && merchant.hits.filter { $0.path == "/shop-inline" }.count == before + (browser.chrome == nil ? 1 : 0),
+                      "The live cart fetched after sign-in used the saved expiration and never replayed the login page")
+        }
+        if AppLocations.isHeadless, ProcessInfo.processInfo.environment["TANDEM_CHROME_SELFTEST"] == "1" {
+            _ = try login.save(in: access.store)
+            _ = try person.save(in: access.store)
+            try access.store.prefer(card.save(in: access.store), replacing:nil)
+            let pipe = FileHandle(fileDescriptor:3,closeOnDealloc:false)
+            let tab = ChromeTab(pipe:pipe)
+            browser.chrome = tab
+            var frameTest = 0
+            for route in ["shop", "shop-inline", "shop-cart", "shop-cross", "shop-change", "shop-replace", "shop-tamper", "shop-extra", "shop-expire", "shop-late", "existing-optional", "existing-late", "shop-optional", "frame", "frame", "frame", "shop-cart", "shop-stop"] {
+                let url = merchant.origin + "/" + route
+                let setup = try JSONEncoder().encode(["share":url, "origin":ChromeHost.extensionOrigin ?? ""])
+                try ChromeHost.write(setup,to:pipe)
+                let hello = try await tab.call("hello")
+                try check(hello.url?.absoluteString == url, "Only the shared tab is used")
+                if route == "shop" {
+                    let bought = try await visit(route,"Sign in and buy 2 notebooks at",expected:1)
+                    try check(bought == "The store confirmed your order." && prompts.isEmpty, "Chrome automatic checkout")
+                    try check(merchant.hits.last(where: { $0.path == "/auth/shop" })?.fields == ["user":login.username,"pass":login.password],
+                              "The shared tab signed in with the selected account")
+                } else if route == "shop-inline" {
+                    try await inlineCart()
+                } else if route == "frame" {
+                    let initial = frame.hits.filter { $0.path == "/token" }.count
+                    if frameTest < 2 {
+                        let navigation = frameTest == 0
+                        answers = navigation ? [.approve] : []
+                        redirect = { action, _ in
+                            if action == .credentialEntry {
+                                try ChromeHost.write(try JSONEncoder().encode(["navigateChild":navigation ? "navigate" : "replace"]),to:pipe)
+                                let changed = try ChromeHost.read(pipe)
+                                try check(changed == Data("moved".utf8),"The payment frame changed without a new src")
+                            }
+                        }
+                        _ = try await visit(route)
+                        try check(prompts == (navigation ? ["recipient"] : []) && frame.hits.filter { $0.path == "/token" }.count == initial,
+                                  "Changing the live frame blocks card delivery")
+                        frameTest += 1
+                    } else {
+                        let receipt = try await visit(route,expected:1)
+                        try check(receipt.contains("confirmed") && frame.hits.last?.fields["number"] == card.number &&
+                                  frame.hits.filter { $0.path == "/cards" }.count == 3 && frame.hits.last?.fields["intent"] == "3" &&
+                                  merchant.orders.last?.fields["payment_token"] == frame.marker && merchant.orders.last?.fields["number"] == nil,
+                                  "Only the approved frame received the card")
+                    }
+                } else if route == "shop-expire" {
+                    rules(.ask,.ask)
+                    answers = [.approve,.approve]
+                    let reply = try await visit(route)
+                    try check(reply == PrivateSiteError.changed.message && prompts == ["fill","purchase"], "An expired entry cannot leave with an approved order")
+                    rules(.act,.act)
+                } else if route == "existing-optional" || route == "shop-optional" {
+                    let receipt = try await visit(route,expected:1)
+                    try check(receipt.contains("confirmed") && merchant.orders.last?.fields["verify"] == nil, "The optional code stays out of a Chrome order")
+                } else if route == "shop-late" {
+                    let receipt = try await visit(route,expected:1)
+                    try check(receipt.contains("confirmed"), "Chrome waited for the full cart")
+                } else if route == "shop-stop" {
+                    redirect = { action, _ in
+                        if action == .payments {
+                            try ChromeHost.write(try JSONEncoder().encode(["stop":true]),to:pipe)
+                            let stopped = try ChromeHost.read(pipe)
+                            try check(stopped == Data("stopped".utf8),"The extension detached")
+                            tab.stop()
+                        }
+                    }
+                    _ = try await visit(route)
+                    try check(!tab.connected, "An interrupted approval cannot continue")
+                    break
+                } else if route == "shop-cart" {
+                    rules(.ask,.act)
+                    answers = [delegated ? .approve : .decline]
+                    _ = try await visit(route,expected:delegated ? 1 : 0)
+                    try check(prompts == ["purchase"], "Chrome asks before sending the order")
+                    delegated = true
+                    rules(.act,.act)
+                } else {
+                    _ = try await visit(route)
+                }
+                let released = try await tab.call("finish")
+                try check(released.ok == true, "Chrome releases the tab between requests")
+            }
+            try check(merchant.orders.count == 7 && merchant.orders.filter { $0.path == "/receive/shop" && $0.fields["verify"] != nil }.count == 3 &&
+                merchant.orders.filter { $0.path == "/receive/shop" && $0.fields["verify"] != nil }.allSatisfy {
+                $0.signedIn && !$0.operation.isEmpty && $0.fields == ["ship":person.addresses[0].line1,"bill":card.billing.line1,
+                    "number":card.number,"expiry":card.expiration,"verify":card.code]
+            } && frame.hits.allSatisfy { ["/cards","/token","/moved"].contains($0.path) }, "Only the confirmed Chrome orders reached the store")
+            print("  shared Chrome checkout OK (signed in, automatic, declined, delegated, changed and redirected)")
+            return
+        }
         answers = [.enter(login, save: false)]
         let first = try await visit("login", "Sign me in at")
         try check(first == "You’re signed in." && prompts == ["choose"], "First login \(first), asked \(prompts)")
@@ -177,16 +295,89 @@ enum PrivateCheckoutSelftest {
         permitted.lift(.credentialEntry, choice: .act)
         permitted.lift(.payments, choice: .act)
         chat.updateNativeRules(permitted)
-        chat.sendText("Sign in and buy my cart at " + merchant.origin + "/login with my Work card and ship it to Studio", fromComposer: true)
+        guard let origin = chat.screenshotTarget(in: nil), AppLocations.isHeadless else { throw PrivateSiteError.closed }
+        let shared = SharedWindow(origin: origin, route: SharedWindowRoute(chat: SelfTest.chatLedgerConfig, vision: nil),
+                                  title: "Store", windowID: 1, processID: getpid(), bundleID: ChromeHost.bundleID)
+        chat.sharedWindow = shared
+        shared.receive(WindowGuidanceSelftest.view(at: 8))
+        let lock = try ChromeHost.reserveTab()
+        defer { try? lock.close() }
+        chat.draft = "Sign in and buy my cart at " + merchant.origin + "/login with my Work card and ship it to Studio"
+        chat.send()
         for _ in 0..<1000 {
             if chat.selected?.messages.last?.state == .complete && chat.turnExecutions.isEmpty { break }
             try await Task.sleep(for: .milliseconds(10))
         }
+        try check(!shared.canCapture && shared.current == nil, "The private request paused the previous window share")
+        try lock.close()
+        chat.endWindowSharing()
         let actual = chat.selected?.messages.last?.text ?? ""
         try check(actual == "The store confirmed your order." && merchant.orders.count == 1 && transport.histories.isEmpty,
                   "A typed chat reaches the store directly with no inference requests. \(actual)")
         chat.privateSites.revoke(merchant.origin)
         try check(chat.privateSites.profiles.isEmpty, "Revoking site access closes the private session")
+        for background in [false, true] {
+            delegated = background
+            rules(.act, .act)
+            try await inlineCart()
+            let signed = try await visit("shop", "Sign in at")
+            try check(signed == "You’re signed in." && prompts.isEmpty, "Rendered login delivered. \(signed)")
+            try check(merchant.hits.last(where: { $0.path == "/auth/shop" })?.fields == ["user":login.username,"pass":login.password],
+                      "The store received the selected login from the script")
+            let ordered = try await visit("shop-cart", expected: 1)
+            try check(ordered == "The store confirmed your order." && prompts.isEmpty && merchant.orders.last?.signedIn == true &&
+                      merchant.orders.last?.fields == ["ship":person.addresses[0].line1,"bill":card.billing.line1,
+                          "number":card.number,"expiry":card.expiration,"verify":card.code], "The active account placed one exact order")
+            rules(.ask, .act)
+            answers = [.approve]
+            _ = try await visit("shop", "Sign in and buy 2 notebooks at", expected: 1)
+            try check(prompts == ["purchase"] && reviews.last?.order?.total == "21.50", "The rendered cart got one purchase review")
+            answers = [.decline]
+            _ = try await visit("shop-cart")
+            try check(prompts == ["purchase"], "No checkout after declining the rendered cart")
+            rules(nil,.act)
+            _ = try await visit("shop-cart")
+            let estimate = try await visit("shop-cart", "How much is my cart at")
+            try check(estimate.contains("No order was placed"), "Estimate the rendered cart with purchases held")
+            rules(.act,.act)
+            _ = try await visit("shop-cross")
+            _ = try await visit("shop-change")
+            _ = try await visit("shop-replace")
+            _ = try await visit("shop-tamper")
+            _ = try await visit("shop-extra")
+            _ = try await visit("shop-optional",expected:1)
+            try check(merchant.orders.last?.fields["verify"] == nil, "No optional security code after asynchronous validation")
+            _ = try await visit("shop-late", expected:1)
+            _ = try await visit("shop-xhr", expected:1)
+            try check(frame.hits.isEmpty, "No changed or cross-site script submission")
+            let checked = try await visit("shop-lost", expected: 1)
+            try check(checked.contains("original order"), "The script's missing reply was reconciled once")
+            let denied = try await visit("shop-bad", "Log in at")
+            try check(denied == PrivateSiteError.rejected.message, "The site rejected the login")
+            for route in ["shop-factor","shop-factor-post"] {
+                answers = [.takeOver]
+                let factor = try await visit(route, "Sign in at")
+                try check(factor == PrivateSiteError.challenge.message && prompts == ["handoff"], "The site still requires verification")
+                guard let live = browser.current else { throw PrivateSiteError.closed }
+                let signIns = merchant.hits.filter { $0.path == "/auth/" + route }.count
+                let returned = try await browser.personalPage(live.url) { _ in
+                    let result = try await live.evaluate("""
+                    const field = document.querySelector('[autocomplete=one-time-code]')
+                    field.value = '012345'
+                    field.form.requestSubmit()
+                    for (let i=0; i < 80; i++) {
+                        if (document.body.textContent.trim() === 'Verified') return 'verified'
+                        await new Promise(done => setTimeout(done,25))
+                    }
+                    return 'lost'
+                    """)
+                    return result == "verified"
+                }
+                try check(returned && merchant.hits.last?.fields == ["challenge":"012345"] &&
+                          merchant.hits.filter { $0.path == "/auth/" + route }.count == signIns, "Continue the live challenge without another login")
+            }
+        }
+        delegated = false
         for worker in [false,true] {
             delegated = worker
             rules(.act, .act)
