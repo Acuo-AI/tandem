@@ -275,14 +275,19 @@ extension SelfTest {
         let early = try await wrapUpDrive([[wrapUpCall("l-1", "shelf_lookup", "Peas")]], final: .answer("unused"), history: opening)
         let requests = early.strict.requests
         try require(requests.count == 2 && early.final?.content == "Answered without tools.", "The turn answers in its second round")
-        try require(requests[0] == opening, "The first request is the history exactly as given")
-        try require(requests[1].count == 4 && Array(requests[1].prefix(2)) == opening
+        for (index, request) in requests.enumerated() {
+            let allowance = NativeToolAllowance(round: index + 1, limit: NativeToolLoop.maximumRounds, used: index)
+            let system = NativeChatMessage(role: "system", content: opening[0].content + "\n\n" + allowance.instruction)
+            try require(request.count == opening.count + 2 * index && Array(request.prefix(2)) == [system, opening[1]],
+                        "Each opening carries just the current allowance and the original question")
+        }
+        try require(requests[1].count == 4
                     && requests[1][2] == NativeChatMessage(role: "assistant", content: "", toolCalls: [wrapUpCall("l-1", "shelf_lookup", "Peas")])
                     && requests[1][3].role == "tool" && requests[1][3].toolCallID == "l-1",
-                    "The second request is the first plus the call and its result, nothing else")
+                    "The second request adds the call and its matching result")
         try require(!requests.flatMap { $0 }.contains { $0.content.contains(NativeToolLoop.wrapUpInstruction) },
                     "A turn that doesn't run out of rounds never sends the closing instruction")
-        return "a turn that answers in time sends exactly the history plus its calls and results"
+        return "a turn that answers in time keeps the history and results with the current allowance"
     }
 
     private static func wrapUpTypedWords() async throws -> String {

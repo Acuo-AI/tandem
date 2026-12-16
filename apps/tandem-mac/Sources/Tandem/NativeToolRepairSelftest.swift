@@ -427,6 +427,10 @@ extension SelfTest {
                     && NativeJSONValue.object(repairFields(fixedResults["fix-2"])) == repairEcho(beans)
                     && repairFields(fixedResults["fix-1"])["fault"] == invalid && fixed?.content == "Shelf B3.",
                     "A corrected call runs once with the corrected arguments: \(log.all)")
+        try require(fixedHistories.count == 3 && fixedHistories.enumerated().allSatisfy { index, request in
+            let expected = NativeToolAllowance(round: index + 1, limit: NativeToolLoop.maximumRounds, used: index)
+            return request.first?.content.contains(expected.instruction) == true
+        }, "A malformed call and its correction each consume one slot")
         try require(fixedHistories.count == 3
                     && fixedHistories[1].last?.role == "tool" && fixedHistories[1].last?.toolCallID == "fix-1"
                     && fixedHistories[2].last?.role == "tool" && fixedHistories[2].last?.toolCallID == "fix-2"

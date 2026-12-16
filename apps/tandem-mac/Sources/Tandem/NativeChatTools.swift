@@ -976,21 +976,25 @@ struct NativeToolLoop: Sendable {
                             let schemas = offered.map(NativeToolAdapter.schema)
                             sentSchemas = schemas
                             let refreshed = try await current(history, base: &systemBase)
-                            history = NativeToolResultBudget.fitted(refreshed.history, budget: budget(refreshed.history, schemas: schemas, rules: refreshed.rules, window: served))
-                            if let compaction {
-                                let ruleBytes = refreshed.rules
-                                let shorter = try await compaction(history) { budget($0, schemas: schemas, rules: ruleBytes, window: served) }
-                                if let shorter {
-                                    history = NativeToolResultBudget.fitted(shorter, budget: budget(shorter, schemas: schemas, rules: ruleBytes, window: served))
-                                }
+                            let allowance = schemas.isEmpty || group != nil ? nil : NativeToolAllowance(round: round, limit: roundLimit, used: callCount)
+                            let guidance = [evidence.updateGuidance, allowance?.instruction].compactMap { $0 }.joined(separator: "\n\n")
+                            let presented: @Sendable ([NativeChatMessage]) -> [NativeChatMessage] = { messages in
+                                guidance.isEmpty ? messages : NativeRequestShape.withOpeningInstruction(messages, guidance)
+                            }
+                            let ruleBytes = refreshed.rules
+                            let measure: @Sendable ([NativeChatMessage]) -> NativeChatBudget = {
+                                budget(presented($0), schemas: schemas, rules: ruleBytes, window: served)
+                            }
+                            history = NativeToolResultBudget.fitted(refreshed.history, budget: measure(refreshed.history))
+                            if let compaction, let shorter = try await compaction(history, measure) {
+                                history = NativeToolResultBudget.fitted(shorter, budget: measure(shorter))
                             }
                             let standing = beside?() ?? []
                             let opening = history.prefix(1).filter { $0.role == "system" }
-                            let guidance = evidence.updateGuidance
-                            let guided = guidance.map { NativeRequestShape.withOpeningInstruction(history, $0) } ?? history
+                            let guided = presented(history)
                             let fit = try fitRoom(NativePreferenceBeside.attached(guided, preferences: standing), schemas: schemas, rules: refreshed.rules, window: served)
                             history = NativePreferenceBeside.detached(fit.history, preferences: standing)
-                            if guidance != nil { history.replaceSubrange(0..<1, with: opening) }
+                            if !guidance.isEmpty { history.replaceSubrange(0..<1, with: opening) }
                             measured?(fit.budget)
                             let used = systemBase
                             last = NativeChatStreamSnapshot(content: "", toolCalls: [], finishReason: nil)

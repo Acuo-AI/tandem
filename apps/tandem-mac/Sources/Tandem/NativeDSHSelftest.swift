@@ -159,7 +159,25 @@ enum NativeDSHSelftest {
         try require(result.state == .completed && rig.service.count("water_bed") == 1, "Restored progress applies a confirmed action once")
     }
 
+    static func delegatedAllowance() async throws {
+        let harness = try NativeCompanionHarness(rules: [:]) { messages in
+            let received = messages.filter { $0.role == "tool" }.count
+            if received >= 9 { return .text("Checked all nine readings.") }
+            return NativeCompanionScriptedModel.call("garden_status", "{}", id: "reading-\(received)")
+        }
+        _ = try harness.create("Check nine successive garden readings")
+        _ = try await step(harness)
+        let done = try await settle(harness)
+        let requests = harness.model.allRequests
+        try require(done.state == .completed && harness.service.count("garden_status") == 9
+                    && requests.last?.compactMap(\.toolCallID) == (0..<9).map { "reading-\($0)" },
+                    "Delegated work reloads its checkpoint and carries ordered receipts past both chat limits")
+        try require(requests.joined().allSatisfy { !$0.content.contains("Including this reply, you have") },
+                    "Delegated work never receives the ordinary chat allowance")
+    }
+
     static func run() async throws {
+        try await delegatedAllowance()
         try await damagedApproval()
         try await NativeCompanionPromiseFixture.scheduledRuntimeReport()
         try NativeCompanionReachSelftest.run()

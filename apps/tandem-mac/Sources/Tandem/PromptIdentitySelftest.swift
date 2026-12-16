@@ -241,8 +241,10 @@ enum PromptIdentitySelftest {
         let sent = CompanionTalkControlFixture.system(record.messages)
         try require(shown.contains(CompanionTalkCopy.otherWork) && shown.contains(String(CompanionTalkCopy.lead.prefix(40))),
                     "With work running the companion view has the work section and rule")
-        try require(withoutHandles(withoutClock(sent)) == withoutHandles(withoutClock(shown)),
-                    "The companion sends exactly the prompt the view shows while work is running, apart from each turn's own work handles")
+        let allowance = NativeToolAllowance(round: 1, limit: NativeToolLoop.maximumRounds, used: 0).instruction
+        try require(!record.tools.isEmpty && !shown.contains(allowance)
+                    && withoutHandles(withoutClock(sent)) == withoutHandles(withoutClock(shown)) + "\n\n" + allowance,
+                    "The companion sends the preview with its own work handles and the live allowance for this request")
         try require(!sent.contains("No folder has been added here") && !sent.contains("added to the whole project"),
                     "The companion's sent prompt never carries the ordinary chat's no-folder note")
     }

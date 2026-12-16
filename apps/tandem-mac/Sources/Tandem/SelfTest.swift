@@ -1390,7 +1390,9 @@ enum SelfTest {
                   final?.activities.allSatisfy({ $0.state == .succeeded }) == true,
                   service.listCalls == 2,
                   transport.histories.count == 2,
-                  transport.histories[0].contains(where: { $0.role == "system" }) == false,
+                  transport.histories[0].map(\.role) == ["system", "user"],
+                  transport.histories[0].first?.content == NativeToolAllowance(round: 1, limit: NativeToolLoop.maximumRounds, used: 0).instruction,
+                  transport.histories[1].first?.content == NativeToolAllowance(round: 2, limit: NativeToolLoop.maximumRounds, used: 2).instruction,
                   transport.histories[1].contains(where: { $0.role == "tool" && $0.toolCallID == "call_1" }) else {
                 print("SELFTEST ERROR: native tool continuation"); exit(1)
             }
