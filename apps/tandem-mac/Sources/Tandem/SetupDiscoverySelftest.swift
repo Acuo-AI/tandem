@@ -24,6 +24,16 @@ extension SelfTest {
             try require(offered("desk.local.", 8443, fields, type: "_llm-api._tcp.") == nil,
                         "An incompatible or invalid profile cannot supply an address")
         }
+        func generator(_ txt: [String: String], type: String = "_comfyui._tcp.") -> NearbyModelServer? {
+            NearbyModelServer(name: "Studio", type: type, host: "studio.local.", port: 8188, txt: txt, kind: .image)
+        }
+        try require(generator([:])?.address == "http://studio.local:8188" &&
+                    generator(["scheme": "https", "path": "/draw/"])?.address == "https://studio.local:8188/draw" &&
+                    generator([:], type: "_openai._tcp.") == nil && offered(type: "_comfyui._tcp.") == nil,
+                    "Image and chat announcements stay separate and the renderer has its own root")
+        for path in ["//other.local", "/./", "/draw/../admin", "/a//", "/x%2Fy", "/?token=bad", "relative"] {
+            try require(generator(["path": path]) == nil, "An image announcement cannot change the destination")
+        }
         let env = ["TANDEM_MODEL_BASE": "https://from-environment.example/v1", "TANDEM_MODEL": "text"]
         try require(!NativeChatSettings.fresh.shouldOfferSetup(environment: env) &&
                     NativeChatSettings.fresh.shouldOfferSetup(environment: [:]),

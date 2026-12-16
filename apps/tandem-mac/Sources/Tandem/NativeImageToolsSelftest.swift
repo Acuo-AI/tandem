@@ -228,6 +228,7 @@ extension SelfTest {
                 pollInterval: .milliseconds(20))
         }
         do {
+            try await ImageWorkflowCheckSelftest.run()
             let graph = try NativeImageGraph.bundled()
             let filled = graph.filled(prompt: "a red door", size: NativeImageSize(width: 1536, height: 1024), seed: 7)
             let encoded = try JSONSerialization.data(withJSONObject: filled, options: [.sortedKeys])

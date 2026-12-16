@@ -40,19 +40,24 @@ enum SetupReadiness {
         guard let url = NativeImageTools.base(from: base) else {
             throw ConnectionTest.TestError.message("Enter your image server address first.")
         }
-        var request = URLRequest(url: url.appendingPathComponent("system_stats"))
-        request.timeoutInterval = 6
-        request.cachePolicy = .reloadIgnoringLocalCacheData
-        let response: (Data, URLResponse)
-        do {
-            response = try await URLSession.shared.data(for: request)
-        } catch {
-            throw ConnectionTest.TestError.message("Can’t reach the image server. Check its address and try again.")
+        let session = NearbyListSession.make()
+        defer { session.invalidateAndCancel() }
+        try await ImageWorkflowCheck.check(url) { address in
+            var request = URLRequest(url: address)
+            request.timeoutInterval = 6
+            request.cachePolicy = .reloadIgnoringLocalCacheData
+            let result: (Data, URLResponse)
+            do {
+                result = try await session.data(for: request)
+            } catch {
+                try Task.checkCancellation()
+                throw ConnectionTest.TestError.message("Can’t reach the image server. Check its address and try again.")
+            }
+            guard let response = result.1 as? HTTPURLResponse, (200..<300).contains(response.statusCode) else {
+                throw ConnectionTest.TestError.message("Couldn’t check the image workflow. Check the server address and access.")
+            }
+            return result.0
         }
-        guard let http = response.1 as? HTTPURLResponse, (200..<300).contains(http.statusCode),
-              isImageServer(response.0) else {
-            throw ConnectionTest.TestError.message("Couldn’t read the image server’s status. Check the address and try again.")
-        }
-        return "The image server answered. Ask for an image in chat to test generation."
+        return "The server lists the files and nodes for Qwen Image 2.1."
     }
 }

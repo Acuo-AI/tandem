@@ -101,6 +101,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
     <string>_llamacpp._tcp</string>
     <string>_lmstudio._tcp</string>
     <string>_llm-api._tcp</string>
+    <string>_comfyui._tcp</string>
   </array>
   <key>NSRemindersFullAccessUsageDescription</key><string>Tandem reads and writes your Reminders lists.</string>
 </dict>
