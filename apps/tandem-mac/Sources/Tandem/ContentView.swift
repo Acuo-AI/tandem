@@ -1621,7 +1621,7 @@ struct ComposerField: View {
                     Menu {
                         Button("Add files to this chat", action: pickFiles)
                         Button("Add folder…", action: pickFolder)
-                        Button("Manage project files") { managingProjectFiles = project }
+                        Button("Manage files and notes") { managingProjectFiles = project }
                     } label: {
                         Label { Text("Files") } icon: { InterfaceIconView(icon: .document, size: InterfaceIconSize.regular) }
                     }

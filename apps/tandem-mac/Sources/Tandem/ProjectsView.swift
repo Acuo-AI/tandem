@@ -93,7 +93,7 @@ struct ProjectEditor: View {
                         .background(Theme.bg, in: RoundedRectangle(cornerRadius: 8))
                     }
                     Button { managingFiles = true } label: {
-                        Label { Text("Manage project files") } icon: { InterfaceIconView(icon: .document, size: InterfaceIconSize.regular) }
+                        Label { Text("Manage files and notes") } icon: { InterfaceIconView(icon: .document, size: InterfaceIconSize.regular) }
                     }.buttonStyle(.plain)
                 }
             }.frame(maxHeight: 360)
@@ -151,14 +151,25 @@ struct ProjectFilesEditor: View {
     @Environment(\.dismiss) private var dismiss
     let projectID: String
     @State private var error: String?
+    @State private var notes: [ProjectNote] = []
+    @State private var editing: ProjectNote?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
-            Text("Project files").font(.system(size: 20, weight: .semibold))
-            Text("Chats can read these files. Adding or removing a file saves immediately.")
-                .foregroundStyle(Theme.textSecondary)
+            Text("Project files and notes").font(.system(size: 20, weight: .semibold))
             ScrollView {
                 VStack(spacing: 12) {
+                    ForEach(notes) { note in
+                        HStack {
+                            Label { Text(note.title) } icon: { InterfaceIconView(icon: .document, size: InterfaceIconSize.regular) }
+                                .lineLimit(1)
+                            Spacer()
+                            if !note.available { Text("Unavailable").foregroundStyle(Theme.textSecondary) }
+                            else if note.included { Text("Used in chats").foregroundStyle(Theme.textSecondary) }
+                            Button(note.available ? "Edit" : "Manage") { editing = note }
+                                .accessibilityLabel((note.available ? "Edit " : "Manage ") + note.title)
+                        }
+                    }
                     ForEach(store.project(projectID)?.files ?? []) { file in
                         HStack {
                             Label { Text(file.name) } icon: { InterfaceIconView(icon: .document, size: InterfaceIconSize.regular) }.lineLimit(1)
@@ -171,7 +182,7 @@ struct ProjectFilesEditor: View {
                         }
                     }
                 }
-            }.frame(maxHeight: 240)
+            }.frame(height: min(240, CGFloat(max(1, notes.count + (store.project(projectID)?.files.count ?? 0))) * 36))
             if let error { Text(error).foregroundStyle(Theme.textSecondary) }
             HStack {
                 Button("Add files", action: addFiles)
@@ -180,6 +191,20 @@ struct ProjectFilesEditor: View {
             }
         }.font(.system(size: 13)).padding(24).frame(width: 480)
             .foregroundStyle(Theme.textPrimary).background(Theme.surface)
+        .onAppear(perform: loadNotes)
+        .sheet(item: $editing, onDismiss: loadNotes) { note in
+            ProjectNoteEditor(conversation: note.conversation, note: note) { dismiss() }
+        }
+    }
+
+    private func loadNotes() {
+        guard let local = store.repository as? LocalChatRepository else { return }
+        do {
+            notes = try local.projectNotes(projectID)
+            error = nil
+        } catch {
+            self.error = "Couldn't load project notes. Reopen to try again."
+        }
     }
 
     private func addFiles() {

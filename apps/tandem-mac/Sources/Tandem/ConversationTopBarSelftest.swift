@@ -376,7 +376,7 @@ extension SelfTest {
         try require(plain.last?.destructive == true && plain.last?.action == .delete, "Delete is marked destructive")
         let filed = ConversationTopBarModel.chatMenu(ConversationTopBarShot.titledChat(projectID: "garden", pinned: true, memoryExcluded: true),
                                                      projects: projects, companionThread: false)
-        try require(titles(filed) == ["Rename", "Unpin", "Instructions\u{2026}", "Rules for this chat", "Move to project", "Remove from project",
+        try require(titles(filed) == ["Rename", "Unpin", "Instructions\u{2026}", "Rules for this chat", "Move to project", "Save project note\u{2026}", "Remove from project",
                                       "Allow memory suggestions", "Delete"], "A pinned chat in a project offers the row's actions")
         let move = filed.first { $0.title == "Move to project" }
         try require(move?.children.map(\.title) == ["Garden", "House"] && move?.children.map(\.checked) == [true, false]

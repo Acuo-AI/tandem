@@ -183,7 +183,8 @@ extension ChatStore {
 
     func projectArtifacts(_ id: String) -> [ArtifactRecord] {
         let members = Set(projectConversations(id).map(\.id))
-        return artifactRecords.filter { $0.conversationID.map(members.contains) ?? false }
+        let notes = (repository as? LocalChatRepository).flatMap { try? $0.projectNoteIDs(id) } ?? []
+        return artifactRecords.filter { notes.contains($0.id) || ($0.conversationID.map(members.contains) ?? false) }
     }
 
     func moveConversation(_ conversationID: String, toProject projectID: String?) {
