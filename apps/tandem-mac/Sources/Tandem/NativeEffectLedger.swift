@@ -419,10 +419,12 @@ struct NativeEffectLedgerStore: Sendable {
     }
 
     func records(turnID: String) throws -> [NativeEffectRecord] {
-        try database.read { db in
-            try Row.fetchAll(db, sql: "SELECT * FROM native_effect_ledger WHERE turn_id = ? ORDER BY created_at, id", arguments: [turnID])
-                .map(Self.record(row:))
-        }
+        try database.read { db in try Self.records(db, turnID: turnID) }
+    }
+
+    static func records(_ db: Database, turnID: String) throws -> [NativeEffectRecord] {
+        try Row.fetchAll(db, sql: "SELECT * FROM native_effect_ledger WHERE turn_id = ? ORDER BY created_at, id", arguments: [turnID])
+            .map(Self.record(row:))
     }
 
     func hasAdmitted(turnID: String) throws -> Bool {

@@ -222,6 +222,32 @@ const bound = z.number().finite().min(0).max(1)
 const highlight = z.object({ x: bound, y: bound, width: bound, height: bound }).strict()
   .refine(box => box.width > 0 && box.height > 0 && box.x + box.width <= 1 && box.y + box.height <= 1)
 
+const controlRequest = z.object({ type: z.literal('window_control'), observation: windowRef }).strict()
+const navigationKey = z.enum(['tab', 'backtab', 'return', 'escape', 'up', 'down', 'left', 'right', 'home', 'end', 'pageUp', 'pageDown', 'selectAll', 'save', 'space', 'delete'])
+const proposedStep = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('click'), target: highlight }).strict(),
+  z.object({ kind: z.literal('type'), target: highlight, value: z.string().min(1) }).strict(),
+  z.object({ kind: z.literal('scroll'), target: highlight, value: z.enum(['up', 'down', 'left', 'right']) }).strict(),
+  z.object({ kind: z.literal('key'), target: highlight, value: navigationKey }).strict(),
+  z.object({ kind: z.literal('done') }).strict(),
+  z.object({ kind: z.literal('ask'), value: z.string().trim().min(1) }).strict()
+])
+
+async function proposeStep(input, model, signal) {
+  const request = controlRequest.safeParse(input)
+  requireValue(request.success)
+  const { observation } = request.data
+  const id = randomUUID()
+  signal.throwIfAborted()
+  const answer = await model({ type: 'model', id, observation, purpose: 'window_control', tools: [], toolChoice: 'none' }, signal)
+  signal.throwIfAborted()
+  const checked = z.object({
+    type: z.literal('model_result'), id: z.literal(id), observation: z.literal(observation), step: proposedStep
+  }).strict().safeParse(answer)
+  requireValue(checked.success, 'invalid_model_response')
+  return { type: 'window_step', observation, step: checked.data.step }
+}
+
 async function guide(input, model, signal) {
   const request = windowRequest.safeParse(input)
   requireValue(request.success)
@@ -240,6 +266,7 @@ async function guide(input, model, signal) {
 }
 
 export async function advance(input, model, signal = new AbortController().signal) {
+  if (input?.type === 'window_control') return proposeStep(input, model, signal)
   if (input?.type === 'window_guidance') return guide(input, model, signal)
   const start = normalizeStart(input)
   signal.throwIfAborted()

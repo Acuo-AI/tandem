@@ -6,6 +6,34 @@ import { createInterface } from 'node:readline'
 import { advance } from '../runtime.mjs'
 import { randomUUID } from 'node:crypto'
 
+test('window steps are tied to the current observation and never carry authority', async () => {
+  const observation = randomUUID()
+  const input = { type: 'window_control', observation }
+  const target = { x: 0.15, y: 0.2, width: 0.3, height: 0.08 }
+  const steps = [
+    { kind: 'click', target },
+    { kind: 'type', target, value: 'Basil' },
+    { kind: 'key', target, value: 'tab' },
+    { kind: 'scroll', target, value: 'down' },
+    { kind: 'done' },
+    { kind: 'ask', value: 'Which row?' }
+  ]
+  for (const step of steps) {
+    const result = await advance(input, async request => {
+      assert.deepEqual(request, { type: 'model', id: request.id, purpose: 'window_control', observation, tools: [], toolChoice: 'none' })
+      return { type: 'model_result', id: request.id, observation, step }
+    })
+    assert.deepEqual(result, { type: 'window_step', observation, step })
+  }
+  for (const step of [{ ...steps[0], approved: true }, { kind: 'click' }, { kind: 'type', target, value: '' },
+    { ...steps[0], target: { ...target, x: 0.99 } }, { kind: 'scroll', target, value: 'run' },
+    { kind: 'key', target, value: 'script' }, { ...steps[4], receipt: 'saved' }]) {
+    await assert.rejects(advance(input, async ({ id }) => ({ type: 'model_result', id, observation, step })))
+  }
+  await assert.rejects(advance(input, async ({ id }) => ({ type: 'model_result', id, observation: randomUUID(), step: steps[0] })))
+  await assert.rejects(advance({ ...input, approved: true }, async () => assert.fail()))
+})
+
 test('window guidance passes a host reference and a checked direction without an action or snapshot', async () => {
   const observation = randomUUID()
   const input = { type: 'window_guidance', observation }

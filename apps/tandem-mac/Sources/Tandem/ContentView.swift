@@ -1215,8 +1215,9 @@ struct MessageRow: View {
                         }
                     }
                     if nativeActions && message.state == .interrupted {
+                        let continuing = message.failure == ChatStore.windowContinue
                         if let note = message.interruptionNote {
-                            if ReplyStatus.stoppedByPerson(message.failure) {
+                            if continuing || ReplyStatus.stoppedByPerson(message.failure) {
                                 Text(note).font(.system(size: 11)).foregroundStyle(Theme.warmTextSecondary)
                             } else {
                                 Label { Text(note) } icon: { InterfaceIconView(icon: .warning, size: InterfaceIconSize.small) }
@@ -1225,7 +1226,7 @@ struct MessageRow: View {
                         }
                         if ReplyStatus.offersRetry(message) {
                             let method = store.retryWorkflow(message.id)
-                            Button(method.map { "Retry with \($0.draft.name)" } ?? "Retry") {
+                            Button(continuing ? "Continue" : method.map { "Retry with \($0.draft.name)" } ?? "Retry") {
                                 store.retryAnswer(message.id, workflow: method?.link)
                             }
                                 .disabled(store.resetHoldsReply(message.id))
@@ -1685,7 +1686,10 @@ struct ComposerField: View {
     private var composer: some View {
         VStack(alignment: .leading, spacing: 8) {
             if let session = store.sharedWindow, session.origin.window == pane {
-                WindowShareBar(title: session.title, destination: store.windowDestination(session.route), stop: store.endWindowSharing)
+                WindowShareBar(title: session.title, destination: store.windowDestination(session.route),
+                               controlling: store.windowControl?.share == session.id, allow: { store.allowWindowControl(session.id) },
+                               takeOver: store.endWindowControl, stop: store.endWindowSharing)
+                    .id(session.id)
             }
             if let id = store.selectedID, let item = store.workflowSelections[id] {
                 WorkflowSelection(conversation: id, item: item) { showingSkills = true }

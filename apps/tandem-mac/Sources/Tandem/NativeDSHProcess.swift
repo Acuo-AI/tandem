@@ -74,9 +74,10 @@ final class NativeDSHProcess: @unchecked Sendable {
                     return frame
                 case "error":
                     throw NativeDSHFailure(code: object["code"] as? String ?? "runtime")
-                case "guidance":
+                case "guidance", "window_step":
                     guard let sent = try JSONSerialization.jsonObject(with: request) as? [String: Any],
-                          sent["type"] as? String == "window_guidance", let reference = sent["observation"] as? String,
+                          sent["type"] as? String == (kind == "guidance" ? "window_guidance" : "window_control"),
+                          let reference = sent["observation"] as? String,
                           object["observation"] as? String == reference else { throw NativeDSHFailure(code: "protocol") }
                     return frame
                 default:

@@ -98,6 +98,7 @@ final class ChatStore: ObservableObject {
     @Published var attachmentError: String?
     private var draftAttachments: [String: [Attachment]] = [:]
     @Published var sharedWindow: SharedWindow?
+    @Published var windowControl: WindowControlSession?
     private var screenshotRevision = UUID()
     @Published var companionDraft = ""
     @Published var companionAttachments: [Attachment] = []
@@ -2119,6 +2120,8 @@ final class ChatStore: ObservableObject {
 
     func endWindowSharing() {
         guard let session = sharedWindow else { return }
+        windowControl?.stop()
+        windowControl = nil
         session.stop()
         sharedWindow = nil
         for turn in conversationTurns where turn.sharedWindowID == session.id && (turn.state == .pending || turn.state == .running) {
@@ -2148,6 +2151,10 @@ final class ChatStore: ObservableObject {
         let route = session.route
         let imageLimit = activeCapabilityResolution?.profile.maxImagesPerRequest ?? 1
         let vision = route.vision.map { VisionBridge(config: $0, transport: visionBridgeTransportFactory?($0)) }
+        if turn.sharedWindow?.control != nil {
+            return try await runWindowControl(session, turn: turn, question: question, history: history, chat: chat, vision: vision,
+                                              imageLimit: imageLimit, required: required, openingRules: openingRules, readRules: readRules)
+        }
         let answer: @MainActor @Sendable ([NativeChatMessage]) async throws -> String = { [weak self] messages in
             let window = NativeModelContext.shared.reading(route.chat).effective
             let rules = openingRules?.utf8.count ?? 0
@@ -2636,7 +2643,14 @@ final class ChatStore: ObservableObject {
             grounding: conversation.grounding, memorySettings: nativeMemorySettings, createdAt: Date(),
             history: NativeTurnHistoryMessage.snapshot(conversation.messages, current: user, mode: .chat))
         turn.sharedWindow = sharing
+        if let sharing, let session = sharedWindow, sharing.id == session.id {
+            session.rememberRequest(text, id: user.id)
+            turn.sharedWindow = session.reference
+        }
         turn.noteProjectID = conversation.projectID
+        if fromComposer, let control = windowControl, control.active, control.share == sharing?.id {
+            turn.sharedWindow?.control = control.id
+        }
         turn.dotContext = dotContext(for: id, requestText: fromComposer ? text : "")
         if fromComposer {
             turn.workflow = workflow
@@ -2879,7 +2893,7 @@ final class ChatStore: ObservableObject {
         return fresh?.block ?? ""
     }
 
-    private func turnMemoryIsCurrent(_ turn: NativeConversationTurn) async -> Bool {
+    func turnMemoryIsCurrent(_ turn: NativeConversationTurn) async -> Bool {
         guard await turnCurrency(turn) == .current else { return false }
         if let passages = turnPassages[turn.attempt ?? turn.id]?.sources, !passages.isEmpty {
             guard let local = repository as? LocalChatRepository,

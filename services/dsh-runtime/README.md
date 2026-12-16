@@ -66,6 +66,8 @@ The foreground Mac host sends `window_guidance` with a single opaque observation
 
 The runtime returns `guidance` for the same observation. This exchange creates no task snapshot. Pixels and service credentials stay out of the runtime protocol. The host discards stale answers and ends the exchange when sharing stops.
 
+For a window with explicit control, the Mac sends `window_control` and a fresh observation ID. The runtime requests one typed proposal and validates the reply for that observation. The host checks the actual window, focus, capture, permissions, current message and any required decision again before dispatch. Only the Mac can send input. It records the admission and the observed result in the conversation’s effect ledger. After interruption, the host reconciles uncertain steps with the person before retrying. A proposal alone supplies no approval.
+
 ## Extending the runtime
 
 Add DSH behavior through explicit imports and registered plugins. Tool additions belong in the host's schema and authority implementation. A new plugin must not introduce direct filesystem access, shell execution, credential discovery, or network inference outside the host bridges. Keep the pinned versions and lockfile aligned when upgrading DSH, then rerun the contract tests for resumed effects, cancellation, malformed calls, and compaction.

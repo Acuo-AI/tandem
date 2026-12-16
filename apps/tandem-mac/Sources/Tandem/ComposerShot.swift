@@ -108,7 +108,12 @@ enum ComposerShot {
         let route = SharedWindowRoute(chat: chat, vision: view.contains("bridge") ? bridge : nil)
         if guidance, let target = store.screenshotTarget(in: nil) {
             store.sharedWindow = SharedWindow(origin: target, route: route, title: "Garden plan", windowID: 1, processID: getpid())
-            store.draft = "How do I freeze the first row?"
+            if view.contains("control"), let session = store.sharedWindow {
+                store.windowControl = WindowControlSession(session.id)
+                store.draft = "Freeze the first row."
+            } else {
+                store.draft = "How do I freeze the first row?"
+            }
         }
         let hosting = NSHostingView(rootView: Group {
             if guidance && view.contains("confirm") {
