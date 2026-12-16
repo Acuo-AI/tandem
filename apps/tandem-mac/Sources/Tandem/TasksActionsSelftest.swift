@@ -21,6 +21,7 @@ enum TasksActionsSelftest {
         try staleUpdate()
         try await failuresShow()
         try await deleting()
+        try refreshAfterStop()
         try await deletingRunningWork()
     }
 
@@ -441,6 +442,59 @@ enum TasksActionsSelftest {
         try require(!store.taskRows().contains { $0.id == finishing.reference.id }, "Deleted finished work leaves the list")
     }
 
+    static func refreshAfterStop() throws {
+        let repository = try Delivery.memoryRepository()
+        func stopping() throws -> (Delivery.Work, NativeTaskSnapshot, NativeTaskSnapshot) {
+            let work = try Delivery.work(repository)
+            let id = work.reference.id
+            let running = try Delivery.snapshot(work.reference, remote: work.remote, state: "running")
+            _ = try Delivery.save(repository, work, running)
+            let requested = try repository.requestTaskCancellation(id: id)
+            try require(!TasksMarksStore.stopConfirmed(requested), "Pressing Stop alone cannot confirm a stop")
+            do {
+                _ = try repository.deleteTask(id: id, pressedAt: Date())
+                throw NativeTaskFixture.Failure.assertion("A local stop request allowed deletion before confirmation")
+            } catch TasksMarksError.stillRunning {}
+            let stopping = try Delivery.snapshot(work.reference, remote: work.remote, state: "running", canceled: true)
+            let ack = try repository.acknowledgeTaskCancellation(id: id, snapshot: stopping)
+            try require(TasksMarksStore.stopConfirmed(ack) && !ack.cancelDelivered, "Stop is acknowledged while final status is pending")
+            return (work, running, stopping)
+        }
+
+        let (work, running, confirmed) = try stopping()
+        let id = work.reference.id
+        _ = try repository.projectTask(id: id, snapshot: nil)
+        try require(try repository.taskReference(id: id)?.snapshot == confirmed && repository.taskProjection(id: id)?.snapshot == confirmed,
+                    "Refreshing the card preserves the stop acknowledgment")
+        _ = try repository.projectTask(id: id, snapshot: running)
+        let late = try repository.acknowledgeTaskReference(id: id, snapshot: running)
+        try require(try late.snapshot == confirmed && repository.taskProjection(id: id)?.snapshot == confirmed,
+                    "A delayed running update cannot undo an acknowledged stop")
+        _ = try repository.deleteTask(id: id, pressedAt: Date())
+        let detached = try outbox(repository, id)
+        try require(detached.orphaned && detached.conversation == nil && detached.saved,
+                    "After confirmation deletion detaches the row while final status is pending")
+        let canceled = try Delivery.snapshot(work.reference, remote: work.remote, state: "canceled", canceled: true)
+        _ = try repository.acknowledgeTaskCancellation(id: id, snapshot: canceled)
+        try require(try !outbox(repository, id).saved, "The final status retires the detached work")
+
+        let (finishing, old, _) = try stopping()
+        let result = try Delivery.research(finishing)
+        _ = try repository.projectTask(id: finishing.reference.id, snapshot: result)
+        _ = try repository.projectTask(id: finishing.reference.id, snapshot: old)
+        try require(try repository.taskReference(id: finishing.reference.id)?.snapshot == result,
+                    "A terminal result survives a stop acknowledgment and a late update")
+
+        let (retry, prior, _) = try stopping()
+        let next = NativeTaskSnapshot(id: prior.id, workerType: prior.workerType, payload: prior.payload, state: .running,
+                                      checkpoint: prior.checkpoint, result: nil, decision: nil, cancelRequested: false,
+                                      generation: prior.generation + 1, updatedAt: prior.updatedAt + 1)
+        _ = try repository.acknowledgeTaskReference(id: retry.reference.id, snapshot: next)
+        _ = try repository.projectTask(id: retry.reference.id, snapshot: nil)
+        try require(try repository.taskReference(id: retry.reference.id)?.snapshot == next,
+                    "Refreshing the card keeps a later run independent of the earlier stop")
+    }
+
     static func stopThenDetach(_ repository: LocalChatRepository, _ id: UUID) throws -> (orphaned: Bool, stopReached: Bool) {
         try repository.database.read { db in
             let orphaned = try Bool.fetchOne(db, sql: "SELECT orphaned FROM native_task_outbox WHERE id = ?", arguments: [id.uuidString]) ?? false
@@ -486,7 +540,9 @@ enum TasksActionsSelftest {
             try await Task.sleep(for: .milliseconds(5))
         }
         let deleted = await deleting.value
-        try require(deleted && detached && !detachedFirst, "The stop reaches the running work before its row is detached")
+        try require(deleted, "Deletion succeeds once the stop is confirmed")
+        try require(detached, "The stopped work leaves the chat")
+        try require(!detachedFirst, "The stop reaches the running work before its row is detached")
         let stopped = try await rig.harness.wait(seconds: 15) { try rig.engineState(reference) == "canceled" }
         try require(stopped, "The running work stops: \(String(describing: try rig.engineState(reference)))")
         rig.gate[NativeWorkStopSelftest.release] = true

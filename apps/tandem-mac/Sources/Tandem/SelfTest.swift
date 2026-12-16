@@ -454,6 +454,10 @@ enum SelfTest {
             await runShell()
             exit(0)
         }
+        if ProcessInfo.processInfo.environment["TANDEM_TASK_SELFTEST_CONFIG"] == "actions" {
+            do { try await TasksActionsSelftest.run(); print("NATIVE WORK ACTIONS SELFTEST OK"); exit(0) }
+            catch { print("SELFTEST ERROR: work actions \(error)"); exit(1) }
+        }
         if ProcessInfo.processInfo.environment["TANDEM_CREDENTIAL_SELFTEST"] == "1" {
             do { try NativeCredentialLifecycleFixture.run(); exit(0) }
             catch { print("NATIVE CREDENTIAL LIFECYCLE FIXTURE FAILED: \(error)"); exit(1) }

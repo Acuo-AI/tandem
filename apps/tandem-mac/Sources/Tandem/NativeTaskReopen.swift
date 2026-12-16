@@ -34,6 +34,7 @@ extension LocalChatRepository {
 extension NativeTaskReference {
     static func older(_ snapshot: NativeTaskSnapshot, than held: NativeTaskSnapshot?) -> Bool {
         guard let held, held.id == snapshot.id else { return false }
-        return snapshot.generation < held.generation
+        if snapshot.generation != held.generation { return snapshot.generation < held.generation }
+        return held.cancelRequested && !snapshot.cancelRequested && !snapshot.state.isTerminal
     }
 }
