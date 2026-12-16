@@ -3,12 +3,14 @@ import SwiftUI
 struct VaultEditor: View {
     @ObservedObject var model: VaultModel
     @State var draft: VaultEntry
+    var respond: ((PrivateAnswer) -> Void)? = nil
     @State private var attempted = false
     @State private var removing = false
     @FocusState private var first: Bool
 
     private var title: String {
-        (draft.source == nil ? "Add " : "Edit ") + draft.category.singular
+        if respond != nil { return "Enter " + draft.category.singular }
+        return (draft.source == nil ? "Add " : "Edit ") + draft.category.singular
     }
 
     private var removeDetail: String {
@@ -51,13 +53,28 @@ struct VaultEditor: View {
                 }
                 Spacer()
                 if model.busy { ProgressView().controlSize(.small) }
-                Button("Cancel") { model.editor = nil }.keyboardShortcut(.cancelAction)
-                Button("Save") {
-                    attempted = true
-                    if draft.error == nil { model.perform(.save(draft)) }
+                Button("Cancel") {
+                    if let respond { respond(.decline) } else { model.editor = nil }
+                }.keyboardShortcut(.cancelAction)
+                if let respond {
+                    Button("Save and use") {
+                        attempted = true
+                        if draft.error == nil { respond(.enter(draft, save: true)) }
+                    }
+                    Button("Use once") {
+                        attempted = true
+                        if draft.error == nil { respond(.enter(draft, save: false)) }
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .keyboardShortcut(.defaultAction)
+                } else {
+                    Button("Save") {
+                        attempted = true
+                        if draft.error == nil { model.perform(.save(draft)) }
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .keyboardShortcut(.defaultAction)
                 }
-                .buttonStyle(.borderedProminent)
-                .keyboardShortcut(.defaultAction)
             }
             .padding(.horizontal, 20).padding(.vertical, 14)
         }
@@ -80,7 +97,7 @@ struct VaultEditor: View {
     private var login: some View {
         Section {
             TextField("Website", text: $draft.site, prompt: Text("example.com"))
-                .focused($first).autocorrectionDisabled()
+                .focused($first).autocorrectionDisabled().disabled(respond != nil)
             TextField("Username or email", text: $draft.username).autocorrectionDisabled()
             SecureField("Password", text: $draft.password, prompt: draft.source == nil ? nil : Text("Unchanged"))
             TextField("Label", text: $draft.label, prompt: Text("Optional"))

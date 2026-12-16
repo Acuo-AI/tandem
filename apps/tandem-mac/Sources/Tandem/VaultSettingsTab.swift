@@ -20,9 +20,12 @@ struct VaultSettingsTab: View {
             switch model.page {
             case .loading: ProgressView().controlSize(.small)
             case .setup:
-                gate("Set up Vault", detail: "Your logins, cards and contacts stay encrypted on this Mac. They don’t sync. If you lose this Mac or start over with a new companion, you may lose access to these items.", button: "Set Up Vault") {
-                    model.perform(.enroll)
-                }
+                VStack {
+                    gate("Set up Vault", detail: "Your logins, cards and contacts stay encrypted on this Mac. They don’t sync. If you lose this Mac or start over with a new companion, you may lose access to these items.", button: "Set Up Vault") {
+                        model.perform(.enroll)
+                    }
+                    PrivateSiteSessions(sites: store.privateSites)
+                }.padding(.horizontal, 20)
             case .ready: contents
             case .locked:
                 gate("Vault is locked", detail: "Open Vault while you’re signed in and this Mac is unlocked.", button: "Open Vault") { open() }
@@ -115,6 +118,7 @@ struct VaultSettingsTab: View {
             ScrollViewReader { proxy in
                 Form {
                     if model.category == .card { VaultPayments(model: model) }
+                    if model.category == .all && model.query.isEmpty { PrivateSiteSessions(sites: store.privateSites) }
                     let rows = model.catalog.rows(model.category, matching: model.query)
                     if rows.isEmpty {
                         ContentUnavailableView {
@@ -246,16 +250,19 @@ struct VaultSettingsTab: View {
 @MainActor
 enum VaultPrivacy {
     static weak var window: NSWindow?
+    static weak var checkout: NSWindow?
     static let capture = Notification.Name("VaultWillCapture")
 
     static func contains(_ id: CGWindowID) -> Bool {
-        guard let window else { return false }
-        return ([window] + (window.childWindows ?? [])).contains { CGWindowID($0.windowNumber) == id }
+        [window, checkout].compactMap { $0 }.contains { host in
+            ([host] + (host.childWindows ?? [])).contains { CGWindowID($0.windowNumber) == id }
+        }
     }
 
     static func hideForCapture() {
-        guard let window else { return }
-        window.orderOut(nil)
+        guard window != nil || checkout != nil else { return }
+        window?.orderOut(nil)
+        checkout?.orderOut(nil)
         NotificationCenter.default.post(name: capture, object: nil)
     }
 }

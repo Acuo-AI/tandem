@@ -2060,3 +2060,14 @@ private extension Dictionary where Key == String, Value == NativeJSONValue {
         return value
     }
 }
+
+enum NativePrivateSiteTool {
+    static func request(_ source: NativeTrustedRequest) -> PrivateSiteRequest? {
+        PrivateSiteRequest(source)
+    }
+
+    @MainActor static func perform(_ request: PrivateSiteRequest, job: PrivateSiteJob, access: VaultAccess,
+                        browser: PrivateBrowser, prompt: @escaping PrivateDelivery.Prompt) async -> String {
+        await PrivateDelivery(job: job, intent: request, access: access, browser: browser, prompt: prompt).run()
+    }
+}

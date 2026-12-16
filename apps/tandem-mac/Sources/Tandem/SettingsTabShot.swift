@@ -64,13 +64,21 @@ enum SettingsTabShot {
         let companion = CompanionCoordinator(store: store, config: config)
         let presence = TandemLogoPresence(store: store)
         let height: CGFloat = ["model", "memory", "tools", "persona"].contains(tab) ? 1500 : 760
-        let size = tab.hasPrefix("vault-edit-") ? NSSize(width: 506, height: tab == "vault-edit-login" ? 363 : 558) :
+        let size = tab == "vault-review" ? NSSize(width: 506, height: 466) :
+            tab.hasPrefix("vault-edit-") ? NSSize(width: 506, height: tab == "vault-edit-login" ? 363 : 558) :
             tab == "passage" || tab == "passage-changed"
             ? NSSize(width: 540, height: tab == "passage" ? 360 : 124)
             : NSSize(width: 860, height: window ? 640 : height)
         NSApplication.shared.appearance = NSAppearance(named: scheme == .light ? .aqua : .darkAqua)
         let content: AnyView
         switch tab {
+        case "vault-review":
+            let order = PrivateOrder(items: [.init(name: "Linen notebook", quantity: 2), .init(name: "Gift wrap", quantity: 1)],
+                                     currency: "USD", total: "32.60", account: "studio@example.com",
+                                     delivery: "Studio, 12 Oak Street", billing: "12 Oak Street", payment: "Visa •••• 4242", version: "")
+            let review = PrivateReview(merchant: "https://stationery.example", action: .payments, purpose: "purchase",
+                                       account: order.account, payment: order.payment, delivery: order.delivery, billing: order.billing, order: order)
+            content = AnyView(PrivateReviewView(prompt: .review(review)) { _ in })
         case let name where name.hasPrefix("vault"):
             guard let preview = try? VaultSettingsSelftest.preview(name, root: directory, store: store, config: config) else { exit(1) }
             content = preview

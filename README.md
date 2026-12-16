@@ -215,7 +215,7 @@ While a chat has a folder and the model supports tool calling, Tandem can list f
 
 ### Vault
 
-[Set up Vault](docs/SETUP.md#vault) in Settings to save logins, payment cards and contact info on this Mac. Your Mac’s Keychain protects the encryption key. Picking a default card and letting your companion make purchases are separate choices. Vault manages saved items and preferences. It can’t fill a website or place an order yet.
+[Set up Vault](docs/SETUP.md#vault) in Settings to save logins, payment cards and contact info on this Mac. Your Mac’s Keychain protects the encryption key. Picking a default card and letting your companion make purchases are separate choices. In chat or delegated work, give your companion the sign-in or checkout URL. On supported sites it can sign in, check the final total and place a requested order according to your Rules. You can take over in a private window.
 
 ### Rules
 

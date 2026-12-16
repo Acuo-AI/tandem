@@ -247,6 +247,14 @@ struct NativeEffectLedgerStore: Sendable {
                 guard let decisionID, !decisionID.isEmpty, NativeEffectProposal.bindsReply(reply, to: digest) else { return .refused(.ruleAsks) }
             case .act: break
             }
+            if record.proposal.toolID == "private_site",
+               try Bool.fetchOne(db, sql: """
+                   SELECT EXISTS(SELECT 1 FROM native_effect_ledger
+                   WHERE tool_id = 'private_site' AND conversation_id = ? AND idempotency_key = ?
+                   AND state IN ('admitted', 'completed', 'uncertain'))
+                   """, arguments: [record.proposal.conversationID, record.proposal.idempotencyKey]) == true {
+                return .refused(.alreadySettled)
+            }
             var outcome = NativeEffectAdmission.refused(.alreadySettled)
             try db.inSavepoint {
                 for recordID in Set(recordIDs).sorted() {
@@ -386,6 +394,16 @@ struct NativeEffectLedgerStore: Sendable {
                 JOIN native_effect_ledger e ON e.task_id = t.id
                 WHERE e.state IN ('completed', 'uncertain', 'admitted') ORDER BY t.rowid DESC, e.rowid DESC
                 """, arguments: [taskID]).map(Self.record(row:))
+        }
+    }
+
+    func privateOperations(conversation: String, operation: String? = nil) throws -> [NativeEffectRecord] {
+        try database.read { db in
+            let rows = try Row.fetchAll(db, sql: """
+                SELECT * FROM native_effect_ledger WHERE conversation_id = ? AND tool_id = 'private_site'
+                AND (? IS NULL OR idempotency_key = ?) ORDER BY created_at DESC, rowid DESC
+                """, arguments: [conversation, operation, operation])
+            return try rows.map(Self.record(row:))
         }
     }
 

@@ -261,6 +261,7 @@ enum NativeDSHWorker {
             return try recover(prior)
         }
         do {
+            if let step = try await preparing.privateSiteResult(checkpoint) { return step }
             if let step = try await preparing.prepareAssignment(&checkpoint) { return step }
             let run = preparing
             if let pending = checkpoint.pending {

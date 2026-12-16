@@ -319,6 +319,11 @@ enum SelfTest {
             catch { print("TABLE EDGE FADE SELFTEST FAILED: \(error)"); exit(1) }
             exit(0)
         }
+        if ProcessInfo.processInfo.environment["TANDEM_PRIVATE_SITE_SELFTEST"] == "1" {
+            do { try await PrivateCheckoutSelftest.run() }
+            catch { print("PRIVATE SITE SELFTEST FAILED: \(error)"); exit(1) }
+            exit(0)
+        }
         if ProcessInfo.processInfo.environment["TANDEM_WINDOW_GUIDANCE_SELFTEST"] == "1" {
             do { try await WindowGuidanceSelftest.run() }
             catch { print("WINDOW GUIDANCE SELFTEST FAILED: \(error)"); exit(1) }
@@ -589,6 +594,7 @@ enum SelfTest {
         do { try await runNativeRules() } catch { print("SELFTEST ERROR: native rules \(error)"); exit(1) }
         do { try CompanionVaultSelftest.run() } catch { print("SELFTEST ERROR: companion vault \(error)"); exit(1) }
         do { try await VaultSettingsSelftest.run() } catch { print("SELFTEST ERROR: Vault settings \(error)"); exit(1) }
+        do { try await PrivateCheckoutSelftest.run() } catch { print("SELFTEST ERROR: Private checkout \(error)"); exit(1) }
         do { try runNativeCardChoices() } catch { print("SELFTEST ERROR: native card choices \(error)"); exit(1) }
         do { try await runNativeCardChoiceStore() } catch { print("SELFTEST ERROR: native card choice store \(error)"); exit(1) }
         do { try runRuleOfferModel() } catch { print("SELFTEST ERROR: rule offer model \(error)"); exit(1) }
@@ -4675,7 +4681,7 @@ enum SelfTestGroup {
         "\"TANDEM_PROMISE_SELFTEST\"", "\"TANDEM_PROMISE_CARRY_ON_SELFTEST\"", "\"TANDEM_MEMORY_STATES_SELFTEST\"",
         "\"TANDEM_REPLY_STOP_SELFTEST\"",
         "\"TANDEM_CHAT_COMPACTION_SELFTEST\"", "\"TANDEM_SCHEDULED_RUN_SEND_SELFTEST\"", "\"TANDEM_SCHEDULED_RUN_LINES_SELFTEST\"",
-        "\"TANDEM_WINDOW_GUIDANCE_SELFTEST\"", "\"TANDEM_LOADING_MOTION_SELFTEST\"", "\"TANDEM_TABLE_EDGE_FADE_SELFTEST\"", "\"TANDEM_COPY_FEEDBACK_SELFTEST\"", "\"TANDEM_SETTINGS_ENVIRONMENT_SELFTEST\"",
+        "\"TANDEM_PRIVATE_SITE_SELFTEST\"", "\"TANDEM_WINDOW_GUIDANCE_SELFTEST\"", "\"TANDEM_LOADING_MOTION_SELFTEST\"", "\"TANDEM_TABLE_EDGE_FADE_SELFTEST\"", "\"TANDEM_COPY_FEEDBACK_SELFTEST\"", "\"TANDEM_SETTINGS_ENVIRONMENT_SELFTEST\"",
     ]
 
     static var dispatchSettings: [String] {

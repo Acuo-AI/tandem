@@ -10,6 +10,11 @@ final class OwnSettingsLoopbackServer: @unchecked Sendable {
     private(set) var port: UInt16 = 0
 
     var paths: [String] { lock.withLock { seen } }
+    private var handler: (@Sendable (NWConnection) -> Void)?
+
+    func respond(using handler: @escaping @Sendable (NWConnection) -> Void) {
+        lock.withLock { self.handler = handler }
+    }
 
     init() async throws {
         let parameters = NWParameters.tcp
@@ -32,6 +37,10 @@ final class OwnSettingsLoopbackServer: @unchecked Sendable {
 
     private func serve(_ connection: NWConnection) {
         connection.start(queue: DispatchQueue(label: "own-settings-loopback-connection"))
+        if let handler = lock.withLock({ handler }) {
+            handler(connection)
+            return
+        }
         connection.receive(minimumIncompleteLength: 1, maximumLength: 8192) { [weak self] data, _, _, _ in
             let line = data.flatMap { String(data: $0, encoding: .utf8) }?.components(separatedBy: "\r\n").first ?? ""
             let parts = line.split(separator: " ")
