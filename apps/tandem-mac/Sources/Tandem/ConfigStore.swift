@@ -24,6 +24,7 @@ enum ConfigFile {
 
 @MainActor
 final class ConfigStore: ObservableObject {
+    let sharedModelHost = SharedModelHost()
     /// Raw file contents. String values are editable in Settings; unknown keys are preserved.
     @Published private(set) var raw: [String: Any]
     @Published var showOnboarding: Bool
@@ -891,6 +892,14 @@ final class ConfigStore: ObservableObject {
     func useNearbyServer(_ server: NearbyModelServer) {
         if let active = activeNativeProfile, active.nearby == true, active.baseURL == server.address { return }
         discardUntouchedEntryProfile()
+        if let address = URL(string: server.address), let share = SharedModelEndpoint(address),
+           let existing = nativeSettings.profiles.first(where: {
+               $0.nearby == true && URL(string: $0.baseURL).flatMap(SharedModelEndpoint.init)?.identity == share.identity
+           }) {
+            selectProfile(existing.id)
+            updateActiveNativeProfile { $0.baseURL = server.address }
+            return
+        }
         var updated = nativeSettings
         var profile = NativeEndpointProfile.empty()
         profile.name = server.name
@@ -953,6 +962,10 @@ final class ConfigStore: ObservableObject {
     func cacheDiscoveredModels(_ models: [String]) {
         var updated = nativeSettings
         updated.cacheModels(models)
+        if let profile = updated.activeProfile, let url = URL(string: profile.baseURL),
+           SharedModelEndpoint(url) != nil, models.count == 1, let model = models.first {
+            updated.selectModel(model, basis: .recommended)
+        }
         nativeSettings = updated
     }
 

@@ -69,6 +69,10 @@ struct NativeTaskProvider {
         configuration.timeoutIntervalForRequest = request.timeoutInterval
         configuration.timeoutIntervalForResource = remaining
         if !protocolClasses.isEmpty { configuration.protocolClasses = protocolClasses + (configuration.protocolClasses ?? []) }
+        if SharedModelEndpoint(config.baseURL) != nil {
+            configuration.protocolClasses = [SharedModelTransport.self]
+            request = SharedModelTransport.observing(request, send: observer.sent)
+        }
         let session = OutboundGuard.session(configuration: configuration, delegate: observer, delegateQueue: nil)
         let setupTimer = Task {
             do { try await Task.sleep(for: .seconds(min(limits.connectAndSend, remaining))) } catch { return }

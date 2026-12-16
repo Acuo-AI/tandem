@@ -13,7 +13,7 @@ struct NearbyModelServer: Equatable, Identifiable {
         }
     }
 
-    static let types = ["_estia._tcp.", "_openai._tcp.", "_ollama._tcp.", "_llamacpp._tcp.", "_lmstudio._tcp.", "_llm-api._tcp."]
+    static let types = ["_estia._tcp.", "_openai._tcp.", "_ollama._tcp.", "_llamacpp._tcp.", "_lmstudio._tcp.", "_llm-api._tcp.", "_tandem-chat._tcp."]
     let name: String
     let address: String
     var id: String { address }
@@ -32,8 +32,17 @@ struct NearbyModelServer: Equatable, Identifiable {
             guard txt["txtvers"] == "1", txt["scheme"] != nil, txt["base"] != nil,
                   ["openai", "openai-chat-completions", "chat-completions"].contains(txt["api"]?.lowercased() ?? "") else { return nil }
         }
-        let scheme = txt["scheme"]?.lowercased() ?? "http"
-        let base = txt["base"] ?? txt["path"] ?? (kind == .chat ? "/v1" : "/")
+        let scheme: String
+        let base: String
+        if type == "_tandem-chat._tcp." {
+            guard let id = txt["id"].flatMap(UUID.init(uuidString:)) else { return nil }
+            scheme = "https"
+            base = "/tandem-share/" + id.uuidString + "/v1"
+        } else {
+            scheme = txt["scheme"]?.lowercased() ?? "http"
+            base = txt["base"] ?? txt["path"] ?? (kind == .chat ? "/v1" : "/")
+            guard !base.hasPrefix("/tandem-share/") else { return nil }
+        }
         let path = base.hasSuffix("/") ? String(base.dropLast()) : base
         guard scheme == "http" || scheme == "https", base.hasPrefix("/"), !base.contains("//"),
               kind == .image || path.hasSuffix("/v1"), !path.split(separator: "/").contains(where: { $0 == ".." || $0 == "." }),
@@ -168,18 +177,22 @@ struct NearbyModelPicker: View {
                     Text(images ? "Looking for image servers…" : "Looking for model servers on your network…").foregroundStyle(Theme.textSecondary)
                 }
                 ForEach(servers) { server in
-                    HStack(spacing: 10) {
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text(verbatim: server.name).fontWeight(.medium)
-                            Text(verbatim: server.address).foregroundStyle(Theme.textSecondary).textSelection(.enabled)
+                    if let url = URL(string: server.address), let share = SharedModelEndpoint(url) {
+                        SharedModelChoice(server: server, endpoint: share) { browser.stop() }
+                    } else {
+                        HStack(spacing: 10) {
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(verbatim: server.name).fontWeight(.medium)
+                                Text(verbatim: server.address).foregroundStyle(Theme.textSecondary).textSelection(.enabled)
+                            }
+                            Spacer(minLength: 6)
+                            Button("Use server") {
+                                if let imageSelection { imageSelection(server) }
+                                else { config.useNearbyServer(server) }
+                                browser.stop()
+                            }
+                            .accessibilityLabel("Use \(server.name) at \(server.address)")
                         }
-                        Spacer(minLength: 6)
-                        Button("Use server") {
-                            if let imageSelection { imageSelection(server) }
-                            else { config.useNearbyServer(server) }
-                            browser.stop()
-                        }
-                        .accessibilityLabel("Use \(server.name) at \(server.address)")
                     }
                 }
             }

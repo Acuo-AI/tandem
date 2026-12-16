@@ -28,6 +28,7 @@ Two pieces are required, and everything else is optional and connected by a URL:
 
 - **Tandem.app**: the native SwiftUI macOS client. Chat, the companion, Library, Scheduled, Plugins, memory, projects and work in your folders all run here, and history stays on the Mac.
 - **An OpenAI-compatible model endpoint**: the app talks directly to its `/v1` API.
+- **Share one model** from **Settings** under **Endpoints**. Other Macs can pair with yours and use your choice without seeing the rest of the server's model list.
 - **Optional services**: a SearXNG instance for web search and research, a ComfyUI server for images (find a nearby one in **Settings** under **Image**), remote tool servers added in Plugins, and **vera-api**, an older FastAPI service with research briefings, ambient watch veins, document collections, a scheduler for its own jobs and confirm-before-acting home actions over an HTTP API. The app doesn't need vera-api for any of its own features.
 
 ```mermaid

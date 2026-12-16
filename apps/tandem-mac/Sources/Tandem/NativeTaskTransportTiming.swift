@@ -176,6 +176,10 @@ final class NativeTaskTransportObserver: NSObject, URLSessionTaskDelegate, @unch
 
     func urlSession(_ session: URLSession, task: URLSessionTask, didSendBodyData bytesSent: Int64,
                     totalBytesSent: Int64, totalBytesExpectedToSend: Int64) {
+        sent(totalBytesSent)
+    }
+
+    func sent(_ totalBytesSent: Int64) {
         lock.withLock {
             guard terminal == nil, expectedBytes > 0, totalBytesSent >= expectedBytes else { return }
             setup = setup ?? elapsed

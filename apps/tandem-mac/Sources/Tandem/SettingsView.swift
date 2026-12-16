@@ -85,6 +85,9 @@ struct ConnectionTab: View {
                     InfoTip(text: ModelSettingsCopy.endpointsTip)
                 }
             }
+            if config.sharedModelHost.model != nil || config.nativeResolved.map({ SharedModelEndpoint($0.baseURL) == nil }) == true {
+                SharedModelSection(host: config.sharedModelHost)
+            }
             Section {
                 if let resolved = config.nativeResolved {
                     Text(store.chatGuidance(for: resolved))
@@ -206,16 +209,21 @@ struct NativeEndpointEditor: View {
                             .labelsHidden().accessibilityLabel("Saved name").textFieldStyle(.roundedBorder).frame(maxWidth: 360)
                     }
                 }
-                LabeledContent(addsOnEntry ? "Server address" : "Base URL") {
-                    TextField("", text: config.activeProfileBinding(\.baseURL),
-                              prompt: Text(verbatim: ModelSettingsCopy.baseURLPlaceholder))
-                        .labelsHidden().accessibilityLabel(addsOnEntry ? "Server address" : "Base URL")
-                        .textFieldStyle(.roundedBorder).autocorrectionDisabled().frame(maxWidth: 360)
-                }
-                LabeledContent("API key") {
-                    SecureField("", text: config.apiKeyBinding(),
-                                prompt: Text(verbatim: ModelSettingsCopy.optionalPlaceholder))
-                        .labelsHidden().accessibilityLabel("API key").textFieldStyle(.roundedBorder).frame(maxWidth: 360)
+                if let raw = config.activeNativeProfile?.baseURL, let url = URL(string: raw),
+                   let shared = SharedModelEndpoint(url) {
+                    LabeledContent("Shared by", value: shared.host)
+                } else {
+                    LabeledContent(addsOnEntry ? "Server address" : "Base URL") {
+                        TextField("", text: config.activeProfileBinding(\.baseURL),
+                                  prompt: Text(verbatim: ModelSettingsCopy.baseURLPlaceholder))
+                            .labelsHidden().accessibilityLabel(addsOnEntry ? "Server address" : "Base URL")
+                            .textFieldStyle(.roundedBorder).autocorrectionDisabled().frame(maxWidth: 360)
+                    }
+                    LabeledContent("API key") {
+                        SecureField("", text: config.apiKeyBinding(),
+                                    prompt: Text(verbatim: ModelSettingsCopy.optionalPlaceholder))
+                            .labelsHidden().accessibilityLabel("API key").textFieldStyle(.roundedBorder).frame(maxWidth: 360)
+                    }
                 }
                 if let error = config.credentialError {
                     Text(error).font(.system(size: 12)).foregroundStyle(.orange)

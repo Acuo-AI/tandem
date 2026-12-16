@@ -55,6 +55,7 @@ RUNTIME_SHA="$(shasum -a 256 "$RUNTIME_STAGE/PiRuntime/manifest.json" | cut -d '
 # 2. Release build
 echo "==> swift build -c release"
 swift build -c release --product "$NAME" -Xswiftc -DTANDEM_PACKAGED_RUNTIME
+swift build -c release --product TandemShare -Xswiftc -DTANDEM_PACKAGED_RUNTIME
 
 BIN="$(swift build -c release --show-bin-path)"
 
@@ -102,6 +103,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
     <string>_lmstudio._tcp</string>
     <string>_llm-api._tcp</string>
     <string>_comfyui._tcp</string>
+    <string>_tandem-chat._tcp</string>
   </array>
   <key>NSRemindersFullAccessUsageDescription</key><string>Tandem reads and writes your Reminders lists.</string>
 </dict>
@@ -109,6 +111,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 PLIST
 
 mkdir -p "$APP/Contents/Helpers"
+cp "$BIN/TandemShare" "$APP/Contents/Helpers/TandemShare"
 xcrun swiftc -swift-version 6 -target "$(uname -m)-apple-macosx26.0" \
   Sources/Tandem/SafeAppReplacement.swift scripts/app-replacement/main.swift \
   -o "$APP/Contents/Helpers/TandemAppReplacement"
