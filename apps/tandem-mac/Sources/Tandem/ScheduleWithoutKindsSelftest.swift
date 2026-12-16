@@ -19,7 +19,7 @@ extension SelfTest {
         try scheduleWithoutKindsOldRoutineWords(require)
         try scheduleWithoutKindsSavedResult(require)
         try await scheduleWithoutKindsProfileAside(require)
-        try scheduleWithoutKindsLibrary(require)
+        try await scheduleWithoutKindsLibrary(require)
         try scheduleWithoutKindsDelivered(require)
         try scheduleWithoutKindsCurrentLine(require)
         try await scheduleWithoutKindsDeletedChat(require)
@@ -136,7 +136,7 @@ extension SelfTest {
 
         let summary = store.dotRemovalSummary()
         try require(summary.schedules == 2, "Start over counts both of the companion's schedules: \(summary.schedules)")
-        try require(store.resetDot(), "Start over completes")
+        _ = try await resetScheduledCompanion(store, checking: "running schedules")
         let left = try scheduleStore.all().map(\.id)
         try require(!left.contains(own.id) && !left.contains(shared.id) && left.contains(oldResearch.id) && left.contains(oldDocument.id),
                     "Start over removes the companion's schedules and keeps the older ones")
@@ -807,7 +807,21 @@ extension SelfTest {
                     "Go to chat opens its own chat")
     }
 
-    private static func scheduleWithoutKindsLibrary(_ require: (Bool, String) throws -> Void) throws {
+    private static func resetScheduledCompanion(_ store: ChatStore, checking stage: String) async throws -> String {
+        let previous = store.companionThreadID
+        if !store.resetDot() {
+            guard let stopping = store.dotResetWait else {
+                throw NativeTaskFixture.Failure.assertion("Start over failed before stopping \(stage)")
+            }
+            await stopping.value
+        }
+        guard !store.isResettingCompanion, let fresh = store.companionThreadID, fresh != previous else {
+            throw NativeTaskFixture.Failure.assertion("Start over didn't finish while checking \(stage)")
+        }
+        return fresh
+    }
+
+    private static func scheduleWithoutKindsLibrary(_ require: (Bool, String) throws -> Void) async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -859,8 +873,7 @@ extension SelfTest {
         try require(shown.contains("Bed note") && !shown.contains("Heater comparison"), "The Library's companion filter includes it: \(shown)")
         let outputs = store.companionOverviewModel().outputs.map(\.title)
         try require(outputs.contains("Bed note") && !outputs.contains("Heater comparison"), "The profile's outputs include it: \(outputs)")
-        try require(store.resetDot(), "Start over completes")
-        guard let fresh = store.companionThreadID else { throw NativeTaskFixture.Failure.assertion("A fresh companion conversation opens") }
+        let fresh = try await resetScheduledCompanion(store, checking: "saved documents")
         let saved = try repository.listArtifacts()
         let kept = saved.first { $0.title == "Bed note" }
         try require(kept != nil && kept?.conversationID == companion.chat && kept?.originTitle != CompanionSavedText.marker
