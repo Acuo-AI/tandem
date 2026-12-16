@@ -167,12 +167,14 @@ actor NativeTaskDispatcher {
         }
     }
 
-    private func runStep(_ task: NativeTaskRecord) async {
+    func runStep(_ task: NativeTaskRecord) async {
         guard let worker = workers[task.workerType] else {
             await persist(task, .failed(checkpoint: task.checkpoint, reason: "worker_missing"))
             return
         }
-        guard (try? await store.database.read({ ReviewedWorkflow.current($0, task.id) })) == true else {
+        let current = try? await store.database.read { ReviewedWorkflow.current($0, task.id) }
+        guard !shuttingDown, !Task.isCancelled else { return }
+        guard current == true else {
             await persist(task, .failed(checkpoint: task.checkpoint, reason: WorkflowProblem.changedReason))
             return
         }

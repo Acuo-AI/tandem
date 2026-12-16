@@ -120,6 +120,7 @@ enum ConversationLoadSelftest {
 
     @MainActor
     final class OpenedDocument {
+        let pane = UUID()
         var value: NativeResearchArtifact?
     }
 
@@ -129,15 +130,15 @@ enum ConversationLoadSelftest {
         return bitmap
     }
 
-    static func outlined(_ before: NSBitmapImageRep, _ after: NSBitmapImageRep, width: Int) -> Int {
-        guard let accent = NSColor(Theme.accent).usingColorSpace(.deviceRGB) else { return 0 }
+    static let outlineColor = Color(red: 1, green: 0, blue: 1)
+
+    static func outlined(_ image: NSBitmapImageRep, width: Int) -> Int {
         var count = 0
-        for x in 0..<min(width, after.pixelsWide) {
-            for y in 0..<after.pixelsHigh {
-                guard let was = before.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB), let now = after.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB) else { continue }
-                let moved = max(abs(was.redComponent - now.redComponent), abs(was.greenComponent - now.greenComponent), abs(was.blueComponent - now.blueComponent))
-                let near = max(abs(accent.redComponent - now.redComponent), abs(accent.greenComponent - now.greenComponent), abs(accent.blueComponent - now.blueComponent))
-                if moved > 0.15 && near < 0.2 { count += 1 }
+        let pixels = Int(CGFloat(width) * CGFloat(image.pixelsWide) / image.size.width)
+        for x in 0..<min(pixels, image.pixelsWide) {
+            for y in 0..<image.pixelsHigh {
+                guard let pixel = image.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { continue }
+                if min(pixel.redComponent, pixel.blueComponent) - pixel.greenComponent > 0.4 { count += 1 }
             }
         }
         return count
@@ -166,12 +167,13 @@ enum ConversationLoadSelftest {
         _ = NSApplication.shared.perform(Selector(("accessibilitySetValue:forAttribute:")), with: NSNumber(value: true), with: "AXEnhancedUserInterface")
         func pane() -> (NSHostingView<AnyView>, NSWindow, OpenedDocument) {
             let opened = OpenedDocument()
-            let token = UUID()
+            let token = opened.pane
             let root = HStack(spacing: 0) {
                 ChatPane().frame(width: 640)
                 OngoingWorkPanel(conversationID: store.selectedID, onSelect: { store.revealOngoingWork($0, from: token) }).frame(width: OngoingWorkMetrics.panelWidth)
             }
             .environment(\.revealPane, token)
+            .environment(\.transcriptOutline, (plain, outlineColor))
             .onPreferenceChange(OpenedWorkDocumentKey.self) { value in MainActor.assumeIsolated { opened.value = value } }
             .environmentObject(store).environmentObject(config)
             let hosting = NSHostingView(rootView: AnyView(root))
@@ -204,33 +206,39 @@ enum ConversationLoadSelftest {
             try require(try entry(prefix, in: hosting).accessibilityPerformPress?() == true, "The finished entry accepts an accessibility press: \(prefix)")
             try require(started.duration(to: .now) < TranscriptRevealTiming.delay, "The second press lands before the first one is due: \(started.duration(to: .now))")
         }
-        let before = try picture(hosting)
-        let otherBefore = try picture(otherHosting)
+        try require(try outlined(picture(hosting), width: 640) == 0 && outlined(picture(otherHosting), width: 640) == 0,
+                    "Neither transcript outlines the requested result before a press")
         try await pressBoth("Quiet reading spaces, ")
         for _ in 0..<600 where store.pendingHighlightMessageID != nil { try await Task.sleep(for: .milliseconds(20)) }
         var lit = 0
+        var elsewhere = 0
         for _ in 0..<10 where lit <= 200 {
             try await Task.sleep(for: .milliseconds(50))
-            lit = outlined(before, try picture(hosting), width: 640)
+            hosting.layoutSubtreeIfNeeded()
+            otherHosting.layoutSubtreeIfNeeded()
+            let current = try picture(hosting)
+            let other = try picture(otherHosting)
+            lit = outlined(current, width: 640)
+            if lit > 200 { elsewhere = outlined(other, width: 640) }
         }
         try require(lit > 200, "Pressing a finished entry with no document outlines its result in the transcript: \(lit) outline pixels")
-        let elsewhere = outlined(otherBefore, try picture(otherHosting), width: 640)
         try require(elsewhere == 0, "When the same entry is pressed in two windows one straight after the other, only the last one pressed is outlined: \(elsewhere)")
         try require(opened.value == nil && store.pendingHighlightMessageID == nil && store.selectedID == id, "It opens no document and stays in its conversation")
-        _ = plain
 
+        store.activeWindow = otherOpened.pane
         try await pressBoth("Winter reading plan, ")
         for _ in 0..<600 where opened.value == nil { try await Task.sleep(for: .milliseconds(20)) }
         try require(opened.value == card, "Pressing the finished document entry presents exactly the document its Open document row opens: \(String(describing: opened.value?.title))")
         try await Task.sleep(for: .milliseconds(300))
         try require(store.openWorkDocument?.artifact == card, "The finished entry opens its document beside the chat")
         let owner = store.openWorkDocument?.pane
-        try require(owner != nil && store.shownWorkDocument(in: owner)?.finished == true && store.shownWorkDocument(in: UUID()) == nil,
+        try require(owner == opened.pane && store.shownWorkDocument(in: owner)?.finished == true && store.shownWorkDocument(in: otherOpened.pane) == nil,
                     "The document shows in the window that was pressed and in no other")
         try require(otherOpened.value == nil, "Pressed in two windows one straight after the other, the document opens only in the last one pressed")
+        store.activeWindow = opened.pane
         try require(try entry("Winter reading plan, ", in: otherHosting).accessibilityPerformPress?() == true, "The other window's entry accepts a press")
         for _ in 0..<600 where otherOpened.value == nil { try await Task.sleep(for: .milliseconds(20)) }
-        try require(otherOpened.value == card, "A press in the other window opens the document there")
+        try require(otherOpened.value == card && store.openWorkDocument?.pane == otherOpened.pane, "A press in the other window opens the document there")
         try require(!window.isVisible && !otherWindow.isVisible, "The test never shows a window")
     }
 
