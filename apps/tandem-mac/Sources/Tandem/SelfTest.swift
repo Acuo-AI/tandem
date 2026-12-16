@@ -337,6 +337,10 @@ enum SelfTest {
         if ProcessInfo.processInfo.environment["TANDEM_SETTINGS_ENVIRONMENT_SELFTEST"] == "1" {
             do {
                 try runSettingsEnvironment()
+                if CommandLine.arguments.contains("--exercise-model-sharing") {
+                    try checkSetupDiscovery()
+                    try await SharedModelSelftest.run()
+                }
                 if CommandLine.arguments.contains("--exercise-image-discovery") {
                     try checkSetupDiscovery()
                     try await ImageWorkflowCheckSelftest.run()

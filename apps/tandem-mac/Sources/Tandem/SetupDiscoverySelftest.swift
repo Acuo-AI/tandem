@@ -34,6 +34,13 @@ extension SelfTest {
         for path in ["//other.local", "/./", "/draw/../admin", "/a//", "/x%2Fy", "/?token=bad", "relative"] {
             try require(generator(["path": path]) == nil, "An image announcement cannot change the destination")
         }
+        let serviceID = UUID()
+        let shared = offered("desk.local.", 8443, ["id": serviceID.uuidString, "scheme": "http", "base": "/other/v1"],
+                             type: "_tandem-chat._tcp.")
+        try require(shared?.address == "https://desk.local:8443/tandem-share/" + serviceID.uuidString + "/v1" &&
+                    offered(type: "_tandem-chat._tcp.") == nil &&
+                    offered("desk.local.", 8443, ["base": "/tandem-share/" + serviceID.uuidString + "/v1"]) == nil,
+                    "A share has its own authenticated connection and cannot redirect a chat or supply credentials")
         let env = ["TANDEM_MODEL_BASE": "https://from-environment.example/v1", "TANDEM_MODEL": "text"]
         try require(!NativeChatSettings.fresh.shouldOfferSetup(environment: env) &&
                     NativeChatSettings.fresh.shouldOfferSetup(environment: [:]),

@@ -258,6 +258,12 @@ Choose **Find nearby servers** in setup or in **Settings** under **Endpoints**. 
 
 Only servers advertising a compatible service through Bonjour can appear. If yours doesn’t appear, enter its address directly. You can also check **Privacy & Security** and **Local Network** in System Settings on your Mac. **Stop looking** ends the search.
 
+To share one chat model, open **Settings** and choose **Endpoints** on the Mac connected to the server. Pick a model under **Share a chat model** and choose **Share this model**. Refresh the model list under **Model** if you need more choices. The model name appears on the local network. Your own chats keep their selection.
+
+Choose **Pair a Mac**. On the other Mac, use **Find nearby servers**, choose **Use model** and enter the one-time code from the host. The paired Mac can reconnect while sharing is on. Each additional Mac needs a fresh code. Keep the host app open. To change the shared model, choose **Stop sharing**, pick another model and start sharing again.
+
+The shared connection sends each chat to the model the host picked, even when a guest has an older selection saved. The host can see requests to its server and pays for any metered use. Anyone who connects directly to the underlying server can still use whatever that server allows. Keep it private if you only want people to use the shared model.
+
 For images, open **Settings** and choose **Image**. **Find nearby servers** looks for ComfyUI announcements. Check the address, then choose **Use server**. Tandem fills in the address and checks the server's reported nodes and model files against its Qwen Image 2.1 workflow. You can also paste a URL and choose **Check workflow**. Neither action submits a prompt or starts a render. Choose **Save** to keep your choice. A successful check cannot confirm how much memory is available to render an image.
 
 A running ComfyUI server may need a separate Bonjour announcement. To announce an existing server from the Mac running it, use `dns-sd -R "Studio" _comfyui._tcp local. 8188` with its actual port. Stop the announcement with Control-C. On Linux with Avahi, the equivalent is `avahi-publish-service "Studio" _comfyui._tcp 8188`. Use the optional TXT fields `scheme=https` and `path=/draw` when they match your deployment. Announcing an address doesn't change who can reach the server. Announce only a service you intend to share. A server listening on localhost alone can't accept requests from other computers.

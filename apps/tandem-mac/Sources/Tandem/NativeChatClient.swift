@@ -281,6 +281,9 @@ struct NativeChatClient: NativeChatTransport, Sendable {
 
     let config: NativeChatConfig
     var session: URLSession = URLSession.shared
+    var modelSession: URLSession {
+        SharedModelEndpoint(config.baseURL) == nil ? session : SharedModelTransport.session
+    }
     var admission: NativeInferenceAdmission? = nil
     var thinkingOff = false
     var asksNoThinking = false
@@ -360,7 +363,7 @@ struct NativeChatClient: NativeChatTransport, Sendable {
         request.timeoutInterval = 10
         applyAuthorization(to: &request)
         do {
-            let (data, response) = try await session.data(for: request)
+            let (data, response) = try await modelSession.data(for: request)
             let status = try statusCode(response)
             guard (200..<300).contains(status) else {
                 throw ClientError.http(status, Self.errorDetail(data, secrets: redactionSecrets))
@@ -436,7 +439,8 @@ struct NativeChatClient: NativeChatTransport, Sendable {
                             try Task.checkCancellation()
                             let request = try request(messages: messages, model: model, tools: tools)
                             let snapshot = try await watched(request) { watch in
-                                let (bytes, response) = try await session.bytes(for: request, delegate: watch)
+                                let outgoing = SharedModelTransport.observing(request) { _ in watch.connected() }
+                                let (bytes, response) = try await modelSession.bytes(for: outgoing, delegate: watch)
                                 watch.connected()
                                 var data = Data()
                                 for try await byte in bytes {
@@ -502,7 +506,8 @@ struct NativeChatClient: NativeChatTransport, Sendable {
         _ request: URLRequest, asked: Bool, into continuation: AsyncThrowingStream<NativeChatStreamSnapshot, Error>.Continuation
     ) async throws {
         try await watched(request) { watch in
-            let (bytes, response) = try await session.bytes(for: request, delegate: watch)
+            let outgoing = SharedModelTransport.observing(request) { _ in watch.connected() }
+            let (bytes, response) = try await modelSession.bytes(for: outgoing, delegate: watch)
             watch.connected()
             let status = try statusCode(response)
             guard (200..<300).contains(status) else {
@@ -592,7 +597,7 @@ struct NativeChatClient: NativeChatTransport, Sendable {
         request.timeoutInterval = 10
         applyAuthorization(to: &request)
         do {
-            let (data, response) = try await session.data(for: request)
+            let (data, response) = try await modelSession.data(for: request)
             guard (200..<300).contains(try statusCode(response)) else { return [:] }
             return Self.modelContexts(from: data)
         } catch {

@@ -4,7 +4,10 @@ import PackageDescription
 let package = Package(
     name: "Tandem",
     platforms: [.macOS(.v26)],
-    products: [.executable(name: "Tandem", targets: ["Tandem"])],
+    products: [
+        .executable(name: "Tandem", targets: ["Tandem"]),
+        .executable(name: "TandemShare", targets: ["TandemShare"])
+    ],
     dependencies: [
         .package(url: "https://github.com/apple/swift-log.git", exact: "1.16.1"),
         .package(url: "https://github.com/modelcontextprotocol/swift-sdk.git", exact: "0.12.1"),
@@ -14,9 +17,12 @@ let package = Package(
         .package(url: "https://github.com/swiftlang/swift-cmark", from: "0.8.0"),
     ],
     targets: [
+        .target(name: "ShareKit", path: "ShareKit"),
+        .executableTarget(name: "TandemShare", dependencies: ["ShareKit"], path: "Sharing"),
         .executableTarget(
             name: "Tandem",
             dependencies: [
+                "ShareKit",
                 .product(name: "Logging", package: "swift-log"),
                 .product(name: "MCP", package: "swift-sdk"),
                 .product(name: "TandemAssistantUI", package: "assistant-ui"),

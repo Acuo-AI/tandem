@@ -137,6 +137,7 @@ struct NativeWindowProbe: Sendable {
             return NativeWindowEvidence.route(await read(route), model: model, provider: selectedProvider)
         }
         let catalogue = NativeWindowEvidence.listing(row)
+        if SharedModelEndpoint(config.baseURL) != nil { return catalogue }
         if matches.count > 1 {
             let reports = matches.map(NativeWindowEvidence.listing)
             let sizes = reports.compactMap(\.tokens)
@@ -180,7 +181,7 @@ extension NativeChatClient {
             var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData)
             request.timeoutInterval = remaining
             applyAuthorization(to: &request)
-            guard let (data, response) = try? await session.data(for: request, delegate: NativeMetadataRequest()),
+            guard let (data, response) = try? await modelSession.data(for: request, delegate: NativeMetadataRequest()),
                   let reply = response as? HTTPURLResponse, (200..<300).contains(reply.statusCode) else { return nil }
             return data
         }.inspect()
