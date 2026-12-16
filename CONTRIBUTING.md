@@ -45,6 +45,8 @@ docs/                          setup, memory, tool and integration guides
 
 ## Running tests
 
+From `apps/tandem-mac`, run `swift build` and `TANDEM_PROJECT_CONTEXT_SELFTEST=1 .build/debug/Tandem --selftest` for the provider and saved skill tests, including changes during delegated work.
+
 For project file search, run `TANDEM_PROJECT_CONTEXT_SELFTEST=1 .build/debug/Tandem --selftest` from `apps/tandem-mac` after building. The fixtures use disposable files and a recorded chat response. Check the sent excerpts, a same-named file in a different project, attachment access, edits, reopening citations, folder revocation and independent embedding consent.
 
 Run `TANDEM_MODEL_ROLES_SELFTEST=1 .build/debug/Tandem --selftest` after building the Mac app to check saved destinations. Two disposable local servers inspect requests and credentials. The native and DSH cases count planning passes and executed actions. These checks use scripted answers and do not measure model quality.

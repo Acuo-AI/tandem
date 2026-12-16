@@ -183,14 +183,38 @@ extension ChatStore {
 
     func retryNativeTask(_ value: String) {
         guard let id = UUID(uuidString: value), let nativeTaskTracker else { return }
+        if let local = nativeTaskRepository as? LocalChatRepository, let pending = try? local.workflowContinuation(id) {
+            if selectedID == pending.conversation, draft.isEmpty, attachments.isEmpty,
+               let selected = workflowSelections[pending.conversation], selected.id == pending.previous.id,
+               (try? local.workflow(selected.link)) != nil {
+                continueWorkflow(pending, using: selected.link)
+            } else {
+                workflowContinuation = pending
+            }
+            return
+        }
         Task { await nativeTaskTracker.retry(id) }
     }
 
-    func answerNativeTask(_ value: String, choice: String) {
-        guard let id = UUID(uuidString: value), let nativeTaskTracker else { return }
+    func continueWorkflow(_ pending: WorkflowContinuation, using link: WorkflowLink) {
+        guard let nativeTaskTracker, link.id == pending.previous.id else { return }
         Task {
-            if choice == "retry" { await nativeTaskTracker.retry(id) } else { await nativeTaskTracker.decide(id, choice: choice) }
+            guard await nativeTaskTracker.reopen(pending.id, workflow: link) else {
+                if let local = nativeTaskRepository as? LocalChatRepository {
+                    workflowContinuation = try? local.workflowContinuation(pending.id)
+                }
+                return
+            }
+            if selectedID == pending.conversation, draft.isEmpty, attachments.isEmpty, workflowSelections[pending.conversation]?.link == link {
+                workflowSelections[pending.conversation] = nil
+            }
         }
+    }
+
+    func answerNativeTask(_ value: String, choice: String) {
+        if choice == "retry" { retryNativeTask(value); return }
+        guard let id = UUID(uuidString: value), let nativeTaskTracker else { return }
+        Task { await nativeTaskTracker.decide(id, choice: choice) }
     }
 
     func stopNativeTaskRecovery() {

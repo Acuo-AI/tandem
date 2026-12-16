@@ -7,6 +7,7 @@ extension LocalChatRepository: NativeTaskGenerationRepository {
             guard let reference = try Self.readTaskReference(db, id: referenceID),
                   reference.profile != nil else { throw NativeTaskError.persistenceUnavailable }
             try job.validate(reference: reference)
+            guard ReviewedWorkflow.current(db, job.taskID) else { return .unavailable("canceled") }
             if try Self.generationHeld(db, reference: reference, running: true) { return .pending }
             if let row = try Row.fetchOne(db, sql: """
                 SELECT messages_digest, state, response, failure, reserved_until FROM native_task_generations
@@ -36,7 +37,7 @@ extension LocalChatRepository: NativeTaskGenerationRepository {
                   let row = try Row.fetchOne(db, sql: "SELECT state, generation, pause_requested FROM native_engine_tasks WHERE id = ?",
                                              arguments: [remote]) else { return false }
             let moved = (row["generation"] as Int) != job.generation || (row["state"] as String) != NativeTaskState.running.rawValue
-            return moved || (row["pause_requested"] as Int) != 0
+            return moved || (row["pause_requested"] as Int) != 0 || !ReviewedWorkflow.current(db, remote)
         }
         return stale ?? false
     }

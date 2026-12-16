@@ -227,7 +227,7 @@ struct NativeEffectLedgerStore: Sendable {
                       try NativeTaskStore.assignment(db, key: task["creation_key"])?.cancelRequested != true else {
                     return .refused(.taskInactive)
                 }
-                if (task["generation"] as Int) != generation { return .refused(.staleGeneration) }
+                if (task["generation"] as Int) != generation || !ReviewedWorkflow.current(db, record.proposal.taskID) { return .refused(.staleGeneration) }
                 switch decision {
                 case .ask: if record.proposal.generation > generation { return .refused(.staleGeneration) }
                 default: if record.proposal.generation != generation { return .refused(.staleGeneration) }
@@ -449,8 +449,12 @@ struct NativeEffectLedgerStore: Sendable {
 
     private static func turnRunning(_ db: Database, turnID: String, attempt: String?) throws -> Bool {
         guard let attempt, let expected = UUID(uuidString: attempt),
-              let row = try Row.fetchOne(db, sql: "SELECT state, attempt FROM native_conversation_turns WHERE id = ?", arguments: [turnID]) else {
+              let row = try Row.fetchOne(db, sql: "SELECT state, attempt, json_extract(record_json, '$.workflow') AS workflow FROM native_conversation_turns WHERE id = ?", arguments: [turnID]) else {
             return false
+        }
+        if let raw: String = row["workflow"] {
+            let link = try JSONDecoder().decode(WorkflowLink.self, from: Data(raw.utf8))
+            guard (try? ReviewedWorkflow.read(db, link)) != nil else { return false }
         }
         let saved: String? = row["attempt"]
         return (row["state"] as String) == NativeConversationTurn.State.running.rawValue && saved.flatMap(UUID.init(uuidString:)) == expected

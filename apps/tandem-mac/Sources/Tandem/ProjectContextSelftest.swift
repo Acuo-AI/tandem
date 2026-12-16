@@ -422,6 +422,7 @@ enum ProjectContextSelftest {
     @MainActor
     static func checkProviderProjectContext() async throws {
         try await ProjectNoteSelftest.run()
+        try await WorkflowSelftest.run()
         try await checkPassages()
         let wire = DomainExtractionWire.state
         wire.reset()

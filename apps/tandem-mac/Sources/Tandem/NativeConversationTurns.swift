@@ -109,6 +109,7 @@ struct NativeConversationTurn: Codable, Sendable, Identifiable {
     var documentAnswer: NativeDocumentQuestionAnswer?
     var sharedWindow: SharedWindowReference?
     var sharedWindowID: UUID? { sharedWindow?.id }
+    var workflow: WorkflowLink?
 
     static func processBirth(_ pid: Int32) -> String? {
         var info = kinfo_proc()
@@ -167,10 +168,14 @@ protocol NativeConversationTurnRepository: Sendable {
     func stopTurn(_ id: UUID, attempt: UUID?, message: Message, ordinal: Int) throws -> [UUID]
     func completeTurn(_ id: UUID, attempt: UUID?, state: NativeConversationTurn.State, message: Message, ordinal: Int, updatedAt: Date) throws
     func releaseTurn(_ id: UUID, attempt: UUID) throws
-    func retryTurn(_ id: UUID, profile: String, sharing: SharedWindowReference?) throws
+    func retryTurn(_ id: UUID, profile: String, sharing: SharedWindowReference?, workflow: WorkflowLink?) throws
 }
 
 extension NativeConversationTurnRepository {
+    func retryTurn(_ id: UUID, profile: String) throws {
+        try retryTurn(id, profile: profile, sharing: nil, workflow: nil)
+    }
+
     func acceptCompanionTurn(_ turn: NativeConversationTurn, conversation: Conversation, reply: Message) throws -> Bool {
         throw NativeToolError.failed("This conversation cannot start yet.")
     }
@@ -322,6 +327,7 @@ extension LocalChatRepository: NativeConversationTurnRepository {
                                            arguments: [conversation.id]) ?? -1) + 1
             try Self.saveMessage(user, conversationID: conversation.id, ordinal: ordinal, db: db)
             try Self.saveMessage(reply, conversationID: conversation.id, ordinal: ordinal + 1, db: db)
+            if let workflow = turn.workflow { _ = try ReviewedWorkflow.read(db, workflow) }
             if let answering { try MessageReactionStore.recordReply(db, answering, messageID: user.id) }
             try Self.writeTurn(turn, db: db)
         }
@@ -419,6 +425,7 @@ extension LocalChatRepository: NativeConversationTurnRepository {
             guard var turn = try Self.readTurn(id, db: db), turn.state == .running, turn.attempt == attempt else {
                 throw CancellationError()
             }
+            if let link = turn.workflow { _ = try ReviewedWorkflow.read(db, link) }
             let rows = try Row.fetchAll(db, sql: "SELECT * FROM messages WHERE id=?", arguments: [turn.assistantMessageID.uuidString])
             guard var message = Self.decodeMessages(rows).first, let ordinal: Int = rows.first?["ordinal"] else {
                 throw CancellationError()
@@ -512,7 +519,7 @@ extension LocalChatRepository: NativeConversationTurnRepository {
         }
     }
 
-    func retryTurn(_ id: UUID, profile: String, sharing: SharedWindowReference? = nil) throws {
+    func retryTurn(_ id: UUID, profile: String, sharing: SharedWindowReference? = nil, workflow: WorkflowLink? = nil) throws {
         try database.write { db in
             guard var turn = try Self.readTurn(id, db: db), turn.state == .interrupted || turn.state == .stopped else { return }
             guard !turn.mayHaveEffect else {
@@ -531,6 +538,11 @@ extension LocalChatRepository: NativeConversationTurnRepository {
             guard count < NativeConversationTurn.maximumPending else {
                 throw NativeToolError.failed("Eight messages are already waiting. Try again when there is space.")
             }
+            if let workflow {
+                guard turn.workflow?.id == workflow.id else { throw WorkflowProblem.changed }
+                turn.workflow = workflow
+            }
+            if let link = turn.workflow { _ = try ReviewedWorkflow.read(db, link) }
             turn.state = .pending
             turn.attempt = nil
             turn.ownerPID = nil

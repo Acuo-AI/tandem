@@ -327,6 +327,19 @@ final class NativeTaskStore: Sendable {
                 if Self.deliversOnStop(checkpoint) { return try Self.stopToDeliver(db, id, checkpoint: checkpoint) }
                 return try Self.finishCancel(db, id, checkpoint: checkpoint)
             }
+            if !ReviewedWorkflow.current(db, id) {
+                let saved = Self.record(row)
+                var held = try Self.object(saved.workerType == "document" ? saved.checkpoint : checkpoint)
+                held["failure_reason"] = WorkflowProblem.changedReason
+                let failed = try Self.canonical(held, limit: Self.maximumCheckpointBytes)
+                try db.execute(sql: """
+                    UPDATE native_engine_tasks SET state = 'failed', checkpoint = ?, decision = NULL, decision_reply = NULL,
+                        pause_requested = 0, updated_at = ? WHERE id = ?
+                    """, arguments: [String(decoding: failed, as: UTF8.self), Self.now(), id])
+                let data = try Self.canonical(["message": WorkflowProblem.changed.localizedDescription])
+                try Self.event(db, id, kind: "failed", state: .failed, data: data)
+                return try Self.fetch(db, id)
+            }
             let held = (row["pause_requested"] as Int) != 0
             let reply: String? = step.keepsReply && step.state == .queued ? row["decision_reply"] : nil
             try db.execute(sql: """

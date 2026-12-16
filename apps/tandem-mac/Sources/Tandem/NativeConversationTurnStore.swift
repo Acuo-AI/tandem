@@ -183,6 +183,10 @@ extension ChatStore {
 
     func ensureTurnCurrent(_ turn: NativeConversationTurn) async throws {
         guard await turnCurrency(turn) != .superseded else { throw CancellationError() }
+        if let link = turn.workflow {
+            guard let local = repository as? LocalChatRepository else { throw WorkflowProblem.missing }
+            _ = try local.workflow(link)
+        }
     }
 
     func setTurnStatus(_ status: String?, turn: NativeConversationTurn) {
@@ -546,7 +550,14 @@ extension ChatStore {
             || conversations.first(where: { $0.id == thread })?.messages.contains { $0.id == messageID } == true
     }
 
-    func retryAnswer(_ messageID: UUID) {
+    func retryWorkflow(_ messageID: UUID) -> ReviewedWorkflow? {
+        guard let selectedID, let selection = workflowSelections[selectedID],
+              let turn = conversationTurns.first(where: { $0.conversationID == selectedID && $0.assistantMessageID == messageID }),
+              let previous = turn.workflow, previous.id == selection.id, previous != selection.link else { return nil }
+        return selection
+    }
+
+    func retryAnswer(_ messageID: UUID, workflow: WorkflowLink? = nil) {
         reloadConversationTurns()
         guard !resetHoldsReply(messageID) else { return }
         dropComposerCapture(messageID)
@@ -556,7 +567,6 @@ extension ChatStore {
         }
         guard let turn = conversationTurns.first(where: { $0.assistantMessageID == messageID }),
               let location = turnLocation(turn) else { return }
-        let message = conversations[location.conversation].messages[location.reply]
         guard !turn.mayHaveEffect else {
             chatConfigurationError = "Check whether the earlier action completed, then send a new message. It won't be replayed automatically."
             return
@@ -566,8 +576,13 @@ extension ChatStore {
             sharing = session.reference
         }
         do {
-            try turnRepository?.retryTurn(turn.id, profile: turnProfile(for: turn.history.last?.routeNote), sharing: sharing)
+            if let workflow, retryWorkflow(messageID)?.link != workflow { throw WorkflowProblem.changed }
+            try turnRepository?.retryTurn(turn.id, profile: turnProfile(for: turn.history.last?.routeNote), sharing: sharing, workflow: workflow)
             if chatConfigurationError == WindowGuidance.retry { chatConfigurationError = nil }
+            if workflow != nil {
+                if draft.isEmpty && attachments.isEmpty { workflowSelections[turn.conversationID] = nil }
+                if chatConfigurationError == WorkflowProblem.changed.localizedDescription { chatConfigurationError = nil }
+            }
             forgetDocumentQuestion(messageID)
             conversations[location.conversation].messages[location.reply].state = .streaming
             conversations[location.conversation].messages[location.reply].failure = nil

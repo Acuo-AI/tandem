@@ -155,6 +155,9 @@ enum NativeTaskProjection {
             card.canRetry = !retryPending && reopens(reference: reference, snapshot: snapshot)
             let again = neutral ? "Start the work again" : document ? "Start a new document" : "Start a new research request"
             switch snapshot.checkpoint.failureReason {
+            case WorkflowProblem.changedReason:
+                let action = card.canRetry ? "The skill changed or is unavailable. Retry to choose the current version." : WorkflowProblem.changed.localizedDescription
+                card.milestone = saved.map { $0 + " " + action } ?? action
             case let reason? where dot && NativeDSHWorker.failureMessages[reason] != nil:
                 card.milestone = NativeDSHWorker.failureMessages[reason] ?? NativeDSHWorker.stoppedMessage
             case "input_limit" where dot: card.milestone = "The assignment and its notes are too large. Start the work again with less."

@@ -6,8 +6,9 @@ enum ComposerShot {
     static func render(view: String, to path: String, appearance: String) {
         let scheme: ColorScheme = appearance == "light" ? .light : .dark
         let reviewing = view.contains("screenshot-review")
+        let skills = view == "composer-skills" || view == "composer-skill-edit"
         let projectNote = view.contains("project-note")
-        let size = projectNote ? NSSize(width: 580, height: 514) : reviewing ? NSSize(width: 620, height: 464)
+        let size = skills ? NSSize(width: 520, height: 484) : projectNote ? NSSize(width: 580, height: 514) : reviewing ? NSSize(width: 620, height: 464)
             : view.contains("confirm") ? NSSize(width: 440, height: 240)
             : NSSize(width: view.hasSuffix("narrow") ? 380 : 1000, height: view.contains("project") ? 620 : 320)
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("composer-shot-" + UUID().uuidString)
@@ -16,7 +17,7 @@ enum ComposerShot {
         let capture = view.contains("screenshot")
         let repository = projectNote
             ? try? LocalChatRepository(url: directory.appendingPathComponent("notes.sqlite"), artifactDirectory: directory, projectsDirectory: directory)
-            : view.contains("companion") || capture || guidance ? try? LocalChatRepository(inMemory: true) : nil
+            : view.contains("companion") || capture || guidance || view.contains("skill") ? try? LocalChatRepository(inMemory: true) : nil
         let draft = """
         ## Decisions
         Plant basil in the south bed on Friday. Keep mint in pots.
@@ -89,6 +90,21 @@ enum ComposerShot {
                 store.draft = "What’s taking up the most space?"
             }
         }
+        let example = WorkflowDraft(name: "Compare reports", purpose: "Find changes between two reports.",
+                                    inputs: "Last month’s report and this month’s report",
+                                    steps: "1. Match rows by account name.\n2. Check for missing accounts.\n3. Sort the changes by size and flag the biggest ones.")
+        if view.contains("skill"), let repository, let id = store.selectedID {
+            guard let item = try? repository.saveWorkflow(example) else { exit(1) }
+            _ = try? repository.saveWorkflow(WorkflowDraft(name: "Meeting notes", purpose: "Summarize decisions and follow-ups.",
+                                                          inputs: "Meeting transcript", steps: "List decisions, then actions and owners."))
+            if skills, let index = store.conversations.firstIndex(where: { $0.id == id }) {
+                store.conversations[index].messages = [Message(role: .user, text: "Compare these two reports and show the biggest changes.")]
+            }
+            if !skills {
+                store.workflowSelections[id] = item
+                store.draft = "Compare April and May."
+            }
+        }
         let route = SharedWindowRoute(chat: chat, vision: view.contains("bridge") ? bridge : nil)
         if guidance, let target = store.screenshotTarget(in: nil) {
             store.sharedWindow = SharedWindow(origin: target, route: route, title: "Garden plan", windowID: 1, processID: getpid())
@@ -101,6 +117,8 @@ enum ComposerShot {
                 ProjectFilesEditor(projectID: "garden")
             } else if projectNote, let id = store.selectedID {
                 ProjectNoteEditor(conversation: id)
+            } else if skills, let id = store.selectedID {
+                WorkflowPicker(conversation: id, reviewing: view == "composer-skill-edit" ? example : nil)
             } else if let preview {
                 ScreenshotReviewSheet(image: preview, issue: store.screenshotIssue(adding: true),
                                       cancel: {}, add: {})
@@ -108,7 +126,7 @@ enum ComposerShot {
             else { ComposerField() }
         }
             .environmentObject(store).environmentObject(config)
-            .padding(reviewing || projectNote ? 0 : 24).frame(width: size.width, height: size.height)
+            .padding(reviewing || projectNote || skills ? 0 : 24).frame(width: size.width, height: size.height)
             .background(Theme.conversationBackground).environment(\.colorScheme, scheme))
         hosting.frame = NSRect(origin: .zero, size: size)
         let window = NSWindow(contentRect: hosting.frame, styleMask: [.borderless], backing: .buffered, defer: false)

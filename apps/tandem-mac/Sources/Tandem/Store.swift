@@ -406,6 +406,8 @@ final class ChatStore: ObservableObject {
     private let artifactPersistenceEnabled: Bool
     var isLive: Bool { nativeTransport != nil && repository != nil }
     var canSubmitChat: Bool { repository != nil }
+    @Published var workflowSelections: [String: ReviewedWorkflow] = [:]
+    @Published var workflowContinuation: WorkflowContinuation?
     @Published var conversationTurns: [NativeConversationTurn] = []
     @Published var turnStatuses: [UUID: String] = [:]
     @Published var historyLosses: [String: NativeHistoryLoss] = [:]
@@ -2545,7 +2547,8 @@ final class ChatStore: ObservableObject {
         case .bridged: note = MessageRouteNote(route: .bridged, bridgeModel: effectiveBridgeConfig?.model)
         default: note = nil
         }
-        if sendText(text, attachments: atts, routeNote: note, fromComposer: true, reply: pendingReplyToSend, sharing: sharing) {
+        if sendText(text, attachments: atts, routeNote: note, fromComposer: true, reply: pendingReplyToSend, sharing: sharing,
+                    workflow: selectedID.flatMap { workflowSelections[$0]?.link }) {
             draft = ""
             attachments = []
         }
@@ -2560,7 +2563,8 @@ final class ChatStore: ObservableObject {
             attachmentError = "There is no message text to send without the attachment. Add text or remove the attachment."
             return
         }
-        if sendText(text, attachments: atts, routeNote: MessageRouteNote(route: .withheld), fromComposer: true, reply: pendingReplyToSend, sharing: sharedWindow?.reference) {
+        if sendText(text, attachments: atts, routeNote: MessageRouteNote(route: .withheld), fromComposer: true, reply: pendingReplyToSend, sharing: sharedWindow?.reference,
+                    workflow: selectedID.flatMap { workflowSelections[$0]?.link }) {
             draft = ""
             attachments = []
         }
@@ -2592,7 +2596,7 @@ final class ChatStore: ObservableObject {
     @discardableResult
     func sendText(
         _ text: String, attachments atts: [Attachment] = [], routeNote: MessageRouteNote? = nil,
-        conversationID: String? = nil, fromComposer: Bool = false, fromPanel: Bool = false, reply pendingReply: PendingReply? = nil, sharing: SharedWindowReference? = nil
+        conversationID: String? = nil, fromComposer: Bool = false, fromPanel: Bool = false, reply pendingReply: PendingReply? = nil, sharing: SharedWindowReference? = nil, workflow: WorkflowLink? = nil
     ) -> Bool {
         guard let turnRepository, let repository else {
             chatConfigurationError = repositoryInitializationError ?? "Local history couldn't open"
@@ -2634,6 +2638,13 @@ final class ChatStore: ObservableObject {
         turn.sharedWindow = sharing
         turn.noteProjectID = conversation.projectID
         turn.dotContext = dotContext(for: id, requestText: fromComposer ? text : "")
+        if fromComposer {
+            turn.workflow = workflow
+            if let link = turn.workflow, (try? (repository as? LocalChatRepository)?.workflow(link)) == nil {
+                chatConfigurationError = WorkflowProblem.changed.localizedDescription
+                return false
+            }
+        }
         if fromComposer && sharing == nil {
             turn.preferenceEligible = true
             if fromPanel { turn.sentFromPanel = true }
@@ -2656,7 +2667,10 @@ final class ChatStore: ObservableObject {
                 conversationTurns.append(turn)
                 conversationTurns.sort { $0.createdAt < $1.createdAt }
             }
-            if fromComposer { composerSend = ComposerSend(conversationID: id, count: composerSend.count + 1, messageID: user.id, at: Date()) }
+            if fromComposer {
+                if let workflow, workflowSelections[id]?.link == workflow { workflowSelections.removeValue(forKey: id) }
+                composerSend = ComposerSend(conversationID: id, count: composerSend.count + 1, messageID: user.id, at: Date())
+            }
             generating = true
             chatConfigurationError = nil
         } catch {
@@ -2876,6 +2890,7 @@ final class ChatStore: ObservableObject {
             guard let local = repository as? LocalChatRepository,
                   let current = try? local.noteContext(turn.conversationID), notes == current else { return false }
         }
+        if let link = turn.workflow, (try? (repository as? LocalChatRepository)?.workflow(link)) == nil { return false }
         guard let selected = turnMemorySelections[turn.attempt ?? turn.id], !selected.isEmpty else { return true }
         return memorySelectionIsCurrent(selected)
     }
@@ -3211,6 +3226,10 @@ final class ChatStore: ObservableObject {
             var partialAnswer = false
             do {
                 try await ensureTurnCurrent(turn)
+                let workflow = try turn.workflow.map { link in
+                    guard let local = repository as? LocalChatRepository else { throw WorkflowProblem.missing }
+                    return try local.workflow(link).draft.guidance
+                } ?? ""
                 let attachmentStore = self.attachmentStore
                 let imageLoader: (MessageAttachment) -> String? = {
                     attachmentStore.requestDataURL(for: $0)
@@ -3362,7 +3381,7 @@ final class ChatStore: ObservableObject {
                     return NativeSystemPrompt.compose(
                         assembled: NativeContextAssembler.assemble(input), companionInstruction: companionInstruction,
                         talkSection: talkSection, grantNote: grantNote, revisionNote: revisionNote, preferenceNote: preferenceNote,
-                        otherWorkRule: otherWorkRule, companionEventInstruction: eventInstruction, waitingNote: waitingNote)
+                        otherWorkRule: otherWorkRule, companionEventInstruction: eventInstruction, waitingNote: waitingNote) + workflow
                 }
                 let ruleSource = nativeRuleSource
                 let readRules: @Sendable () throws -> String? = { try NativeRulePrompt.section(ruleSource, conversationID: id) }
@@ -3560,9 +3579,13 @@ final class ChatStore: ObservableObject {
                     if let settled = turnExecutions[turn.id]?.settlesTo { conversations[i].messages[replyIndex].text = settled }
                     conversations[i].messages[replyIndex].state = .interrupted
                     if !partialAnswer, let user { restoreContextDraft(turn, user: user, error: error) }
-                    conversations[i].messages[replyIndex].failure = error is CancellationError
-                        ? ReplyStatus.stoppedBeforeStep(toolTurnedOff: turnExecutions[turn.id]?.toolTurnedOff == true)
-                        : ReplyStatus.failed(error)
+                    if let link = turn.workflow, (try? (repository as? LocalChatRepository)?.workflow(link)) == nil {
+                        conversations[i].messages[replyIndex].failure = WorkflowProblem.changed.localizedDescription
+                    } else {
+                        conversations[i].messages[replyIndex].failure = error is CancellationError
+                            ? ReplyStatus.stoppedBeforeStep(toolTurnedOff: turnExecutions[turn.id]?.toolTurnedOff == true)
+                            : ReplyStatus.failed(error)
+                    }
                     conversations[i].updatedAt = Date()
                     try? turnRepository?.finishTurn(turn.id, attempt: turn.attempt, state: .interrupted,
                         message: conversations[i].messages[replyIndex], ordinal: replyIndex)
