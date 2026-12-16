@@ -20,9 +20,11 @@ final class ChatStore: ObservableObject {
     @Published var pendingSourceNotice: NativeMemorySourceNotice?
     @Published var memorySettingsNotice: String?
     @Published var classicChatRequest = 0
+    @Published var showFirstQuestion = false
     @Published var draft: String = "" {
         didSet {
             if draft != oldValue {
+                showFirstQuestion = false
                 cancelWindowDictation()
                 if windowSpeechError != nil { windowSpeechError = nil }
             }

@@ -17,7 +17,7 @@ This guide starts with the shortest route, the Mac app and a model endpoint, the
 This needs a Mac on macOS 26 or later and an OpenAI-compatible endpoint ending in `/v1`. It doesn't need Docker, vera-api or any other service.
 
 1. [Install the Mac app](#3-the-mac-app) from a release that includes `Tandem.app.zip` or build it from source.
-2. Choose **Find nearby servers** to look for a model server sharing its address on your network, or enter its address ending in `/v1`. Add the key if your server needs one. Load the model list, choose a chat model and finish with memory off or turn it on to use details you approve. You can skip setup and return from **Settings** under **Endpoints**.
+2. Choose **Find nearby servers** or enter an address ending in `/v1`. Add the key if the server needs one and choose **Connect**. Pick a model if several are available. Memory and image generation are optional. Choose **Start chatting** or resume later from **Settings** under **Endpoints**.
 3. Send a message. You get a streamed reply, and the conversation is saved on the Mac.
 4. Choose **Add folder…** from the plus menu in the message box, pick a folder and ask what's in it. The answer comes from that folder. File tools appear only in chats with a folder added, and Settings, Rules decides what Tandem may change there without asking. Running commands also needs Commands in your folders turned on in Settings, Tools.
 
@@ -268,7 +268,11 @@ For images, open **Settings** and choose **Image**. **Find nearby servers** look
 
 A running ComfyUI server may need a separate Bonjour announcement. To announce an existing server from the Mac running it, use `dns-sd -R "Studio" _comfyui._tcp local. 8188` with its actual port. Stop the announcement with Control-C. On Linux with Avahi, the equivalent is `avahi-publish-service "Studio" _comfyui._tcp 8188`. Use the optional TXT fields `scheme=https` and `path=/draw` when they match your deployment. Announcing an address doesn't change who can reach the server. Announce only a service you intend to share. A server listening on localhost alone can't accept requests from other computers.
 
-In **Model**, choose **Load model list**. Tandem selects the first model alphabetically if you haven’t picked one. Choose the one you want for chat. If the list won’t load, go back to check the address and key. A model list tells you the server answered. Send a message to check that the model can reply. **Endpoints** shows the outcome for the current connection.
+Choose **Connect** to check the address and load the model list. If it won’t load, check the address and key, then choose **Try again**. A single model takes you straight to **Options**. If several are available, choose one under **Model**. A list means the server answered. Only a chat reply confirms the model works.
+
+In **Options**, expand **Set up image generation** to find a nearby server or enter its address and choose **Check workflow**. A successful check lets **Start chatting** save this image server. If the check fails, you can still chat and finish image setup in **Settings** later.
+
+In your first empty chat, choose **What’s worth doing first?** to put an editable question in the message box, or write your own. Nothing is sent until you send it.
 
 **Memory** starts off on a new Mac profile. You can finish either way. Turning it on lets Tandem search approved memories on this Mac without another server. Set up suggestions, additional models and past chat search separately in **Settings** under **Memory**. Returning to setup keeps those choices.
 

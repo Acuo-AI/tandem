@@ -214,7 +214,7 @@ struct NativeEndpointEditor: View {
                     LabeledContent("Shared by", value: shared.host)
                 } else {
                     LabeledContent(addsOnEntry ? "Server address" : "Base URL") {
-                        TextField("", text: config.activeProfileBinding(\.baseURL),
+                        TextField("", text: addsOnEntry ? config.setupAddress : config.activeProfileBinding(\.baseURL),
                                   prompt: Text(verbatim: ModelSettingsCopy.baseURLPlaceholder))
                             .labelsHidden().accessibilityLabel(addsOnEntry ? "Server address" : "Base URL")
                             .textFieldStyle(.roundedBorder).autocorrectionDisabled().frame(maxWidth: 360)
@@ -270,7 +270,7 @@ struct NativeModelEditor: View {
                 if !inSetup && needsConnection {
                     Button("Edit connection") { store.settingsTab = .connection }
                 }
-                if !profile.selectedModel.isEmpty {
+                if !profile.selectedModel.isEmpty && (!inSetup || config.envOverride("model") != nil || !models.contains(profile.selectedModel)) {
                     VStack(alignment: .leading, spacing: 3) {
                         Text("Selected model").font(.system(size: 11, weight: .medium)).foregroundStyle(Theme.textSecondary)
                         Text(config.nativeResolved?.model ?? profile.selectedModel).font(.system(.body, design: .monospaced))
@@ -917,6 +917,10 @@ final class ImageServerCheck: ObservableObject {
         result = nil
     }
 
+    func cancelPending() {
+        if job != nil { stop() }
+    }
+
     func start(_ base: String, check: @escaping @Sendable (String) async throws -> String = SetupReadiness.imageServer) {
         stop()
         address = base
@@ -956,6 +960,51 @@ struct ImageServerDraft {
     }
 }
 
+struct ImageServerFields: View {
+    @EnvironmentObject var config: ConfigStore
+    @Binding var draft: ImageServerDraft
+    @ObservedObject var check: ImageServerCheck
+    var preview: [NearbyModelServer] = []
+
+    private var address: String { draft.address(in: config) }
+
+    var body: some View {
+        ConfigField(label: "ComfyUI URL", key: NativeImageTools.configKey, placeholder: "http://my-comfyui-host:8188",
+                    tip: "The ComfyUI server that renders images. Leave it empty to turn image generation off.",
+                    draft: Binding(get: { draft.value ?? config[NativeImageTools.configKey] }, set: { draft.value = $0 }))
+        if config.envOverride(NativeImageTools.configKey) == nil {
+            NearbyModelPicker(imageSelection: { server in
+                draft.value = server.address
+                check.start(server.address)
+            }, preview: preview)
+        }
+        HStack(spacing: 10) {
+            if check.job != nil {
+                ProgressView().controlSize(.small)
+                Button("Stop checking") { check.stop() }
+            } else {
+                Button("Check workflow") { check.start(address) }
+            }
+            if address == check.address {
+                switch check.result {
+                case .success(let text):
+                    Label { Text(text) } icon: { InterfaceIconView(icon: .done, size: InterfaceIconSize.small) }
+                        .font(.system(size: 12)).foregroundStyle(.green)
+                case .failure(let error):
+                    Label { Text(error.localizedDescription) } icon: { InterfaceIconView(icon: .failed, size: InterfaceIconSize.small) }
+                        .font(.system(size: 12)).foregroundStyle(.red)
+                case nil: EmptyView()
+                }
+            }
+            Spacer(minLength: 0)
+        }
+        if check.result == nil {
+            Text("Requires Qwen Image 2.1 on the image server.")
+                .font(.system(size: 12)).foregroundStyle(Theme.textSecondary)
+        }
+    }
+}
+
 struct ImageTab: View {
     @EnvironmentObject var config: ConfigStore
     @EnvironmentObject var store: ChatStore
@@ -970,39 +1019,7 @@ struct ImageTab: View {
     var body: some View {
         Form {
             Section("Image generation") {
-                ConfigField(label: "ComfyUI URL", key: NativeImageTools.configKey, placeholder: "http://my-comfyui-host:8188",
-                            tip: "The ComfyUI server that renders images. Leave it empty to turn image generation off.",
-                            draft: Binding(get: { draft.value ?? config[NativeImageTools.configKey] }, set: { draft.value = $0 }))
-                if config.envOverride(NativeImageTools.configKey) == nil {
-                    NearbyModelPicker(imageSelection: { server in
-                        draft.value = server.address
-                        check.start(server.address)
-                    }, preview: preview)
-                }
-                HStack(spacing: 10) {
-                    if check.job != nil {
-                        ProgressView().controlSize(.small)
-                        Button("Stop checking") { check.stop() }
-                    } else {
-                        Button("Check workflow") { check.start(address) }
-                    }
-                    if address == check.address {
-                        switch check.result {
-                        case .success(let text):
-                            Label { Text(text) } icon: { InterfaceIconView(icon: .done, size: InterfaceIconSize.small) }
-                                .font(.system(size: 12)).foregroundStyle(.green)
-                        case .failure(let error):
-                            Label { Text(error.localizedDescription) } icon: { InterfaceIconView(icon: .failed, size: InterfaceIconSize.small) }
-                                .font(.system(size: 12)).foregroundStyle(.red)
-                        case nil: EmptyView()
-                        }
-                    }
-                    Spacer(minLength: 0)
-                }
-                if check.result == nil {
-                    Text("Requires Qwen Image 2.1 on the image server.")
-                        .font(.system(size: 12)).foregroundStyle(Theme.textSecondary)
-                }
+                ImageServerFields(draft: $draft, check: check, preview: preview)
             }
             Section {
                 HStack(spacing: 10) {

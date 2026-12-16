@@ -858,6 +858,20 @@ final class ConfigStore: ObservableObject {
         SettingsEnvironment(Self.memoryEnvironment)["TANDEM_MEMORY_BASE"]
     }
 
+    var setupAddress: Binding<String> {
+        Binding(
+            get: { self.activeNativeProfile?.baseURL ?? "" },
+            set: { value in
+                guard let profile = self.activeNativeProfile, value != profile.baseURL else { return }
+                if self.savedModelSettings.profiles.contains(where: { $0.id == profile.id && !$0.baseURL.isEmpty }) {
+                    self.addNativeProfile()
+                    self.entryProfileID = self.nativeSettings.activeProfileID
+                    self.updateActiveNativeProfile { $0.nearby = true }
+                }
+                self.activeProfileBinding(\.baseURL).wrappedValue = value
+            })
+    }
+
     func activeProfileBinding(_ keyPath: WritableKeyPath<NativeEndpointProfile, String>) -> Binding<String> {
         Binding(
             get: { self.activeNativeProfile?[keyPath: keyPath] ?? "" },

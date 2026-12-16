@@ -5,90 +5,93 @@ struct OnboardingSheet: View {
     @EnvironmentObject var store: ChatStore
     @State private var step = 0
     @State private var loaded = false
-    @State private var error: String?
+    @StateObject private var setup = FirstChatSetup()
+    @StateObject private var imageCheck = ImageServerCheck()
+    @State private var imageDraft = ImageServerDraft()
+    @State private var imagesOpen = false
+    @State private var namesOpen = false
+    var previewImages = false
 
-    static let steps = ["Connection", "Model", "Memory"]
+    static let steps = ["Connection", "Model", "Options"]
 
     private var title: String {
         switch step {
-        case 0: "Connect to a model server"
+        case 0: "Connect to a model"
         case 1: "Choose a chat model"
-        default: "Should Tandem remember details?"
+        default: "Memory and images"
         }
     }
 
-    private var detail: String {
+    private var button: String {
         switch step {
-        case 0: "Find a server on your network or paste the address ending in /v1 from your provider."
-        case 1: "Load the list from your server and choose the model you want to chat with."
-        default: "You can finish with memory off and turn it on later in Settings."
+        case 0: setup.problem == nil ? "Connect" : "Try again"
+        case 1: "Continue"
+        default: "Start chatting"
         }
     }
-
-    private let steps = OnboardingSheet.steps
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
             HStack(spacing: 12) {
-                TandemMark(size: 28)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(title).font(.system(size: 20, weight: .semibold))
-                    Text(detail)
-                        .font(.system(size: 12)).foregroundStyle(Theme.textSecondary)
-                }
+                TandemMark(size: 34)
+                Text(title).font(.system(size: 22, weight: .semibold))
+                Spacer()
             }
-
             HStack(spacing: 8) {
-                ForEach(Array(steps.enumerated()), id: \.offset) { index, title in
+                ForEach(Array(Self.steps.enumerated()), id: \.offset) { index, name in
                     HStack(spacing: 5) {
                         if index < step {
                             InterfaceIconView(icon: .done, size: InterfaceIconSize.mark)
-                        } else {
-                            Text("\(index + 1)")
-                                .font(.system(size: 8, weight: .bold))
-                                .foregroundStyle(Theme.surface)
-                                .frame(width: InterfaceIconSize.mark, height: InterfaceIconSize.mark)
-                                .background(Circle().fill(index <= step ? Theme.accent : Theme.textSecondary))
                         }
-                        Text(title)
+                        Text(name)
                     }
-                    .font(.system(size: 11, weight: index == step ? .semibold : .regular))
+                    .font(.system(size: 12, weight: index == step ? .semibold : .regular))
                     .foregroundStyle(index <= step ? Theme.accent : Theme.textSecondary)
-                    if index < steps.count - 1 { Divider().frame(width: 18, height: 1) }
+                    .accessibilityAddTraits(index == step ? .isSelected : [])
+                    if index < Self.steps.count - 1 { Divider().frame(width: 20, height: 1) }
                 }
             }
-
             ScrollView {
-                VStack(alignment: .leading, spacing: 12) {
+                VStack(alignment: .leading, spacing: 14) {
                     switch step {
                     case 0:
-                        VStack(alignment: .leading, spacing: 12) {
-                            NativeEndpointEditor(addsOnEntry: true)
+                        NearbyModelPicker(onSharedConnection: {
+                            setup.cancel()
+                            config.prepareModelSelection()
+                            move(to: 2)
+                        })
+                        Divider()
+                        NativeEndpointEditor(addsOnEntry: true)
+                            .labeledContentStyle(SetupFieldStyle())
+                        if !isShared {
                             Text(ModelSettingsCopy.setupNote)
                                 .font(.system(size: 12)).foregroundStyle(Theme.textSecondary)
                                 .fixedSize(horizontal: false, vertical: true)
-                            NearbyModelPicker()
-                            Divider().padding(.vertical, 6)
-                            IdentityOnboardingEditor()
                         }
-                        .labeledContentStyle(SetupFieldStyle())
-                    case 1: NativeModelEditor(inSetup: true)
-                    default: NativeMemoryOnboardingEditor()
+                        DisclosureGroup("Your name and your companion’s name", isExpanded: $namesOpen) {
+                            IdentityOnboardingEditor()
+                                .labeledContentStyle(SetupFieldStyle()).padding(.top, 10)
+                        }
+                    case 1:
+                        NativeModelEditor(inSetup: true)
+                    default:
+                        options
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(16)
+                .padding(18)
                 .background(Theme.surface)
-                .clipShape(RoundedRectangle(cornerRadius: 12))
+                .clipShape(RoundedRectangle(cornerRadius: 14))
             }
-
-            if let error {
-                Label { Text(error) } icon: { InterfaceIconView(icon: .failed, size: InterfaceIconSize.small) }
+            .id(step)
+            if let error = setup.problem {
+                Label { Text(error).fixedSize(horizontal: false, vertical: true) }
+                    icon: { InterfaceIconView(icon: .failed, size: InterfaceIconSize.small) }
                     .font(.system(size: 12)).foregroundStyle(.red)
             }
-
             HStack {
                 Button("Skip for now") {
+                    setup.cancel()
                     if config.nativeResolved != nil {
                         finish(skipping: true)
                     } else {
@@ -96,56 +99,112 @@ struct OnboardingSheet: View {
                         if !config.nativeSettings.hasValidConfiguration { store.disconnectNativeChat() }
                     }
                 }
-                    .buttonStyle(.plain).font(.system(size: 12)).foregroundStyle(Theme.textSecondary)
+                .buttonStyle(.plain).font(.system(size: 12)).foregroundStyle(Theme.textSecondary)
                 Spacer()
-                if step > 0 { Button("Back") { move(to: step - 1) } }
-                Button(step == steps.count - 1 ? "Finish" : "Continue") { advance() }
-                    .keyboardShortcut(.defaultAction)
+                if setup.job != nil {
+                    ProgressView().controlSize(.small)
+                    Button("Cancel") { setup.cancel() }
+                } else {
+                    if step > 0 {
+                        Button("Back") { move(to: FirstChatSetup.back(from: step, profile: config.activeNativeProfile)) }
+                    }
+                    Button(button) { advance() }
+                        .buttonStyle(.borderedProminent)
+                        .keyboardShortcut(.defaultAction)
+                }
             }
         }
         .padding(24)
-        .frame(width: 620, height: 510)
-        .onChange(of: config.activeNativeProfile?.baseURL) { _, _ in
-            if step == 0 { error = nil }
+        .frame(width: 620, height: step == 2 && imagesOpen ? 580 : 460)
+        .onChange(of: config.serverRevision) { _, _ in
+            if step == 0 { setup.cancel() }
         }
         .onChange(of: config.activeNativeProfile?.selectedModel) { _, _ in
-            if step == 1 { error = nil }
+            if step == 1 { setup.problem = nil }
         }
         .onAppear {
             guard !loaded else { return }
             loaded = true
+            imagesOpen = previewImages
             step = config.nativeSettings.resumeStep()
+            if step == 1 && config.activeNativeProfile?.discoveredModels.count == 1 && config.nativeResolved != nil {
+                step = 2
+            }
             if step == 1 { config.prepareModelSelection() }
             if config.nativeSettings.onboardingState != .inProgress || config.nativeSettings.onboardingStep != step {
                 config.updateOnboarding(step: step)
             }
         }
+        .onDisappear {
+            setup.cancel()
+            imageCheck.stop()
+        }
+    }
+
+    private var isShared: Bool {
+        guard let base = URL(string: config.nativeDiscoveryConfiguration.baseURL) else { return false }
+        return SharedModelEndpoint(base) != nil
+    }
+
+    private var options: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            if let resolved = config.nativeResolved {
+                HStack {
+                    Text("Chat model").foregroundStyle(Theme.textSecondary)
+                    Spacer()
+                    Text(verbatim: resolved.model).fontWeight(.medium).lineLimit(2).truncationMode(.middle)
+                }
+                Divider()
+            }
+            NativeMemoryOnboardingEditor()
+            Divider()
+            DisclosureGroup(isExpanded: $imagesOpen) {
+                VStack(alignment: .leading, spacing: 12) {
+                    ImageServerFields(draft: $imageDraft, check: imageCheck)
+                        .textFieldStyle(.roundedBorder)
+                        .labeledContentStyle(SetupFieldStyle())
+                    if imageDraft.value?.isEmpty == false && imageCheck.job == nil && imageCheck.result == nil {
+                        Text("Check this address to use it for images.")
+                            .font(.system(size: 12)).foregroundStyle(Theme.textSecondary)
+                    }
+                }
+                .padding(.top, 12)
+            } label: {
+                if imageDraft.value == "" && config.envOverride(NativeImageTools.configKey) == nil {
+                    Text("Image generation off")
+                } else if FirstChatSetup.shouldSaveImage(imageDraft, check: imageCheck, config: config) {
+                    Label { Text("Image server ready") } icon: { InterfaceIconView(icon: .done, size: InterfaceIconSize.small) }
+                } else {
+                    Text("Set up image generation").font(.system(size: 14, weight: .medium))
+                }
+            }
+        }
+        .onChange(of: imagesOpen) { _, expanded in
+            if !expanded { imageCheck.cancelPending() }
+        }
+        .onChange(of: imageDraft.value) { _, value in
+            if imageCheck.address != value { imageCheck.stop() }
+        }
     }
 
     private func advance() {
-        error = nil
+        setup.problem = nil
         switch step {
         case 0:
-            guard NativeChatSettings.validAddress(config.nativeDiscoveryConfiguration.baseURL) else {
-                error = "Enter the full server address, starting with http:// or https:// and ending in /v1."
-                return
-            }
+            setup.connect(config) { move(to: $0) }
         case 1:
             guard config.nativeResolved != nil else {
-                error = config.activeNativeProfile?.discoveredModels.isEmpty == false
-                    ? "Choose a chat model from the list to continue."
-                    : "Load the model list first. Go back if you need to change the address or key."
+                setup.problem = "Choose a chat model to continue."
                 return
             }
-        default:
-            finish()
-            return
+            move(to: 2)
+        default: finish()
         }
-        move(to: step + 1)
     }
 
     private func move(to value: Int) {
-        error = nil
+        setup.problem = nil
+        if value != 2 { imageCheck.cancelPending() }
         if value == 1 { config.prepareModelSelection() }
         else { config.discardUntouchedEntryProfile() }
         step = value
@@ -153,12 +212,18 @@ struct OnboardingSheet: View {
     }
 
     private func finish(skipping: Bool = false) {
-        do { try config.save() } catch let saveError {
-            error = "Tandem could not save these settings: \(saveError.localizedDescription)"
+        guard let resolved = config.nativeResolved else {
+            setup.problem = "Go back and check the server address and your chat model."
             return
         }
-        guard let resolved = config.nativeResolved else {
-            error = "Go back and check the server address and your chat model."
+        do {
+            if !skipping && FirstChatSetup.shouldSaveImage(imageDraft, check: imageCheck, config: config) {
+                _ = try imageDraft.save(in: config)
+            } else {
+                try config.save()
+            }
+        } catch {
+            setup.problem = ServicesSettingsCopy.saveFailure(error)
             return
         }
         store.adoptNative(
@@ -174,7 +239,12 @@ struct OnboardingSheet: View {
             memoryService: config.nativeMemoryService,
             rules: config.nativeSettings.rules,
             capabilityDeclarations: config.capabilityTools.declarations)
-        if skipping { config.skipOnboarding() } else { config.completeOnboarding() }
+        if skipping {
+            config.skipOnboarding()
+        } else {
+            config.completeOnboarding()
+            FirstChatSetup.offerQuestion(in: store)
+        }
     }
 }
 
@@ -203,8 +273,6 @@ struct NativeMemoryOnboardingEditor: View {
                 .fixedSize(horizontal: false, vertical: true)
             if config.nativeSettings.memory.generateFromChats {
                 Text("With your current settings, turning on memory also lets Tandem suggest details from finished chats for your review.")
-            } else {
-                Text("You can turn on suggestions from finished chats in Settings under Memory.")
             }
         }
         .font(.system(size: 13))

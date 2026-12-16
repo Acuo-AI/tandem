@@ -155,6 +155,7 @@ struct NearbyModelPicker: View {
     @EnvironmentObject private var config: ConfigStore
     @StateObject private var browser = NearbyModelBrowser()
     var imageSelection: ((NearbyModelServer) -> Void)?
+    var onSharedConnection: (() -> Void)?
     var preview: [NearbyModelServer] = []
 
     private var images: Bool { imageSelection != nil }
@@ -178,7 +179,10 @@ struct NearbyModelPicker: View {
                 }
                 ForEach(servers) { server in
                     if let url = URL(string: server.address), let share = SharedModelEndpoint(url) {
-                        SharedModelChoice(server: server, endpoint: share) { browser.stop() }
+                        SharedModelChoice(server: server, endpoint: share) {
+                            browser.stop()
+                            onSharedConnection?()
+                        }
                     } else {
                         HStack(spacing: 10) {
                             VStack(alignment: .leading, spacing: 3) {

@@ -889,7 +889,17 @@ struct EmptyChatView: View {
                     Label { CompanionLineText(line: error) } icon: { InterfaceIconView(icon: .warning, size: InterfaceIconSize.small) }
                         .font(.system(size: 12)).foregroundStyle(Theme.textSecondary)
                 } else if store.isLive && project == nil {
-                    FlowChips(items: starters) { s in store.draft = s; store.focusTick &+= 1 }
+                    if store.showFirstQuestion && store.draft.isEmpty && store.attachments.isEmpty && !store.isCompanionThread(store.selectedID) {
+                        Button {
+                            store.draft = FirstChatSetup.question
+                            store.focusTick &+= 1
+                        } label: {
+                            StarterChipLabel(title: "What’s worth doing first?")
+                        }
+                        .buttonStyle(.plain)
+                    } else {
+                        FlowChips(items: starters) { s in store.draft = s; store.focusTick &+= 1 }
+                    }
                 } else if !store.isLive {
                     Button { config.showOnboarding = true } label: {
                         Label {
