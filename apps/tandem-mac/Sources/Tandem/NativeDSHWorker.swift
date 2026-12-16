@@ -127,7 +127,7 @@ enum NativeDSHWorker {
     }
 
     static func current(_ messages: [NativeTaskGenerationMessage], opening: String, fresh: String, previous: String? = nil, passThrough: Bool = false,
-                        tools: [NativeToolSchema]?, contextTokens: Int, outputTokens: Int) throws -> [NativeTaskGenerationMessage] {
+                        protected: NativeDelegatedHistory? = nil, tools: [NativeToolSchema]?, contextTokens: Int, outputTokens: Int) throws -> [NativeTaskGenerationMessage] {
         guard let index = messages.firstIndex(where: { $0.role == "system" }),
               let range = messages[index].content.range(of: opening) ?? previous.flatMap({ messages[index].content.range(of: $0) }) else {
             if passThrough { return messages }
@@ -139,9 +139,10 @@ enum NativeDSHWorker {
             content.replaceSubrange(range, with: fresh)
             result[index] = NativeTaskGenerationMessage(role: "system", content: content, toolCalls: messages[index].toolCalls, toolCallID: messages[index].toolCallID)
         }
-        guard fresh.contains(NativeRulePrompt.header) else { return result }
-        guard requestTokens(result, tools: tools) <= contextTokens - outputTokens else {
-            throw NativeTaskGenerationFailure(code: NativeRulePrompt.tooLargeCode)
+        if let protected { result = try protected.restoring(result) }
+        let ruled = fresh.contains(NativeRulePrompt.header)
+        if (ruled || protected?.knownWindow == true) && requestTokens(result, tools: tools) > contextTokens - outputTokens {
+            throw NativeTaskGenerationFailure(code: ruled ? NativeRulePrompt.tooLargeCode : "input_limit")
         }
         return result
     }
@@ -262,7 +263,11 @@ enum NativeDSHWorker {
             if checkpoint.finishing == true, prior.finishing != true { return try run.progress(checkpoint) }
             if let planned = try await run.plan(&checkpoint) { return planned }
             let closing = checkpoint.finishing == true
-            let contextTokens = run.currentBudget?.contextTokens ?? assumedContextTokens
+            var knownWindow = run.currentBudget?.contextTokens
+            if let binding = payload.nativeBinding, let current = await environment.currentWindow(task.id, binding) {
+                knownWindow = current
+            }
+            let contextTokens = knownWindow ?? assumedContextTokens
             let outputTokens = run.currentBudget?.outputTokens ?? defaultOutputTokens(contextTokens: contextTokens)
             guard outputTokens < contextTokens else { throw NativeDSHFailure(code: "output_limit") }
             let offered = run.offered
@@ -275,6 +280,8 @@ enum NativeDSHWorker {
                 systemPrompt: opening,
                 prompt: run.assignmentText(checkpoint),
                 tools: offered, contextTokens: contextTokens, outputTokens: outputTokens)
+            let held = NativeDelegatedHistory(assignment: start.prompt, waiting: checkpoint.transcript,
+                                               knownWindow: knownWindow != nil)
             let round = checkpoint.rounds
             let attempt = checkpoint.attempt
             let ordinal = NativeDSHOrdinal()
@@ -286,12 +293,13 @@ enum NativeDSHWorker {
                     guard tools == offered else { throw NativeDSHFailure(code: "tool_inventory") }
                 }
                 let compaction = request.purpose == "compaction"
+                let protected = compaction ? nil : held
                 let fresh = try run.systemPrompt(finishing: closing, stoppedOnRepairs: stoppedOnRepairs, now: startedAt)
                 let messages = try current(request.messages, opening: opening, fresh: fresh, previous: previous, passThrough: compaction,
-                                           tools: tools, contextTokens: contextTokens, outputTokens: outputTokens)
+                                           protected: protected, tools: tools, contextTokens: contextTokens, outputTokens: outputTokens)
                 let prepare: @Sendable ([NativeTaskGenerationMessage]) throws -> [NativeTaskGenerationMessage] = { waited in
                     try current(waited, opening: fresh, fresh: try run.systemPrompt(finishing: closing, stoppedOnRepairs: stoppedOnRepairs, now: startedAt),
-                                previous: previous, passThrough: true, tools: tools, contextTokens: contextTokens, outputTokens: outputTokens)
+                                previous: previous, passThrough: compaction, protected: protected, tools: tools, contextTokens: contextTokens, outputTokens: outputTokens)
                 }
                 let result = try await NativeTaskRequestPreparation.$prepare.withValue(prepare) {
                     try await wrappedModel("work-\(round)", attempt, ordinal.next(), messages,

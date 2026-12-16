@@ -442,7 +442,10 @@ enum NativeModelRolesSelftest {
     static func reloadedPlanner(dsh: Bool, cold: Bool = false) async throws {
         let require = NativeTaskFixture.require
         let fixture = Fixture()
-        fixture.settings.modelRoles.planner = NativeModelChoice(fixture.planner, model: "planner")
+        fixture.settings.profiles[0].id = "retry-execution"
+        fixture.settings.activeProfileID = fixture.settings.profiles[0].id
+        fixture.settings.profiles[1].id = "retry-planning"
+        fixture.settings.modelRoles.planner = NativeModelChoice(fixture.settings.profiles[1], model: "planner")
         let routes = NativeTaskConfiguration(settings: { fixture.settings }, credential: { "fixture-" + $0 })
         var profile = try routes.enroll(config: fixture.chatConfig)
         profile.contextTokens = cold ? nil : 2048

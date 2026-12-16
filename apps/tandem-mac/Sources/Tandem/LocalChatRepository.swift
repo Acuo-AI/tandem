@@ -322,6 +322,7 @@ final class LocalChatRepository: ChatRepository, NativeMemoryRepository, NativeP
             if try NativeTaskStore.profilePaused(db) { try NativeTaskStore.holdSchedules(db, paused: true) }
         }
         migrator.registerMigration("projectNotes") { db in try ProjectNote.migrate(db) }
+        migrator.registerMigration("chatHistoryLoss") { db in try NativeHistoryLoss.migrate(db) }
         return migrator
     }
 

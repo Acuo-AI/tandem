@@ -159,6 +159,43 @@ enum NativeDSHSelftest {
         try require(result.state == .completed && rig.service.count("water_bed") == 1, "Restored progress applies a confirmed action once")
     }
 
+    static func largerWindow() async throws {
+        var harness = try NativeCompanionHarness(rules: [.networkSends: .ask], withReconcile: true, script: garden)
+        try queue(harness, contextTokens: 16384, outputTokens: 4096)
+        let approval = try await settle(harness)
+        try harness.reply(approval, "approve", digest: try harness.decision(approval)["digest"] as? String)
+        let action = try await step(harness)
+        try require(action.state == .queued && harness.service.count("water_bed") == 1, "The write settled before the larger reply")
+        let blocked = try await step(harness, driver: { _, _ in throw NativeTaskGenerationFailure(code: "input_limit") })
+        try require(blocked.state == .needsDecision, "The saved work waits for a larger context")
+        let settings = NativeModelRolesSelftest.Fixture()
+        var endpoint = settings.chat
+        endpoint.id = "context-recovery"
+        settings.settings.profiles = [endpoint]
+        settings.settings.activeProfileID = endpoint.id
+        let routes = NativeTaskConfiguration(settings: { settings.settings }, credential: { _ in nil })
+        let profile = try routes.enroll(config: settings.chatConfig)
+        let config = NativeChatConfig(baseURL: profile.provider.base, apiKey: nil, model: profile.executionModel,
+                                      chatTemplateKwargs: nil, contextProfileID: profile.profileID)
+        await NativeModelContext.shared.refresh(config) { NativeWindowEvidence(tokens: 24576, instance: "larger") }
+        try require(routes.currentWindow(profile) == 24576, "Retry reads the served window of this profile")
+        settings.settings.profiles[0].setWindow(32768, for: profile.provider.base, model: profile.executionModel)
+        harness.environment.currentWindow = { id, binding in
+            guard id == blocked.id, binding.id == "reserve" else { return nil }
+            return await routes.currentWindow(profile)
+        }
+        try harness.reply(blocked, "retry")
+        let seen = NativeDSHStartCapture()
+        let finished = try await step(harness, driver: { data, callback in
+            seen.set(data)
+            return try await NativeDSHWorker.drive(data, model: callback)
+        })
+        let object = try seen.value.flatMap { try JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+        try require(object?["contextTokens"] as? Int == 32768 && object?["outputTokens"] as? Int == 4096
+                    && finished.state == .completed && harness.service.count("water_bed") == 1,
+                    "Retry uses the new window for the same model and keeps the earlier write")
+    }
+
     static func delegatedAllowance() async throws {
         let harness = try NativeCompanionHarness(rules: [:]) { messages in
             let received = messages.filter { $0.role == "tool" }.count
@@ -178,6 +215,7 @@ enum NativeDSHSelftest {
 
     static func run() async throws {
         try await delegatedAllowance()
+        try await largerWindow()
         try await damagedApproval()
         try await NativeCompanionPromiseFixture.scheduledRuntimeReport()
         try NativeCompanionReachSelftest.run()

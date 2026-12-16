@@ -7,12 +7,12 @@ enum NativePreferenceBeside {
 
     static func latestRequest(_ messages: [NativeChatMessage]) -> Int? {
         messages.lastIndex { message in
-            message.role == "user" && message.content != NativeToolLoop.plainAnswerInstruction
+            message.role == "user" && (message.historyID != nil || message.content != NativeToolLoop.plainAnswerInstruction)
         }
     }
 
     static func replaced(_ message: NativeChatMessage, content: String) -> NativeChatMessage {
-        NativeChatMessage(role: message.role, content: content, toolCallID: message.toolCallID, toolCalls: message.toolCalls, images: message.images)
+        NativeChatMessage(role: message.role, content: content, toolCallID: message.toolCallID, toolCalls: message.toolCalls, images: message.images, historyID: message.historyID)
     }
 
     static func attached(_ messages: [NativeChatMessage], preferences: [String]) -> [NativeChatMessage] {

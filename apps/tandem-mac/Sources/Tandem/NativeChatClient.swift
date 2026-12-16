@@ -64,6 +64,7 @@ struct NativeChatConfig: Sendable, Equatable {
 }
 
 struct NativeChatMessage: Sendable, Equatable {
+    var historyID: UUID?
     let role: String
     let content: String
     let toolCallID: String?
@@ -72,8 +73,9 @@ struct NativeChatMessage: Sendable, Equatable {
 
     init(
         role: String, content: String, toolCallID: String? = nil,
-        toolCalls: [NativeChatToolCall] = [], images: [String] = []
+        toolCalls: [NativeChatToolCall] = [], images: [String] = [], historyID: UUID? = nil
     ) {
+        self.historyID = historyID
         self.role = role
         self.content = content
         self.toolCallID = toolCallID

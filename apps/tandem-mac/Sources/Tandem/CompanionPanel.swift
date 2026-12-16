@@ -334,6 +334,12 @@ struct CompanionPanelView: View {
                     Spacer(minLength: 0)
                 }
             }
+            if let id = store.companionThreadID, let loss = store.historyLosses[id], !loss.reviewed {
+                HistoryLossRow {
+                    openInMain()
+                    store.reviewHistory(id)
+                }
+            }
             if let error = store.companionErrorLine {
                 HStack(spacing: 6) {
                     InterfaceIconView(icon: .warning, size: InterfaceIconSize.small)

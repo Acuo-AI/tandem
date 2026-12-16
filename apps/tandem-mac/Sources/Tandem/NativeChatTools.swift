@@ -604,7 +604,7 @@ enum NativeChatHistoryBuilder {
         messages: [Message], systemPrompt: String,
         imageLoader: ((MessageAttachment) -> String?)? = nil,
         capabilities: ModelCapabilityProfile? = nil,
-        contextCeiling: Int? = nil
+        contextCeiling: Int? = nil, trackingHistory: Bool = false
     ) -> [NativeChatMessage] {
         var history: [NativeChatMessage] = []
         let prompt = systemPrompt.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -636,7 +636,8 @@ enum NativeChatHistoryBuilder {
                     content = content.isEmpty ? marker : content + "\n\n" + marker
                 }
                 if !content.isEmpty || !images.isEmpty {
-                    history.append(NativeChatMessage(role: "user", content: content, images: images))
+                    history.append(NativeChatMessage(role: "user", content: content, images: images,
+                                                     historyID: trackingHistory ? message.id : nil))
                 }
                 continue
             }
@@ -663,7 +664,7 @@ enum NativeChatHistoryBuilder {
         if let capabilities, capabilities.acceptsImages {
             history = capped(history, limit: max(capabilities.maxImagesPerRequest, 1))
         }
-        if let contextCeiling {
+        if let contextCeiling, !trackingHistory {
             history = trimmed(history, ceiling: contextCeiling)
         }
         return history
@@ -701,7 +702,7 @@ enum NativeChatHistoryBuilder {
             result[index] = NativeChatMessage(
                 role: result[index].role, content: result[index].content,
                 toolCallID: result[index].toolCallID, toolCalls: result[index].toolCalls,
-                images: kept)
+                images: kept, historyID: result[index].historyID)
         }
         return result.filter { message in
             message.role != "user" || !message.content.isEmpty || !message.images.isEmpty
@@ -831,21 +832,24 @@ struct NativeToolLoop: Sendable {
         NativeChatBudget.measure(history, schemas: schemas, ruleBytes: rules, window: window, outputTokens: outputTokens, compactAt: compactAt?.value)
     }
 
+    private var protectedMessages: Set<UUID> = []
+    private var reportFit: (@Sendable ([UUID]) async -> Void)?
+
+    func preserving(_ required: Set<UUID>, report: @escaping @Sendable ([UUID]) async -> Void) -> NativeToolLoop {
+        var loop = self
+        loop.protectedMessages = required
+        loop.reportFit = report
+        return loop
+    }
+
     private func fitRoom(_ history: [NativeChatMessage], schemas: [NativeToolSchema], rules: Int,
-                         window: NativeModelWindow?) throws -> (history: [NativeChatMessage], budget: NativeChatBudget) {
-        var result = history
-        var cost = budget(result, schemas: schemas, rules: rules, window: window)
-        guard rules > 0, cost.room != nil else { return (history, cost) }
-        while cost.over, let lastUser = NativePreferenceBeside.latestRequest(result),
-              let oldest = result.firstIndex(where: { $0.role != "system" }), oldest < lastUser {
-            result.remove(at: oldest)
-            while oldest < result.count, result[oldest].role != "user", oldest < (NativePreferenceBeside.latestRequest(result) ?? 0) {
-                result.remove(at: oldest)
-            }
-            cost = budget(result, schemas: schemas, rules: rules, window: window)
+                         window: NativeModelWindow?) throws -> NativeHistoryFit {
+        if rules == 0 && reportFit == nil {
+            return NativeHistoryFit(history: history, budget: budget(history, schemas: schemas, rules: rules, window: window))
         }
-        guard !cost.over else { throw NativeChatClient.ClientError.server(NativeRulePrompt.tooLargeMessage) }
-        return (result, cost)
+        return try NativeHistoryFit.prepare(history, required: protectedMessages, rules: rules) {
+            budget($0, schemas: schemas, rules: rules, window: window)
+        }
     }
 
     private func unchanged(_ used: String?) async throws {
@@ -993,8 +997,6 @@ struct NativeToolLoop: Sendable {
                             let opening = history.prefix(1).filter { $0.role == "system" }
                             let guided = presented(history)
                             let fit = try fitRoom(NativePreferenceBeside.attached(guided, preferences: standing), schemas: schemas, rules: refreshed.rules, window: served)
-                            history = NativePreferenceBeside.detached(fit.history, preferences: standing)
-                            if !guidance.isEmpty { history.replaceSubrange(0..<1, with: opening) }
                             measured?(fit.budget)
                             let used = systemBase
                             last = NativeChatStreamSnapshot(content: "", toolCalls: [], finishReason: nil)
@@ -1014,8 +1016,15 @@ struct NativeToolLoop: Sendable {
                                 } else {
                                     stream = transport.askingUsage().stream(messages: fit.history, model: model, tools: schemas, validateRequest: validate)
                                 }
+                                var recorded = false
                                 for try await snapshot in stream {
                                     try Task.checkCancellation()
+                                    if !recorded && group == nil {
+                                        recorded = true
+                                        history = NativePreferenceBeside.detached(fit.history, preferences: standing)
+                                        if !guidance.isEmpty { history.replaceSubrange(0..<1, with: opening) }
+                                        await reportFit?(fit.missing)
+                                    }
                                     let snapshot = group == nil ? NativeToolNames.resolved(snapshot, among: offered.filter { $0.isAvailable() }.map(\.name)) : snapshot
                                     last = snapshot
                                     for call in snapshot.toolCalls {
@@ -1859,11 +1868,16 @@ struct NativeToolLoop: Sendable {
             let used = opening
             try await checkAuthorization()
             var final = NativeChatStreamSnapshot(content: "", toolCalls: [], finishReason: nil)
+            var recorded = false
             for try await snapshot in transport.stream(messages: finalHistory, model: model, tools: [], validateRequest: {
                 try await validateModelRequest()
                 try await unchanged(used)
             }) {
                 try Task.checkCancellation()
+                if !recorded {
+                    recorded = true
+                    await reportFit?(fit.missing)
+                }
                 guard snapshot.toolCalls.isEmpty else {
                     throw NativeToolError.failed(Self.unusableAnswerMessage)
                 }

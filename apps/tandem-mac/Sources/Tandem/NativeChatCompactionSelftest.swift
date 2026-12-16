@@ -58,6 +58,7 @@ enum NativeChatCompactionSelftest {
         try words()
         try cuts()
         try pairs()
+        try await NativeHistorySelftest.run()
         try await command()
         try await failure()
         try await missingMessage()

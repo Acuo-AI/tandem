@@ -346,7 +346,37 @@ enum NativeServiceEvidenceSelftest {
         }
     }
 
+    static func groupHistory() async throws {
+        let (manager, connection) = try await service(group)
+        let definitions = manager.authority.definitions(scope: "focused")
+        let transport = ScriptedNativeToolTransport(rounds: [
+            Calls.step([("find", search, "{}")]), Calls.say("Gallery has Corner lamp and Desk on.")
+        ])
+        let fits = CompanionTalkBox<[[UUID]]>([])
+        let attempts = CompanionTalkBox(0)
+        let loop = NativeToolLoop(transport: transport, registry: NativeToolRegistry(definitions: definitions),
+                                  window: {
+                                      attempts.value += 1
+                                      return NativeModelWindow.resolved(reported: attempts.value == 1 ? 131072 : 8192, ceiling: nil)
+                                  },
+                                  promise: NativeCompanionPromiseCheck(assignment: memberQuestion, judge: { messages in
+                                      messages.first?.content.contains("every member") == true ? "yes" : "no"
+                                  }))
+            .refreshing { ("Current rules", 13) }
+            .compacting { _, _ in nil }
+            .preserving([]) { missing in fits.value.append(missing) }
+        let earlier = UUID()
+        let messages = [NativeChatMessage(role: "system", content: "Current rules"),
+                        NativeChatMessage(role: "user", content: String(repeating: "Earlier information. ", count: 2400), historyID: earlier),
+                        NativeChatMessage(role: "assistant", content: "Understood.", historyID: UUID()),
+                        NativeChatMessage(role: "user", content: memberQuestion, historyID: UUID())]
+        for try await _ in loop.stream(messages: messages, model: "fixture", enabledToolIDs: Set(definitions.map(\.id))) {}
+        try require(connection.count(bulk) == 1 && fits.value.flatMap { $0 }.filter { $0 == earlier }.count == 1,
+                    "A failed summary and automatic group lookup report the first missing turn once on the real request")
+    }
+
     static func members() async throws {
+        try await groupHistory()
         for result in [mixed, partial] {
             let (manager, connection) = try await service(group, bulkResponse: result)
             let reply = result == mixed ? "light.gallery has light.first/light.third on. light.second and light.fourth are off."

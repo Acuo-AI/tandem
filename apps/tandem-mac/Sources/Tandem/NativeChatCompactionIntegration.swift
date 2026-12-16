@@ -10,6 +10,7 @@ extension ChatStore {
     func loadChatCheckpoints() {
         guard let local = repository as? LocalChatRepository else { return }
         chatCheckpoints = (try? local.chatCheckpoints()) ?? [:]
+        historyLosses = (try? local.historyLosses()) ?? [:]
         chatClearedResults = (try? local.chatClearedResults()) ?? [:]
     }
 
@@ -29,14 +30,20 @@ extension ChatStore {
         return conversation.messages[...last].last { shown.contains($0.id) }?.id
     }
 
-    func summarizedRequest(_ messages: [Message], conversationID: String) -> (messages: [Message], summary: String?) {
+    func summarizedRequest(_ messages: [Message], conversationID: String) -> (messages: [Message], summary: String?, summarySource: UUID?) {
         let cleared = NativeChatCompactor.clearing(messages, through: chatClearedResults[conversationID])
-        guard let checkpoint = chatCheckpoint(conversationID) else { return (cleared, nil) }
+        guard let checkpoint = chatCheckpoint(conversationID) else { return (cleared, nil, nil) }
         guard let tail = NativeChatCompactor.tail(after: checkpoint, in: cleared) else {
             dropChatCheckpoint(conversationID)
-            return (cleared, nil)
+            return (cleared, nil, nil)
         }
-        return (tail, NativeChatKeptState.joined(summary: requestSummary(checkpoint), kept: keptChatState(through: checkpoint.lastMessageID, conversationID: conversationID)))
+        let pinned = waitingRuleSources(conversationID)
+        let covered = cleared.dropLast(tail.count)
+        let sources = covered.filter { pinned.contains($0.id) }
+        let anchor = covered.first { $0.role == .user && !pinned.contains($0.id) }?.id
+        let summary = NativeChatKeptState.joined(summary: requestSummary(checkpoint),
+            kept: keptChatState(through: checkpoint.lastMessageID, conversationID: conversationID))
+        return (sources + tail, summary, anchor)
     }
 
     @discardableResult
@@ -120,7 +127,11 @@ extension ChatStore {
         func rebuilt() -> [NativeChatMessage] {
             let request = summarizedRequest(context.messages, conversationID: id)
             var result = history.first.flatMap { $0.role == "system" ? [$0] : nil } ?? []
-            if let summary = request.summary { result.append(NativeChatCompactor.summaryMessage(summary)) }
+            if let summary = request.summary {
+                var snapshot = NativeChatCompactor.summaryMessage(summary)
+                snapshot.historyID = request.summarySource
+                result.append(snapshot)
+            }
             return result + context.build(request.messages) + history[(current + 1)...]
         }
         let carried = summarizedRequest(context.messages, conversationID: id).summary.map { held in

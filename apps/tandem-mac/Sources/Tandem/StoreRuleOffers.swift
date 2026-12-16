@@ -84,6 +84,20 @@ extension ChatStore {
             && !(subject.toolID.map { pluginsAllows(toolID: $0) } ?? false)
     }
 
+    func waitingRuleSources(_ conversationID: String) -> Set<UUID> {
+        guard let conversation = conversations.first(where: { $0.id == conversationID }) else { return [] }
+        var sources: Set<UUID> = []
+        var latest: UUID?
+        for message in conversation.messages {
+            if message.role == .user { latest = message.id }
+            if let latest, message.displayBlocks.contains(where: { block in
+                if case .ruleOffer(let offer) = block { return offer.open }
+                return false
+            }) { sources.insert(latest) }
+        }
+        return sources
+    }
+
     func ruleOfferWaiting(in conversationID: String) -> Bool {
         guard let conversation = conversations.first(where: { $0.id == conversationID }) else { return false }
         return conversation.messages.flatMap(\.displayBlocks).contains { block in

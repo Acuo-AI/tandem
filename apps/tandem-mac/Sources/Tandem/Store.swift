@@ -10,7 +10,7 @@ final class ChatStore: ObservableObject {
         didSet {
             if selectedID != oldValue {
                 endWindowSharing()
-                switchScreenshotDraft(from: oldValue)
+                switchAttachmentDraft(from: oldValue)
             }
             if pendingSourceNotice?.conversationID != selectedID { pendingSourceNotice = nil }
             if selectedID != oldValue, let id = selectedScheduleID,
@@ -94,7 +94,7 @@ final class ChatStore: ObservableObject {
     @Published var focusTick: Int = 0         // bump to move the cursor into the composer
     @Published var attachments: [Attachment] = []   // pending composer attachments (images/docs)
     @Published var attachmentError: String?
-    private var screenshotDrafts: [String: [Attachment]] = [:]
+    private var draftAttachments: [String: [Attachment]] = [:]
     @Published var sharedWindow: SharedWindow?
     private var screenshotRevision = UUID()
     @Published var companionDraft = ""
@@ -252,6 +252,7 @@ final class ChatStore: ObservableObject {
     var preferenceClassifierTimeout: Duration = .seconds(30)
     var instructionCheckTimeout: Duration = NativeRequestAuthorizer.standardDeadline
     var requestAuthorization: NativeRequestAuthorizer.Transport?
+    var requestAuthorizationRoom: NativeRequestAuthorizer.Room?
     var onItsOwnDecisions: [NativeOnItsOwnKey: @Sendable () async -> Bool] = [:]
     var companionChangeSettled: (@MainActor (NativeConversationTurn, String?) -> Void)?
     let requestRestrictionCache = NativeRequestRestrictionCache()
@@ -403,6 +404,7 @@ final class ChatStore: ObservableObject {
     var canSubmitChat: Bool { repository != nil }
     @Published var conversationTurns: [NativeConversationTurn] = []
     @Published var turnStatuses: [UUID: String] = [:]
+    @Published var historyLosses: [String: NativeHistoryLoss] = [:]
     @Published var chatCheckpoints: [String: NativeChatCheckpoint] = [:] {
         didSet { lookBackOpen.set(Set(chatCheckpoints.keys).union(chatClearedResults.keys)) }
     }
@@ -1738,18 +1740,19 @@ final class ChatStore: ObservableObject {
     }
 
     func newConversation() {
+        let initialDraft = selectedID == nil ? draft : ""
         stashDraft()
         section = .chat
         if let existing = conversations.first(where: {
             $0.title == "New chat" && $0.messages.isEmpty && $0.projectID == nil && !isCompanionThread($0.id)
         }) {
             selectedID = existing.id
-            draft = drafts[existing.id] ?? ""
+            draft = drafts[existing.id] ?? initialDraft
         } else {
             let convo = Conversation(id: UUID().uuidString, title: "New chat", messages: [], updatedAt: Date())
             conversations.insert(convo, at: 0)
             selectedID = convo.id
-            draft = ""
+            draft = initialDraft
         }
         lastFocusedConversationID = selectedID
         focusTick &+= 1
@@ -1952,11 +1955,11 @@ final class ChatStore: ObservableObject {
         let stored = (try? repository?.messages(conversationID: id)) ?? []
         let mirrored = (try? (repository as? LocalChatRepository)?.mirroredCardMessageIDs(originConversationID: id)) ?? []
         try repository?.deleteConversation(id)
-        for att in screenshotDrafts.removeValue(forKey: id) ?? [] {
+        for att in draftAttachments.removeValue(forKey: id) ?? [] {
             if let record = att.nativeRecord { attachmentStore.remove(record) }
         }
         if selectedID == id {
-            for att in attachments where att.isScreenshot { removeAttachment(att.id) }
+            for att in attachments { removeAttachment(att.id) }
         }
         if !mirrored.isEmpty {
             for index in conversations.indices { conversations[index].messages.removeAll { mirrored.contains($0.id) } }
@@ -1968,16 +1971,16 @@ final class ChatStore: ObservableObject {
     }
 
     func resetDraft(_ thread: String) -> (text: String, images: [Attachment]) {
-        if selectedID == thread { return (draft, attachments.filter(\.isScreenshot)) }
-        return (drafts[thread] ?? "", screenshotDrafts[thread] ?? [])
+        if selectedID == thread { return (draft, attachments) }
+        return (drafts[thread] ?? "", draftAttachments[thread] ?? [])
     }
 
     func finishWaitingReset(_ thread: String?, signals: CompanionResetSignals) {
         let pending = thread.map(resetDraft)
         let keep = pending.map { signals.mainSend != nil || CompanionResetDraft($0.text, $0.images) != signals.initialDraft } ?? false
         if keep, let thread {
-            if selectedID == thread { attachments.removeAll(where: \.isScreenshot) }
-            screenshotDrafts[thread] = nil
+            if selectedID == thread { attachments = [] }
+            draftAttachments[thread] = nil
         }
         resolveCompanionConfigurationError(CompanionResetWork.stopping)
         resolveCompanionConfigurationError(CompanionResetWork.waiting)
@@ -2001,7 +2004,7 @@ final class ChatStore: ObservableObject {
                 }
             } else {
                 drafts[next] = pending.text
-                if !pending.images.isEmpty { screenshotDrafts[next] = pending.images }
+                if !pending.images.isEmpty { draftAttachments[next] = pending.images }
             }
         }
         if signals.panelSend == CompanionResetDraft(companionDraft, companionAttachments) { _ = sendCompanion() }
@@ -2041,22 +2044,22 @@ final class ChatStore: ObservableObject {
         if let error = result.error { attachmentError = error }
     }
 
-    private func switchScreenshotDraft(from previous: String?) {
+    private func switchAttachmentDraft(from previous: String?) {
         screenshotRevision = UUID()
-        let pending = attachments.filter(\.isScreenshot)
-        if !pending.isEmpty || selectedID.flatMap({ screenshotDrafts[$0] }) != nil { pendingSendDecision = nil }
-        if !pending.isEmpty {
-            attachments.removeAll(where: \.isScreenshot)
-            if let previous, conversations.contains(where: { $0.id == previous }) {
-                screenshotDrafts[previous] = pending
+        pendingSendDecision = nil
+        attachmentError = nil
+        if let previous {
+            if conversations.contains(where: { $0.id == previous }) {
+                draftAttachments[previous] = attachments.isEmpty ? nil : attachments
             } else {
-                for att in pending {
+                for att in attachments {
                     if let record = att.nativeRecord { attachmentStore.remove(record) }
                 }
             }
+            attachments = []
         }
-        if let selectedID, let saved = screenshotDrafts.removeValue(forKey: selectedID) {
-            attachments += saved
+        if let selectedID, let saved = draftAttachments.removeValue(forKey: selectedID) {
+            attachments = saved
         }
     }
 
@@ -2117,7 +2120,7 @@ final class ChatStore: ObservableObject {
     }
 
     private func guideWindow(_ id: UUID, turn: NativeConversationTurn, question: String, history: [NativeChatMessage],
-                             chat: any NativeChatTransport, openingRules: String?,
+                             chat: any NativeChatTransport, required: Set<UUID>, openingRules: String?,
                              readRules: @escaping @Sendable () throws -> String?) async throws -> String {
         guard let session = sharedWindow, sharingIsCurrent(id, in: turn.conversationID) else {
             throw NativeChatClient.ClientError.server(WindowGuidance.stopped)
@@ -2138,9 +2141,21 @@ final class ChatStore: ObservableObject {
         let route = session.route
         let imageLimit = activeCapabilityResolution?.profile.maxImagesPerRequest ?? 1
         let vision = route.vision.map { VisionBridge(config: $0, transport: visionBridgeTransportFactory?($0)) }
+        let answer: @MainActor @Sendable ([NativeChatMessage]) async throws -> String = { [weak self] messages in
+            let window = NativeModelContext.shared.reading(route.chat).effective
+            let rules = openingRules?.utf8.count ?? 0
+            let output = NativeTaskConfiguration.outputLimit(route.chat.options)
+            let fit = try NativeHistoryFit.prepare(messages, required: required.union([turn.userMessageID]), rules: rules) {
+                NativeChatBudget.measure($0, ruleBytes: rules, window: window, outputTokens: output)
+            }
+            let words = try await WindowGuidance.ask(chat, route.chat.model, fit.history, validate)
+            self?.noteChatBudget(fit.budget, conversationID: turn.conversationID)
+            self?.reportHistoryFit(fit.missing, turn: turn)
+            return words
+        }
         let result = try await WindowGuidance.resolve(observation, validate: validate) {
             try await WindowGuidance.direction(frame: pixels.imageURL(), observation: observation, question: question,
-                                               history: history, chat: chat, model: route.chat.model, vision: vision,
+                                               history: history, chat: answer, vision: vision,
                                                imageLimit: imageLimit, validate: validate)
         }
         try await validate()
@@ -2345,7 +2360,7 @@ final class ChatStore: ObservableObject {
         default: note = nil
         }
         markCompanionSeen()
-        guard sendText(text, attachments: atts, routeNote: note, conversationID: companionThreadID, fromComposer: true) else {
+        guard sendText(text, attachments: atts, routeNote: note, conversationID: companionThreadID, fromComposer: true, fromPanel: true) else {
             reportCompanionPanelError(fallback: "The message couldn't send.")
             return false
         }
@@ -2353,6 +2368,54 @@ final class ChatStore: ObservableObject {
         companionAttachments = []
         companionError = nil
         return true
+    }
+
+    private func restoreContextDraft(_ turn: NativeConversationTurn, user: Message, error: Error) {
+        guard case NativeChatClient.ClientError.server(let reason) = error,
+              reason == NativeHistoryFit.tooLarge || reason == NativeRulePrompt.tooLargeMessage,
+              turn.preferenceEligible == true || turn.sharedWindowID != nil, turn.claims == 1,
+              let location = turnLocation(turn),
+              conversations[location.conversation].messages.last?.id == turn.assistantMessageID,
+              conversations[location.conversation].messages[location.reply].toolActivities.isEmpty else { return }
+        let panel = turn.sentFromPanel == true
+        let companion = isCompanionThread(turn.conversationID)
+        if companion {
+            guard !isResettingCompanion, panel || companionMarks.pending[turn.conversationID] == nil else { return }
+        }
+        if panel {
+            guard companionDraft.isEmpty && companionAttachments.isEmpty else { return }
+        } else if selectedID == turn.conversationID {
+            guard draft.isEmpty && attachments.isEmpty else { return }
+        } else {
+            guard drafts[turn.conversationID] == nil, draftAttachments[turn.conversationID] == nil else { return }
+        }
+        var copies: [Attachment] = []
+        for item in user.attachments where user.routeNote?.route != .withheld {
+            guard let file = item.fileName, let data = attachmentStore.data(for: file),
+                  let saved = try? attachmentStore.save(data: data, preferredName: item.name) else {
+                for copy in copies { if let record = copy.nativeRecord { attachmentStore.remove(record) } }
+                return
+            }
+            let copy = pendingAttachment(for: saved, sourceURL: nil)
+            copy.isScreenshot = item.name == "Screenshot"
+            copies.append(copy)
+        }
+        if companion && !panel {
+            if companionMarks.replies[user.id] == nil { loadCompanionMarks() }
+            if let reply = companionMarks.replies[user.id] {
+                companionMarks.pending[turn.conversationID] = PendingReply(messageID: reply.answeredID, quote: reply.quote)
+            }
+        }
+        if panel {
+            companionDraft = user.text
+            companionAttachments = copies
+        } else if selectedID == turn.conversationID {
+            draft = user.text
+            attachments = copies
+        } else {
+            drafts[turn.conversationID] = user.text
+            if !copies.isEmpty { draftAttachments[turn.conversationID] = copies }
+        }
     }
 
     private func pendingAttachment(for record: MessageAttachment, sourceURL: URL?) -> Attachment {
@@ -2524,7 +2587,7 @@ final class ChatStore: ObservableObject {
     @discardableResult
     func sendText(
         _ text: String, attachments atts: [Attachment] = [], routeNote: MessageRouteNote? = nil,
-        conversationID: String? = nil, fromComposer: Bool = false, reply pendingReply: PendingReply? = nil, sharing: SharedWindowReference? = nil
+        conversationID: String? = nil, fromComposer: Bool = false, fromPanel: Bool = false, reply pendingReply: PendingReply? = nil, sharing: SharedWindowReference? = nil
     ) -> Bool {
         guard let turnRepository, let repository else {
             chatConfigurationError = repositoryInitializationError ?? "Local history couldn't open"
@@ -2568,6 +2631,7 @@ final class ChatStore: ObservableObject {
         turn.dotContext = dotContext(for: id, requestText: fromComposer ? text : "")
         if fromComposer && sharing == nil {
             turn.preferenceEligible = true
+            if fromPanel { turn.sentFromPanel = true }
             if isCompanionThread(id) { composerSentTurns[turn.id] = companionTalkCapture() }
         }
         if isCompanionThread(id) { turn.keptExchange = .calls }
@@ -2927,7 +2991,7 @@ final class ChatStore: ObservableObject {
         return NativeRequestAuthorizer(transport: requestAuthorization ?? NativeRequestAuthorizer.quiet(transport: transport, model: model),
                                        listTransport: requestAuthorization ?? NativeRequestAuthorizer.quiet(transport: transport, model: model),
                                        thinkingTransport: requestAuthorization ?? NativeRequestAuthorizer.chat(transport: transport, model: model),
-                                       deadline: instructionCheckTimeout, observe: observe, record: record, room: room)
+                                       deadline: instructionCheckTimeout, observe: observe, record: record, room: requestAuthorizationRoom ?? room)
     }
 
     var recallsMemory: Bool { nativeMemorySettings.enabled }
@@ -3277,7 +3341,10 @@ final class ChatStore: ObservableObject {
                 let openingRules: String?
                 do { openingRules = try readRules() } catch { throw NativeChatClient.ClientError.server(NativeRulePrompt.unavailableMessage) }
                 let systemPrompt = composeSystem(openingRules, preferences)
-                let ruledLoop = toolLoop.refreshing {
+                let required = waitingRuleSources(id).intersection(turnMessages.map(\.id))
+                let ruledLoop = toolLoop.preserving(required) { [weak self] missing in
+                    await self?.reportHistoryFit(missing, turn: turn)
+                }.refreshing {
                     let rules = try readRules()
                     return (composeSystem(rules, stepPreferences.next()), rules?.utf8.count ?? 0)
                 }.besideRequest { stepPreferences.latest }.placed(chatRulePlaces(for: id)).compacting { [weak self] history, measure in
@@ -3288,16 +3355,16 @@ final class ChatStore: ObservableObject {
                 let contextCeiling = nativeConfig.options.contextCeiling
                 compactionContexts[turn.id] = NativeChatCompactionContext(messages: turnMessages) { messages in
                     NativeChatHistoryBuilder.build(messages: messages, systemPrompt: "", imageLoader: imageLoader,
-                                                   capabilities: capabilityProfile, contextCeiling: contextCeiling)
+                                                   capabilities: capabilityProfile, contextCeiling: contextCeiling, trackingHistory: true)
                 }
                 defer { compactionContexts[turn.id] = nil }
                 let summarized = summarizedRequest(turnMessages, conversationID: id)
                 let built = NativeChatHistoryBuilder.build(
                     messages: summarized.messages, systemPrompt: systemPrompt,
                     imageLoader: imageLoader, capabilities: capabilityProfile,
-                    contextCeiling: nativeConfig.options.contextCeiling)
+                    contextCeiling: nativeConfig.options.contextCeiling, trackingHistory: true)
                 let history = NativeInterruptedHistory.beside(
-                    summarized.summary.map { NativeChatCompactor.inserting($0, into: built) } ?? built, note: previousReply)
+                    summarized.summary.map { NativeChatCompactor.inserting($0, into: built, anchor: summarized.summarySource) } ?? built, note: previousReply)
                 turnMemorySelections[turn.attempt ?? turn.id] = admittedMemories
                 let outputRules = nativePreferenceStore?.outputRules() ?? NativeOutputRules()
                 turnExecutions[turn.id]?.corrects = !outputRules.isEmpty
@@ -3313,7 +3380,7 @@ final class ChatStore: ObservableObject {
                     }
                     if let sharing = turn.sharedWindowID {
                         let words = try await guideWindow(sharing, turn: turn, question: text, history: history, chat: nativeTransport,
-                                                          openingRules: openingRules, readRules: readRules)
+                                                          required: required, openingRules: openingRules, readRules: readRules)
                         guard let location = turnLocation(turn) else { throw CancellationError() }
                         conversations[location.conversation].messages[location.reply].text = NativeOutputCheck.corrected(words, rules: outputRules)
                         streamedAny = true
@@ -3457,6 +3524,7 @@ final class ChatStore: ObservableObject {
                     followArtifact(conversations[i].messages[replyIndex])
                     if let settled = turnExecutions[turn.id]?.settlesTo { conversations[i].messages[replyIndex].text = settled }
                     conversations[i].messages[replyIndex].state = .interrupted
+                    if !partialAnswer, let user { restoreContextDraft(turn, user: user, error: error) }
                     conversations[i].messages[replyIndex].failure = error is CancellationError
                         ? ReplyStatus.stoppedBeforeStep(toolTurnedOff: turnExecutions[turn.id]?.toolTurnedOff == true)
                         : ReplyStatus.failed(error)

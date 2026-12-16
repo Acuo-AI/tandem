@@ -283,10 +283,12 @@ enum NativeChatCompactor {
         NativeChatMessage(role: "user", content: summaryLead + "\n\n" + summary)
     }
 
-    static func inserting(_ summary: String, into history: [NativeChatMessage]) -> [NativeChatMessage] {
+    static func inserting(_ summary: String, into history: [NativeChatMessage], anchor: UUID? = nil) -> [NativeChatMessage] {
         var result = history
         let index = result.firstIndex { $0.role != "system" } ?? result.count
-        result.insert(summaryMessage(summary), at: index)
+        var message = summaryMessage(summary)
+        message.historyID = anchor
+        result.insert(message, at: index)
         return result
     }
 
