@@ -587,6 +587,7 @@ enum SelfTest {
         do { try await IdleMeasureToolsSelftest.run() } catch { print("SELFTEST ERROR: idle measure tools \(error)"); exit(1) }
         do { try await runNativeFolderTools() } catch { print("SELFTEST ERROR: native folder tools \(error)"); exit(1) }
         do { try await runNativeRules() } catch { print("SELFTEST ERROR: native rules \(error)"); exit(1) }
+        do { try CompanionVaultSelftest.run() } catch { print("SELFTEST ERROR: companion vault \(error)"); exit(1) }
         do { try runNativeCardChoices() } catch { print("SELFTEST ERROR: native card choices \(error)"); exit(1) }
         do { try await runNativeCardChoiceStore() } catch { print("SELFTEST ERROR: native card choice store \(error)"); exit(1) }
         do { try runRuleOfferModel() } catch { print("SELFTEST ERROR: rule offer model \(error)"); exit(1) }
