@@ -107,8 +107,8 @@ extension SelfTest {
         }
         try require(CompanionSentence.plain(RulesAdvancedCopy.allowTemplate, name: nil) == "Let your companion do this", "The unnamed allow button")
         try require(CompanionSentence.plain(RulesAdvancedCopy.allowTemplate, name: "Ada") == "Let Ada do this", "The named allow button")
-        try require(RulesAdvancedCopy.question(.allow(.payments), name: "Ada") == "Let Ada pay or transfer money?", "The payments question")
-        try require(RulesAdvancedCopy.detail(.allow(.payments), name: "Ada") == "Money that has left can't be called back.", "The payments detail")
+        try require(RulesAdvancedCopy.question(.allow(.payments), name: "Ada") == "Let Ada make purchases?", "The payments question")
+        try require(RulesAdvancedCopy.detail(.allow(.payments), name: "Ada") == "An order can charge your card as soon as it’s placed.", "The payments detail")
 
         print("  rules advanced OK (state, lists, store, copy)")
     }
@@ -145,7 +145,7 @@ extension SelfTest {
                 try require(RulesAdvancedCopy.detail(.withoutAsking(item), name: name) == item.reason, "The second question's detail is the item's reason")
             }
         }
-        try require(RulesAdvancedCopy.question(.withoutAsking(.payments), name: "Ada") == "Let Ada pay or transfer money without asking?", "The second payments question")
+        try require(RulesAdvancedCopy.question(.withoutAsking(.payments), name: "Ada") == "Let Ada make purchases without asking?", "The second payments question")
         try require(RulesAdvancedCopy.screenStrings(name: "Ada").contains("Allow"), "The copy audit covers the second question")
 
         func configured() -> (ConfigStore, ChatStore, CompanionAppearanceFixtureDisk) {

@@ -34,7 +34,7 @@ enum AppSection: String, CaseIterable, Identifiable {
 }
 
 enum SettingsTab: String, CaseIterable, Identifiable {
-    case connection, model, persona, memory, nativeTools, rules, image, search, identity, about
+    case connection, model, persona, memory, nativeTools, rules, vault, image, search, identity, about
     var id: String { rawValue }
 }
 

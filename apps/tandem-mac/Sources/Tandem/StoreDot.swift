@@ -129,6 +129,7 @@ extension ChatStore {
         summary.schedules = ((try? nativeScheduleStore?.all()) ?? schedules).filter(\.runsAsCompanion).count
         guard let threadID = companionThreadID else { return summary }
         let conversation = conversations.first { $0.id == threadID }
+        summary.vault = VaultAccess.hasLocalFiles(thread: threadID)
         summary.folders = !(conversation?.grants.isEmpty ?? true)
         summary.rules = !(conversation?.rules.choices.isEmpty ?? true)
             || ruleRecords.contains { $0.scope == .conversation(threadID) && $0.status != .revoked }

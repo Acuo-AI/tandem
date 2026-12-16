@@ -182,7 +182,7 @@ struct RulesSettingsTab: View {
     var body: some View {
         Form {
             Section {
-                if let notice = store.rulesNotice {
+                if let notice = config.unsavedPurchaseNotice ?? store.rulesNotice {
                     Label { Text(notice) } icon: { InterfaceIconView(icon: .warning, size: InterfaceIconSize.mark) }
                         .font(.system(size: 11)).foregroundStyle(Theme.textSecondary)
                 }

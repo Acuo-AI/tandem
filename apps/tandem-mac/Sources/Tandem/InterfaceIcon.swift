@@ -91,6 +91,7 @@ enum InterfaceIcon: String, CaseIterable, Sendable {
     case sort
     case download
     case key
+    case paymentCard
     case resume
     case missed
     case skipped
@@ -191,6 +192,7 @@ enum InterfaceIcon: String, CaseIterable, Sendable {
         case .sort: "interface-sort"
         case .download: "interface-download"
         case .key: "interface-key"
+        case .paymentCard: "interface-payment-card"
         case .resume: "interface-resume"
         case .missed: "interface-missed"
         case .skipped: "interface-skipped"

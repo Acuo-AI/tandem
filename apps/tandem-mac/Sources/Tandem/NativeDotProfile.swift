@@ -162,6 +162,7 @@ struct NativeDotRemovalSummary: Equatable, Sendable {
     var schedules = 0
     var rules = false
     var folders = false
+    var vault = false
 
     private static func count(_ value: Int, _ one: String, _ many: String) -> String {
         "\(value) \(value == 1 ? one : many)"
@@ -177,6 +178,7 @@ struct NativeDotRemovalSummary: Equatable, Sendable {
         if proposals > 0 { counted.append(Self.count(proposals, "suggested memory", "suggested memories")) }
         if schedules > 0 { counted.append(Self.count(schedules, "schedule", "schedules")) }
         let kept = " \(name)'s name, your Library and your other chats are kept."
+            + (vault ? " You’ll lose access to this companion’s Vault." : "")
         let own = rules && folders ? "its rules and folders" : rules ? "its rules" : folders ? "its folders" : nil
         guard messages > 0 || !counted.isEmpty || own != nil else { return "This starts a fresh conversation." + kept }
         let removed: String
@@ -197,7 +199,7 @@ enum NativeDotContext {
     static func floorWords(_ item: NativeFloorItem) -> String? {
         switch item {
         case .credentialEntry: return "entering credentials"
-        case .payments: return "paying or transferring money"
+        case .payments: return "making purchases"
         case .permanentDeletion: return "permanently deleting outside your folders"
         case .ruleChanges: return nil
         }
@@ -227,7 +229,7 @@ enum NativeDotContext {
         case .documents: return "documents"
         case .otherChanges: return "other changes"
         case .credentialEntry: return "credentials"
-        case .payments: return "payments"
+        case .payments: return "purchases"
         case .permanentDeletion: return "permanent deletion"
         }
     }
@@ -237,8 +239,12 @@ enum NativeDotContext {
         return items.dropLast().joined(separator: ", ") + " and " + items[items.count - 1]
     }
 
+    private static func describedActions(_ rules: NativeRules) -> [NativeActionClass] {
+        NativeActionClass.configurable + (rules.isLifted(.payments) ? [.payments] : [])
+    }
+
     static func headerSummary(resolver: NativeRuleResolver) -> String {
-        let actions = NativeActionClass.configurable
+        let actions = describedActions(resolver.global)
         func nouns(_ choice: NativeRuleChoice) -> [String] {
             actions.filter { resolver.choice(for: $0) == choice }.map(headerNoun)
         }
@@ -289,7 +295,7 @@ enum NativeDotContext {
     }
 
     static func render(resolver: NativeRuleResolver) -> String {
-        let rules = NativeActionClass.configurable.map { "\($0.title): \(wording(resolver.choice(for: $0)))." }
+        let rules = describedActions(resolver.global).map { "\($0.title): \(wording(resolver.choice(for: $0)))." }
         let floor = floorLine(resolver.global)
         return ([opening, coordinatorNote, asksHeading] + rules + [floor]).joined(separator: "\n")
     }

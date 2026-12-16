@@ -27,6 +27,49 @@ struct CompanionVaultStore: Sendable {
         let summary: Vault.Summary
         let wrappedKey: Data
         let ciphertext: Data
+        var preferred: Bool?
+        var brand: String?
+    }
+
+    struct Catalog: Sendable, VaultPrivateValue {
+        var entries: [Vault.Summary] = []
+        var preferred: Vault.Selection?
+        var brands: [Vault.Selection: String] = [:]
+        var people: [Vault.Selection: Vault.Contact] = [:]
+    }
+
+    func catalog() throws -> Catalog {
+        let head = try current()
+        var result = Catalog()
+        for record in try load(head) {
+            let selection = record.summary.selection
+            result.entries.append(record.summary)
+            switch record.summary.use {
+            case .login: break
+            case .payment:
+                if record.preferred == true { result.preferred = selection }
+                result.brands[selection] = record.brand
+            case .contact:
+                guard case .contact(let person) = try open(record, key: head.key).item else { throw Failure.invalid }
+                result.people[selection] = person
+            }
+        }
+        try check(head)
+        return result
+    }
+
+    func prefer(_ selection: Vault.Selection?, replacing previous: Vault.Selection?) throws {
+        let head = try current()
+        var records = try load(head)
+        guard records.first(where: { $0.preferred == true })?.summary.selection == previous else { throw Failure.changed }
+        if let selection {
+            let selected = records[try index(of: selection, in: records)]
+            guard selected.summary.use == .payment else { throw Failure.wrongUse }
+        }
+        for index in records.indices {
+            records[index].preferred = records[index].summary.selection == selection ? true : nil
+        }
+        try publish(records, replacing: head, key: head.key)
     }
 
     func list() throws -> [Vault.Summary] {
@@ -90,7 +133,9 @@ struct CompanionVaultStore: Sendable {
         default:
             throw Failure.wrongUse
         }
-        records[position] = try seal(Payload(item, code: code), selection: next, key: head.key)
+        var replacement = try seal(Payload(item, code: code), selection: next, key: head.key)
+        replacement.preferred = records[position].preferred
+        records[position] = replacement
         try publish(records, replacing: head, key: head.key)
         return next
     }
@@ -108,7 +153,9 @@ struct CompanionVaultStore: Sendable {
         let key = SymmetricKey(size: .bits256)
         let records = try load(head).map { record in
             let item = try open(record, key: head.key)
-            return try seal(item, selection: record.summary.selection, key: key)
+            var updated = try seal(item, selection: record.summary.selection, key: key)
+            updated.preferred = record.preferred
+            return updated
         }
         try publish(records, replacing: head, key: key)
     }
@@ -167,7 +214,8 @@ struct CompanionVaultStore: Sendable {
             }
             let encrypted = try encrypt(PropertyListEncoder().encode(payload), key: dataKey,
                                         binding: binding("item", selection.id, summary: summary))
-            let record = Record(summary: summary, wrappedKey: wrapped, ciphertext: encrypted)
+            var record = Record(summary: summary, wrappedKey: wrapped, ciphertext: encrypted)
+            if case .card(let card) = payload.item { record.brand = card.network }
             guard try open(record, key: key) == payload else { throw Failure.invalid }
             return record
         } catch {
@@ -203,6 +251,8 @@ struct CompanionVaultStore: Sendable {
             let plain = try decrypt(bytes, key: head.key, binding: binding("index", version.id))
             let records = try PropertyListDecoder().decode([Record].self, from: plain)
             guard Set(records.map { $0.summary.selection.id }).count == records.count else { throw Failure.invalid }
+            let preferred = records.filter { $0.preferred == true }
+            guard preferred.count <= 1, preferred.allSatisfy({ $0.summary.use == .payment }) else { throw Failure.invalid }
             return records
         } catch {
             throw Failure.invalid

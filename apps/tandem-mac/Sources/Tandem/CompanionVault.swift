@@ -20,7 +20,7 @@ enum CompanionVault {
         let companion: UUID
     }
 
-    struct Version: Equatable, Sendable {
+    struct Version: Codable, Equatable, Sendable {
         let id: UUID
         let digest: Data
     }

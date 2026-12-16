@@ -2109,6 +2109,10 @@ final class ChatStore: ObservableObject {
             return
         }
         let choice = selection.choice
+        guard !VaultPrivacy.contains(choice.windowID) else {
+            attachmentError = "Close Vault before sharing this window."
+            return
+        }
         let session = SharedWindow(origin: selection.origin, route: selection.route, title: choice.title,
                                    windowID: choice.windowID, processID: choice.processID)
         session.ended = { [weak self, weak session] in
