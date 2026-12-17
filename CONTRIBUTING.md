@@ -49,7 +49,9 @@ From `apps/tandem-mac`, run `swift build` and `TANDEM_PROJECT_CONTEXT_SELFTEST=1
 
 For project file search, run `TANDEM_PROJECT_CONTEXT_SELFTEST=1 .build/debug/Tandem --selftest` from `apps/tandem-mac` after building. The fixtures use disposable files and a recorded chat response. Check the sent excerpts, a same-named file in a different project, attachment access, edits, reopening citations, folder revocation and independent embedding consent.
 
-Run `TANDEM_PRIVATE_SITE_SELFTEST=1 .build/debug/Tandem --selftest` from the Mac app directory to check private sign-in and checkout. The test creates a temporary encrypted Vault with disposable keys and two local HTTP receivers. It checks the submitted fields, site changes, purchase rules and lost responses without making a real purchase.
+Run `TANDEM_PRIVATE_SITE_SELFTEST=1 .build/debug/Tandem --selftest` from the Mac app directory to check private sign-in and checkout. The test creates a temporary encrypted Vault with disposable keys and two local HTTP receivers. It checks HTML and JavaScript forms, the fields received, site changes, purchase rules and lost responses without making a real purchase.
+
+To exercise the extension, use a local installation of Playwright with its Chromium browser. From `apps/tandem-mac`, run `node scripts/check-browser.cjs .build/debug/Tandem .build/debug/Tandem_Tandem.bundle/Contents/Resources/Chrome`. The test uses a fresh browser profile, a test native messaging relay and the app’s disposable Vault. It checks the order and account at the receiving server. It leaves your regular Chrome profile alone.
 
 Run `TANDEM_MODEL_ROLES_SELFTEST=1 .build/debug/Tandem --selftest` after building the Mac app to check saved destinations. Two disposable local servers inspect requests and credentials. The native and DSH cases count planning passes and executed actions. These checks use scripted answers and do not measure model quality.
 

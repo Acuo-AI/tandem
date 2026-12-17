@@ -32,7 +32,7 @@ let package = Package(
                 .product(name: "cmark-gfm-extensions", package: "swift-cmark"),
             ],
             path: "Sources/Tandem",
-            resources: [.process("Resources")]
+            resources: [.process("Resources"), .copy("Chrome")]
         )
     ]
 )

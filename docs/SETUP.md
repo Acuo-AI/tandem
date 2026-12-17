@@ -506,7 +506,22 @@ Give the companion a direct link to the sign-in page or an existing cart in chat
 
 With **Always ask**, check the site, account, items, delivery, payment and final total in the private window before choosing **Place order**. With **Auto-approve**, an explicit order can go through without that step. A separate entry decision still applies. A payment provider may need permission for its own site. If a store requires a security code you haven’t saved, enter it privately for that checkout. A bank or sign-in challenge belongs to you.
 
-Tandem uses a private session on this Mac. It can work with standard HTML forms when it can verify the fields, destination and order details. Some sites need scripts, different sign-in steps or a checkout that Tandem can’t verify. Choose **Take over** to finish in the private window. After **Hand back**, give a new instruction. To end a session, open **Vault → All → Site access** and choose **Revoke access**.
+#### Use your Chrome tab
+
+1. In the Mac app, choose **Settings → Vault → All → Set Up Chrome**. Tandem registers its local connection with Chrome and shows you the extension folder in Finder.
+2. Open `chrome://extensions` in Google Chrome. Turn on **Developer mode**, choose **Load unpacked** and select that folder. You can drag the folder from Finder into the file picker.
+3. Open the sign-in page or checkout, choose **Tandem** in Chrome’s Extensions menu and give your companion the link to that page. Chrome shows a debugging notice while the tab is shared. This permission lets Tandem pause a request and check the actual recipient and form values before sending private details. The extension attaches to the tab you picked.
+4. Choose **Tandem** again or cancel sharing in Chrome to stop. The tab stays with you. Stopping sharing doesn’t sign you out of the site.
+
+While you share a Vault tab, Tandem pauses Chrome window capture and screenshots of the screen or a selected area. You can still share or capture a window from another app.
+
+Tandem uses the shared tab for a matching page, including its current account and cart. It checks the form with temporary values, then puts the selected Vault details into the verified request. If a site needs to validate or transform the real values in the page, you may need to complete that step yourself.
+
+#### Use the private browser
+
+Without a shared Chrome tab for that site, Tandem uses its own private session on this Mac. It can load scripts from the site, wait for the form to appear and check a JavaScript submission. This browser has its own sign-in. Choose **Take over** to finish a step yourself. After **Hand back**, give a new instruction. To end a session, open **Vault → All → Site access** and choose **Revoke access**.
+
+Both browsers need to verify the form, receiving site and order. JavaScript checkouts that send different fields, depend on another provider’s scripts or can’t show a matching order confirmation may need you. If you take over in Chrome, continue in the tab you shared.
 
 If the reply disappears, Tandem checks the original order where the store supplies matching evidence. Ask “Check my order at https://store.example/checkout” in the same conversation. If the result is still unclear, check the store’s order history before asking for a new purchase.
 

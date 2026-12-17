@@ -2,6 +2,10 @@ import Foundation
 import AppKit
 
 let arguments = CommandLine.arguments
+if arguments.dropFirst().first?.hasPrefix("chrome-extension://") == true {
+    guard arguments.dropFirst().first == ChromeHost.extensionOrigin else { exit(1) }
+    do { try ChromeHost.relay(); exit(0) } catch { exit(1) }
+}
 let piModes: Set<String> = ["--pi-document-contract", "--pi-task-stream-contract", "--pi-native-selftest", "--pi-native-reopen-contract", "--pi-native-contract", "--pi-native-recovery-contract", "--pi-checkpoint-selftest", "--pi-checkpoint", "--pi-provider-wiring-selftest", "--pi-candidate-mock", "--pi-candidate-contract", "--pi-candidate-selftest", "--pi-candidate-recovery-contract", "--pi-broker-mock", "--pi-broker-selftest"]
 let launchMode = LaunchPlan.mode(Array(arguments.dropFirst()), isolatedModes: piModes)
 LaunchPlan.settle(launchMode)

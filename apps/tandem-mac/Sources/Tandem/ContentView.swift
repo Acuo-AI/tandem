@@ -1698,10 +1698,18 @@ struct ComposerField: View {
     private var composer: some View {
         VStack(alignment: .leading, spacing: 8) {
             if let session = shared {
-                WindowShareBar(title: session.title, destination: store.windowDestination(session.route),
-                               controlling: store.windowControl?.share == session.id, allow: { store.allowWindowControl(session.id) },
-                               takeOver: store.endWindowControl, stop: store.endWindowSharing)
-                    .id(session.id)
+                if session.canCapture {
+                    WindowShareBar(title: session.title, destination: store.windowDestination(session.route),
+                                   controlling: store.windowControl?.share == session.id, allow: { store.allowWindowControl(session.id) },
+                                   takeOver: store.endWindowControl, stop: store.endWindowSharing)
+                        .id(session.id)
+                } else {
+                    HStack {
+                        Text("Window sharing is paused while you share a Vault tab in Chrome.")
+                        Spacer()
+                        Button("Stop", action: store.endWindowSharing)
+                    }
+                }
                 if let recording = store.windowDictation {
                     WindowDictationLine(recording: recording)
                 } else if let error = store.windowSpeechError {
@@ -1824,7 +1832,7 @@ struct ComposerField: View {
                         ComposerReturn.send(to: target, current: { store.selectedID }) { submit() }
                         return .handled
                     }
-                if let shared {
+                if let shared, shared.canCapture {
                     let phase = store.windowDictation?.phase
                     ComposerVoiceControls(availability: ComposerVoiceAvailability(dictation: true, voiceChat: false),
                                           dictating: phase == .listening, assistantName: store.conversationAssistantName,

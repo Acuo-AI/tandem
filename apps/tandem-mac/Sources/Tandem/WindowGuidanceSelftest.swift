@@ -124,13 +124,14 @@ enum WindowGuidanceSelftest {
         return store
     }
 
-    static func begin(_ store: ChatStore, windowID: UInt32 = 1, title: String = "Garden plan") throws -> SharedWindow {
+    static func begin(_ store: ChatStore, windowID: UInt32 = 1, title: String = "Garden plan",
+                      bundleID: String = "example.app") throws -> SharedWindow {
         let window = UUID()
         store.activeWindow = window
         guard let origin = store.screenshotTarget(in: window), let route = store.windowGuideRoute else {
             throw NativeTaskFixture.Failure.assertion("Missing a live window destination")
         }
-        let session = SharedWindow(origin: origin, route: route, title: title, windowID: windowID, processID: getpid())
+        let session = SharedWindow(origin: origin, route: route, title: title, windowID: windowID, processID: getpid(), bundleID: bundleID)
         session.ended = { [weak store] in store?.endWindowSharing() }
         store.sharedWindow = session
         session.receive(view(at: 16))
@@ -218,6 +219,53 @@ enum WindowGuidanceSelftest {
         store.endWindowSharing()
     }
 
+    static func vaultTab() async throws {
+        guard AppLocations.isHeadless, let before = ChromeHost.captureGeneration else {
+            throw NativeTaskFixture.Failure.assertion("Missing the isolated Chrome capture state")
+        }
+        let chat = SelfTestNativeTransport()
+        let store = try await make(chat)
+        let session = try begin(store, bundleID: ChromeHost.bundleID)
+        let old = session.id
+        let otherChat = SelfTestNativeTransport()
+        let otherStore = try await make(otherChat)
+        let other = try begin(otherStore)
+        defer { store.endWindowSharing(); otherStore.endWindowSharing() }
+        let lock = try ChromeHost.reserveTab()
+        defer { try? lock.close() }
+        let echo = view(at: 44)
+        session.receive(echo)
+        store.draft = "What is the next day after Monday?"
+        try await sendAndWait(store)
+        try check(session.active && !session.canCapture && session.current == nil && !store.sharingIsCurrent(old, in: store.selectedID)
+                  && !chat.histories.isEmpty && chat.histories.joined().flatMap(\.images).isEmpty,
+                  "Chat stays available without sending the order or the previous frame")
+        try check(!ScreenshotPicker.permits(nil, since: before) && !ScreenshotPicker.permits(ChromeHost.bundleID, since: before)
+                  && ScreenshotPicker.permits("example.app", since: nil), "Only another app's individual window is available")
+        var blocked = false
+        ScreenshotPicker().start(.area) { result in
+            if case .failure(ScreenshotError.sharedTab) = result { blocked = true }
+        }
+        try check(blocked && !ScreenshotPicker.isCapturing, "Area capture cannot start during private sharing")
+        let visible = view(at: 30)
+        other.receive(visible)
+        otherStore.draft = "Where is the first row?"
+        try await sendAndWait(otherStore)
+        let expected = try visible.imageURL()
+        try check(otherChat.histories.joined().flatMap(\.images) == [expected], "The other app's image still reaches guidance")
+        try lock.close()
+        try check(!ScreenshotPicker.permits(nil, since: before) && !ScreenshotPicker.permits(ChromeHost.bundleID, since: before)
+                  && ScreenshotPicker.permits(nil, since: ChromeHost.captureGeneration), "A pending screenshot cannot cross a private tab session")
+        session.receive(echo)
+        try check(session.canCapture && session.current == nil && session.id != old, "Discard the old feed on resume")
+        let resumed = view(at: 4)
+        session.receive(resumed)
+        store.draft = "Where is the new row?"
+        try await sendAndWait(store)
+        let fresh = try resumed.imageURL()
+        try check(chat.histories.joined().flatMap(\.images) == [fresh], "Only a new Chrome frame reaches the model after sharing stops")
+    }
+
     static func run() async throws {
         if CommandLine.arguments.contains("--exercise-window-dictation") {
             try await WindowDictationSelftest.run()
@@ -227,6 +275,7 @@ enum WindowGuidanceSelftest {
             try await WindowInputWalkthrough.run()
             return
         }
+        try await vaultTab()
         let words = "Select View above the first row."
         let answer = NativeChatStreamSnapshot(content: words + "\n[target 0.25 0.25 0.25 0.25]", toolCalls: [], finishReason: "stop")
         let direct = ScriptedNativeToolTransport(rounds: [[answer], [answer]])
