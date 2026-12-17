@@ -128,6 +128,8 @@ enum NativeStoppedWorkHistorySelftest {
             }
         }
         try await stopped(rig, reference)
+        let promptTime = Date()
+        rig.store.nativePromptNow = { promptTime }
         let question = "Is that document on its way?"
         let first = try await send(rig, transport, question)
         guard let told = first.firstIndex(where: { $0.role == "tool" && $0.toolCallID == call }) else {

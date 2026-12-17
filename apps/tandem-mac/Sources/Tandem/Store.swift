@@ -57,6 +57,7 @@ final class ChatStore: ObservableObject {
     @Published var projectError: String?
     @Published var memoryLibraryRevision = 0
     var nativeMemoryNow: () -> Date = { Date() }
+    var nativePromptNow: () -> Date = { Date() }
     var nativeMemorySelectionTransform: (([NativeMemoryRanked]) -> [NativeMemoryRanked])?
     var nativeTurnToolTransform: ((NativeToolDefinition) -> NativeToolDefinition)?
     private var reloadingNativeMemory = false
@@ -3425,7 +3426,7 @@ final class ChatStore: ObservableObject {
                 let contextInput = NativeContextInput(
                     persona: persona, userScope: scopes.userScope, preferences: preferences,
                     conversationInstructions: scopes.instructions, projectName: turn.projectName,
-                    timestamp: Date(), timeZone: .current,
+                    timestamp: nativePromptNow(), timeZone: .current,
                     ownerName: ownerName, assistantName: assistantName, companionThread: companionThread, memories: selectedMemories,
                     knowledgeGrounding: projectNotes, capabilities: capabilityProfile, tools: offeredTools,
                     contracts: contracts,
