@@ -80,7 +80,7 @@ final class NearbyModelBrowser: NSObject, ObservableObject, @preconcurrency NetS
         reminder = Task { [weak self] in
             try? await Task.sleep(for: .seconds(4))
             guard !Task.isCancelled, let self, servers.isEmpty, message == nil else { return }
-            message = "No servers found yet. Check Local Network access in System Settings or enter the server address above."
+            message = "No servers found yet. Check Local Network access in System Settings or enter the server address."
         }
     }
 
@@ -105,7 +105,7 @@ final class NearbyModelBrowser: NSObject, ObservableObject, @preconcurrency NetS
 
     func netServiceBrowser(_ browser: NetServiceBrowser, didNotSearch errorDict: [String: NSNumber]) {
         guard browsers.contains(browser) else { return }
-        message = "Can’t look for servers. Check Local Network access for Tandem in System Settings or enter the address above."
+        message = "Can’t look for servers. Check Local Network access for Tandem in System Settings or enter the address."
     }
 
     func netServiceBrowser(_ browser: NetServiceBrowser, didFind service: NetService, moreComing: Bool) {
@@ -122,7 +122,7 @@ final class NearbyModelBrowser: NSObject, ObservableObject, @preconcurrency NetS
         removed.stop()
         guard resolved.removeValue(forKey: ObjectIdentifier(removed)) != nil else { return }
         refresh()
-        if servers.isEmpty { message = "The server stopped sharing its address. You can still enter an address above." }
+        if servers.isEmpty { message = "The server stopped sharing its address. Enter it manually or try again." }
     }
 
     func netServiceDidResolveAddress(_ sender: NetService) {
@@ -141,7 +141,7 @@ final class NearbyModelBrowser: NSObject, ObservableObject, @preconcurrency NetS
 
     func netService(_ sender: NetService, didNotResolve errorDict: [String: NSNumber]) {
         guard services.contains(where: { $0 === sender }), servers.isEmpty else { return }
-        message = "Couldn’t get a server address. Try again or enter it above."
+        message = "Couldn’t get a server address. Try again or enter it manually."
     }
 
     private func refresh() {
@@ -155,6 +155,7 @@ struct NearbyModelPicker: View {
     @EnvironmentObject private var config: ConfigStore
     @StateObject private var browser = NearbyModelBrowser()
     var imageSelection: ((NearbyModelServer) -> Void)?
+    var onSharedConnection: (() -> Void)?
     var preview: [NearbyModelServer] = []
 
     private var images: Bool { imageSelection != nil }
@@ -178,7 +179,10 @@ struct NearbyModelPicker: View {
                 }
                 ForEach(servers) { server in
                     if let url = URL(string: server.address), let share = SharedModelEndpoint(url) {
-                        SharedModelChoice(server: server, endpoint: share) { browser.stop() }
+                        SharedModelChoice(server: server, endpoint: share) {
+                            browser.stop()
+                            onSharedConnection?()
+                        }
                     } else {
                         HStack(spacing: 10) {
                             VStack(alignment: .leading, spacing: 3) {

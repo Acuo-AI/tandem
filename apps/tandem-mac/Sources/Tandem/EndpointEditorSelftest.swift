@@ -56,9 +56,10 @@ extension SelfTest {
         let memoryDisk = EndpointEditorFixtureDisk()
         let memory = makeConfig(memoryDisk)
         try require(memory.nativeSettings.memory == .fresh, "Memory is off in a fresh setup")
-        memory.memoryBoolBinding(\.enabled).wrappedValue = true
-        host(NativeMemoryOnboardingEditor(), config: memory)
-        try memory.save()
+        let setup = FirstChatSetup()
+        let toggle = setup.memoryChoice(in: memory)
+        host(NativeMemoryOnboardingEditor(enabled: toggle), config: memory)
+        toggle.wrappedValue = true
         let reloaded = makeConfig(memoryDisk)
         var local = NativeMemorySettings.fresh
         local.enabled = true
@@ -72,10 +73,10 @@ extension SelfTest {
             $0.generateFromChats = true
         }
         let choices = reloaded.nativeSettings
-        host(NativeMemoryOnboardingEditor(), config: reloaded)
-        reloaded.memoryBoolBinding(\.enabled).wrappedValue = false
-        reloaded.memoryBoolBinding(\.enabled).wrappedValue = true
-        try reloaded.save()
+        let returning = setup.memoryChoice(in: reloaded)
+        host(NativeMemoryOnboardingEditor(enabled: returning), config: reloaded)
+        returning.wrappedValue = false
+        returning.wrappedValue = true
         let again = makeConfig(memoryDisk)
         try require(again.nativeSettings.memory == choices.memory && again.nativeSettings.memoryEndpoint == choices.memoryEndpoint,
                     "Returning to setup and toggling memory preserves advanced settings")

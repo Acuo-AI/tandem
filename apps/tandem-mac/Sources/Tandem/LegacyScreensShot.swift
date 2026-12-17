@@ -21,6 +21,7 @@ enum LegacyScreensShot {
             if step > 0 {
                 settings.addProfile()
                 settings.updateActiveProfile { $0.baseURL = "https://models.example/v1" }
+                if step == 1 { settings.cacheModels(["Chat", "Reasoning", "Small"]) }
                 if step >= 2 { settings.cacheModels(["Chat"]) }
             }
             seed = settings.merging(into: seed)
@@ -49,8 +50,8 @@ enum LegacyScreensShot {
             size = NSSize(width: 860, height: 520)
             content = AnyView(SettingsMarksFixture())
         default:
-            size = NSSize(width: 660, height: 660)
-            content = AnyView(OnboardingSheet())
+            size = NSSize(width: 620, height: view == "onboarding-step-3" ? 580 : 460)
+            content = AnyView(OnboardingSheet(previewImages: view == "onboarding-step-3"))
         }
         let root = content
             .environmentObject(store).environmentObject(config)
