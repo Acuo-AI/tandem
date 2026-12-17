@@ -150,6 +150,7 @@ extension SelfTest {
             try await repairArguments(),
             try await repairCorrection(),
             try await repairFragments(),
+            try await literalArguments(),
             try await repairCancel(),
             try await repairNeverRanSources(),
             try await repairServiceArguments(),
@@ -550,6 +551,115 @@ extension SelfTest {
                     && cutFields["fault"] == NativeJSONValue.string(NativeToolCallFault.malformedArguments.rawValue) && cutFields["repairs_left"] == NativeJSONValue.number(2),
                     "A call whose arguments were cut off is answered as malformed and nothing runs: \(cutFields)")
         return "fragmented calls rebuild exactly and run once each, and a cut-off call is answered as malformed"
+    }
+
+    private static func literalSnapshots(_ calls: [NativeChatToolCall], streamed: Bool, prose: String = "") throws -> [NativeChatStreamSnapshot] {
+        let finish = calls.isEmpty ? "stop" : "tool_calls"
+        func payload(_ choice: [String: Any]) throws -> Data {
+            try JSONSerialization.data(withJSONObject: ["choices": [choice]])
+        }
+        if !streamed {
+            let tools: [[String: Any]] = calls.map {
+                ["id": $0.id, "type": "function", "function": ["name": $0.name, "arguments": $0.arguments]]
+            }
+            let message: [String: Any] = ["role": "assistant", "tool_calls": tools, "content": prose]
+            return [try NativeChatClient.completeSnapshot(from: payload(["message": message, "finish_reason": finish]))]
+        }
+        var accumulator = NativeChatDeltaAccumulator()
+        var snapshots: [NativeChatStreamSnapshot] = []
+        let parts = calls.map { Array($0.arguments) }
+        for offset in 0..<(parts.map(\.count).max() ?? 0) {
+            for index in calls.indices where parts[index].indices.contains(offset) {
+                var function = ["arguments": String(parts[index][offset])]
+                var fragment: [String: Any] = ["index": index]
+                if offset == 0 {
+                    fragment["id"] = calls[index].id
+                    fragment["type"] = "function"
+                    function["name"] = calls[index].name
+                }
+                fragment["function"] = function
+                let data = try payload(["delta": ["tool_calls": [fragment]]])
+                snapshots.append(try accumulator.consume(String(decoding: data, as: UTF8.self)))
+            }
+        }
+        let end = try payload(["delta": ["content": prose], "finish_reason": finish])
+        snapshots.append(try accumulator.consume(String(decoding: end, as: UTF8.self)))
+        return snapshots
+    }
+
+    private static func literalArguments() async throws -> String {
+        let require = NativeTaskFixture.require
+        let values = [
+            "A </function> <note>\"oak\"</note> \\seed\n</parameter> café",
+            "B </parameter> <outer><leaf>青</leaf></outer> \\path\n\"e\u{301}\" </function>",
+        ]
+        for streamed in [true, false] {
+            let logs = [NativeToolExtensionLog(), NativeToolExtensionLog()]
+            let shelves = [repairShelf(logs[0]), repairShelf(logs[1], name: "shelf_count", id: "repair-count")]
+            let registry = NativeToolRegistry(definitions: shelves)
+            let enabled = Set(shelves.map(\.id))
+            let calls = try values.indices.map { i in
+                let raw = try JSONSerialization.data(withJSONObject: ["packet": values[i]], options: .withoutEscapingSlashes)
+                return NativeChatToolCall(id: "literal-\(i)", name: shelves[i].name, arguments: String(decoding: raw, as: UTF8.self))
+            }
+            let round = try literalSnapshots(calls, streamed: streamed)
+            let (turn, _) = try await repairLoop(registry, rounds: [round, NativeWebToolsSelftest.reply("Both are on B3.")], enabled: enabled)
+            guard let turn else { throw NativeTaskFixture.Failure.assertion("Missing reply to literal calls") }
+            func matches(_ i: Int, _ id: String?, _ packet: String) -> Bool {
+                id == calls[i].id && packet.utf8.elementsEqual(values[i].utf8)
+            }
+            try require(!matches(0, calls[1].id, values[0]) && !matches(1, calls[1].id, String(values[1].dropLast())),
+                        "A swapped ID or missing character must fail the comparison")
+            for i in calls.indices {
+                let entries = logs[i].all
+                try require(entries.count == 1 && matches(i, entries[0].call, repairText(entries[0].arguments["packet"])),
+                            "Each executor receives its own ID and exact bytes once, streamed \(streamed)")
+            }
+            func verify(_ activities: [NativeToolActivity]) throws {
+                try require(activities.count == calls.count, "Both literal calls have activities")
+                for i in calls.indices {
+                    let entry = activities[i]
+                    let packet = repairText(repairFields(entry.request)["packet"])
+                    try require(entry.state == .succeeded && entry.name == calls[i].name && entry.toolID == shelves[i].id
+                                && matches(i, entry.id, packet), "The activity preserves call \(i) and its bytes, streamed \(streamed)")
+                }
+            }
+            try verify(turn.activities)
+            let folder = FileManager.default.temporaryDirectory.appendingPathComponent("literal-\(UUID().uuidString)")
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            defer { try? FileManager.default.removeItem(at: folder) }
+            func open() throws -> LocalChatRepository {
+                try LocalChatRepository(url: folder.appendingPathComponent("history.sqlite"), artifactDirectory: folder, projectsDirectory: folder)
+            }
+            let chat = Conversation(id: UUID().uuidString, title: "Shelves", messages: [], updatedAt: Date())
+            let reply = Message(role: .assistant, text: turn.content, toolActivities: turn.activities)
+            do {
+                let repository = try open()
+                try repository.saveConversation(chat)
+                try repository.saveMessage(reply, conversationID: chat.id, ordinal: 0)
+                try verify(repository.messages(conversationID: chat.id).first?.toolActivities ?? [])
+            }
+            try verify(open().messages(conversationID: chat.id).first?.toolActivities ?? [])
+            logs.forEach { $0.clear() }
+            let prose = try literalSnapshots([], streamed: streamed, prose: "Here are the labels.\n" + values.joined(separator: "\n"))
+            let (plain, _) = try await repairLoop(registry, rounds: [prose], enabled: enabled)
+            try require(plain?.activities.isEmpty == true && logs.allSatisfy { $0.all.isEmpty }, "Tags in prose invoke nothing")
+            let rejected: [(String, NativeToolCallFault)] = [
+                (String(calls[0].arguments.dropLast(2)), .malformedArguments),
+                (#"{"packet":!}"#, .malformedArguments),
+                (#"{"packet":false}"#, .invalidArguments),
+            ]
+            for (arguments, fault) in rejected {
+                let bad = NativeChatToolCall(id: "broken", name: shelves[0].name, arguments: arguments)
+                let invalid = try literalSnapshots([bad], streamed: streamed)
+                let (answer, transport) = try await repairLoop(registry, rounds: [invalid, NativeWebToolsSelftest.reply("No shelf.")], enabled: enabled)
+                let fields = repairFields(repairResults(transport)[bad.id])
+                try require(logs.allSatisfy { $0.all.isEmpty } && answer?.activities.map(\.state) == [.failed]
+                            && fields["fault"] == .string(fault.rawValue) && fields["not_run"] == .bool(true)
+                            && fields["repairs_left"] == .number(2), "Invalid calls receive a repair response without executing")
+            }
+        }
+        return "literal arguments survive streamed and complete calls, execution and reopening"
     }
 
     private static func repairCancel() async throws -> String {

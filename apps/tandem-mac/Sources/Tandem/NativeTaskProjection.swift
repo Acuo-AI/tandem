@@ -93,11 +93,11 @@ enum NativeTaskProjection {
         }
         if snapshot.held {
             card.status = .setAside
-            card.milestone = NativeTaskCardPresentation.setAsideLine
-            card.canPickUp = true
+            card.milestone = scheduled ? "Paused with your companion." : NativeTaskCardPresentation.setAsideLine
+            card.canPickUp = !scheduled
             return (card, nil)
         }
-        card.canSetAside = !snapshot.state.isTerminal
+        card.canSetAside = !scheduled && !snapshot.state.isTerminal
         switch snapshot.state {
         case .paused, .unknown: break
         case .queued, .running:

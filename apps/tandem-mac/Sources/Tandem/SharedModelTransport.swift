@@ -90,7 +90,7 @@ final class SharedModelTransport: URLProtocol, @unchecked Sendable {
 
     override func startLoading() {
         operation.withLock { task in
-            task = Task {
+            task = Task { @Sendable [self] in
                 do { try await transfer() }
                 catch {
                     if !Task.isCancelled { client?.urlProtocol(self, didFailWithError: error) }

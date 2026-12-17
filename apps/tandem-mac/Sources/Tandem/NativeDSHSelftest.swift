@@ -278,7 +278,78 @@ enum NativeDSHSelftest {
         try require(calls.next() == 7, "Cancel never asks and an exit or failed callback never starts a second request")
     }
 
+    static func webReads() async throws {
+        let address = "https://garden.example/guide"
+        for search in [true, false] {
+            let name = search ? NativeWebTools.searchToolName : NativePageFetch.toolName
+            let arguments = search ? #"{"query":"garden"}"# : #"{"url":"https://garden.example/guide"}"#
+            for failures in 1...3 {
+                let client = NativeWebFixtureClient()
+                client.respond(json: #"{"results":[{"title":"Seed guide","url":"https://garden.example/guide","content":"Sow in June."}]}"#)
+                client.page(address, .init(body: "Sow in June."))
+                client.fail(with: URLError(.networkConnectionLost))
+                let pauses = NativeHandedOffPauses()
+                var harness = try webHarness(client, name, arguments)
+                harness.environment.pause = { delay in
+                    pauses.record(delay)
+                    if pauses.all.count == failures { client.fail(with: nil) }
+                }
+                _ = try harness.create("Look up the garden guide")
+                let done = try await settle(harness)
+                let results = NativeCompanionScriptedModel.toolResults(harness.model.allRequests.last ?? [])
+                let attempts = search ? client.searchCount : client.pageCount
+                let expected: [Duration] = failures == 1 ? [.milliseconds(100)] : [.milliseconds(100), .milliseconds(500)]
+                try require(done.state == .completed && attempts == expected.count + 1 && pauses.all == expected
+                            && results.count == 1 && results[0].contains(failures == 3 ? "kept failing" : "Sow in June."),
+                            "\(name) after \(failures) failures made \(attempts) attempts with \(pauses.all) and returned \(results)")
+            }
+            for status in [403, 429, 503] {
+                let client = NativeWebFixtureClient()
+                client.respond(status: status, json: "{}")
+                client.page(address, .init(status: status, body: "Unavailable"))
+                let harness = try webHarness(client, name, arguments)
+                _ = try harness.create("Look up the garden guide")
+                let done = try await settle(harness)
+                let results = NativeCompanionScriptedModel.toolResults(harness.model.allRequests.last ?? [])
+                try require(done.state == .completed && client.searchCount + client.pageCount == 1
+                            && results.count == 1 && results[0].contains("HTTP \(status)"), "No retry after HTTP \(status) from \(name)")
+            }
+            for hold in [true, false] {
+                let client = NativeWebFixtureClient()
+                client.fail(with: URLError(.timedOut))
+                var harness = try webHarness(client, name, arguments)
+                let store = harness.store
+                let id = try harness.create("Look up the garden guide")
+                let pauses = NativeHandedOffPauses()
+                harness.environment.pause = { delay in
+                    pauses.record(delay)
+                    if hold { _ = try store.pause(id) } else { _ = try store.cancel(id) }
+                }
+                do {
+                    _ = try await settle(harness)
+                } catch is CancellationError {}
+                let record = try store.get(id)
+                let halted = hold ? record.state == .paused || record.pauseRequested
+                                  : record.state == .canceled || record.cancelRequested
+                try require(halted && client.searchCount + client.pageCount == 1 && pauses.all == [.milliseconds(100)],
+                            "Stopping or putting work aside during backoff must prevent a second \(name)")
+            }
+        }
+    }
+
+    static func webHarness(_ client: NativeWebFixtureClient, _ name: String, _ arguments: String) throws -> NativeCompanionHarness {
+        var harness = try NativeCompanionHarness(rules: [:]) { messages in
+            NativeCompanionScriptedModel.toolResults(messages).isEmpty
+                ? NativeCompanionScriptedModel.call(name, arguments) : .text("Checked the guide.")
+        }
+        let tools = NativeWebTools.definitions(searchBase: { URL(string: "https://search.example/") }, searchClient: client.search, fetchClient: client.fetch)
+        let thread = harness.thread
+        harness.environment.context = { _ in NativeCompanionWorkerContext(assistantName: nil, threadID: thread.current, tools: tools) }
+        return harness
+    }
+
     static func run() async throws {
+        try await webReads()
         try await delegatedAllowance()
         try await largerWindow()
         try await NativeWorkingNotesSelftest.dsh()

@@ -1,0 +1,17 @@
+{
+  "manifest_version": 3,
+  "name": "Tandem",
+  "description": "Share this tab with Tandem for sign-in and checkout. Select Tandem again to stop sharing.",
+  "version": "1.0.0",
+  "permissions": [
+    "activeTab",
+    "nativeMessaging",
+    "debugger"
+  ],
+  "background": {
+    "service_worker": "tab.js"
+  },
+  "action": {
+    "default_title": "Share this tab with Tandem"
+  }
+}

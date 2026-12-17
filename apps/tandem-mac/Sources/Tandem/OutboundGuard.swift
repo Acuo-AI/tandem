@@ -239,7 +239,7 @@ extension OutboundGuard {
     }
 
     @MainActor
-    static func privateWebView(blocking rules: WKContentRuleList? = nil) -> WKWebView {
+    static func privateWebView(blocking rules: WKContentRuleList? = nil, scripts: PrivateScriptSession? = nil) -> WKWebView {
         if rules == nil, policy != .open { return GuardedWebView(policy: policy) }
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .nonPersistent()
@@ -247,6 +247,13 @@ extension OutboundGuard {
         if let rules {
             configuration.defaultWebpagePreferences.allowsContentJavaScript = false
             configuration.userContentController.add(rules)
+            if let scripts, let file = TandemResources.url("PrivateRequests", ext: "js"),
+               let source = try? String(contentsOf: file, encoding: .utf8) {
+                configuration.setURLSchemeHandler(scripts, forURLScheme: PrivateScriptSession.scheme)
+                configuration.userContentController.addScriptMessageHandler(scripts, contentWorld: .page, name: "privateRequest")
+                configuration.userContentController.addUserScript(WKUserScript(source: source, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+                configuration.defaultWebpagePreferences.allowsContentJavaScript = true
+            }
         }
         return WKWebView(frame: .init(x: 0, y: 0, width: 760, height: 600), configuration: configuration)
     }

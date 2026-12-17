@@ -155,7 +155,9 @@ The companion hands off lookups and actions while keeping the conversation avail
 
 Ask “Where are we?” in the chat where you started the work. Tandem can use the latest findings, open questions and action results without interrupting the work or turning on personal memory.
 
-While work is going, you can ask in the companion conversation how something is going, answer a question it's waiting on, or stop it, in your own words. Approvals still use their buttons. You can also ask your companion to put one thing aside. It stays where it got to until you ask for it again, with no reminder or schedule. Ask to pick it back up or tell it what to change. Tandem saves the correction as it stops the old work. It keeps what was already found and checks which actions have already happened before continuing, even after a restart. Put aside and Pick back up are also buttons for that work in your companion's profile.
+While work is going, you can ask in the companion conversation how something is going, answer a question it's waiting on, or stop it, in your own words. Approvals still use their buttons. If the work isn't scheduled, you can ask your companion to put it aside. It stays where it got to until you ask for it again, with no reminder or schedule. Ask to pick it back up or tell it what to change. Tandem saves the correction as it stops the old work. It keeps what was already found and checks which actions have already happened before continuing, even after a restart. Put aside and Pick back up are also buttons for that work in your companion's profile.
+
+For scheduled work, choose **Stop** on the current run. The next run stays on the calendar. To pause future runs, choose **Pause** on the schedule in **Scheduled**. The current run can finish. When you open Tandem, it stops any single scheduled run you put aside in an older version. Your messages and saved work stay in place.
 
 To correct a running task, name the work and say what changed. For example, “For the seed list, sort by planting date and leave column F alone.” Tandem keeps the original wording and the correction together when you reopen the app. An earlier approval stays with the action you approved.
 
@@ -216,7 +218,7 @@ While a chat has a folder and the model supports tool calling, Tandem can list f
 
 ### Vault
 
-[Set up Vault](docs/SETUP.md#vault) in Settings to save logins, payment cards and contact info on this Mac. Your Mac’s Keychain protects the encryption key. Picking a default card and letting your companion make purchases are separate choices. In chat or delegated work, give your companion the sign-in or checkout URL. On supported sites it can sign in, check the final total and place a requested order according to your Rules. You can take over in a private window.
+[Set up Vault](docs/SETUP.md#vault) in Settings to save logins, payment cards and contact info on this Mac. Your Mac’s Keychain protects the encryption key. Picking a default card and letting your companion make purchases are separate choices. Share a Chrome tab with the Tandem extension to use its signed-in account and cart, or use Tandem’s private browser. Give your companion the sign-in or checkout link in chat or when handing off work. On supported sites, including sites that build their forms with JavaScript, your companion can sign in, check the total and place the order you requested under your Rules.
 
 ### Rules
 

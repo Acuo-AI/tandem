@@ -57,6 +57,7 @@ final class ChatStore: ObservableObject {
     @Published var projectError: String?
     @Published var memoryLibraryRevision = 0
     var nativeMemoryNow: () -> Date = { Date() }
+    var nativePromptNow: () -> Date = { Date() }
     var nativeMemorySelectionTransform: (([NativeMemoryRanked]) -> [NativeMemoryRanked])?
     var nativeTurnToolTransform: ((NativeToolDefinition) -> NativeToolDefinition)?
     private var reloadingNativeMemory = false
@@ -2117,7 +2118,16 @@ final class ChatStore: ObservableObject {
             return
         }
         let session = SharedWindow(origin: selection.origin, route: selection.route, title: choice.title,
-                                   windowID: choice.windowID, processID: choice.processID)
+                                   windowID: choice.windowID, processID: choice.processID, bundleID: choice.bundleID)
+        guard session.canCapture else {
+            attachmentError = ScreenshotError.sharedTab.errorDescription
+            return
+        }
+        session.captureChanged = { [weak self, weak session] in
+            guard let self, let session, sharedWindow === session else { return }
+            if !session.canCapture { cancelWindowWork(session) }
+            objectWillChange.send()
+        }
         session.ended = { [weak self, weak session] in
             guard let self, let session, sharedWindow === session else { return }
             endWindowSharing()
@@ -2127,21 +2137,34 @@ final class ChatStore: ObservableObject {
         session.begin(choice)
     }
 
+    private var windowForMessage: SharedWindowReference? {
+        guard let session = sharedWindow else { return nil }
+        guard session.canCapture else {
+            session.refreshCapture()
+            return nil
+        }
+        return session.reference
+    }
+
     func sharingIsCurrent(_ id: UUID, in conversation: String?) -> Bool {
-        guard let session = sharedWindow, session.id == id, session.active,
+        guard let session = sharedWindow, session.id == id, session.active, session.canCapture,
               session.origin.conversation == conversation,
               screenshotTarget(in: session.origin.window)?.revision == session.origin.revision else { return false }
         return session.route == windowGuideRoute
     }
 
     func endWindowSharing() {
-        cancelWindowDictation()
         windowSpeechError = nil
-        guard let session = sharedWindow else { return }
-        windowControl?.stop()
-        windowControl = nil
+        guard let session = sharedWindow else { cancelWindowDictation(); return }
         session.stop()
         sharedWindow = nil
+        cancelWindowWork(session)
+    }
+
+    private func cancelWindowWork(_ session: SharedWindow) {
+        cancelWindowDictation()
+        windowControl?.stop()
+        windowControl = nil
         for turn in conversationTurns where turn.sharedWindowID == session.id && (turn.state == .pending || turn.state == .running) {
             stopAnswer(turn.assistantMessageID, reason: WindowGuidance.stopped)
         }
@@ -2225,7 +2248,7 @@ final class ChatStore: ObservableObject {
             return "Connect a model in Settings to send this screenshot."
         }
         let count = attachments.filter { $0.nativeRecord?.isImage == true }.count + (adding ? 1 : 0)
-        switch draftImageRoute(count: count, sharing: sharedWindow != nil) {
+        switch draftImageRoute(count: count, sharing: sharedWindow?.canCapture == true) {
         case .direct:
             return nil
         case .bridged:
@@ -2551,7 +2574,7 @@ final class ChatStore: ObservableObject {
         }
         if let selectedID { compactionFailures.remove(selectedID) }
         let imageCount = atts.filter { $0.nativeRecord?.isImage == true }.count
-        let sharing = sharedWindow?.reference
+        let sharing = windowForMessage
         if let sharing, !sharingIsCurrent(sharing.id, in: selectedID) {
             endWindowSharing()
             attachmentError = WindowGuidance.stopped
@@ -2589,7 +2612,7 @@ final class ChatStore: ObservableObject {
             attachmentError = "There is no message text to send without the attachment. Add text or remove the attachment."
             return
         }
-        if sendText(text, attachments: atts, routeNote: MessageRouteNote(route: .withheld), fromComposer: true, reply: pendingReplyToSend, sharing: sharedWindow?.reference,
+        if sendText(text, attachments: atts, routeNote: MessageRouteNote(route: .withheld), fromComposer: true, reply: pendingReplyToSend, sharing: windowForMessage,
                     workflow: selectedID.flatMap { workflowSelections[$0]?.link }) {
             draft = ""
             attachments = []
@@ -3403,7 +3426,7 @@ final class ChatStore: ObservableObject {
                 let contextInput = NativeContextInput(
                     persona: persona, userScope: scopes.userScope, preferences: preferences,
                     conversationInstructions: scopes.instructions, projectName: turn.projectName,
-                    timestamp: Date(), timeZone: .current,
+                    timestamp: nativePromptNow(), timeZone: .current,
                     ownerName: ownerName, assistantName: assistantName, companionThread: companionThread, memories: selectedMemories,
                     knowledgeGrounding: projectNotes, capabilities: capabilityProfile, tools: offeredTools,
                     contracts: contracts,

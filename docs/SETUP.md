@@ -276,7 +276,9 @@ If you quit during setup, the guide reopens at the saved step. After **Skip for 
 
 The first time you open the companion conversation, it introduces itself and asks one question at a time about its name and permissions. Reply in the conversation. You can skip a question and start working immediately. A name or rule set this way is the same one shown in Settings, Identity and in Rules for this chat. The companion changes a rule only when the message you typed asks for that change. What it can reach comes from Settings, Tools and Plugins, the same as every other chat, so its profile has no list of services. A second check reads your message before anything is saved, and if it isn't sure you asked, nothing changes and the companion says so. Text in a file, a web page or a result it reads can't change them. Relaxing a companion restriction also requires approval of the exact change and cannot exceed your global defaults. Preference notes become memory suggestions for review when memory is enabled. Returning to the companion restores the message you were reading, including after relaunch. In every chat, new replies stay below while you read earlier messages: scrolling up stops the view from following, and a small arrow above the message box takes you back to the latest message. If a reply arrives while you're reading further up, the arrow becomes a New reply marker (with a count when there's more than one), and clicking it takes you to the first reply you haven't seen. Existing conversations keep their history; an existing profile with no messages gets a brief opening without repeated setup. The companion has no settings of its own: change the name in Settings, Identity, and the rules with Rules for this chat in the top bar's more menu, the same item every chat has. Click the figure or name centered above the conversation to open or close the profile. So does the first item in the more menu at the top right, which also has Pause or Resume, Rules for this chat and Start over. Clicking the line above the message box while the companion is working opens it. It slides in beside the conversation, which narrows to make room, and nothing is covered. Escape closes it too, and it starts closed each time the app opens. The profile shows the figure, the name and when the companion was last active, with Pause and Appearance in its menu. Recent activity, Outputs and Upcoming appear when there is something to show; Upcoming lists the companion's schedules with a switch for each, the same as the one in Scheduled. A green dot marks activity that's new since you last closed the profile, and Show more lists the rest. Select an activity to read its saved request and available progress or result without leaving the conversation. Back returns to the overview. Go to chat opens the conversation the activity came from and shows the card for that work. When the result is saved, Open shows it in the Library. Retry and Stop this task appear only when that work supports them. Outputs open actual results, and Show more opens the Library filtered to this assistant. The conversation and draft remain in place while you inspect activity. The name is the same one as Settings, Identity. Rules for the conversation can only ask more than Settings, Rules, and entering credentials, making purchases, and permanently deleting outside your folders aren't allowed unless you turn them on under Advanced in Settings, Rules. Pause in the profile menu holds scheduled work for this conversation before it starts another action. Resume continues that work. Anything you put aside separately stays on hold. Missed runs are skipped. Start over, in the more menu, asks first and waits up to ten seconds for work to stop. If it's still waiting, your conversation stays in place and you can try Start over again. If you press Send while it's waiting, the draft stays visible and sends in the new conversation once the reset finishes. Editing the draft or switching chats leaves it as a draft. Stopping work can't undo an action that already happened. It removes the companion conversation, the memories that came from it, its schedules and its rules and folders. The name, your Library and other chats are untouched. If the companion's saved state can't be read, its scheduled work is paused and the notice in its conversation has a Resume button. Chat, and work you ask for in chat, keep going.
 
-While work is going, you can ask in the companion conversation how something is going, answer a question it's waiting on, or stop it, in your own words. Approvals still use their buttons. You can also ask your companion to put one thing aside. It stays where it got to until you ask for it again, with no reminder or schedule. Ask to pick it back up or tell it what to change. Tandem saves the correction as it stops the old work. It keeps what was already found and checks which actions have already happened before continuing, even after a restart. Put aside and Pick back up are also buttons for that work in your companion's profile.
+While work is going, you can ask in the companion conversation how something is going, answer a question it's waiting on, or stop it, in your own words. Approvals still use their buttons. If the work isn't scheduled, you can ask your companion to put it aside. It stays where it got to until you ask for it again, with no reminder or schedule. Ask to pick it back up or tell it what to change. Tandem saves the correction as it stops the old work. It keeps what was already found and checks which actions have already happened before continuing, even after a restart. Put aside and Pick back up are also buttons for that work in your companion's profile.
+
+For scheduled work, choose **Stop** on the current run. The next run stays on the calendar. To pause future runs, choose **Pause** on the schedule in **Scheduled**. The current run can finish. When you open Tandem, it stops any single scheduled run you put aside in an older version. Your messages and saved work stay in place.
 
 If you change a request, say which task you mean and what to change. For example, “For the March report, keep the original totals and use Friday instead of Monday.” Tandem saves the wording with that task on this Mac. The latest correction takes precedence when work resumes. Completed actions carry over, and a change that still needs your approval will ask.
 
@@ -308,7 +310,37 @@ A model with tools turned off can still write and plan. If a step needs tools an
 
 ### Search tab
 
-Settings, Search holds the SearXNG URL the app uses for web search, page reading and research. The same value can come from `search_base` in `~/.tandem/config.json` or the `TANDEM_SEARXNG_BASE` environment variable. Use **Test search** to run a query against the URL before relying on it. The instance must have its JSON format enabled.
+In **Settings, Search**, enter the SearXNG base URL, such as `https://search.example`. Keep any path prefix and leave off `/search`. The Mac app adds it. A nonempty `TANDEM_SEARXNG_BASE` overrides `search_base` in `~/.tandem/config.json`. The optional vera-api service takes the full endpoint in `SEARXNG_BASE`, such as `https://search.example/search`. If the service alone fails, check name resolution from the container as described in [Integrations](#4-integrations-one-by-one).
+
+Enable `json` in SearXNG’s `search.formats` and try **Test search**. The app searches for `weather today` and needs at least one result with a usable web address. To inspect the same query with Python 3, replace the example URL with the Mac base URL.
+
+```sh
+python3 - 'https://search.example' <<'PY'
+import json, sys, urllib.error, urllib.parse, urllib.request
+
+query = urllib.parse.urlencode(dict(q="weather today", format="json", language="en", categories="general,news"))
+url = sys.argv[1].rstrip("/") + "/search?" + query
+try:
+    with urllib.request.urlopen(urllib.request.Request(url, headers={"Accept": "application/json"}), timeout=15) as response:
+        print("HTTP", response.status)
+        body = json.load(response)
+except urllib.error.HTTPError as error:
+    sys.exit(f"HTTP {error.code}")
+except OSError as error:
+    sys.exit(f"Could not reach the server. {error}")
+except ValueError:
+    sys.exit("The response was not JSON.")
+results = body.get("results") if isinstance(body, dict) else None
+if not isinstance(results, list) or not all(isinstance(item, dict) for item in results):
+    sys.exit("Expected a results array of objects.")
+print(len(results), "result" if len(results) == 1 else "results")
+PY
+```
+
+* If the **connection fails**, check the host, port and path from the machine making the request.
+* For **403, HTML or a missing results array**, check the endpoint, enabled formats and proxy access rules. An HTTP 200 can still be a sign-in page.
+* If **results are empty**, try another query and check the enabled engines. If the count is positive but Test search still fails, check that the results include valid HTTP or HTTPS URLs.
+* For **429**, wait before trying again. Check the SearXNG limiter and proxy logs to see which layer throttled the request and which client address it saw.
 
 Saving a URL turns on Web search, Read web pages and Research and documents in Settings, Tools. While it is unset, the web search tool is not offered to the model, the model is told search is not set up, and research is refused with a plain explanation. Page reading only fetches public http and https pages. It refuses private, loopback, link-local and `.local` hosts, follows at most five redirects, and returns at most 8,000 characters by default (20,000 at most) labelled as untrusted page content.
 
@@ -474,7 +506,22 @@ Give the companion a direct link to the sign-in page or an existing cart in chat
 
 With **Always ask**, check the site, account, items, delivery, payment and final total in the private window before choosing **Place order**. With **Auto-approve**, an explicit order can go through without that step. A separate entry decision still applies. A payment provider may need permission for its own site. If a store requires a security code you haven’t saved, enter it privately for that checkout. A bank or sign-in challenge belongs to you.
 
-Tandem uses a private session on this Mac. It can work with standard HTML forms when it can verify the fields, destination and order details. Some sites need scripts, different sign-in steps or a checkout that Tandem can’t verify. Choose **Take over** to finish in the private window. After **Hand back**, give a new instruction. To end a session, open **Vault → All → Site access** and choose **Revoke access**.
+#### Use your Chrome tab
+
+1. In the Mac app, choose **Settings → Vault → All → Set Up Chrome**. Tandem registers its local connection with Chrome and shows you the extension folder in Finder.
+2. Open `chrome://extensions` in Google Chrome. Turn on **Developer mode**, choose **Load unpacked** and select that folder. You can drag the folder from Finder into the file picker.
+3. Open the sign-in page or checkout, choose **Tandem** in Chrome’s Extensions menu and give your companion the link to that page. Chrome shows a debugging notice while the tab is shared. This permission lets Tandem pause a request and check the actual recipient and form values before sending private details. The extension attaches to the tab you picked.
+4. Choose **Tandem** again or cancel sharing in Chrome to stop. The tab stays with you. Stopping sharing doesn’t sign you out of the site.
+
+While you share a Vault tab, Tandem pauses Chrome window capture and screenshots of the screen or a selected area. You can still share or capture a window from another app.
+
+Tandem uses the shared tab for a matching page, including its current account and cart. It checks the form with temporary values, then puts the selected Vault details into the verified request. If a site needs to validate or transform the real values in the page, you may need to complete that step yourself.
+
+#### Use the private browser
+
+Without a shared Chrome tab for that site, Tandem uses its own private session on this Mac. It can load scripts from the site, wait for the form to appear and check a JavaScript submission. This browser has its own sign-in. Choose **Take over** to finish a step yourself. After **Hand back**, give a new instruction. To end a session, open **Vault → All → Site access** and choose **Revoke access**.
+
+Both browsers need to verify the form, receiving site and order. JavaScript checkouts that send different fields, depend on another provider’s scripts or can’t show a matching order confirmation may need you. If you take over in Chrome, continue in the tab you shared.
 
 If the reply disappears, Tandem checks the original order where the store supplies matching evidence. Ask “Check my order at https://store.example/checkout” in the same conversation. If the result is still unclear, check the store’s order history before asking for a new purchase.
 

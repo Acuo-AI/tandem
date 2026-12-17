@@ -45,21 +45,28 @@ final class PrivateMerchantSelftest: Sendable {
                 let parts = pair.split(separator:"=", maxSplits: 1, omittingEmptySubsequences: false)
                 if parts.count == 2 { fields[String(parts[0])] = String(parts[1]).replacingOccurrences(of:"+", with:" ").removingPercentEncoding }
             }
+            if header("content-type").hasPrefix("application/json"),
+               let json = try? JSONDecoder().decode([String:String].self, from: Data(sections[1].utf8)) {
+                fields = json
+            }
             let hit = Hit(path: path, fields: fields, operation: header("idempotency-key"),
                           signedIn: header("cookie").contains("session=" + self.marker))
             self.requests.withLock { $0.append(hit) }
             if path == "/receive/lost" || path == "/receive/unknown" || path == "/receive/recover" { connection.cancel(); return }
             let redirect = path == "/hop" ? self.foreign + "/blocked" : path == "/redirect" ? self.origin + "/hop" : nil
-            let body = "<!doctype html><html><body>" + self.render(hit) + "</body></html>"
+            let script = path == "/shop.js"
+            let type = script ? "text/javascript" : "text/html"
+            let body = script ? self.shopScript : "<!doctype html><html><body>" + self.render(hit) + "</body></html>"
             let line = redirect.map { "302 Found\r\nLocation: " + $0 } ?? "200 OK"
-            let cookie = path == "/auth/login" ? "Set-Cookie: session=\(self.marker); Path=/; HttpOnly\r\n" : ""
-            let message = "HTTP/1.1 " + line + "\r\n" + cookie + "Content-Type: text/html\r\nConnection: close\r\nContent-Length: \(body.utf8.count)\r\n\r\n" + body
+            let cookie = ["/auth/login", "/auth/shop", "/auth/shop-inline"].contains(path) ? "Set-Cookie: session=\(self.marker); Path=/; HttpOnly\r\n" : ""
+            let message = "HTTP/1.1 " + line + "\r\n" + cookie + "Content-Type: \(type)\r\nConnection: close\r\nContent-Length: \(body.utf8.count)\r\n\r\n" + body
             connection.send(content: Data(message.utf8), completion: .contentProcessed { _ in connection.cancel() })
         }
     }
 
     private func render(_ hit: Hit) -> String {
         let path = hit.path
+        if let content = shopPage(hit) { return content }
         let suffix = String(path.split(separator:"/").last ?? "")
         let repriced = path == "/reprice" && hits.filter({ $0.path == path }).count > 1
         let amount = path == "/echo" ? String(marker.filter(\.isNumber).reversed()) : repriced ? "23.00" : "21.50"
@@ -100,7 +107,10 @@ final class PrivateMerchantSelftest: Sendable {
             if suffix == "factor" { return "<main data-status='challenge'></main>" }
             return "<output>\(String(marker.reversed()))</output><p data-account='\(marker)'></p><a rel='checkout' href='/cart'>Next</a>"
         }
-        if path == "/cards" { return "<form method='post' action='/token'>\(form)<button>Continue</button></form>" }
+        if path == "/cards" {
+            let intent = hits.filter { $0.path == "/cards" }.count
+            return "<form method='post' action='/token'><input type='hidden' name='intent' value='\(intent)'>\(form)<button>Continue</button></form>"
+        }
         if path == "/token" { return "<input name='payment_token' value='\(marker)' data-status='tokenized'>" }
         if path.hasPrefix("/receive/") || path.hasPrefix("/lookup/") {
             let found = orders.contains { $0.operation == hit.operation }
@@ -127,6 +137,7 @@ final class PrivateMerchantSelftest: Sendable {
         \(suffix == "preserve" ? preserve : "")
         \(suffix == "existing-optional" ? "<input name='verify' autocomplete='cc-csc' value='unused'>" : "")
         <button \(action)>Place order</button></form>
+        \(suffix == "existing-late" ? "<script>document.forms[0].onsubmit = () => {setTimeout(() => document.querySelector('[data-order-total]').dataset.orderTotal = '99.00', 15)}</script>" : "")
         """
     }
 }

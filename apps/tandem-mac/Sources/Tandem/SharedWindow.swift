@@ -201,6 +201,7 @@ struct SharedWindowChoice: Identifiable {
     let filter: SCContentFilter
     let windowID: CGWindowID
     let processID: pid_t
+    let bundleID: String
     let title: String
 
     init?(_ filter: SCContentFilter) {
@@ -210,6 +211,7 @@ struct SharedWindowChoice: Identifiable {
         self.filter = filter
         windowID = window.windowID
         processID = owner.processID
+        bundleID = owner.bundleIdentifier
         title = window.title.flatMap { $0.isEmpty ? nil : $0 } ?? owner.applicationName
     }
 }
@@ -276,8 +278,15 @@ final class SharedWindow {
     private(set) var current: SharedWindowPixels?
     private(set) var target: WindowGuideTarget?
     var ended: (() -> Void)?
+    var captureChanged: (() -> Void)?
+    private let bundleID: String
+    private var generation: UInt64?
+    var canCapture: Bool { ScreenshotPicker.permits(bundleID, since: generation) }
 
-    init(origin: ScreenshotTarget, route: SharedWindowRoute, title: String, windowID: CGWindowID, processID: pid_t) {
+    init(origin: ScreenshotTarget, route: SharedWindowRoute, title: String, windowID: CGWindowID, processID: pid_t,
+         bundleID: String = "") {
+        self.bundleID = bundleID
+        generation = ChromeHost.captureGeneration
         inputPID = processID
         inputWindow = windowID
         reference = SharedWindowReference(conversation: origin.conversation, windowID: windowID, processID: processID)
@@ -307,6 +316,40 @@ final class SharedWindow {
     func begin(_ choice: SharedWindowChoice) {
         guard active, source == nil else { return }
         source = choice
+        timer = Task { [weak self] in
+            do {
+                while !Task.isCancelled, self?.active == true {
+                    self?.refreshCapture()
+                    if self?.stream == nil, self?.canCapture == true, let stream = try self?.makeStream(choice) {
+                        try await stream.startCapture()
+                        guard self?.active == true else { try? await stream.stopCapture(); return }
+                    }
+                    self?.position()
+                    try await Task.sleep(for: .milliseconds(100))
+                }
+            } catch {
+                if !Task.isCancelled { self?.lost() }
+            }
+        }
+    }
+
+    func refreshCapture() {
+        guard active, !canCapture else { return }
+        if generation != nil {
+            generation = nil
+            stopStream()
+            current = nil
+            clear()
+            captureChanged?()
+        }
+        if active, let fresh = ChromeHost.captureGeneration {
+            generation = fresh
+            reference = SharedWindowReference(conversation: origin.conversation, windowID: inputWindow, processID: inputPID)
+            captureChanged?()
+        }
+    }
+
+    private func makeStream(_ choice: SharedWindowChoice) throws -> SCStream {
         let options = SCStreamConfiguration()
         let size = choice.filter.contentRect.size
         options.width = Int(size.width.rounded(.up))
@@ -320,33 +363,21 @@ final class SharedWindow {
         options.includeChildWindows = false
         options.capturesAudio = false
         options.captureMicrophone = false
-        let feed = SharedWindowFeed { [weak self] in self?.receive($0) }
+        let share = id
+        let feed = SharedWindowFeed { [weak self] pixels in
+            guard self?.id == share else { return }
+            self?.receive(pixels)
+        }
         let stream = SCStream(filter: choice.filter, configuration: options, delegate: feed)
+        try stream.addStreamOutput(feed, type: .screen, sampleHandlerQueue: DispatchQueue(label: "window.observation"))
         self.stream = stream
         self.feed = feed
-        do {
-            try stream.addStreamOutput(feed, type: .screen, sampleHandlerQueue: DispatchQueue(label: "window.observation"))
-        } catch {
-            lost()
-            return
-        }
-        timer = Task { [weak self] in
-            do {
-                guard self?.active == true else { return }
-                try await stream.startCapture()
-                guard self?.active == true else { try? await stream.stopCapture(); return }
-                while !Task.isCancelled, self?.active == true {
-                    self?.position()
-                    try await Task.sleep(for: .milliseconds(100))
-                }
-            } catch {
-                if !Task.isCancelled { self?.lost() }
-            }
-        }
+        return stream
     }
 
     func receive(_ pixels: SharedWindowPixels?) {
         guard active else { return }
+        guard canCapture else { refreshCapture(); return }
         guard let pixels else { lost(); return }
         if let current, current.bytes == pixels.bytes, current.width == pixels.width, current.height == pixels.height { return }
         if let current, let target { movingFrom = (target, current) }
@@ -384,17 +415,22 @@ final class SharedWindow {
         indicator?.orderOut(nil)
     }
 
-    func stop() {
-        guard active else { return }
-        active = false
-        timer?.cancel()
-        timer = nil
+    private func stopStream() {
         if let feed, let stream {
             try? stream.removeStreamOutput(feed, type: .screen)
             Task { try? await stream.stopCapture() }
         }
         stream = nil
         feed = nil
+    }
+
+    func stop() {
+        guard active else { return }
+        active = false
+        timer?.cancel()
+        timer = nil
+        captureChanged = nil
+        stopStream()
         source = nil
         current = nil
         clear()

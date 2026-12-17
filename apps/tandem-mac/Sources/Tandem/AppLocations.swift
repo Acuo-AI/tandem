@@ -35,6 +35,12 @@ struct AppLocations: Equatable, Sendable {
 
     static var isHeadless: Bool { headlessRoot != nil }
 
+    static var chromeMessagingDirectory: URL? {
+        guard !isHeadless else { return nil }
+        return FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?
+            .appendingPathComponent("Google/Chrome/NativeMessagingHosts", isDirectory: true)
+    }
+
     static var current: AppLocations {
         if let settled { return settled }
         let manager = FileManager.default

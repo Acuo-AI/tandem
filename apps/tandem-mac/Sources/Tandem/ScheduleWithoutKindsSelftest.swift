@@ -23,7 +23,7 @@ extension SelfTest {
         try scheduleWithoutKindsDelivered(require)
         try scheduleWithoutKindsCurrentLine(require)
         try await scheduleWithoutKindsDeletedChat(require)
-        print("  schedule without kinds OK (new schedules are the companion's with either destination, reload, edit keeps kind, old research and document load, fire and edit as before, own chat and companion runs start in the chosen chat without search, pause skips and notes both, profile and companion lists, start over counts and removes both and keeps the chat, tool has no kind field, results default per conversation, real loop allow decline and unreadable in both conversations, own chat question posts and is answered in the companion's conversation and the result lands in its own chat, old research question stays in its chat, no search line and reasons, the loaded question card updates where it was answered, card lines, words, profile and work panels, runs of older schedules read as plain work while chat work reads as before, every question, failure, step in every phase and delivered failure line the older routines write reads plainly on a scheduled run and as before from a chat, a result saved before the schedule mark opens plainly, old saved cards decode, own chat run in the profile with put aside and pick back up, the companion's documents in the Library and profile and not the next companion's after start over, delivered results open plainly, the current work line, a deleted own chat takes its question card with it)")
+        print("  schedule without kinds OK (new schedules are the companion's with either destination, reload, edit keeps kind, old research and document load, fire and edit as before, own chat and companion runs start in the chosen chat without search, pause skips and notes both, profile and companion lists, start over counts and removes both and keeps the chat, tool has no kind field, results default per conversation, real loop allow decline and unreadable in both conversations, own chat question posts and is answered in the companion's conversation and the result lands in its own chat, old research question stays in its chat, no search line and reasons, the loaded question card updates where it was answered, card lines, words, profile and work panels, runs of older schedules read as plain work while chat work reads as before, every question, failure, step in every phase and delivered failure line the older routines write reads plainly on a scheduled run and as before from a chat, a result saved before the schedule mark opens plainly, old saved cards decode, own chat run in the profile with Stop, the companion's documents in the Library and profile and not the next companion's after start over, delivered results open plainly, the current work line, a deleted own chat takes its question card with it)")
     }
 
     private static func scheduleWithoutKindsStore(_ require: (Bool, String) throws -> Void) async throws {
@@ -285,7 +285,7 @@ extension SelfTest {
         store.reloadNativeTaskReferences()
         try await CompanionTalkControlFixture.settle(harness, reference, .waiting)
         try require(store.companionTalkEntries(now: Date()).contains { $0.referenceID == reference.id },
-                    "The companion's conversation lists the run as its work, so it can be stopped or put aside by asking")
+                    "The companion's conversation lists the run as its work, so it can be stopped by asking")
         run.outcome = .waiting
         try scheduleStore.saveRun(run)
         store.reloadSchedules()
@@ -795,13 +795,9 @@ extension SelfTest {
             return store.companionOverviewModel().activity.first { $0.source == .task(reference.id) }
         }
         try await CompanionTalkControlFixture.eventually("The own chat run shows in the profile while it's going") {
-            item()?.status == .working && item()?.canSetAside == true
+            item()?.status == .working && item()?.canStop == true && item()?.canSetAside == false
         }
         try require(!store.companionOverviewModel().activity.contains { $0.id == "run:" + run.id }, "The run isn't listed twice")
-        _ = await store.companionTalkHold(reference.id, resume: false)
-        try await CompanionTalkControlFixture.eventually("The profile shows it put aside with pick back up") {
-            item()?.status == .setAside && item()?.state == NativeTaskCardPresentation.setAsideTitle && item()?.canPickUp == true
-        }
         guard let shown = item() else { throw NativeTaskFixture.Failure.assertion("The item exists") }
         try require(store.companionActivityDetail(shown).canOpen && store.openCompanionActivity(shown) && store.selectedID == ownChat,
                     "Go to chat opens its own chat")
