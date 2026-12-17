@@ -73,7 +73,7 @@ struct OnboardingSheet: View {
                                 .labeledContentStyle(SetupFieldStyle()).padding(.top, 10)
                         }
                     case 1:
-                        NativeModelEditor(inSetup: true)
+                        NativeModelEditor(onSingleModel: { move(to: 2) })
                     default:
                         options
                     }
@@ -126,14 +126,7 @@ struct OnboardingSheet: View {
             guard !loaded else { return }
             loaded = true
             imagesOpen = previewImages
-            step = config.nativeSettings.resumeStep()
-            if step == 1 && config.activeNativeProfile?.discoveredModels.count == 1 && config.nativeResolved != nil {
-                step = 2
-            }
-            if step == 1 { config.prepareModelSelection() }
-            if config.nativeSettings.onboardingState != .inProgress || config.nativeSettings.onboardingStep != step {
-                config.updateOnboarding(step: step)
-            }
+            step = FirstChatSetup.resume(config)
         }
         .onDisappear {
             setup.cancel()
@@ -156,7 +149,7 @@ struct OnboardingSheet: View {
                 }
                 Divider()
             }
-            NativeMemoryOnboardingEditor()
+            NativeMemoryOnboardingEditor(enabled: setup.memoryChoice(in: config))
             Divider()
             DisclosureGroup(isExpanded: $imagesOpen) {
                 VStack(alignment: .leading, spacing: 12) {
@@ -260,10 +253,11 @@ private struct SetupFieldStyle: LabeledContentStyle {
 
 struct NativeMemoryOnboardingEditor: View {
     @EnvironmentObject var config: ConfigStore
+    @Binding var enabled: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Toggle(isOn: config.memoryBoolBinding(\.enabled)) {
+            Toggle(isOn: $enabled) {
                 Text("Use memory in chats").frame(maxWidth: .infinity, alignment: .leading)
             }
             .toggleStyle(.switch)

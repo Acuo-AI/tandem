@@ -242,7 +242,8 @@ struct NativeEndpointEditor: View {
 
 struct NativeModelEditor: View {
     @EnvironmentObject var store: ChatStore
-    var inSetup = false
+    var onSingleModel: (() -> Void)?
+    private var inSetup: Bool { onSingleModel != nil }
     @EnvironmentObject var config: ConfigStore
     @State private var discovery: ModelDiscoveryState = .idle
     @State private var request: Task<Void, Never>?
@@ -393,10 +394,12 @@ struct NativeModelEditor: View {
                 let values = try await ConnectionTest.models(base: active.baseURL, apiKey: active.apiKey, nearby: profile.nearby == true)
                 guard !Task.isCancelled, revision == config.serverRevision else { return }
                 config.cacheDiscoveredModels(values)
+                let advance = inSetup && FirstChatSetup.selectOnlyModel(in: config)
                 discovery = values.isEmpty ? .empty : .models(values)
                 do {
                     try config.save()
                     choiceSaveFailure = nil
+                    if advance { onSingleModel?() }
                 } catch {
                     choiceSaveFailure = ServicesSettingsCopy.saveFailure(error)
                 }

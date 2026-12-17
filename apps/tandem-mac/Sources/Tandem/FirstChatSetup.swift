@@ -38,17 +38,7 @@ final class FirstChatSetup: ObservableObject {
                 }
                 config.prepareModelSelection()
                 config.cacheDiscoveredModels(models)
-                if let only = models.first, models.count == 1 {
-                    if config.nativeResolved?.model != only {
-                        config.updateActiveNativeProfile {
-                            $0.selectedModel = only
-                            $0.selectionBasis = .recommended
-                        }
-                    }
-                    advance(2)
-                } else {
-                    advance(1)
-                }
+                advance(Self.selectOnlyModel(in: config) ? 2 : 1)
             } catch {
                 guard let self, id == self.attempt, !Task.isCancelled, revision == config.serverRevision else { return }
                 let state = ModelDiscoveryState.classify(error)
@@ -59,6 +49,42 @@ final class FirstChatSetup: ObservableObject {
                 }
             }
         }
+    }
+
+    static func selectOnlyModel(in config: ConfigStore) -> Bool {
+        guard let profile = config.activeNativeProfile, profile.discoveredModels.count == 1,
+              let only = profile.discoveredModels.first else { return false }
+        if profile.selectedModel != only {
+            config.updateActiveNativeProfile {
+                $0.selectedModel = only
+                $0.selectionBasis = .recommended
+            }
+        }
+        return config.nativeResolved != nil
+    }
+
+    static func resume(_ config: ConfigStore) -> Int {
+        var step = config.nativeSettings.resumeStep()
+        let savedModel = config.activeNativeProfile?.selectedModel
+        if step == 1 { config.prepareModelSelection() }
+        if step > 0 && selectOnlyModel(in: config) { step = 2 }
+        if config.nativeSettings.onboardingState != .inProgress || config.nativeSettings.onboardingStep != step
+            || savedModel != config.activeNativeProfile?.selectedModel {
+            config.updateOnboarding(step: step)
+        }
+        return step
+    }
+
+    func memoryChoice(in config: ConfigStore) -> Binding<Bool> {
+        Binding(get: { config.nativeSettings.memory.enabled }, set: { enabled in
+            config.updateMemory { $0.enabled = enabled }
+            do {
+                try config.save()
+                self.problem = nil
+            } catch {
+                self.problem = ServicesSettingsCopy.saveFailure(error)
+            }
+        })
     }
 
     static func back(from step: Int, profile: NativeEndpointProfile?) -> Int {

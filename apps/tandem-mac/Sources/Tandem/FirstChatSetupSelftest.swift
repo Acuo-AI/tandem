@@ -52,9 +52,35 @@ enum FirstChatSetupSelftest {
         await setup.job?.value
         try require(step == 1 && resumed.activeNativeProfile?.discoveredModels == ["only", "other"] &&
                     FirstChatSetup.back(from: 2, profile: resumed.activeNativeProfile) == 1, "Ordinary servers still offer a choice")
-        resumed.memoryBoolBinding(\.enabled).wrappedValue = true
         resumed.updateOnboarding(step: 2)
-        try require(make().nativeSettings.memory.enabled, "Resume keeps an intentional memory choice")
+        setup.memoryChoice(in: resumed).wrappedValue = true
+        let enabled = make()
+        try require(enabled.nativeSettings.memory.enabled && FirstChatSetup.resume(enabled) == 2,
+                    "Quit immediately after enabling memory keeps the choice on Options")
+        setup.memoryChoice(in: enabled).wrappedValue = false
+        let disabled = make()
+        try require(!disabled.nativeSettings.memory.enabled && FirstChatSetup.resume(disabled) == 2,
+                    "Quit immediately after disabling memory keeps the choice on Options")
+
+        disabled.cacheDiscoveredModels([])
+        disabled.selectNativeModel("")
+        disabled.updateOnboarding(step: 1)
+        let loading = make()
+        try require(FirstChatSetup.resume(loading) == 1, "An older setup can load its first list on Model")
+        loading.cacheDiscoveredModels(["only"])
+        try require(FirstChatSetup.selectOnlyModel(in: loading) && loading.nativeResolved?.model == "only",
+                    "Loading a single choice advances to Options")
+        loading.cacheDiscoveredModels(["only", "other"])
+        try require(!FirstChatSetup.selectOnlyModel(in: loading), "More than one choice keeps the picker")
+        loading.cacheDiscoveredModels(["other"])
+        try require(loading.nativeResolved?.model == "only", "Ordinary refresh keeps a saved selection")
+        loading.updateOnboarding(step: 1)
+        try require(FirstChatSetup.selectOnlyModel(in: loading) && loading.nativeResolved?.model == "other",
+                    "Setup refresh selects the remaining model and advances")
+        let stale = make()
+        try require(stale.nativeResolved?.model == "only" && FirstChatSetup.resume(stale) == 2 &&
+                    stale.nativeResolved?.model == "other" && make().nativeResolved?.model == "other",
+                    "Resume replaces the unavailable choice before showing Options and saves the correction")
 
         let manual = ConfigStore(credentialStore: NativeCredentialFixtureStore(), readConfiguration: { [:] },
                                  nativeMCP: NativeMCPManager(servers: []), writeConfiguration: { _ in })
