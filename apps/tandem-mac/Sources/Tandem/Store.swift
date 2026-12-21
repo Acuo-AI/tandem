@@ -3490,8 +3490,11 @@ final class ChatStore: ObservableObject {
                     messages: summarized.messages, systemPrompt: systemPrompt,
                     imageLoader: imageLoader, capabilities: capabilityProfile,
                     contextCeiling: nativeConfig.options.contextCeiling, trackingHistory: true)
-                let history = NativeInterruptedHistory.beside(
+                var history = NativeInterruptedHistory.beside(
                     summarized.summary.map { NativeChatCompactor.inserting($0, into: built, anchor: summarized.summarySource) } ?? built, note: previousReply)
+                if turn.companionEvent?.isOpening == true && !history.contains(where: { $0.role == "user" }) {
+                    history.append(NativeCompanionEvent.openingCue)
+                }
                 turnMemorySelections[turn.attempt ?? turn.id] = admittedMemories
                 let outputRules = nativePreferenceStore?.outputRules() ?? NativeOutputRules()
                 turnExecutions[turn.id]?.corrects = !outputRules.isEmpty
