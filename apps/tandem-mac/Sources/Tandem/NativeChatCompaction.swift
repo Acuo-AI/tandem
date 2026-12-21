@@ -163,6 +163,8 @@ enum NativeChatCompactor {
         Still in progress: anything unfinished or waiting on an answer. Never describe unfinished work as finished.
         Next: what was about to happen.
 
+        Carry forward decisions, corrections, filenames, dates and unfinished work from the previous summary even if the \
+        new messages don't mention them. Apply later corrections instead of reviving an outdated detail. \
         Keep names, numbers, dates and exact wording the person asked for. Do not add anything that was not said. \
         Do not answer the conversation. Reply with nothing but the summary.
         """

@@ -219,8 +219,10 @@ enum NativeChatCompactionSelftest {
                     "the line sits after the last summarized message")
         try await say(harness, "What color is the cover?", in: id)
         guard let sent = requests(harness, summaries: false).last else { throw NativeTaskFixture.Failure.assertion("the next message is sent") }
-        try require(sent.messages.filter { $0.role != "system" }.map(\.content) == [NativeChatCompactor.summaryLead + "\n\nSUMMARY 1", "What color is the cover?"],
-                    "the next request is the summary and the new message")
+        let prompt = sent.messages.filter { $0.role != "system" }.map(\.content)
+        try require(prompt.count == 2 && prompt[0].hasPrefix(NativeChatCompactor.summaryLead + "\n\nSUMMARY 1")
+                    && prompt[0].contains(first) && !prompt[0].contains(third) && prompt[1] == "What color is the cover?",
+                    "the summary carries the original cover decision beside the new question")
         try require(sent.messages.first?.role == "system" && sent.messages.first?.content.contains(NativeRulePrompt.header + "\n- " + rule) == true,
                     "the saved rule is still in the system prompt, word for word")
         try await type(harness, "/compact", in: id)
@@ -234,6 +236,12 @@ enum NativeChatCompactionSelftest {
                     "it is written from the first summary and the messages since")
         try await type(harness, "/compact", in: id)
         try require(requests(harness, summaries: true).count == 2 && harness.store.summaryStatus(id) == nil, "with nothing new there is nothing to summarize")
+        for (question, fact) in [("Which cover did we choose?", first), ("When is the launch?", Self.second)] {
+            try await say(harness, question, in: id)
+            let history = requests(harness, summaries: false).last?.messages ?? []
+            try require(history.contains { $0.content.contains("SUMMARY 2") && $0.content.contains(fact) },
+                        "an exact source missing from both summaries reaches the answer request")
+        }
         let reopened = ChatStore(
             nativeConfig: NativeSessionFixture.config, nativeTransport: harness.transport, repository: harness.repository,
             nativeEnabledToolIDs: [], artifactPersistenceEnabled: false)

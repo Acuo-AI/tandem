@@ -845,6 +845,8 @@ Open **Settings > Model** and look under **Capabilities**. The context window in
 
 ### Long chats
 
+In an ordinary chat, Tandem can include matching excerpts from your earlier messages alongside a summary. This uses the original conversation on your Mac and works with cross-chat memory off.
+
 Tandem can shorten a long conversation for the model while keeping your full transcript. A pending rule keeps the original message that led to it until you decide. Only current rules can authorize actions.
 
 If a summary leaves too little room or fails and earlier messages drop out of the request, choose **Review** below the reply. For the companion, use **Review** in its panel. It opens the first omitted message so you can refer to it or copy a detail into your next request. If the current request and required messages still won't fit, increase the context size or shorten your request and try again. For delegated work, the host keeps the assignment and the outstanding calls with their results when rebuilding the request.

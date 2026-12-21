@@ -43,6 +43,7 @@ enum NativeChatLookBackSelftest {
         try places()
         try searching()
         try rules()
+        try recalledSources()
         try await tool()
         try offered()
     }
@@ -140,6 +141,40 @@ enum NativeChatLookBackSelftest {
                     "words that aren't there are not found")
         let cleared = NativeChatLookBack.Source(messages: messages, summarizedThrough: nil)
         try require(NativeChatLookBack.search(cleared, for: "greenhouse key").contains("[place 7]"), "with tool outputs cleared and no summary, search covers the conversation")
+    }
+
+    static func recalledSources() throws {
+        let messages = chat()
+        let source = NativeChatLookBack.Source(messages: messages, summarizedThrough: messages[6].id,
+                                               rules: [rule(messages[2], status: .revoked)], conversationID: "garden")
+        let eligible = Set(messages.map(\.id)).subtracting([messages[0].id])
+        let result = NativeChatLookBack.recalledText(source, typed: eligible,
+                                                    question: "ferns Sunday greenhouse key shelf seed packets") ?? ""
+        try require(result.contains(messages[6].text) && result.contains(NativeChatLookBack.heading)
+                    && !result.contains("ferns") && !result.contains("seed packets") && !result.contains("B3"),
+                    "only earlier typed facts are quoted, without revoked rules, assistant replies or tool outputs")
+        try require(NativeChatLookBack.recalledText(source, typed: eligible, question: "What now?") == nil,
+                    "unrelated questions add no excerpts")
+        let garden = (NativeToolEvalCompaction.opening + NativeToolEvalCompaction.later).map { Message(role: .user, text: $0) }
+        let book = NativeChatLookBack.Source(messages: garden, summarizedThrough: garden.last?.id, rules: [], conversationID: "garden")
+        for (question, index) in zip(NativeToolEvalCompaction.questions, [1, 2, 5, 7]) {
+            let result = NativeChatLookBack.recalledText(book, typed: Set(garden.map(\.id)), question: question.text) ?? ""
+            try require(result.contains(garden[index].text), "each booklet answer keeps its direct source ahead of neighboring turns")
+        }
+        let dates = [Message(role: .user, text: "The launch is March 12."), Message(role: .assistant, text: "OK."),
+                     Message(role: .user, text: "Correction, April 18 instead.")]
+        let dated = NativeChatLookBack.Source(messages: dates, summarizedThrough: dates[2].id, rules: [], conversationID: "garden")
+        let quotes = NativeChatLookBack.recalledText(dated, typed: Set(dates.map(\.id)), question: "When is the launch?") ?? ""
+        try require(quotes.contains(dates[0].text) && quotes.contains(dates[2].text), "a correction on the next turn accompanies the original date")
+        let summary = NativeChatCompactor.summaryMessage("Earlier talk. Already sent the invitation.")
+        let request = [summary, NativeChatMessage(role: "user", content: "When is the launch?")]
+        let room = NativeChatBudget.room(660, nil)
+        let padding = String(repeating: "a", count: max(0, room - request.map { NativeChatBudget.cost($0) }.reduce(0, +) - 200))
+        let tight = [NativeChatMessage(role: "system", content: padding)] + request
+        let measure: ([NativeChatMessage]) -> NativeChatBudget = { NativeChatBudget.measure($0, window: .reported(660), outputTokens: nil) }
+        let fit = try NativeHistoryFit.prepare(tight, required: [], rules: 0, measure: measure)
+        try require(fit.history == tight && NativeChatLookBack.includingExcerpts(quotes, in: fit, measure: measure).history == tight,
+                    "quotes never evict a summary or its completed actions")
     }
 
     static func rules() throws {
