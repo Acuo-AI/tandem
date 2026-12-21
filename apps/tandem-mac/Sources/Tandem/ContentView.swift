@@ -1576,6 +1576,7 @@ struct ConversationResultRow: View {
 // MARK: - Composer
 
 struct ComposerField: View {
+    @State private var showingContext = false
     @State private var showingSkills = false
     @State private var screenshotPicker: ScreenshotPicker?
     @State private var screenshotReview: ScreenshotReview?
@@ -1850,10 +1851,10 @@ struct ComposerField: View {
                                           onDictate: { store.dictate(in: shared) })
                 }
                 if let reading = store.contextReading, reading.showsRing {
-                    ChatContextControl(reading: reading, status: store.selectedID.flatMap { store.summaryStatus($0) },
-                                       busy: store.selectedID.map { store.chatIsBusy($0) } ?? true,
-                                       onChoose: { config.setCompactAt($0, store: store) },
-                                       onCompact: { if let id = store.selectedID, !store.chatIsBusy(id) { _ = store.compactChat(id, keep: nil) } })
+                    Button { showingContext.toggle() } label: { ChatContextRing(reading: reading) }
+                        .buttonStyle(.plain)
+                        .help(reading.soon ? ChatContextReading.soonLine : ChatContextReading.title)
+                        .accessibilityLabel(reading.ringLabel)
                 }
                 if let stoppable = store.selected.flatMap({ store.stoppableAnswer(in: $0.id) }) {
                     Button { store.stopAnswer(stoppable, by: .person) } label: {
@@ -1887,6 +1888,24 @@ struct ComposerField: View {
         .background(RoundedRectangle(cornerRadius: ConversationMetrics.composerRadius, style: .continuous).fill(Theme.cardFill))
         .overlay(RoundedRectangle(cornerRadius: ConversationMetrics.composerRadius, style: .continuous)
             .stroke(dropTargeted ? Theme.accent : Theme.cardStroke, lineWidth: dropTargeted ? 2 : 1))
+        .focusedSceneValue(\.chatContextPresented, store.contextPanelID == nil ? nil : $showingContext)
+        .onChange(of: store.contextPanelID) { _, _ in showingContext = false }
+        .popover(isPresented: $showingContext, arrowEdge: .top) {
+            if let id = store.contextPanelID {
+                if let reading = store.contextReading {
+                    ChatContextPanel(reading: reading, status: store.summaryStatus(id), busy: store.chatIsBusy(id),
+                                     onChoose: { config.setCompactAt($0, store: store) },
+                                     onCompact: { if !store.chatIsBusy(id) { _ = store.compactChat(id, keep: nil) } })
+                } else {
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text(ChatContextReading.title).font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.textPrimary)
+                        ChatContextSetting(reading: nil, chosen: store.compactAt, still: false, onChoose: { config.setCompactAt($0, store: store) })
+                    }
+                    .padding(14)
+                    .frame(width: 320, alignment: .leading)
+                }
+            }
+        }
         .composerSettle(store.composerSend)
         .onAppear { installPasteMonitor() }
         .onDisappear {

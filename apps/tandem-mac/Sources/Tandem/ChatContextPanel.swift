@@ -117,12 +117,16 @@ struct ChatContextReading: Equatable {
         let automatic: Int? = budget.room.map { room in
             min(NativeChatBudget.compactDefault(room: room, fixed: budget.system + budget.rules + budget.tools), total ?? Int.max)
         }
+        choices = Self.options(chosen: picked, total: total, automatic: automatic, compactRoom: budget.compactRoom)
+    }
+
+    static func options(chosen picked: Int?, total: Int? = nil, automatic: Int? = nil, compactRoom: Int? = nil) -> [Choice] {
         var offered = Self.steps.filter { step in total.map { step <= $0 } ?? true }
         if let picked, !offered.contains(picked) { offered = (offered + [picked]).sorted() }
-        choices = [Choice(tokens: nil, label: automatic.map { "Automatic (\(Self.amount($0)))" } ?? "Automatic")]
+        return [Choice(tokens: nil, label: automatic.map { "Automatic (\(Self.amount($0)))" } ?? "Automatic")]
             + offered.map { step in
                 let plain = step.formatted(.number.grouping(.automatic))
-                guard step == picked, let applies = budget.compactRoom.map(Self.tokens(bytes:)), applies < step else { return Choice(tokens: step, label: plain) }
+                guard step == picked, let applies = compactRoom.map(Self.tokens(bytes:)), applies < step else { return Choice(tokens: step, label: plain) }
                 return Choice(tokens: step, label: "\(plain) (\(applies.formatted(.number.grouping(.automatic))) with this model)")
             }
     }
@@ -160,26 +164,6 @@ struct ChatContextRing: View {
     }
 }
 
-struct ChatContextControl: View {
-    let reading: ChatContextReading
-    var status: (text: String, working: Bool)? = nil
-    var busy = false
-    let onChoose: (Int?) -> Void
-    let onCompact: () -> Void
-    @State private var showing = false
-
-    var body: some View {
-        Button { showing.toggle() } label: { ChatContextRing(reading: reading) }
-            .buttonStyle(.plain)
-            .keyboardShortcut("k", modifiers: [.command, .shift])
-            .help(reading.soon ? ChatContextReading.soonLine : ChatContextReading.title)
-            .accessibilityLabel(reading.ringLabel)
-            .popover(isPresented: $showing, arrowEdge: .top) {
-                ChatContextPanel(reading: reading, status: status, busy: busy, onChoose: onChoose, onCompact: onCompact)
-            }
-    }
-}
-
 struct ChatContextPanel: View {
     let reading: ChatContextReading
     var still = false
@@ -207,15 +191,7 @@ struct ChatContextPanel: View {
                 }
             }
             .accessibilityElement(children: .combine)
-            VStack(alignment: .leading, spacing: 4) {
-                HStack {
-                    Text(ChatContextReading.pickerTitle).font(.system(size: 12, weight: .medium)).foregroundStyle(Theme.textPrimary)
-                    Spacer(minLength: 12)
-                    picker
-                }
-                Text(ChatContextReading.pickerLine).font(.system(size: 11)).foregroundStyle(Theme.textSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
+            ChatContextSetting(reading: reading, chosen: reading.chosen, still: still, onChoose: onChoose)
             Rectangle().fill(Theme.hairline).frame(height: 1)
             VStack(alignment: .leading, spacing: 6) {
                 ForEach(reading.rows) { row in
@@ -267,9 +243,28 @@ struct ChatContextPanel: View {
         .clipShape(Capsule())
         .accessibilityHidden(true)
     }
+}
+
+struct ChatContextSetting: View {
+    let reading: ChatContextReading?
+    let chosen: Int?
+    let still: Bool
+    let onChoose: (Int?) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text(ChatContextReading.pickerTitle).font(.system(size: 12, weight: .medium)).foregroundStyle(Theme.textPrimary)
+                Spacer(minLength: 12)
+                picker
+            }
+            Text(ChatContextReading.pickerLine).font(.system(size: 11)).foregroundStyle(Theme.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
 
     @ViewBuilder private var picker: some View {
-        if still {
+        if still, let reading {
             HStack(spacing: 4) {
                 Text(reading.chosenLabel).font(.system(size: 12)).foregroundStyle(Theme.textPrimary)
                 InterfaceIconView(icon: .sort, size: InterfaceIconSize.mark).foregroundStyle(Theme.textSecondary)
@@ -277,8 +272,8 @@ struct ChatContextPanel: View {
             .padding(.horizontal, 8).padding(.vertical, 4)
             .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Theme.surfaceHover))
         } else {
-            Picker(ChatContextReading.pickerTitle, selection: Binding(get: { reading.chosen ?? 0 }, set: { onChoose($0 == 0 ? nil : $0) })) {
-                ForEach(reading.choices) { choice in
+            Picker(ChatContextReading.pickerTitle, selection: Binding(get: { chosen ?? 0 }, set: { onChoose($0 == 0 ? nil : $0) })) {
+                ForEach(reading?.choices ?? ChatContextReading.options(chosen: chosen)) { choice in
                     Text(choice.label).tag(choice.tokens ?? 0)
                 }
             }
