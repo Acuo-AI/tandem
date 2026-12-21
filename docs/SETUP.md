@@ -948,7 +948,7 @@ When a reply with no tool call says something was done, a quick check reads it a
 | --- | --- | --- |
 | `TANDEM_CLAIM_EARLIER_ACTIONS` | `20` | Most recent actions that really ran earlier in the chat. |
 | `TANDEM_CLAIM_ACTION_CHARACTERS` | `200` | Longest line for one earlier action. |
-| `TANDEM_CLAIM_EARLIER_MESSAGES` | `8` | Most recent earlier messages of yours. |
+| `TANDEM_CLAIM_EARLIER_MESSAGES` | `8` | Earlier messages you typed. When there are more, the check favors messages sharing distinctive words with the question or answer, preferring newer messages on a tie. |
 | `TANDEM_CLAIM_MESSAGE_CHARACTERS` | `400` | Longest line for one earlier message. |
 
 Counts must be whole numbers from 1 to 200 and lengths from 20 to 4000; anything else uses the default.

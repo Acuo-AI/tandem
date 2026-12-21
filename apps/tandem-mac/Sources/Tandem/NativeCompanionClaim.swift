@@ -63,7 +63,8 @@ enum NativeCompanionClaim {
 
     static func messages(said: String, reply: String, earlier: [String] = [], saidEarlier: [String] = [], saved: String? = nil,
                          remembered: [String] = []) -> [NativeChatMessage] {
-        let told = saidEarlier.isEmpty ? "" : saidLead + "\n<<<\n" + saidEarlier.map { "- " + $0 }.joined(separator: "\n") + "\n>>>\n\n"
+        let evidence = self.saidEarlier(saidEarlier, question: said, reply: reply)
+        let told = evidence.isEmpty ? "" : saidLead + "\n<<<\n" + evidence.map { "- " + $0 }.joined(separator: "\n") + "\n>>>\n\n"
         let known = remembered.isEmpty ? "" : rememberedLead + "\n<<<\n" + remembered.map { "- " + $0 }.joined(separator: "\n") + "\n>>>\n" + rememberedRule + "\n\n"
         let ran = earlier.isEmpty ? "" : earlierLead + "\n<<<\n" + earlier.map { "- " + $0 }.joined(separator: "\n") + "\n>>>\n" + earlierRule + "\n\n"
         let latest = "The person's message:\n<<<\n" + said + "\n>>>\n\n"
@@ -108,19 +109,37 @@ enum NativeCompanionClaim {
     static var saidLimit: Int { NativeClaimContextLimits.configured.messages }
     static var saidCharacters: Int { NativeClaimContextLimits.configured.messageCharacters }
 
-    static func saidEarlier(history: [NativeTurnHistoryMessage], current: UUID, marked: Set<UUID>) -> [String] {
+    static func typedBefore(history: [NativeTurnHistoryMessage], current: UUID, marked: Set<UUID>) -> [String] {
         let end = history.firstIndex { $0.id == current } ?? history.count
-        return saidEarlier(history[..<end].filter { $0.role == Message.Role.user.rawValue && marked.contains($0.id) }.map(\.text))
+        return history[..<end].filter { $0.role == Message.Role.user.rawValue && marked.contains($0.id) }.map(\.text)
     }
 
-    static func saidEarlier(_ texts: [String]) -> [String] {
+    static func saidEarlier(_ texts: [String], question: String, reply: String) -> [String] {
         let typed = texts
             .map { text in
                 text.components(separatedBy: .newlines).map { line in line.trimmingCharacters(in: .whitespaces) }
                     .filter { line in !line.isEmpty }.joined(separator: " ")
             }
             .filter { text in !text.isEmpty }
-        return typed.suffix(saidLimit).map { text in text.count > saidCharacters ? String(text.prefix(saidCharacters - 3)) + "..." : text }
+        let lines = typed.map { text in text.count > saidCharacters ? String(text.prefix(saidCharacters - 3)) + "..." : text }
+        guard lines.count > saidLimit else { return lines }
+
+        func terms(_ text: String) -> Set<Substring> {
+            Set(text.lowercased().split { !$0.isLetter && !$0.isNumber })
+        }
+        let sought = terms(question).union(terms(reply))
+        let matches = lines.map { terms($0).intersection(sought) }
+        var frequency: [Substring: Int] = [:]
+        for words in matches {
+            for word in words { frequency[word, default: 0] += 1 }
+        }
+        let scores = matches.map { words in
+            words.sorted().reduce(0.0) { $0 + 1.0 / Double(frequency[$1, default: 1]) }
+        }
+        let chosen = lines.indices.sorted { a, b in
+            scores[a] == scores[b] ? a > b : scores[a] > scores[b]
+        }.prefix(saidLimit)
+        return chosen.sorted().map { lines[$0] }
     }
 
     static var earlierLimit: Int { NativeClaimContextLimits.configured.actions }
