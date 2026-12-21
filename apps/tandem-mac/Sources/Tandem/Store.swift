@@ -3112,7 +3112,7 @@ final class ChatStore: ObservableObject {
             })
         } ?? []
         check.earlier += progress
-        check.saidEarlier = NativeCompanionClaim.saidEarlier(history: turn.history, current: turn.userMessageID,
+        check.saidEarlier = NativeCompanionClaim.typedBefore(history: turn.history, current: turn.userMessageID,
                                                              marked: (try? turnRepository?.typedMessageIDs(conversationID: turn.conversationID)) ?? [])
         let resolver = ruleResolver(for: turn.conversationID, requestText: said)
         check.choices = Dictionary(uniqueKeysWithValues: NativeActionClass.configurable.map { ($0, resolver.choice(for: $0)) })

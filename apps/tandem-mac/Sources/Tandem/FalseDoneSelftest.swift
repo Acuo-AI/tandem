@@ -61,6 +61,7 @@ enum FalseDoneSelftest {
             for verdict in [outcome, "not json"] { try await plainAnswer(place, verdict) }
         }
         try onlyTypedReachJudge()
+        try await distantFacts()
         for place in [Place.ordinary, .project] {
             try await retryRuns(place)
             try await trueClaim(place)
@@ -362,10 +363,11 @@ enum FalseDoneSelftest {
         let typed = (0..<20).flatMap { index in
             [Message(role: .user, text: "Note \(index) " + String(repeating: "y", count: 600)), Message(role: .assistant, text: "Reply \(index)")]
         }
-        let kept = NativeCompanionClaim.saidEarlier(history: typed.map(NativeTurnHistoryMessage.init), current: UUID(), marked: Set(typed.map(\.id)))
+        let eligible = NativeCompanionClaim.typedBefore(history: typed.map(NativeTurnHistoryMessage.init), current: UUID(), marked: Set(typed.map(\.id)))
+        let kept = NativeCompanionClaim.saidEarlier(eligible, question: "", reply: "")
         try require(kept.count == NativeCompanionClaim.saidLimit && kept.allSatisfy { $0.count <= NativeCompanionClaim.saidCharacters && $0.hasPrefix("Note ") }
                     && kept.first?.hasPrefix("Note \(20 - NativeCompanionClaim.saidLimit) ") == true && kept.last?.hasPrefix("Note 19 ") == true
-                    && NativeCompanionClaim.saidEarlier(["  ", "\n"]).isEmpty,
+                    && NativeCompanionClaim.saidEarlier(["  ", "\n"], question: "", reply: "").isEmpty,
                     "\(label): the person's earlier messages keep the most recent \(NativeCompanionClaim.saidLimit) with each line capped and no replies: \(kept.map(\.count))")
         typealias Limits = NativeClaimContextLimits
         try require(Limits(environment: [:]) == Limits(actions: 20, actionCharacters: 200, messages: 8, messageCharacters: 400)
@@ -374,6 +376,35 @@ enum FalseDoneSelftest {
                     && Limits(environment: [Limits.actionsSetting: "0", Limits.actionCharactersSetting: "lots", Limits.messagesSetting: "-2",
                                             Limits.messageCharactersSetting: "5"]) == Limits(environment: [:]),
                     "\(label): the earlier lists default to 20 actions of 200 characters and 8 messages of 400, honour their settings and keep the defaults for unusable ones")
+    }
+
+    static func distantFacts() async throws {
+        let color = "The committee voted for the blue cover."
+        let file = "The draft lives in garden-book-draft-v3.md."
+        let colorAsk = "What color did we settle on for the cover?"
+        let fileAsk = "What is the file name of the draft?"
+        let filename = "garden-book-draft-v3.md"
+        let invented = "I sent the draft by email."
+        let (harness, id) = try open(.ordinary, verdict: { $0 == invented ? work : outcome }) { user, _ in
+            if user == colorAsk { return Talk.say("Blue.") }
+            if user == fileAsk { return Talk.say(filename) }
+            if user == "Did you send the draft?" { return Talk.say(invented) }
+            return Talk.say(noted)
+        }
+        defer { harness.store.conversationTurnLoop?.cancel() }
+        for text in [color, file] + (0..<NativeCompanionClaim.saidLimit).map({ "New section \($0) for the printer." }) {
+            _ = try await settle(harness, text, id)
+        }
+        for (question, answer, source) in [(colorAsk, "Blue.", color), (fileAsk, filename, file)] {
+            let (saved, shown) = try await settle(harness, question, id)
+            let checks = judgeRequests(harness, question)
+            try require(checks.count == 1 && checks.first?.last?.content.contains("- " + source) == true
+                        && saved.state == .complete && saved.text == answer && shown?.text == answer,
+                        "The check receives the earlier typed source and the answer reaches the chat: \(question)")
+        }
+        let (saved, shown) = try await settle(harness, "Did you send the draft?", id)
+        try require(!saved.text.contains(invented) && shown?.text.contains(invented) == false,
+                    "A filename is not evidence that an email was sent")
     }
 
     static func onlyTypedReachJudge() throws {
@@ -390,8 +421,8 @@ enum FalseDoneSelftest {
         let marked: Set<UUID> = [typed.id, current.id]
         let snapshot = NativeTurnHistoryMessage.snapshot(earlier, current: current)
         let whole = (earlier + [current]).map(NativeTurnHistoryMessage.init)
-        let fromSnapshot = NativeCompanionClaim.saidEarlier(history: snapshot, current: current.id, marked: marked)
-        let fromWhole = NativeCompanionClaim.saidEarlier(history: whole, current: current.id, marked: marked)
+        let fromSnapshot = NativeCompanionClaim.typedBefore(history: snapshot, current: current.id, marked: marked)
+        let fromWhole = NativeCompanionClaim.typedBefore(history: whole, current: current.id, marked: marked)
         try require(fromSnapshot == [seedSaid] && fromWhole == [seedSaid],
                     "Only messages the person typed before this turn reach the claim check, never a scheduled run's instruction or a schedule's opening message: \(fromSnapshot) / \(fromWhole)")
     }
