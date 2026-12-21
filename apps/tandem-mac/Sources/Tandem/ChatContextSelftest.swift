@@ -99,12 +99,18 @@ enum ChatContextSelftest {
         try require(store.contextReading?.usedTokens == made.used / 3 && store.contextReading?.soon == true, "a chat shows its own latest measurement")
         store.selectedID = "second"
         try require(store.contextReading == nil, "switching chats never shows another chat's numbers")
-        if let thread = store.companionThreadID {
-            store.noteChatBudget(made, conversationID: thread)
-            store.selectedID = thread
-            try require(store.contextReading == nil && store.chatBudgets[thread] == nil, "the companion conversation gets no ring and no panel")
-        }
         store.selectedID = "first"
+        store.openCompanionThread()
+        try require(store.contextPanelID == nil && store.contextReading == nil,
+                    "an unavailable companion cannot expose the previous chat's controls")
+        store.section = .chat
+        let companion = ChatStore(nativeConfig: nil, nativeTransport: nil, repository: try LocalChatRepository(inMemory: true))
+        companion.ensureCompanionThread()
+        guard let thread = companion.companionThreadID else { throw NativeTaskFixture.Failure.assertion("Companion thread created") }
+        companion.noteChatBudget(made, conversationID: thread)
+        companion.selectedID = thread
+        try require(companion.contextPanelID == nil && companion.contextReading == nil && companion.chatBudgets[thread] == nil,
+                    "the companion conversation gets no ring and no panel")
         try require(made.earlier == made.history + made.results && made.results > 0 && made.used - made.earlier == made.system + made.rules + made.tools + made.latest,
                     "what a summary could still free counts tool results along with messages")
         let outputs = (0..<5).map { index -> Message in
@@ -117,7 +123,7 @@ enum ChatContextSelftest {
                     "once old tool outputs are cleared the old measurement is no longer shown, with or without a summary after")
         store.noteChatBudget(made, conversationID: "first")
         store.chatCheckpoints["first"] = NativeChatCheckpoint(conversationID: "first", lastMessageID: UUID(), summary: "Earlier talk.", createdAt: Date().addingTimeInterval(5))
-        try require(store.contextReading == nil, "once older messages are summarized the old measurement is no longer shown")
+        try require(store.contextReading == nil && store.contextPanelID == "first", "the shortcut survives a summary without displaying stale measurements")
         store.chatCheckpoints["first"] = nil
         store.noteChatBudget(ChatContextShot.budget("context-panel-half").budget, conversationID: "first")
         store.compactAt = 64_000
@@ -148,15 +154,30 @@ enum ChatContextSelftest {
         let saved = ChatContextSavedBox()
         let config = ConfigStore(credentialStore: NativeCredentialFixtureStore(), readConfiguration: { [:] }, writeConfiguration: { saved.set($0) })
         let store = ChatStore(nativeConfig: nil, nativeTransport: nil, repository: nil)
+        store.conversations = ["one", "two"].map { Conversation(id: $0, title: $0, messages: [], updatedAt: Date()) }
+        store.selectedID = "one"
         config.setCompactAt(8_000, store: store)
         try require(store.compactAt == 8_000 && config.nativeSettings.compactAt == 8_000, "choosing a point applies to every chat at once")
+        config.setCompactAt(16_000, store: store)
+        store.chatCheckpoints["one"] = NativeChatCheckpoint(conversationID: "one", lastMessageID: UUID(), summary: "Earlier talk.", createdAt: Date())
+        let small = NativeChatBudget.measure([NativeChatMessage(role: "user", content: "Thanks")], window: .reported(32_768), outputTokens: nil)
+        store.noteChatBudget(small, conversationID: "one")
+        try require(store.contextReading?.showsRing == false && store.contextPanelID == "one"
+                    && MacShortcut.context.symbols == "⇧⌘K" && store.contextReading?.chosen == 16_000,
+                    "the ordinary chat still offers Context after summarization below the ring threshold")
         config.setCompactAt(nil, store: store)
+        store.selectedID = "two"
+        store.noteChatBudget(small, conversationID: "two")
+        try require(store.contextReading?.chosenLabel.hasPrefix("Automatic") == true
+                    && NativeChatSettings.load(from: saved.value).compactAt == nil && !saved.value.isEmpty,
+                    "restoring Automatic applies in another chat and survives reloading the saved settings")
         try require(store.compactAt == nil && config.nativeSettings.compactAt == nil, "and choosing Automatic clears it")
     }
 }
 
 final class ChatContextSavedBox: @unchecked Sendable {
     private let lock = NSLock()
-    private var written = 0
-    func set(_ value: Any) { lock.lock(); written += 1; lock.unlock() }
+    private var written: [String: Any] = [:]
+    var value: [String: Any] { lock.withLock { written } }
+    func set(_ value: [String: Any]) { lock.withLock { written = value } }
 }

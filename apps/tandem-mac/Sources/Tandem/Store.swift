@@ -305,8 +305,13 @@ final class ChatStore: ObservableObject {
     @Published var chatBudgets: [String: NativeChatBudget] = [:]
     var chatBudgetTimes: [String: Date] = [:]
 
+    var contextPanelID: String? {
+        guard section == .chat, let id = selectedID, !isCompanionThread(id) else { return nil }
+        return id
+    }
+
     var contextReading: ChatContextReading? {
-        guard let id = selectedID, !isCompanionThread(id), let budget = chatBudgets[id] else { return nil }
+        guard let id = contextPanelID, let budget = chatBudgets[id] else { return nil }
         if let summarized = chatCheckpoints[id]?.createdAt, let measured = chatBudgetTimes[id], summarized > measured { return nil }
         return ChatContextReading(budget.choosing(compactAt), chosen: compactAt)
     }

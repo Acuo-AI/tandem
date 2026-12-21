@@ -73,11 +73,13 @@ struct MacShortcut {
 
     var row: Row { Row(name: name, symbols: symbols, spoken: spoken) }
 
+    static let context = MacShortcut("Chat Context", "k", [.shift, .command])
+
     static func groups(quickAsk: CompanionShortcut?) -> [Group] {
         func rows(_ commands: [MacCommand]) -> [Row] { commands.map { $0.shortcut(avoiding: quickAsk).row } }
         var chat = rows([.newChat, .search])
         if let quickAsk { chat.append(Row(name: "Quick ask", symbols: quickAsk.symbols, spoken: quickAsk.displayName)) }
-        chat += [MacShortcut("Add Files or Photos", "u"), MacShortcut("Chat Context", "k", [.shift, .command]),
+        chat += [MacShortcut("Add Files or Photos", "u"), context,
                  MacShortcut("Send Message", .return, []), MacShortcut("New Line", .return, .shift)].map(\.row)
         return [
             Group(title: "Chat", rows: chat),
@@ -113,7 +115,16 @@ private struct MacWindowKey: FocusedValueKey {
     typealias Value = MacWindowActions
 }
 
+private struct ChatContextKey: FocusedValueKey {
+    typealias Value = Binding<Bool>
+}
+
 extension FocusedValues {
+    var chatContextPresented: Binding<Bool>? {
+        get { self[ChatContextKey.self] }
+        set { self[ChatContextKey.self] = newValue }
+    }
+
     var macWindowActions: MacWindowActions? {
         get { self[MacWindowKey.self] }
         set { self[MacWindowKey.self] = newValue }
@@ -123,6 +134,7 @@ extension FocusedValues {
 struct MacCommands: Commands {
     let quickAsk: CompanionShortcut?
     @FocusedValue(\.macWindowActions) private var window
+    @FocusedValue(\.chatContextPresented) private var context
     @Environment(\.openWindow) private var openWindow
 
     var body: some Commands {
@@ -132,6 +144,13 @@ struct MacCommands: Commands {
         }
         CommandGroup(after: .sidebar) {
             item(.search)
+            if let context {
+                Button(MacShortcut.context.name) {
+                    guard NSApp.modalWindow == nil, NSApp.keyWindow?.sheetParent == nil, NSApp.keyWindow?.attachedSheet == nil else { return }
+                    context.wrappedValue.toggle()
+                }
+                .keyboardShortcut(MacShortcut.context.key, modifiers: MacShortcut.context.modifiers)
+            }
             item(.sidebar)
         }
         CommandMenu("Go") {
