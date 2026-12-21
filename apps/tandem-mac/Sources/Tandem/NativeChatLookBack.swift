@@ -201,6 +201,46 @@ enum NativeChatLookBack {
         return text.lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init).filter { $0.count >= 2 && seen.insert($0).inserted }
     }
 
+    static func includingExcerpts(_ excerpts: String?, in fit: NativeHistoryFit,
+                                  measure: ([NativeChatMessage]) -> NativeChatBudget) -> NativeHistoryFit {
+        guard let excerpts, let index = fit.history.firstIndex(where: { $0.role != "system" }),
+              fit.history[index].role == "user", fit.history[index].content.hasPrefix(NativeChatCompactor.summaryLead + "\n\n") else { return fit }
+        var messages = fit.history
+        let snapshot = messages[index]
+        messages[index] = NativeChatMessage(role: "user", content: snapshot.content + "\n\n" + excerpts, historyID: snapshot.historyID)
+        let budget = measure(messages)
+        return budget.over ? fit : NativeHistoryFit(history: messages, budget: budget, missing: fit.missing)
+    }
+
+    static func recalledText(_ source: Source, typed: Set<UUID>, question: String) -> String? {
+        let wanted = Set(words(question)).subtracting(NativeMemoryRetrievalLimits.commonWords)
+        guard !wanted.isEmpty else { return nil }
+        var found: [(place: Int, score: Int, excerpt: String)] = []
+        var precedingMatch = 0
+        for (index, message) in source.messages.prefix(source.summarizedCount).enumerated() {
+            guard message.role == .user else { continue }
+            let previous = precedingMatch
+            precedingMatch = 0
+            guard typed.contains(message.id), source.ruleMessages[message.id.uuidString.lowercased()] == nil else { continue }
+            let text = message.text
+            let matches = wanted.intersection(words(text))
+            precedingMatch = matches.count
+            guard !matches.isEmpty || previous > 0 else { continue }
+            var start = text.startIndex
+            if let best = matches.sorted(by: { $0.count == $1.count ? $0 < $1 : $0.count > $1.count }).first,
+               let hit = text.range(of: best, options: .caseInsensitive) {
+                start = text.index(hit.lowerBound, offsetBy: -excerptCharacters / 3, limitedBy: text.startIndex) ?? text.startIndex
+            }
+            let excerpt = String(text[start...].prefix(excerptCharacters)).replacingOccurrences(of: "\n", with: " ")
+            found.append((index + 1, max(previous * 2 - 1, matches.count * 2), excerpt))
+        }
+        guard !found.isEmpty else { return nil }
+        let selected = found.sorted { $0.score == $1.score ? $0.place > $1.place : $0.score > $1.score }
+            .prefix(matchLimit).sorted { $0.place < $1.place }
+        let quotes = selected.map { "[place \($0.place)] Person: \($0.excerpt)" }
+        return heading + "\nEarlier excerpts in order. Later corrections supersede earlier details.\n" + quotes.joined(separator: "\n")
+    }
+
     static func search(_ source: Source, for text: String) -> String {
         let wanted = words(text)
         guard !wanted.isEmpty else { return notFound }

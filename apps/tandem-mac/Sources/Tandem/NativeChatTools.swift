@@ -767,6 +767,14 @@ struct NativeToolLoop: Sendable {
     }
     typealias Compaction = @Sendable (_ history: [NativeChatMessage], _ measure: @Sendable ([NativeChatMessage]) -> NativeChatBudget) async throws -> [NativeChatMessage]?
     var compaction: Compaction?
+    var recall: (@Sendable () async -> String?)?
+
+    func recalling(_ read: @escaping @Sendable () async -> String?) -> NativeToolLoop {
+        var loop = self
+        loop.recall = read
+        return loop
+    }
+
     var refusalPlaces = RulePlaces()
     var companion = false
 
@@ -998,7 +1006,10 @@ struct NativeToolLoop: Sendable {
                             let opening = history.prefix(1).filter { $0.role == "system" }
                             let guided = presented(history)
                             let fit = try fitRoom(NativePreferenceBeside.attached(guided, preferences: standing), schemas: schemas, rules: refreshed.rules, window: served)
-                            measured?(fit.budget)
+                            let request = NativeChatLookBack.includingExcerpts(await recall?(), in: fit) {
+                                budget($0, schemas: schemas, rules: ruleBytes, window: served)
+                            }
+                            measured?(request.budget)
                             let used = systemBase
                             last = NativeChatStreamSnapshot(content: "", toolCalls: [], finishReason: nil)
                             do {
@@ -1015,7 +1026,7 @@ struct NativeToolLoop: Sendable {
                                         $0.finish()
                                     }
                                 } else {
-                                    stream = transport.askingUsage().stream(messages: fit.history, model: model, tools: schemas, validateRequest: validate)
+                                    stream = transport.askingUsage().stream(messages: request.history, model: model, tools: schemas, validateRequest: validate)
                                 }
                                 var recorded = false
                                 for try await snapshot in stream {

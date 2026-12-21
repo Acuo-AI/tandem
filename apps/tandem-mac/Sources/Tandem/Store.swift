@@ -3476,6 +3476,8 @@ final class ChatStore: ObservableObject {
                     return (composeSystem(rules, stepPreferences.next(), passages), rules?.utf8.count ?? 0)
                 }.besideRequest { stepPreferences.latest }.placed(chatRulePlaces(for: id)).compacting { [weak self] history, measure in
                     try await self?.compactBeforeSend(turn: turn, history: history, beside: previousReply, measure: measure)
+                }.recalling { [weak self] in
+                    await self?.recalledExcerpts(for: turn)
                 }.measuring { [weak self] budget in
                     Task { @MainActor in self?.noteChatBudget(budget, conversationID: id) }
                 }

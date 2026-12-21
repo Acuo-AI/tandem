@@ -46,6 +46,19 @@ extension ChatStore {
         return (sources + tail, summary, anchor)
     }
 
+    func recalledExcerpts(for turn: NativeConversationTurn) -> String? {
+        let id = turn.conversationID
+        guard !isCompanionThread(id), let checkpoint = chatCheckpoint(id),
+              let messages = compactionContexts[turn.id]?.messages, let question = messages.last,
+              question.role == .user, question.id == turn.userMessageID,
+              let rules = try? nativeRuleRecordStore?.all(),
+              let typed = try? turnRepository?.typedMessageIDs(conversationID: id),
+              typed.contains(question.id) else { return nil }
+        let source = NativeChatLookBack.Source(messages: messages, summarizedThrough: checkpoint.lastMessageID,
+                                               rules: rules, conversationID: id)
+        return NativeChatLookBack.recalledText(source, typed: typed.subtracting(waitingRuleSources(id)), question: question.text)
+    }
+
     @discardableResult
     func clearOldToolResults(_ messages: [Message], conversationID: String, inFlight: Int = 0) -> Bool {
         let keep = max(0, NativeChatCompactionPolicy.keptToolResults - inFlight)
