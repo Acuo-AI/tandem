@@ -8,6 +8,7 @@ struct NativeCompanionEvent: Codable, Sendable {
     var observation: String? = nil
 
     static let nameDeclined = "name_declined"
+    static let openingCue = NativeChatMessage(role: "user", content: "Automatic opening from Tandem. Follow the companion opening instructions. No person has sent a message or requested an action.")
 
     var isOpening: Bool { kind != .refinement }
 

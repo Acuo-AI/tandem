@@ -4,6 +4,10 @@ import GRDB
 final class NativeCompanionIntroductionTransport: NativeChatTransport, @unchecked Sendable {
     private let lock = NSLock()
     private var captured: [[NativeChatMessage]] = []
+    private let failFirst: Bool
+
+    init(failFirst: Bool = false) { self.failFirst = failFirst }
+
     private var capturedTools: [[NativeToolSchema]] = []
     var advertisedTools: [[NativeToolSchema]] { lock.withLock { capturedTools } }
     var histories: [[NativeChatMessage]] { lock.withLock { captured } }
@@ -15,7 +19,12 @@ final class NativeCompanionIntroductionTransport: NativeChatTransport, @unchecke
         if NativeRequestAuthorizer.asksClaim(messages) { return NativeRequestAuthorizer.answered(NativeRequestAuthorizer.plainClaim(messages)) }
         if NativeRequestAuthorizer.asksRestrictions(messages) { return NativeRequestAuthorizer.answered(NativeRequestAuthorizer.noRestrictions) }
         lock.withLock { captured.append(messages); capturedTools.append(tools) }
-        let current = messages.last(where: { $0.role == "user" })?.content ?? ""
+        guard let current = messages.last(where: { $0.role == "user" })?.content, !current.isEmpty else {
+            return AsyncThrowingStream { $0.finish(throwing: NativeChatClient.ClientError.http(400, "Missing user query")) }
+        }
+        if failFirst && histories.count == 1 {
+            return AsyncThrowingStream { $0.finish(throwing: NativeChatClient.ClientError.http(400, "The request could not complete.")) }
+        }
         var call: NativeChatToolCall?
         var content = "What would you like to call me?"
         if messages.last?.role == "tool" {
@@ -108,7 +117,9 @@ extension SelfTest {
         try require(followUp.contains("do not ask for a name") && !followUp.contains("one question at a time: name,"),
                     "After Not now, later setup turns are also told not to ask for a name")
         try require(store.selected?.messages.count == 1 && store.selected?.messages.first?.role == .assistant, "Opening contains only a real assistant response")
-        try require(transport.histories.first?.contains(where: { $0.role == "user" }) == false, "Opening sends no fabricated user message")
+        try require(transport.histories.first?.filter { $0.role == "user" } == [NativeCompanionEvent.openingCue]
+                    && transport.advertisedTools.first?.isEmpty == true,
+                    "The endpoint gets only an automatic opening cue with no tools or typed message identity")
         for _ in 0..<3 { store.prepareCompanionOpening() }
         try require(try repository.messages(conversationID: id).count == 1, "Opening is admitted once")
         let reopening = try LocalChatRepository(url: url)
@@ -120,6 +131,8 @@ extension SelfTest {
             try await NativeSessionFixture.eventually("Companion answer completes", settled)
         }
         try await send("Call yourself Moss")
+        try require(transport.histories.dropFirst().allSatisfy { !$0.contains(NativeCompanionEvent.openingCue) },
+                    "The opening cue stays out of later requests")
         try require(persistedName == "Moss" && store.companionName == "Moss", "Name saved through current tool call")
         let profileBeforeRetired = store.dotProfile
         try await send("Watch the greenhouse")
@@ -232,7 +245,7 @@ extension SelfTest {
                     "Restart uses the same opening message exactly once")
         try require(restarted.conversationTurns.first(where: { $0.conversationID == restarted.companionThreadID })?.companionEvent?.kind == .introduction,
                     "Reset before dispatch survives restart with the saved name")
-        let failedTransport = NativeScriptedFailureTransport(failures: [NativeChatClient.ClientError.http(400, "The request could not complete.")])
+        let failedTransport = NativeCompanionIntroductionTransport(failFirst: true)
         let failed = ChatStore(nativeConfig: NativeSessionFixture.config, nativeTransport: failedTransport,
                                repository: try LocalChatRepository(inMemory: true), artifactPersistenceEnabled: false)
         await failed.connect()
@@ -243,6 +256,8 @@ extension SelfTest {
         try await NativeSessionFixture.eventually("Opening retry completes") { failed.selected?.messages.first?.state == .complete }
         try require(failed.selected?.messages.count == 1 && failed.selected?.messages.first?.id == failedOpeningID,
                     "Retry preserves the assistant-only opening identity")
+        try require(failedTransport.histories.count == 2 && failedTransport.histories.allSatisfy { $0.last == NativeCompanionEvent.openingCue },
+                    "Retry repeats the same automatic request once")
         try require(failed.conversationTurns.filter { $0.companionEvent?.isOpening == true }.count == 1,
                     "Retry keeps the same durable origin")
         let renamed = ChatStore(nativeConfig: NativeSessionFixture.config, nativeTransport: transport,
