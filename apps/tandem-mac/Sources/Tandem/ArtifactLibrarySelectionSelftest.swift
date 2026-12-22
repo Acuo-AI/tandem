@@ -196,9 +196,10 @@ enum ArtifactLibrarySelectionSelftest {
                   "A piece with no conversation never offers Open or Revise")
         try check(AppSection.artifacts.placeholder?.note == "Documents, images and file changes made in your chats are collected here.",
                   "The empty Library says where its pieces come from in plain words")
-        try check(CompanionSubject(nil).menuBarLabel(unread: 0).isEmpty && CompanionSubject(nil).menuBarLabel(unread: 2) == "•"
-                  && CompanionSubject("Ada").menuBarLabel(unread: 0) == "Ada" && CompanionSubject("Ada").menuBarLabel(unread: 1) == "Ada •",
-                  "With no name saved the menu bar shows the icon only, plus the dot when something's new")
+        try check(CompanionSubject(nil).menuBarLabel(unread: 0) == CompanionSubject(nil).leading
+                  && CompanionSubject(nil).menuBarLabel(unread: 2).hasSuffix("2 new replies")
+                  && CompanionSubject("Ada").menuBarLabel(unread: 0) == "Ada" && CompanionSubject("Ada").menuBarLabel(unread: 1) == "Ada, 1 new reply",
+                  "The menu bar announces the companion and the actual number of new replies")
 
         try runBrowse()
         print("  artifact library selection OK")

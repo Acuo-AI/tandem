@@ -108,9 +108,8 @@ struct CompanionSubject: Equatable, Sendable {
     var menuBarTitle: String { name ?? "" }
 
     func menuBarLabel(unread: Int) -> String {
-        let title = menuBarTitle
-        guard unread > 0 else { return title }
-        return title.isEmpty ? "•" : title + " •"
+        guard let count = CompanionUnreadCopy.pill(unread) else { return leading }
+        return leading + ", " + count
     }
     var thread: String { "\(inline)'s thread" }
 }

@@ -138,6 +138,12 @@ struct TandemApp: App {
                 .environmentObject(companion)
                 .frame(minWidth: 920, minHeight: 600)
                 .preferredColorScheme(config.colorSchemeOverride)
+                .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { _ in
+                    if store.mainWindowShowsCompanionThread { store.markCompanionSeen() }
+                }
+                .onChange(of: store.mainWindowShowsCompanionThread ? store.companionReplies.count : 0) { _, _ in
+                    if store.mainWindowShowsCompanionThread { store.markCompanionSeen() }
+                }
                 .task { if Self.live { updates.start() } }
                 .task { if NativePiNativeContext.candidate == nil { presence.start(); companionPresence.start() } }
                 .task { if Self.live { companion.start() } }
@@ -161,17 +167,21 @@ struct TandemApp: App {
         }
 
         MenuBarExtra(isInserted: .constant(Self.live && store.keepsRunningInMenuBar)) {
-            MenuBarStatusMenu()
+            CompanionPanelView(menuBar: true)
+                .modifier(CompanionAttentionWindow())
+                .modifier(CompanionEnvironment(store: store, config: config, presence: companionPresence))
                 .environmentObject(store)
                 .environmentObject(config)
                 .environmentObject(companion)
+                .environmentObject(companion.panel)
         } label: {
-            Label {
-                Text(store.companion.menuBarLabel(unread: store.companionUnreadCount))
-            } icon: {
-                Image(nsImage: TandemTemplate.image(pointSize: 18))
-            }
+            let unread = store.companionUnreadCount
+            let title = store.companion.menuBarLabel(unread: unread)
+            Image(nsImage: CompanionMenuIcon.image(appearance: config.companionAppearance, unread: unread))
+                .renderingMode(.template)
+                .accessibilityLabel(Text(title))
         }
+        .menuBarExtraStyle(.window)
 
         Settings {
             SettingsView()

@@ -157,6 +157,8 @@ extension ChatStore {
             if let index = conversations.firstIndex(where: { $0.id == conversationID }) {
                 if !conversations[index].messages.isEmpty || selectedID == conversationID {
                     conversations[index].messages.append(message)
+                } else if keepsRunningInMenuBar && isCompanionThread(conversationID) {
+                    loadMessagesIfNeeded(conversationID)
                 }
                 conversations[index].updatedAt = Date()
                 conversations[index].isPersisted = true

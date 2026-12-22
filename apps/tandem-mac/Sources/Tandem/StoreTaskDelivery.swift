@@ -49,6 +49,9 @@ extension ChatStore {
         if let index = conversations.firstIndex(where: { $0.id == post.conversationID }) {
             conversations[index].updatedAt = max(conversations[index].updatedAt, post.message.createdAt)
             conversations[index].isPersisted = true
+            if keepsRunningInMenuBar && isCompanionThread(post.conversationID) {
+                loadMessagesIfNeeded(post.conversationID)
+            }
         } else if let stored = try? repository?.listConversations().first(where: { $0.id == post.conversationID }) {
             conversations.insert(stored, at: 0)
         }
