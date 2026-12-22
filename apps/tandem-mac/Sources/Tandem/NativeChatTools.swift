@@ -1093,6 +1093,10 @@ struct NativeToolLoop: Sendable {
                         let earlier = content
                         content = Self.join(content, whole ? Artifact.closed(last.content) : Artifact.arriving(last.content))
                         if last.toolCalls.isEmpty {
+                            var promise = self.promise
+                            if activities.isEmpty, let supply = promise?.supply {
+                                promise?.supplied = try await supply(history)
+                            }
                             let empty = last.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                             let unfinished = empty || (last.finishReason != nil && last.finishReason != "stop")
                             if empty, !companion, activities.contains(where: { $0.result != nil }), unsettledChange() == nil {
