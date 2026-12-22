@@ -175,10 +175,20 @@ extension SelfTest {
         let letter = try key(panel, 0, "a")
         let outside = try key(other, 53, "\u{1b}")
         let escape = try key(panel, 53, "\u{1b}")
-        try require(CompanionMenuHost.handle(letter, in: panel) === letter && CompanionMenuHost.handle(outside, in: panel) === outside
-                    && panel.isVisible, "Typing and Escape in another window leave the menu alone")
-        try require(CompanionMenuHost.handle(escape, in: panel) == nil && !panel.isVisible && editor.string == "An unsent question",
-                    "Escape closes a borderless companion window with the editor focused and leaves the draft intact")
+        var dismissals = 0
+        func handle(_ event: NSEvent) -> NSEvent? {
+            CompanionMenuHost.handle(event, in: panel) {
+                dismissals += 1
+                panel.orderOut(nil)
+            }
+        }
+        try require(handle(letter) === letter && handle(outside) === outside && dismissals == 0 && panel.isVisible,
+                    "Typing and Escape in another window leave the menu alone")
+        try require(handle(escape) == nil && dismissals == 1 && !panel.isVisible && editor.string == "An unsent question",
+                    "Escape asks the menu to dismiss once with the editor focused and leaves the draft intact")
+        panel.orderBack(nil)
+        try require(panel.isVisible && editor.string == "An unsent question",
+                    "Reopening the companion keeps the unsent draft")
     }
 
     @MainActor

@@ -169,6 +169,7 @@ struct CompanionPanelView: View {
     @EnvironmentObject var config: ConfigStore
     @EnvironmentObject var controller: CompanionPanelController
     @Environment(\.openWindow) private var openWindow
+    @Environment(\.dismiss) private var dismissMenu
     @FocusState private var editorFocused: Bool
     @State private var dropTargeted = false
 
@@ -219,7 +220,7 @@ struct CompanionPanelView: View {
         .frame(width: 340)
         .padding(.bottom, 1)
         .background {
-            CompanionMenuHost { host in
+            CompanionMenuHost(dismiss: { dismissMenu() }) { host in
                 if host.isHostVisible {
                     menuHost.view = host
                     if menuSession == nil { menuSession = CompanionMenuSession(store: store) }
@@ -468,7 +469,7 @@ struct CompanionPanelView: View {
     }
 
     private func openInMain() {
-        if menuBar { menuHost.view?.window?.close() }
+        if menuBar { dismissMenu() }
         NSApp.activate(ignoringOtherApps: true)
         if let window = NSApp.windows.first(where: { !($0 is NSPanel) && $0.identifier?.rawValue.hasPrefix("main") == true }) {
             window.makeKeyAndOrderFront(nil)
