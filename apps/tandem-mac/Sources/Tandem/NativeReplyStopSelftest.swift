@@ -32,6 +32,7 @@ enum NativeReplyStopSelftest {
 
     static func run() async throws {
         try words()
+        try await researchAfterStop()
         try await shortReport(carryOn: false)
         try await shortReport(carryOn: true)
         try await shortReport(carryOn: false, guideFirst: true)
@@ -55,30 +56,47 @@ enum NativeReplyStopSelftest {
     }
 
     static func words() throws {
+        func hasCandidate(_ answer: String, said: String) -> Bool {
+            NativeOnItsOwn.candidate(answer, said: said) != nil
+        }
         let said = "Start the report.  Let it carry on by itself while I keep talking."
-        try require(NativeOnItsOwn.read("{\"on_its_own\": true, \"words\": \"let it carry on by itself\"}", said: said)
-                    && NativeOnItsOwn.read("Sure.\n{\"on_its_own\":true,\"words\":\"Let it  carry on by itself while I keep talking.\"}\n", said: said),
+        try require(hasCandidate("{\"on_its_own\": true, \"work\": \"Start the report\", \"words\": \"let it carry on by itself\"}", said: said)
+                    && hasCandidate("Sure.\n{\"on_its_own\":true,\"work\": \"Start the report\", \"words\":\"Let it  carry on by itself while I keep talking.\"}\n", said: said),
                     "a yes counts when its quote is his own words, whatever the case and spacing")
-        try require(!NativeOnItsOwn.read("{\"on_its_own\": true}", said: said) && !NativeOnItsOwn.read("{\"on_its_own\": true, \"words\": \"\"}", said: said)
-                    && !NativeOnItsOwn.read("{\"on_its_own\": true, \"words\": \"send me a copy later\"}", said: said),
+        try require(!hasCandidate("{\"on_its_own\": true}", said: said) && !hasCandidate("{\"on_its_own\": true, \"work\": \"Start the report\", \"words\": \"\"}", said: said)
+                    && !hasCandidate("{\"on_its_own\": true, \"work\": \"Start the report\", \"words\": \"send me a copy later\"}", said: said),
                     "a yes with no quote, an empty quote or words he didn't type is no")
-        try require(!NativeOnItsOwn.read("{\"on_its_own\": true, \"words\": \"a\"}", said: "Start a report.")
-                    && !NativeOnItsOwn.read("{\"on_its_own\": true, \"words\": \"art the rep\"}", said: "Start the report.")
-                    && !NativeOnItsOwn.read("{\"on_its_own\": true, \"words\": \"carry\"}", said: "Let it carry on.")
-                    && !NativeOnItsOwn.read("{\"on_its_own\": true, \"words\": \"...\"}", said: "Let it carry on..."),
+        try require(!hasCandidate("{\"on_its_own\": true, \"work\": \"Start the report\", \"words\": \"a\"}", said: "Start the report. A.")
+                    && !hasCandidate("{\"on_its_own\": true, \"work\": \"Start the report\", \"words\": \"art the rep\"}", said: "Start the report.")
+                    && !hasCandidate("{\"on_its_own\": true, \"work\": \"Start the report\", \"words\": \"carry\"}", said: "Start the report. Let it carry on.")
+                    && !hasCandidate("{\"on_its_own\": true, \"work\": \"Start the report\", \"words\": \"...\"}", said: "Start the report. Let it carry on..."),
                     "a single word, part of a word or bare punctuation isn't his request")
-        try require(!NativeOnItsOwn.read("{\"on_its_own\": false, \"words\": \"let it carry on by itself\"}", said: said) && !NativeOnItsOwn.read("yes", said: said)
-                    && !NativeOnItsOwn.read("{\"on_its_own\": \"true\", \"words\": \"let it carry on by itself\"}", said: said) && !NativeOnItsOwn.read("", said: said),
+        try require(!hasCandidate("{\"on_its_own\": false, \"words\": \"let it carry on by itself\"}", said: said) && !hasCandidate("yes", said: said)
+                    && !hasCandidate("{\"on_its_own\": \"true\", \"work\": \"Start the report\", \"words\": \"let it carry on by itself\"}", said: said) && !hasCandidate("", said: said),
                     "only a plain yes from the check counts as on its own")
         try require(CompanionCurrentWork.stopping(title: " Winter reading plan ") == "Stopping Winter reading plan"
                     && CompanionCurrentWork.stopping(title: "") == "Stopping", "the companion's line says the work is stopping")
     }
 
-    static func shortReport(carryOn: Bool, guideFirst: Bool = false) async throws {
+    static func researchAfterStop() async throws {
+        let launch = NativeTurnAuthorityFixture.researchTitle + " now"
+        let request = "\(launch). Write a short report on how the Hubble and Webb telescopes see distant stars. Include two NASA sources. Do not create files or contact anyone."
+        let notes = " Use these notes only to choose a topic. The following details are general context only. "
+            + String(repeating: "A star may be easier to find using infrared light. Dust may obscure it. ", count: 18)
+        let permission = " If I stop this reply, keep the research running independently."
+        let start = #"{"on_its_own":true,"work":"Write a short report","words":"\#(launch)"}"#
+        let keep = #"{"on_its_own":true,"work":"Write a short report","words":"If I stop this reply, keep the research running independently"}"#
+        try await shortReport(carryOn: false, message: request, decision: start)
+        try await shortReport(carryOn: false, message: request + notes, decision: start)
+        try await shortReport(carryOn: true, message: request + permission, decision: keep)
+    }
+
+    static func shortReport(carryOn: Bool, guideFirst: Bool = false, message: String? = nil, decision: String? = nil) async throws {
         typealias Chat = CompanionAskedWorkTransport
-        let request = "Please start a short research report comparing coir and peat for starting pepper seeds."
+        let request = message ?? ("Please start a short research report comparing coir and peat for starting pepper seeds."
             + (carryOn ? " Please let it carry on by itself while I keep talking." : "")
-            + (guideFirst ? " Once you have started the report, also write 1,000 words here in chat about how to prepare a seed tray." : "")
+            + (guideFirst ? " Once you have started the report, also write 1,000 words here in chat about how to prepare a seed tray." : ""))
+        let subject = message == nil ? "Compare coir and peat for starting pepper seeds" : "How Hubble and Webb see distant stars"
         let answer = "A seed tray is a shallow container for starting seeds."
         let attempts = CompanionTalkBox(0)
         let transport = Chat { user, messages, tools in
@@ -93,8 +111,8 @@ enum NativeReplyStopSelftest {
                 return Chat.say("I'll start the report.\n\n:::tandem-artifact title=\"Seed trays\" type=\"markdown\"\nFill the tray.\n:::\n\nThe report is on its way.")
             }
             return Chat.hand([Chat.call(NativeTaskTools.toolName, [
-                "worker_type": .string("research"), "objective": .string("Compare coir and peat for starting pepper seeds"),
-                "title": .string("Coir and peat"), NativeTaskTools.placeKey: .string(NativeTaskTools.inReply)
+                "worker_type": .string("research"), "objective": .string(subject),
+                "title": .string(subject), NativeTaskTools.placeKey: .string(NativeTaskTools.inReply)
             ])])
         }
         transport.scriptJudge()
@@ -102,8 +120,13 @@ enum NativeReplyStopSelftest {
         let store = rig.store
         store.requestAuthorization = { messages in
             if NativeRequestAuthorizer.asksRestrictions(messages) { return NativeRequestAuthorizer.noRestrictions }
+            if messages.first?.content == NativeOnItsOwn.verificationPrompt {
+                let expected = message == nil ? "let it carry on by itself while I keep talking" : "If I stop this reply, keep the research running independently"
+                return messages.last?.content == "\"\(expected)\"" ? #"{"continue":true}"# : #"{"continue":false}"#
+            }
             if NativeOnItsOwn.asks(messages) {
-                return carryOn ? #"{"on_its_own":true,"words":"let it carry on by itself while I keep talking"}"# : #"{"on_its_own":false}"#
+                if let decision { return decision }
+                return carryOn ? #"{"on_its_own":true,"work":"start a short research report","words":"let it carry on by itself while I keep talking"}"# : #"{"on_its_own":false}"#
             }
             return #"{"decision":"authorized"}"#
         }
@@ -313,10 +336,11 @@ enum NativeReplyStopSelftest {
         let said = "Start a short report comparing coir and peat, and keep going on the essay by itself while I talk."
         let sent = CompanionTalkBox<[String]>([])
         store.requestAuthorization = { messages in
+            if messages.first?.content == NativeOnItsOwn.verificationPrompt { return #"{"continue":true}"# }
             guard NativeOnItsOwn.asks(messages) else { return "" }
             let asked = messages.last?.content ?? ""
             sent.value.append(asked)
-            return asked.hasSuffix(NativeOnItsOwn.workLabel + "\nThe essay") ? "{\"on_its_own\": true, \"words\": \"keep going on the essay by itself\"}" : "{\"on_its_own\": false}"
+            return asked.hasSuffix(NativeOnItsOwn.workLabel + "\nThe essay") ? "{\"on_its_own\": true, \"work\": \"essay\", \"words\": \"by itself while I talk\"}" : "{\"on_its_own\": false}"
         }
         let report = await store.decideOnItsOwn(turn, said: said, work: "Comparing coir and peat")
         let essay = await store.decideOnItsOwn(turn, said: said, work: "The essay")
@@ -332,9 +356,10 @@ enum NativeReplyStopSelftest {
             try await rig.start()
             let asked = CompanionTalkBox(0)
             rig.store.requestAuthorization = { messages in
-                guard NativeOnItsOwn.asks(messages) else { return "" }
                 asked.value += 1
-                return answer ? "{\"on_its_own\": true, \"words\": \"let it carry on by itself while I keep talking\"}" : "{\"on_its_own\": false}"
+                if messages.first?.content == NativeOnItsOwn.verificationPrompt { return #"{"continue":true}"# }
+                guard NativeOnItsOwn.asks(messages) else { return "" }
+                return answer ? "{\"on_its_own\": true, \"work\": \"winter reading notes\", \"words\": \"let it carry on by itself while I keep talking\"}" : "{\"on_its_own\": false}"
             }
             let reply = try turn(rig, index)
             let said = answer ? "Start my winter reading notes and let it carry on by itself while I keep talking." : "Start my winter reading notes."
@@ -343,7 +368,7 @@ enum NativeReplyStopSelftest {
             let raw = "{\"worker_type\":\"document\",\"objective\":\"Winter reading notes\",\"\(NativeTaskTools.placeKey)\":\"\(NativeTaskTools.asDocument)\"}"
             _ = try await tool.execute(try tool.validatedArguments(raw))
             let saved = try rig.repository.taskReferences(conversationID: rig.conversationID)
-            try require(saved.count == 1 && (saved[0].origin.onItsOwn == true) == answer && asked.value == 1,
+            try require(saved.count == 1 && (saved[0].origin.onItsOwn == true) == answer && asked.value == (answer ? 2 : 1),
                         "The app's own check of his message decides, with no flag from the model (answer \(answer), \(asked.value) checks)")
             let working = try await rig.harness.wait(seconds: 20) {
                 try rig.gate[NativeWorkStopSelftest.drafting] && rig.card(index)?.status == .working && rig.engineState(saved[0]) == "running"
@@ -381,13 +406,14 @@ enum NativeReplyStopSelftest {
         let asked = CompanionTalkBox(0)
         store.requestAuthorization = { messages in
             asked.value += 1
-            return NativeOnItsOwn.asks(messages) ? "{\"on_its_own\": true, \"words\": \"let it carry on by itself while I keep talking\"}" : ""
+            if messages.first?.content == NativeOnItsOwn.verificationPrompt { return #"{"continue":true}"# }
+            return NativeOnItsOwn.asks(messages) ? "{\"on_its_own\": true, \"work\": \"winter reading notes\", \"words\": \"let it carry on by itself while I keep talking\"}" : ""
         }
         let unflagged = await store.documentStart(activity(false), turn: turn, said: said, restrictions: nil)
         try require(unflagged.onItsOwn == true, "A document he asked to carry on by itself is held that way when the model left the flag out")
         store.requestAuthorization = { _ in throw NativeChatClient.ClientError.server("down") }
         let started = await store.decideOnItsOwn(turn, said: said, work: "Winter reading notes")
-        try require(started && asked.value == 1, "Allowing the card starts the document with the same answer, without asking again: \(asked.value) checks")
+        try require(started && asked.value == 2, "Allowing the card starts the document with the same answer, without asking again: \(asked.value) checks")
         let other = NativeConversationTurn(id: UUID(), conversationID: turn.conversationID, userMessageID: UUID(), assistantMessageID: UUID(),
             mode: .chat, profile: "", enabledToolIDs: [], persona: "", userScope: "", instructions: "", grounding: [],
             memorySettings: store.nativeMemorySettings, createdAt: Date(), history: [])
@@ -422,10 +448,16 @@ enum NativeReplyStopSelftest {
         }
         let failing = NativeOnItsOwn.check(said: "Write it while I keep talking", work: "Notes", ask: { _ in throw NativeChatClient.ClientError.server("down") })
         let unclear = NativeOnItsOwn.check(said: "Write it while I keep talking", work: "Notes", ask: { _ in "I can't tell." })
-        let yes = NativeOnItsOwn.check(said: "Write it while I keep talking", work: "Notes", ask: { messages in NativeOnItsOwn.asks(messages) ? "{\"on_its_own\": true, \"words\": \"while I keep talking\"}" : "" })
+        let proposed = #"{"on_its_own":true,"work":"Write it","words":"while I keep talking"}"#
+        let yes = NativeOnItsOwn.check(said: "Write it while I keep talking", work: "Notes", ask: { messages in
+            NativeOnItsOwn.asks(messages) ? proposed : #"{"continue":true}"#
+        })
+        let uncertain = NativeOnItsOwn.check(said: "Write it while I keep talking", work: "Notes", ask: { _ in proposed })
+        let continued = await uncertain?() ?? true
+        try require(!continued, "A missing independent confirmation leaves the work tied to Stop")
         let slow = NativeOnItsOwn.check(said: "Write it while I keep talking", work: "Notes", ask: { _ in
             try await Task.sleep(for: .seconds(NativeOnItsOwn.seconds + 30))
-            return "{\"on_its_own\": true, \"words\": \"while I keep talking\"}"
+            return "{\"on_its_own\": true, \"work\": \"Write it\", \"words\": \"while I keep talking\"}"
         })
         let began = ContinuousClock.now
         let late = await slow?() ?? true
