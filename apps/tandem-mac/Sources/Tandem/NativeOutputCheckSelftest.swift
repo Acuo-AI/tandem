@@ -321,12 +321,15 @@ enum NativeOutputCheckSelftest {
             note.waits = stopped
             let (store, repository) = try chat(note, nil)
             let database = repository.database
-            note.between = {
-                try? await Task.sleep(for: .milliseconds(200))
-                _ = try? NativePreferenceStore(database: database).add(statement: "Plain punctuation", kind: .style, check: check)
-            }
+            let gate = AsyncStream<Void>.makeStream()
+            defer { gate.continuation.finish() }
+            note.between = { for await _ in gate.stream {} }
             try require(store.sendText("Write a note", fromComposer: true), "The message sends")
-            try await NativeSessionFixture.eventually("The preference is saved") { !NativePreferenceStore(database: database).outputRules().isEmpty }
+            try await NativeSessionFixture.eventually("The note opens before the preference changes") {
+                store.activeArtifact?.content == "Go!" && store.selected?.messages.last?.artifacts.first?.content == "Go!"
+            }
+            _ = try NativePreferenceStore(database: database).add(statement: "Plain punctuation", kind: .style, check: check)
+            gate.continuation.finish()
             if stopped, let id = store.selected?.messages.last?.id { store.stopAnswer(id) }
             try await NativeSessionFixture.eventually("The reply is interrupted") { store.selected?.messages.last?.state == .interrupted }
             try require(store.activeArtifact?.content == "Go." && store.selected?.messages.last?.artifacts.allSatisfy { $0.content == "Go." } == true,
