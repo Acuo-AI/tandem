@@ -516,6 +516,7 @@ enum OwnSettingsSelftest {
         try require(!server.paths.contains("/script.gif") && title != "script ran", "Page script never runs in a test run's web view")
 
         let open = OutboundGuard.webView(policy: .open)
+        defer { withExtendedLifetime(open) {} }
         let controlScript = "<script>new Image().src = 'http://127.0.0.1:\(port)/script-control.gif';</script>"
         _ = open.loadHTMLString("<html><body><img src='http://localhost.:\(port)/control.gif'>\(controlScript)</body></html>", baseURL: nil)
         let controlStarted = Date()
