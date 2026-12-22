@@ -4,17 +4,17 @@ Each consenting assistant gets its own local endpoint and inbox. There is no acc
 
 ## Isolated runtime
 
-`household_app:app` mounts only household MCP routes and `/health`. It imports no shared API entrypoint, scheduler, home capture, conversation ingestion or desktop code. Health returns 503 when gateway configuration is unavailable and 200 when startup succeeds. The shared API can keep running unchanged.
+`household_app:app` mounts only household MCP routes and `/health`. Health returns 503 when gateway configuration is unavailable and 200 when startup succeeds.
 
-Build `Dockerfile.household` using `BASE_IMAGE` set to an already reviewed gateway image. It adds the isolated entrypoint and current gateway modules without installing dependencies, then runs as UID/GID 65532. `compose.household.yml` is a separate deployment specification: use its own project name and never pass the shared API compose file. It publishes only `127.0.0.1:18091`, uses the existing Docker bridge, drops capabilities, prevents privilege escalation, limits CPU/memory/processes and uses a read-only root filesystem.
+From `services/household-inbox`, build `Dockerfile.household` using `BASE_IMAGE` set to an already reviewed gateway image. It adds the isolated entrypoint and current gateway modules without installing dependencies, then runs as UID/GID 65532. Run `compose.household.yml` with a dedicated Compose project name. It publishes only `127.0.0.1:18091`, uses the existing Docker bridge, drops capabilities, prevents privilege escalation, limits CPU/memory/processes and uses a read-only root filesystem.
 
-Set `HOUSEHOLD_IMAGE`, `HOUSEHOLD_DATA_DIR`, and `HOUSEHOLD_CONFIG_FILE` to reviewed local values. `HOUSEHOLD_PORT` optionally changes the loopback port. The dedicated data directory must be private and writable by UID/GID 65532. Mount only that directory at `/data` and a readable mode-0600 config at `/config/gateway.json`. Keep raw endpoint keys outside the container mount. Use `"database": "/data/gateway.db"` in this deployment. Do not mount shared API data, Docker sockets, SSH keys, or other application configuration.
+Set `HOUSEHOLD_IMAGE`, `HOUSEHOLD_DATA_DIR`, and `HOUSEHOLD_CONFIG_FILE` to reviewed local values. `HOUSEHOLD_PORT` optionally changes the loopback port. The dedicated data directory must be private and writable by UID/GID 65532. Mount only that directory at `/data` and a readable mode-0600 config at `/config/gateway.json`. Keep raw endpoint keys outside the container mount. Use `"database": "/data/gateway.db"` in this deployment. Keep other applications’ data and configuration, Docker sockets and SSH keys out of the container.
 
-If an owner was provisioned under a previous shared data mount, migrate only that gateway database using SQLite backup, preserve endpoint IDs and key hashes, verify integrity and owner authentication, and keep the raw key in separate private host storage. Preserve rollback state outside the shared API mount. Do not regenerate keys or enroll peers during migration. Changes to existing private deployment paths and activation require the operator's approval.
+If an owner was provisioned under a previous shared data mount, migrate only that gateway database using SQLite backup, preserve endpoint IDs and key hashes, verify integrity and owner authentication, and keep the raw key in separate private host storage. Store the rollback copy separately. Do not regenerate keys or enroll peers during migration. Changes to existing private deployment paths and activation require the operator's approval.
 
 ## Configure the local service
 
-`HOUSEHOLD_CONFIG_PATH` enables the capability at gateway startup. Unset or invalid configuration leaves the routes unavailable with HTTP 503 while other API capabilities continue running. Use an absolute path to a regular JSON file that other users cannot write:
+`HOUSEHOLD_CONFIG_PATH` points to the gateway configuration. Use an absolute path to a regular JSON file that other users cannot write.
 
 ```json
 {
@@ -23,9 +23,9 @@ If an owner was provisioned under a previous shared data mount, migrate only tha
 }
 ```
 
-The database directory must already exist with mode 0700 on local storage. The database is mode 0600. Configuration and backups need private storage too. Set `HOUSEHOLD_CONFIG_PATH` to the configuration path visible to the chosen runtime. The dedicated runtime needs no running shared API, new Python dependencies, LLM or desktop process. The original shared-API integration remains available but is not needed for the isolated deployment.
+The database directory must already exist with mode 0700 on local storage. The database is mode 0600. Configuration and backups need private storage too. Set `HOUSEHOLD_CONFIG_PATH` to the configuration path visible to the chosen runtime.
 
-Run local clients through loopback or an authenticated encrypted transport such as an existing SSH connection. Never transmit bearer keys over plaintext LAN HTTP. The dedicated compose file publishes `127.0.0.1:18091:8080`. This does not change the shared API mapping. Keep the dedicated configuration out of that shared runtime and do not expose either service on the public internet.
+Run local clients through loopback or an authenticated encrypted transport such as an existing SSH connection. Never transmit bearer keys over plaintext LAN HTTP. The dedicated compose file publishes `127.0.0.1:18091:8080`. Keep that port private.
 
 ## Provision one endpoint per consenting owner
 
@@ -124,7 +124,7 @@ cd services/household-inbox
 python3 -m unittest discover -s tests -p test_household_gateway.py -v
 ```
 
-Before rollout, review the focused diff, run the gateway tests and security checks, preserve the current gateway image and protected configuration for rollback, and arrange activation of only the dedicated gateway. Start with only explicitly approved endpoints and no callbacks. Verify gateway health and unauthenticated rejection, then confirm the shared API is unchanged. Provision each endpoint only after its owner's consent, then validate a synthetic pair and message. A changed database must be backed up using SQLite's backup API, not copied during a transaction. Do not attach live data to test processes.
+Before rollout, review the focused diff, run the gateway tests and security checks, preserve the current gateway image and protected configuration for rollback, and arrange activation of only the dedicated gateway. Start with only explicitly approved endpoints and no callbacks. Verify gateway health and check that requests without credentials are rejected. Provision each endpoint only after its owner's consent, then validate a synthetic pair and message. A changed database must be backed up using SQLite's backup API, not copied during a transaction. Do not attach live data to test processes.
 
 Record built source, isolated tests, deployed service, client discovery, callback receipt, and observed client processing as distinct acceptance stages. Never infer a later stage from an earlier one.
 

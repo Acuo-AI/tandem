@@ -1,7 +1,5 @@
 import asyncio
 import json
-import math
-import os
 import re
 from typing import Annotated, Any, Awaitable, Callable, Literal
 
@@ -14,26 +12,12 @@ class DocumentUnavailable(Exception):
     pass
 
 
-TOOLS = ("model",)
 PRINTABLE = r"^[^\x00-\x08\x0b-\x0d\x0e-\x1f\x7f]+$"
 Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=3000)]
 Heading = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200, pattern=r"^[^\r\n]+$")]
 GeneratedText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=3000, pattern=PRINTABLE)]
 GeneratedHeading = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200, pattern=r"^[^\r\n\x00-\x08\x0b-\x0d\x0e-\x1f\x7f]+$")]
-
-
-def _limit(name: str, default: float, maximum: float) -> float:
-    try:
-        value = float(os.environ.get(name, str(default)))
-    except ValueError:
-        return default
-    return min(value, maximum) if math.isfinite(value) and value > 0 else default
-
-
-STEP_TIMEOUT_SECONDS = _limit("DOCUMENT_STEP_TIMEOUT_SECONDS", 30, 90)
-MAX_TOKENS = max(1, int(_limit("DOCUMENT_MAX_TOKENS", 2000, 4000)))
 PROMPT_BYTES = 11776
-PROMPT_HEADROOM = 4096
 
 
 def prompt_bytes(messages: list[dict[str, str]]) -> int:
@@ -57,13 +41,6 @@ class DocumentPayload(StrictModel):
     brief: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=5000)]
     inputs: list[Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=4000)]] = Field(default_factory=list, max_length=8)
     max_sections: int = Field(default=4, ge=1, le=6)
-
-
-def validate_payload(payload: dict[str, Any]) -> dict[str, Any]:
-    document = DocumentPayload.model_validate(payload)
-    if prompt_bytes(_messages(document, Checkpoint())) + PROMPT_HEADROOM > PROMPT_BYTES:
-        raise ValueError("The brief and inputs are too long for the writing model. Shorten them and try again.")
-    return document.model_dump()
 
 
 class Section(StrictModel):

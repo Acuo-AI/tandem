@@ -169,8 +169,11 @@ class TaskStore:
             cursor = self._row(db, before) if before is not None else None
             timestamp = cursor['created_at'] if cursor is not None else None
             chosen = [state for state in (states or []) if state in STATES] or sorted(STATES)
-            rows = db.execute('SELECT * FROM tasks WHERE (? IS NULL OR created_at < ? OR (created_at = ? AND id < ?)) AND state IN (' + ','.join('?' * len(chosen)) + ') ORDER BY created_at DESC, id DESC LIMIT ?',
-                              (timestamp, timestamp, timestamp, before, *chosen, max(1, min(limit, 200)))).fetchall()
+            rows = db.execute(
+                'SELECT * FROM tasks WHERE (? IS NULL OR created_at < ? OR (created_at = ? AND id < ?)) '
+                'AND state IN (SELECT value FROM json_each(?)) ORDER BY created_at DESC, id DESC LIMIT ?',
+                (timestamp, timestamp, timestamp, before, json.dumps(chosen), max(1, min(limit, 200))),
+            ).fetchall()
             return [self._snapshot(row) for row in rows]
 
     def events(self, after: int = 0, task_id: str | None = None, limit: int = 100) -> list[dict[str, Any]]:
@@ -189,9 +192,11 @@ class TaskStore:
         with self.transaction() as db:
             if db.execute("SELECT 1 FROM tasks WHERE state = 'running' LIMIT 1").fetchone():
                 return None
-            placeholders = ','.join('?' for _ in worker_types)
-            row = db.execute(f"SELECT * FROM tasks WHERE state = 'queued' AND worker_type IN ({placeholders}) ORDER BY queue_order LIMIT 1",
-                             worker_types).fetchone()
+            row = db.execute(
+                "SELECT * FROM tasks WHERE state = 'queued' "
+                "AND worker_type IN (SELECT value FROM json_each(?)) ORDER BY queue_order LIMIT 1",
+                (json.dumps(worker_types),),
+            ).fetchone()
             if row is None:
                 return None
             db.execute("UPDATE tasks SET state = 'running', generation = generation + 1, updated_at = ? WHERE id = ?", (time.time(), row['id']))

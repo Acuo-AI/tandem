@@ -92,6 +92,20 @@ def test_queue_fairness_and_single_active_claim(store: TaskStore) -> None:
     assert store.get(unknown['id'])['state'] == 'queued'
 
 
+def test_worker_selection_and_state_filters_keep_queue_order(store: TaskStore) -> None:
+    canceled = create(store, 'canceled', 'document')
+    store.cancel(canceled['id'])
+    other = create(store, 'other', 'unconfigured')
+    first = create(store, 'first', 'document')
+    second = create(store, 'second', 'pi_worker')
+    claimed = store.claim(('pi_worker', 'document'))
+    assert claimed['id'] == first['id']
+    visible = store.list(states=['running', 'canceled', 'running'])
+    assert {task['id'] for task in visible} == {first['id'], canceled['id']}
+    assert len(visible) == 2
+    assert {task['id'] for task in store.list(states=['queued'])} == {other['id'], second['id']}
+
+
 def test_cancel_boundaries_retries_and_late_completion(store: TaskStore) -> None:
     queued = create(store)
     assert store.cancel(queued['id'])['state'] == 'canceled'

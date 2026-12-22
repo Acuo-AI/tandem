@@ -105,7 +105,7 @@ run = "bash apps/tandem-mac/scripts/test-selected-credential-authorization.sh"
 depends = ["check"]
 
 [tasks.security]
-run = "semgrep scan --config auto --error services scripts"
+run = "semgrep scan --config auto --error services scripts prototypes/pi_assistant"
 
 [tasks.pi-prototype-deps]
 run = "npm ci --ignore-scripts --no-audit --no-fund --prefix prototypes/pi_assistant"
