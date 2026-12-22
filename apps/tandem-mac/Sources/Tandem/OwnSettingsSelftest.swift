@@ -498,18 +498,20 @@ enum OwnSettingsSelftest {
         let port = server.port
         let restricted = OutboundGuard.webView()
         let script = "<script>document.title = 'script ran'; new Image().src = 'http://127.0.0.1:\(port)/script.gif';</script>"
-        let html = "<html><body><img src='http://127.0.0.1:\(port)/inside.gif'><img src='http://localhost.:\(port)/trailing.gif'><img src='http://198.51.100.7:9/outside.gif'>\(script)</body></html>"
+        let mapped = "http://[::ffff:127.0.0.1]:\(port)"
+        let html = "<html><body><img src='http://127.0.0.1:\(port)/inside.gif'><img src='http://localhost.:\(port)/trailing.gif'><img src='\(mapped)/mapped.gif'><img src='http://198.51.100.7:9/outside.gif'>\(script)</body></html>"
         _ = restricted.loadHTMLString(html, baseURL: nil)
         let started = Date()
         var settled = false
         while Date().timeIntervalSince(started) < 15 {
             try await Task.sleep(for: .milliseconds(200))
-            let complete = try? await restricted.evaluateJavaScript("Array.from(document.images).length == 3 && Array.from(document.images).every(function (i) { return i.complete })") as? Bool
+            let complete = try? await restricted.evaluateJavaScript("Array.from(document.images).length == 4 && Array.from(document.images).every(function (i) { return i.complete })") as? Bool
             if complete == true && server.paths.contains("/inside.gif") { settled = true; break }
         }
         let elapsed = Date().timeIntervalSince(started)
         try require(settled && server.paths.contains("/inside.gif"), "A test run's web view loads from a loopback fixture")
         try require(!server.paths.contains("/trailing.gif"), "A blocked address is never attempted, even one that would reach this Mac")
+        try require(!server.paths.contains("/mapped.gif"), "The restricted view blocks the mapped address even though it reaches the fixture")
         try require(elapsed < 15, "The outside image finished at once instead of waiting on a connection")
         try await Task.sleep(for: .milliseconds(500))
         let title = try? await restricted.evaluateJavaScript("document.title") as? String
@@ -518,7 +520,7 @@ enum OwnSettingsSelftest {
         let open = OutboundGuard.webView(policy: .open)
         defer { withExtendedLifetime(open) {} }
         let controlScript = "<script>new Image().src = 'http://127.0.0.1:\(port)/script-control.gif';</script>"
-        _ = open.loadHTMLString("<html><body><img src='http://localhost.:\(port)/control.gif'>\(controlScript)</body></html>", baseURL: nil)
+        _ = open.loadHTMLString("<html><body><img src='\(mapped)/control.gif'>\(controlScript)</body></html>", baseURL: nil)
         let controlStarted = Date()
         while Date().timeIntervalSince(controlStarted) < 15 && !(server.paths.contains("/control.gif") && server.paths.contains("/script-control.gif")) {
             try await Task.sleep(for: .milliseconds(200))
