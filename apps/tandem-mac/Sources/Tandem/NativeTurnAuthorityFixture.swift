@@ -3,6 +3,7 @@ import GRDB
 
 @MainActor
 enum NativeTurnAuthorityFixture {
+    nonisolated static let researchTitle = "Start background research"
     nonisolated static let first = "Please start background research using public NASA sources about lunar water ice. Return three findings with links."
     nonisolated static let second = "What is 7 plus 5? Answer with just the number. Do not use any tools."
 
@@ -98,7 +99,7 @@ enum NativeTurnAuthorityFixture {
         let turn = try repository.claimTurn(accepted.id, attempt: UUID())!
         store.turnExecutions[turn.id] = NativeTurnExecution(turn)
         let activity = NativeToolActivity(id: "stale-request", toolID: NativeTaskTools.toolID, name: NativeTaskTools.toolName,
-            title: "Start background research", round: 1, request: "{}", result: nil, state: .pending, confirmationRequired: false)
+            title: researchTitle, round: 1, request: "{}", result: nil, state: .pending, confirmationRequired: false)
         let current = await store.turnCurrency(turn)
         let dispatched = await store.prepareTurnDispatch(activity, turn: turn)
         try NativeTaskFixture.require(current == .current && !dispatched,
