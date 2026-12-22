@@ -498,26 +498,29 @@ enum OwnSettingsSelftest {
         let port = server.port
         let restricted = OutboundGuard.webView()
         let script = "<script>document.title = 'script ran'; new Image().src = 'http://127.0.0.1:\(port)/script.gif';</script>"
-        let html = "<html><body><img src='http://127.0.0.1:\(port)/inside.gif'><img src='http://localhost.:\(port)/trailing.gif'><img src='http://198.51.100.7:9/outside.gif'>\(script)</body></html>"
+        let mapped = "http://[::ffff:127.0.0.1]:\(port)"
+        let html = "<html><body><img src='http://127.0.0.1:\(port)/inside.gif'><img src='http://localhost.:\(port)/trailing.gif'><img src='\(mapped)/mapped.gif'><img src='http://198.51.100.7:9/outside.gif'>\(script)</body></html>"
         _ = restricted.loadHTMLString(html, baseURL: nil)
         let started = Date()
         var settled = false
         while Date().timeIntervalSince(started) < 15 {
             try await Task.sleep(for: .milliseconds(200))
-            let complete = try? await restricted.evaluateJavaScript("Array.from(document.images).length == 3 && Array.from(document.images).every(function (i) { return i.complete })") as? Bool
+            let complete = try? await restricted.evaluateJavaScript("Array.from(document.images).length == 4 && Array.from(document.images).every(function (i) { return i.complete })") as? Bool
             if complete == true && server.paths.contains("/inside.gif") { settled = true; break }
         }
         let elapsed = Date().timeIntervalSince(started)
         try require(settled && server.paths.contains("/inside.gif"), "A test run's web view loads from a loopback fixture")
         try require(!server.paths.contains("/trailing.gif"), "A blocked address is never attempted, even one that would reach this Mac")
+        try require(!server.paths.contains("/mapped.gif"), "The restricted view blocks the mapped address even though it reaches the fixture")
         try require(elapsed < 15, "The outside image finished at once instead of waiting on a connection")
         try await Task.sleep(for: .milliseconds(500))
         let title = try? await restricted.evaluateJavaScript("document.title") as? String
         try require(!server.paths.contains("/script.gif") && title != "script ran", "Page script never runs in a test run's web view")
 
         let open = OutboundGuard.webView(policy: .open)
+        defer { withExtendedLifetime(open) {} }
         let controlScript = "<script>new Image().src = 'http://127.0.0.1:\(port)/script-control.gif';</script>"
-        _ = open.loadHTMLString("<html><body><img src='http://localhost.:\(port)/control.gif'>\(controlScript)</body></html>", baseURL: nil)
+        _ = open.loadHTMLString("<html><body><img src='\(mapped)/control.gif'>\(controlScript)</body></html>", baseURL: nil)
         let controlStarted = Date()
         while Date().timeIntervalSince(controlStarted) < 15 && !(server.paths.contains("/control.gif") && server.paths.contains("/script-control.gif")) {
             try await Task.sleep(for: .milliseconds(200))
@@ -532,6 +535,7 @@ enum OwnSettingsSelftest {
         defer { server.stop() }
         let port = server.port
         let base = "http://127.0.0.1:\(port)"
+        let target = "https://\(OwnSettingsWire.host)/after-control"
         server.redirects = [
             "/to-outside": "http://198.51.100.7:9/outside",
             "/to-near": "http://127.1:\(port)/after-near",
@@ -541,7 +545,7 @@ enum OwnSettingsSelftest {
             "/to-near-upload": "http://127.1:\(port)/after-upload",
             "/to-near-factory": "http://127.1:\(port)/after-factory",
             "/socket": "ws://127.1:\(port)/after-socket",
-            "/control": "http://127.1:\(port)/after-control",
+            "/control": target,
             "/redirect-allowed": "http://127.0.0.1:\(port)/after-allowed",
         ]
         try require(!OutboundGuard.permits(URL(string: "http://127.1:\(port)/"), policy: OutboundGuard.policy),
@@ -594,10 +598,19 @@ enum OwnSettingsSelftest {
         try require(try OutboundGuard.webSocketTask(with: URL(string: "ws://198.51.100.7/ws")!, policy: .open).currentRequest?.url?.host == "198.51.100.7",
                     "With the open policy the socket comes from the shared session exactly as today")
 
-        let open = OutboundGuard.session(policy: .open)
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [OwnSettingsWire.self]
+        let guarded = OutboundGuard.session(configuration: configuration)
+        defer { guarded.invalidateAndCancel() }
+        before = OutboundGuard.refusals
+        let (_, blocked) = try await guarded.data(from: url("/control"))
+        try require((blocked as? HTTPURLResponse)?.statusCode == 302 && OutboundGuard.refusals > before,
+                    "The guarded session refuses the redirect to the local response fixture")
+        let open = OutboundGuard.session(configuration: configuration, policy: .open)
         defer { open.invalidateAndCancel() }
-        _ = try? await open.data(from: url("/control"))
-        try require(server.paths.contains("/after-control"), "Without the guard the same redirect does reach the new address, so the guard is what stopped it")
+        let (data, response) = try await open.data(from: url("/control"))
+        try require(response.url?.absoluteString == target && data == Data("fixture".utf8),
+                    "Without the guard the same redirect reaches the local response fixture")
     }
 
     static func checkKeysStayInMemory() throws {
