@@ -128,6 +128,8 @@ final class ChatStore: ObservableObject {
     static let companionSeenKey = "companion_last_seen_reply"
     var companionDefaults: UserDefaults = AppLocations.preferences
     private var companionSeenStorage: String??
+    private static let companionStreamingKey = "companion_unfinished_at_last_read"
+    private var companionStreamingStorage: Set<UUID>?
     @Published var pendingSendDecision: PendingSendDecision?
     @Published var activeArtifact: Artifact?  // the artifact shown in the Canvas panel
     @Published var showCanvas: Bool = false
@@ -2359,18 +2361,34 @@ final class ChatStore: ObservableObject {
         return stored
     }
 
+    private var unfinishedAtLastRead: Set<UUID> {
+        if let cached = companionStreamingStorage { return cached }
+        let ids = companionDefaults.stringArray(forKey: Self.companionStreamingKey) ?? []
+        let stored = Set(ids.compactMap(UUID.init(uuidString:)))
+        companionStreamingStorage = stored
+        return stored
+    }
+
     func markCompanionSeen() {
-        setCompanionSeenReply(companionReplies.last?.id.uuidString ?? "")
+        let messages = conversations.first(where: { $0.id == companionThreadID })?.messages ?? []
+        let unfinished = Set(messages.lazy.filter { $0.role == .assistant && $0.state == .streaming }.map(\.id))
+        setCompanionSeenReply(companionReplies.last?.id.uuidString ?? "", unfinished: unfinished)
     }
 
     func setCompanionSeenReplyForTesting(_ id: String?) {
         setCompanionSeenReply(id)
     }
 
-    private func setCompanionSeenReply(_ id: String?) {
-        guard companionSeenReplyID != id else { return }
+    private func setCompanionSeenReply(_ id: String?, unfinished: Set<UUID> = []) {
+        guard companionSeenReplyID != id || unfinishedAtLastRead != unfinished else { return }
         objectWillChange.send()
         companionSeenStorage = .some(id)
+        companionStreamingStorage = unfinished
+        if unfinished.isEmpty {
+            companionDefaults.removeObject(forKey: Self.companionStreamingKey)
+        } else {
+            companionDefaults.set(unfinished.map(\.uuidString), forKey: Self.companionStreamingKey)
+        }
         if let id {
             companionDefaults.set(id, forKey: Self.companionSeenKey)
         } else {
@@ -2383,14 +2401,16 @@ final class ChatStore: ObservableObject {
         return NSApp.windows.contains { $0.isVisible && $0.isKeyWindow && !($0 is NSPanel) && $0.identifier?.rawValue.hasPrefix("main") == true }
     }
 
-    var companionUnreadCount: Int {
-        guard let marker = companionSeenReplyID else { return 0 }
-        if mainWindowShowsCompanionThread { return 0 }
+    var unreadCompanionReplies: [Message] {
+        guard let marker = companionSeenReplyID, !mainWindowShowsCompanionThread else { return [] }
         let replies = companionReplies
-        if marker.isEmpty { return replies.count }
-        guard let index = replies.firstIndex(where: { $0.id.uuidString == marker }) else { return 0 }
-        return replies.count - index - 1
+        if marker.isEmpty { return replies }
+        let unfinished = unfinishedAtLastRead
+        let firstNew = replies.firstIndex { $0.id.uuidString == marker }.map { $0 + 1 } ?? replies.endIndex
+        return replies[..<firstNew].filter { unfinished.contains($0.id) } + replies[firstNew...]
     }
+
+    var companionUnreadCount: Int { unreadCompanionReplies.count }
 
     var companionAwaitingApproval: Bool {
         guard let companionThreadID else { return false }

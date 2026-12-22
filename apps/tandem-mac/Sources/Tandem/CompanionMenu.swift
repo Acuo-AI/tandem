@@ -52,7 +52,7 @@ struct CompanionMenuSession {
         store.loadMenuCompanion()
         let current = store.companionThreadID
         threadID = current
-        let waiting = Set(store.companionReplies.suffix(store.companionUnreadCount).map(\.id))
+        let waiting = Set(store.unreadCompanionReplies.map(\.id))
         let messages = store.conversations.first(where: { $0.id == current })?.messages ?? []
         history = Set(messages.lazy.filter { $0.state != .streaming && !waiting.contains($0.id) }.map(\.id))
         store.markCompanionSeen()

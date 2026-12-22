@@ -141,7 +141,7 @@ struct TandemApp: App {
                 .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { _ in
                     if store.mainWindowShowsCompanionThread { store.markCompanionSeen() }
                 }
-                .onChange(of: store.companionReplies.last?.id) { _, _ in
+                .onChange(of: store.mainWindowShowsCompanionThread ? store.companionReplies.count : 0) { _, _ in
                     if store.mainWindowShowsCompanionThread { store.markCompanionSeen() }
                 }
                 .task { if Self.live { updates.start() } }

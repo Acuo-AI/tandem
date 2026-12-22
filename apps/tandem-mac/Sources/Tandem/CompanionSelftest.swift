@@ -191,6 +191,33 @@ extension SelfTest {
         store.conversations[0].messages[index] = reply
         try require(store.companionUnreadCount == 1 && CompanionMenuSession(store: store).rows(store.conversations[0].messages) == [reply],
                     "A reply that completes after dismissal appears on the next open")
+        var late = Message(role: .assistant, text: "Checking", state: .streaming)
+        var newer = Message(role: .assistant, text: "")
+        newer.contentType = .checkIn
+        newer.checkIn = NativeCheckInRecord(scheduleTitle: "Plants", question: "Water now?")
+        store.conversations[0].messages += [late, newer]
+        let checkIn = CompanionMenuSession(store: store)
+        try require(store.companionUnreadCount == 0 && checkIn.rows(store.conversations[0].messages).contains(newer),
+                    "Opening the check-in acknowledges it while an earlier reply is still streaming")
+        guard let earlier = store.conversations[0].messages.firstIndex(where: { $0.id == late.id }) else {
+            throw NativeTaskFixture.Failure.assertion("The earlier reply started")
+        }
+        late.state = .complete
+        late.text = "The vents are closed."
+        store.conversations[0].messages[earlier] = late
+        try require(store.companionUnreadCount == 1 && store.companionSeenReplyID == newer.id.uuidString,
+                    "A reply finishing behind the read marker notifies once")
+        let restored = ChatStore(nativeConfig: nil, nativeTransport: nil, repository: nil)
+        restored.companionDefaults = store.companionDefaults
+        restored.conversations = store.conversations
+        restored.ensureCompanionThread()
+        restored.menuBarPreference = true
+        try require(restored.companionUnreadCount == 1, "The late reply survives reopening the store")
+        let lateMenu = CompanionMenuSession(store: restored)
+        try require(lateMenu.rows(restored.conversations[0].messages) == [late] && restored.companionUnreadCount == 0,
+                    "Only the late reply is shown, without replaying the check-in")
+        try require(CompanionMenuSession(store: restored).rows(restored.conversations[0].messages).isEmpty,
+                    "Closing and opening the menu does not replay the late reply")
         let plain = CompanionMenuIcon.image(appearance: .default, unread: 0)
         let badge = CompanionMenuIcon.image(appearance: .default, unread: 1)
         let multiple = CompanionMenuIcon.image(appearance: .default, unread: 123)
