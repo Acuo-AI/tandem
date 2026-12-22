@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any, Callable
 from urllib.parse import urlsplit
 
-from routers.task_store import StepResult, TaskConflict, TaskStore
+from pi_assistant.task_store import StepResult, TaskConflict, TaskStore
 
 
 WORKER = 'synthetic_confirmed_invocation'

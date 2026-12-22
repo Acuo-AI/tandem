@@ -167,8 +167,9 @@ enum NativeCapabilityTools {
     static func catalog(
         directory: URL = defaultDirectory, reservedNames: Set<String> = []
     ) -> NativeCapabilityToolCatalog {
-        var declarations = bundled
-        var taken = Set(declarations.map(\.name)).union(reservedNames)
+        var declarations: [NativeToolDeclaration] = []
+        let retiredNames: Set<String> = ["actions_registry", "propose_action", "author_skill"]
+        var taken = retiredNames.union(reservedNames)
         var failures: [NativeToolDeclarationFailure] = []
         let files = ((try? FileManager.default.contentsOfDirectory(
             at: directory, includingPropertiesForKeys: nil)) ?? [])
@@ -185,7 +186,7 @@ enum NativeCapabilityTools {
             do {
                 let declaration = try parse(data: data, source: label)
                 guard !taken.contains(declaration.name) else {
-                    let reserved = reservedNames.contains(declaration.name)
+                    let reserved = reservedNames.contains(declaration.name) || retiredNames.contains(declaration.name)
                     failures.append(NativeToolDeclarationFailure(
                         file: label,
                         reason: reserved
@@ -219,9 +220,6 @@ enum NativeCapabilityTools {
         declarations.filter(\.enabled).map { definition($0, base: base, client: client) }
     }
 
-    static let proposing: Set<String> = ["propose_action"]
-    static let drafting: [String: String] = [:]
-
     static func definition(
         _ declaration: NativeToolDeclaration,
         base: @escaping @Sendable () -> URL?,
@@ -237,11 +235,6 @@ enum NativeCapabilityTools {
                     return targets.map { [$0] }
                 }
             }
-        }
-        guard declaration.source == bundledSource else { return definition }
-        definition.proposes = proposing.contains(declaration.name)
-        if let mode = drafting[declaration.name] {
-            definition.proposesFor = { $0["mode"] == .string(mode) }
         }
         return definition
     }
@@ -280,7 +273,7 @@ enum NativeCapabilityTools {
                 name: declaration.title,
                 summary: declaration.summary ?? "",
                 available: available,
-                setup: "Connect your Tandem server to use this.")
+                setup: "Enter the full address in the tool file or set a base address.")
         }
     }
 
@@ -672,69 +665,4 @@ enum NativeCapabilityTools {
         }
         return value.unicodeScalars.allSatisfy { $0.isASCII && (CharacterSet.alphanumerics.contains($0) || $0 == "_") }
     }
-
-    static let bundledSource = "bundled"
-
-    static let bundled: [NativeToolDeclaration] = bundledDefinitions.compactMap {
-        try? parse(data: Data($0.utf8), source: bundledSource)
-    }
-
-    private static let bundledDefinitions: [String] = [
-        """
-        {
-          "name": "actions_registry",
-          "title": "List available actions",
-          "description": "Lists the actions the connected server can propose, with the arguments each one takes. When to use: before calling propose_action, to find a real verb and its arguments, or when the person wants to know which actions the server offers. When not to use: to carry out or propose anything, since this only reads. Effects: read only; it changes nothing. Returns verbs, each with verb, summary, args showing the shape of its arguments, risk, reversible and autonomous, and the server may add further catalog fields. Use only verbs and argument names from this result. If it fails, say plainly that the list of actions could not be loaded, and never guess a verb.",
-          "parameters": {"type": "object", "properties": {}, "required": [], "additionalProperties": false},
-          "endpoint": "/actions/registry",
-          "method": "GET",
-          "confirmation": "none",
-          "summary": "Lists what your Tandem server can do for you."
-        }
-        """,
-        """
-        {
-          "name": "propose_action",
-          "title": "Propose an action",
-          "description": "Proposes one action from the server's list for the person to approve or dismiss; nothing runs now. When to use: a specific action from that list is worth taking and the person should decide on it. When not to use: before actions_registry has given you the verb and its arguments in this conversation, so call it first; for something another tool here can do directly. Effects: the server checks the verb and arguments and, if they are valid, posts the proposal for the person's decision; the action runs only if the person approves it. Inputs: verb exactly as actions_registry lists it; args_json holding that verb's arguments as a JSON object written as a string, omitted when the verb takes none; a short title; and a body of one or two sentences on why it is worth doing. Returns ok and, on success, a preview with the risk and whether it can be reversed; when ok is false, error says what was wrong. If ok is false, fix the verb or arguments from actions_registry and retry once, otherwise tell the person it could not be proposed.",
-          "parameters": {
-            "type": "object",
-            "properties": {
-              "verb": {"type": "string", "description": "An action verb exactly as actions_registry lists it."},
-              "args_json": {"type": "string", "description": "The verb's arguments as a JSON object written as a string. Omit it when the verb takes none."},
-              "title": {"type": "string", "description": "A short headline for the proposal."},
-              "body": {"type": "string", "description": "One or two sentences on why the action is worth taking."}
-            },
-            "required": ["verb", "title", "body"],
-            "additionalProperties": false
-          },
-          "json_fields": {"args_json": "args"},
-          "endpoint": "/actions/propose_card",
-          "method": "POST",
-          "confirmation": "none",
-          "summary": "Suggests something for your Tandem server to do. You decide before anything happens."
-        }
-        """,
-        """
-        {
-          "name": "author_skill",
-          "title": "Write a skill",
-          "description": "Proposes saving a named skill, a stored set of step-by-step instructions that can be followed again later, or replacing the skill with that name. When to use: the person wants a repeatable procedure kept so it can be reused. When not to use: a one-off answer or a preference, which you handle in the conversation; a document meant for reading, which create_background_task writes when it is offered. Effects: the app asks the person first, and the server then holds the change for approval before the skill is saved; a skill with the same name is replaced. Inputs: name, the full content, and optionally a one-line description. Returns proposed and a preview of the change. If it fails, say plainly that the skill could not be saved.",
-          "parameters": {
-            "type": "object",
-            "properties": {
-              "name": {"type": "string", "description": "The skill's name. A skill with the same name is replaced."},
-              "content": {"type": "string", "description": "The full text of the skill: the steps to follow, in order."},
-              "description": {"type": "string", "description": "One line summing up what the skill covers. Optional."}
-            },
-            "required": ["name", "content"],
-            "additionalProperties": false
-          },
-          "endpoint": "/authoring/skill",
-          "method": "POST",
-          "confirmation": "required",
-          "summary": "Saves a repeatable set of steps when you ask for one."
-        }
-        """,
-    ]
 }

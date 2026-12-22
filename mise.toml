@@ -1,19 +1,12 @@
-[tasks.api-test]
-dir = "services/vera-api"
-run = '"{{config_root}}/scripts/api-python.sh" -m pytest -q'
+[tasks.runtime-test]
+run = '"{{config_root}}/scripts/runtime-python.sh" -m pytest -q -p no:cacheprovider prototypes/pi_assistant/runtime_tests && "{{config_root}}/scripts/runtime-python.sh" -m pytest -q -p no:cacheprovider services/household-inbox/tests'
 
-[tasks.api-deps-upgrade]
-dir = "services/vera-api"
+[tasks.runtime-deps-upgrade]
+dir = "prototypes/pi_assistant"
 run = [
   "uv pip compile --universal --python-version 3.11 --no-header --no-annotate --upgrade requirements.in -o requirements.txt",
   "uv pip compile --universal --python-version 3.11 --no-header --no-annotate --upgrade requirements-dev.in -o requirements-dev.txt",
 ]
-
-[tasks.task-engine-contract]
-run = '"{{config_root}}/scripts/api-python.sh" scripts/tests/task_engine_contract.py'
-
-[tasks.task-engine-package-test]
-run = '"{{config_root}}/scripts/api-python.sh" scripts/tests/task_engine_contract.py --engine services/vera-api/dist/vera-api/vera-api'
 
 [tasks.mac-build]
 dir = "apps/tandem-mac"
@@ -66,11 +59,11 @@ run = ".build/debug/Tandem --provider-smoke-selftest"
 [tasks.native-task-test]
 depends = ["mac-build"]
 env = { TANDEM_NATIVE_TASK_TEST = "1", TANDEM_NATIVE_TASK_LIVE = "0" }
-dir = "services/vera-api"
-run = '"{{config_root}}/scripts/api-python.sh" -m pytest -q tests/test_native_task_handoff.py'
+dir = "prototypes/pi_assistant"
+run = '"{{config_root}}/scripts/runtime-python.sh" -m pytest -q -p no:cacheprovider runtime_tests/test_native_task_handoff.py'
 
 [tasks.native-task-engine-test]
-depends = ["mac-build"]
+depends = ["mac-build", "dsh-deps"]
 dir = "apps/tandem-mac"
 env = { TANDEM_TASK_ENGINE_SELFTEST = "1" }
 run = ".build/debug/Tandem --selftest"
@@ -82,7 +75,7 @@ run = "python3 -m unittest discover -s scripts/tests -p 'test_local_signing.py' 
 run = "python3 -m unittest discover -s scripts/tests -p 'test_runtime_package.py' -v"
 
 [tasks.test]
-depends = ["api-test", "provider-test", "native-provider-test", "native-task-test", "native-task-engine-test", "signing-test", "runtime-package-test", "pi-prototype-test"]
+depends = ["runtime-test", "provider-test", "native-provider-test", "native-task-test", "native-task-engine-test", "signing-test", "runtime-package-test", "pi-prototype-test"]
 
 [tasks.assistant-ui-test]
 dir = "prototypes/assistant-ui"
@@ -112,20 +105,20 @@ run = "bash apps/tandem-mac/scripts/test-selected-credential-authorization.sh"
 depends = ["check"]
 
 [tasks.security]
-run = "semgrep scan --config auto --error services scripts"
+run = "semgrep scan --config auto --error services scripts prototypes/pi_assistant"
 
 [tasks.pi-prototype-deps]
 run = "npm ci --ignore-scripts --no-audit --no-fund --prefix prototypes/pi_assistant"
 
 [tasks.pi-prototype-test]
 depends = ["pi-prototype-deps", "assistant-ui-test"]
-env = { PYTHONPATH = "prototypes:services/vera-api", PYTHONDONTWRITEBYTECODE = "1" }
-run = '"{{config_root}}/scripts/api-python.sh" -m pytest -q -p no:cacheprovider prototypes/pi_assistant/tests'
+env = { PYTHONPATH = "prototypes", PYTHONDONTWRITEBYTECODE = "1" }
+run = '"{{config_root}}/scripts/runtime-python.sh" -m pytest -q -p no:cacheprovider prototypes/pi_assistant/tests'
 
 [tasks.pi-integration-test]
 depends = ["pi-prototype-deps", "assistant-ui-test"]
 env = { PYTHONDONTWRITEBYTECODE = "1" }
-run = "python prototypes/pi_assistant/tests/integration_recovery.py"
+run = '"{{config_root}}/scripts/runtime-python.sh" prototypes/pi_assistant/tests/integration_recovery.py'
 
 [tasks.pi-native-transport-test]
 dir = "prototypes/native-transport"
@@ -134,13 +127,13 @@ run = "swift build && .build/debug/TandemNativeTransport --selftest && python3 t
 
 [tasks.pi-native-integration-test]
 depends = ["pi-native-transport-test", "pi-prototype-deps"]
-env = { PYTHONPATH = "prototypes:services/vera-api", PYTHONDONTWRITEBYTECODE = "1" }
-run = '"{{config_root}}/scripts/api-python.sh" -m pytest -q -p no:cacheprovider prototypes/pi_assistant/native_tests'
+env = { PYTHONPATH = "prototypes", PYTHONDONTWRITEBYTECODE = "1" }
+run = '"{{config_root}}/scripts/runtime-python.sh" -m pytest -q -p no:cacheprovider prototypes/pi_assistant/native_tests'
 
 [tasks.pi-app-broker-test]
 depends = ["mac-build", "pi-prototype-deps"]
 env = { PYTHONDONTWRITEBYTECODE = "1" }
-run = 'apps/tandem-mac/.build/debug/Tandem --pi-broker-selftest && "{{config_root}}/scripts/api-python.sh" -m pytest -q -p no:cacheprovider prototypes/pi_assistant/app_tests'
+run = 'apps/tandem-mac/.build/debug/Tandem --pi-broker-selftest && "{{config_root}}/scripts/runtime-python.sh" -m pytest -q -p no:cacheprovider prototypes/pi_assistant/app_tests'
 
 [tasks.app-replacement-test]
 run = "PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s apps/tandem-mac/tests/app-replacement -p 'test_*.py' -v"
@@ -191,9 +184,9 @@ run = "sh scripts/test-native-mcp.sh"
 
 [tasks.native-document-test]
 depends = ["mac-build"]
-dir = "services/vera-api"
+dir = "prototypes/pi_assistant"
 env = { TANDEM_NATIVE_DOCUMENT_TEST = "1", PYTHONDONTWRITEBYTECODE = "1" }
-run = "../../apps/tandem-mac/.build/debug/Tandem --document-artifact-selftest && python -m pytest -q tests/test_task_document_native.py"
+run = '../../apps/tandem-mac/.build/debug/Tandem --document-artifact-selftest && "{{config_root}}/scripts/runtime-python.sh" -m pytest -q -p no:cacheprovider runtime_tests/test_task_document_native.py'
 
 [tasks.dsh-deps]
 run = "npm ci --ignore-scripts --no-audit --no-fund --prefix services/dsh-runtime"

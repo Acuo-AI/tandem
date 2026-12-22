@@ -7,11 +7,10 @@ import sqlite3
 import subprocess
 import sys
 import time
-import urllib.error
-import urllib.request
 import uuid
 from pathlib import Path
 
+import httpx
 import pytest
 
 REPO = Path(__file__).resolve().parents[3]
@@ -96,12 +95,9 @@ class App:
         if authenticated:
             header['Authorization'] = 'Bearer ' + self.capability
         header.update(headers or {})
-        request = urllib.request.Request(self.endpoint + path, data=json.dumps(payload).encode() if payload is not None else None, headers=header)
-        try:
-            with urllib.request.urlopen(request, timeout=8) as response:
-                return response.status, json.load(response)
-        except urllib.error.HTTPError as error:
-            return error.code, json.load(error)
+        response = httpx.request('GET' if payload is None else 'POST', self.endpoint + path,
+                                 json=payload, headers=header, timeout=8, trust_env=False)
+        return response.status_code, response.json()
 
     def send(self, request):
         status, result = self.http('/assistant/messages', request)

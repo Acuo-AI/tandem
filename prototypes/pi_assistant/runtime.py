@@ -10,8 +10,8 @@ import uuid
 from pathlib import Path
 from typing import Any
 
-from routers.task_runtime import Dispatcher
-from routers.task_store import StepResult, TaskConflict, TaskStore
+from pi_assistant.task_runtime import Dispatcher
+from pi_assistant.task_store import StepResult, TaskConflict, TaskStore
 
 from .process import PiFailure, PiProcess
 from .native import NativeMockTransport, encoded

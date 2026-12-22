@@ -29,8 +29,8 @@ def read_report(process: subprocess.Popen, timeout: float = 35) -> dict:
 
 
 def test_native_task_stream_survives_owner_crash_and_reopen(tmp_path: Path) -> None:
-    sys.path.insert(0, str(REPO / 'services/vera-api'))
-    from routers.task_store import TaskStore
+    sys.path.insert(0, str(REPO / 'prototypes'))
+    from pi_assistant.task_store import TaskStore
 
     root = tmp_path / 'native-task-stream'
     home = tmp_path / 'home'

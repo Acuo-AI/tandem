@@ -101,12 +101,6 @@ def vision_resume():
     return {"ok": _vision_ctl("resume")}
 
 
-# Audit-model lifecycle hooks — the deployment-side targets for vera-api's AUDIT_WAKE_URL /
-# AUDIT_RELEASE_URL. They shell to the coder's own ensure/stop script, so this service stays
-# a thin HTTP presence over whatever lifecycle the host already has. `ensure` reports whether
-# the model was already up: an already-up coder belongs to whoever started it (a human coding
-# session), and the caller is expected to skip its release in that case.
-
 @app.post("/admin/coder/ensure")
 def coder_ensure():
     """Bring the coder model up (no-op when already up). Blocks through the cold load."""

@@ -6,8 +6,8 @@ from typing import Any, Annotated, Literal
 
 from pydantic import Field, StringConstraints
 
-from routers import structured, task_document_core as task_document
-from routers.task_store import StepResult, TaskConflict
+from pi_assistant import structured, task_document_core as task_document
+from pi_assistant.task_store import StepResult, TaskConflict
 from .process import PiFailure
 
 

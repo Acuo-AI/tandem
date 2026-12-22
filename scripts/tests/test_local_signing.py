@@ -119,6 +119,7 @@ class EnvironmentTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             scripts = Path(temporary) / "scripts"
             scripts.mkdir()
+            (scripts / "leak_patterns.txt").write_text("fixture\n")
             (scripts / "leak-gate.sh").write_text("env\n")
             for env, expected in [({gate_input: "ignored"}, ""), ({current: " "}, ""),
                                   ({current: "selected", gate_input: "ignored"}, "selected")]:
@@ -126,6 +127,22 @@ class EnvironmentTests(unittest.TestCase):
                                         cwd=temporary, env=env, capture_output=True, text=True, check=True)
                 self.assertIn(f"{current}={expected}", result.stdout.splitlines())
                 self.assertIn(f"{gate_input}={expected}", result.stdout.splitlines())
+
+    def test_gate_reads_the_repository_patterns_without_the_service(self) -> None:
+        settings = SCRIPT.parents[3] / "scripts/settings-environment.sh"
+        with tempfile.TemporaryDirectory() as temporary:
+            scripts = Path(temporary) / "scripts"
+            scripts.mkdir()
+            gate = scripts / "leak-gate.sh"
+            gate.write_text('cat services/previous/routers/leak_patterns.txt\n')
+            command = ["bash", "-ec", 'source "$1"; tandem_leak_gate', "gate", str(settings)]
+            missing = subprocess.run(command, cwd=temporary, capture_output=True)
+            self.assertNotEqual(missing.returncode, 0)
+            (scripts / "leak_patterns.txt").write_text("fixture\n")
+            result = subprocess.run(command, cwd=temporary, capture_output=True, text=True, check=True)
+            self.assertEqual(result.stdout, "fixture\n")
+            gate.write_text("exit 7\n")
+            self.assertEqual(subprocess.run(command, cwd=temporary).returncode, 7)
 
     def test_shell_settings_skip_blanks(self) -> None:
         scripts = SCRIPT.parents[3] / "scripts"

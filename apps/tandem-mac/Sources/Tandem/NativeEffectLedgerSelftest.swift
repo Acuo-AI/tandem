@@ -338,7 +338,6 @@ extension SelfTest {
             + commands
             + [NativeTaskTools.definition(service: service, origin: origin, profile: nil, didSave: { _ in })]
             + [NativeScheduleTools.definition(save: { _ in throw NativeToolError.unavailable })]
-            + NativeCapabilityTools.definitions(NativeCapabilityTools.bundled, base: { nil })
         for definition in definitions {
             try require(definition.isDeclared, "\(definition.name) is either a read or a write with an action")
         }
@@ -347,7 +346,7 @@ extension SelfTest {
             try require(definition.action != nil && definition.action != .otherChanges && definition.actionClass(for: [:]) != .otherChanges,
                         "\(definition.name) declares its kind instead of falling back to other changes")
         }
-        try require(Set(NativeCapabilityTools.bundled.map(\.name)).isSubset(of: Set(definitions.map(\.name))), "The shipped capability tools are audited")
+        try require(Set([reading.name, sending.name]).isSubset(of: Set(definitions.map(\.name))), "Custom tools are audited")
         try require(definitions.first { $0.name == NativeTaskTools.toolName }?.effect == .read, "Starting background work is declared a read")
         let effects = Dictionary(definitions.map { ($0.name, $0) }, uniquingKeysWith: { first, _ in first })
         for name in ["apple_reminders_get_lists", "apple_reminders_list", NativeWebTools.searchToolName, NativeWebTools.fetchToolName,

@@ -58,7 +58,7 @@ enum LegacyScreensSelftest {
         """
         try Data(text.utf8).write(to: configURL)
         let standIns: [URL: String] = [
-            scratch.appendingPathComponent("server/0.4.0/vera-api/vera-api"): "old server program",
+            scratch.appendingPathComponent("server/0.4.0/legacy/program"): "old server program",
             scratch.appendingPathComponent("server/activation.json"): "{\"candidate\":\"0.4.0\"}",
             scratch.appendingPathComponent("server/server.log"): "old server log",
             scratch.appendingPathComponent("data/pulse.db"): "pulse history",

@@ -6,7 +6,6 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'services/vera-api'))
 
 from pi_assistant.app_model import AppModelTransport, decode_frame
 from pi_assistant.bridge import create_app

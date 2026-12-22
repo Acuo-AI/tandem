@@ -22,10 +22,9 @@ SOURCES = [
     'prototypes/pi_assistant/' + name for name in (
         '__init__.py', 'app_bridge.py', 'app_model.py', 'runtime.py', 'documents.py', 'bridge.py',
         'process.py', 'agent.mjs', 'native.py', 'package.json', 'package-lock.json',
+        'tasks.py', 'task_store.py', 'task_runtime.py', 'task_document_core.py', 'structured.py',
     )
-] + ['services/vera-api/routers/' + name for name in (
-    '__init__.py', 'tasks.py', 'task_store.py', 'task_runtime.py', 'inference_admission.py', 'task_document_core.py', 'structured.py',
-)] + ['LICENSE']
+] + ['LICENSE']
 
 
 def file_hash(path: Path, algorithm: str = 'sha256') -> bytes:

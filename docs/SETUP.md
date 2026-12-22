@@ -1,22 +1,19 @@
 # Setting up Tandem
 
-This guide starts with the shortest route, the Mac app and a model endpoint, then covers the optional layers: search, images, remote tools, and the vera-api server with its integrations and satellite services. Each stage works without the stages after it, and the app reports what is and isn't configured.
-
-**The stack** (each component is a URL in config; topology is up to you):
+You need the Mac app and an OpenAI-compatible model endpoint. Once chat works, connect any search, image or tool services you use.
 
 | Piece | What it is | Required? |
 |---|---|---|
 | An OpenAI-compatible LLM server | llama.cpp / llama-swap / vLLM / Ollama / a hosted API: anything serving `/v1` | Yes |
 | **Tandem.app** (this repo) | The native macOS client with direct streaming text chat and local history | Recommended |
-| **vera-api** (this repo) | One FastAPI container that serves the ambient and experimental capabilities over an HTTP API (Pulse, veins, weather, research, knowledge collections, scheduler, actions) | Optional |
-| Integrations (Home Assistant, Overseerr, Unraid, SearXNG, Reddit, Embeddings) | Each unlocks a capability | No |
+| Search, images and plugins | SearXNG, ComfyUI or remote tools you connect | No |
 | Satellite services (image, vision, coder) | Reference implementations of documented HTTP contracts | No |
 
 ## Quick start: the Mac app on its own
 
-This needs a Mac on macOS 26 or later and an OpenAI-compatible endpoint ending in `/v1`. It doesn't need Docker, vera-api or any other service.
+This needs a Mac on macOS 26 or later and an OpenAI-compatible endpoint ending in `/v1`.
 
-1. [Install the Mac app](#3-the-mac-app) from a release that includes `Tandem.app.zip` or build it from source.
+1. [Install the Mac app](#the-mac-app) from a release that includes `Tandem.app.zip` or build it from source.
 2. Choose **Find nearby servers** or enter an address ending in `/v1`. Add the key if the server needs one and choose **Connect**. Pick a model if several are available. Memory and image generation are optional. Choose **Start chatting** or resume later from **Settings** under **Endpoints**.
 3. Send a message. You get a streamed reply, and the conversation is saved on the Mac.
 4. Choose **Add folder…** from the plus menu in the message box, pick a folder and ask what's in it. The answer comes from that folder. File tools appear only in chats with a folder added, and Settings, Rules decides what Tandem may change there without asking. Running commands also needs Commands in your folders turned on in Settings, Tools.
@@ -31,174 +28,13 @@ What the optional pieces add:
 | Apple Reminders in chat | Nothing extra. Turn on Apple Reminders in Settings, Tools and allow access when macOS asks |
 | Tools from other services, such as Home Assistant or GitHub | That service's tool server, added in Plugins |
 | A recurring check, such as whether your devices are online | A schedule you make in Scheduled. It uses the services you've allowed. Connecting a service never creates one |
-| Pulse briefings, watch veins, document collections and home actions over an HTTP API | vera-api, below |
 
 For optional cloud model evaluation, see the [OpenRouter setup and synthetic smoke test](OPENROUTER.md).
 
-## 1. Prerequisites
+## Prerequisites
 
 - **An LLM endpoint**: any standard OpenAI-compatible `/v1` server with a capable instruct model.
-- **Docker** (optional) on any Linux/macOS host, only if you run vera-api.
-
-## 2. vera-api
-
-vera-api is optional. Skip to [The Mac app](#3-the-mac-app) unless you want its server features: Pulse briefings over its API, watch veins, document collections, its own scheduled jobs and confirmed home actions.
-
-```sh
-git clone https://github.com/DisplacedForest/tandem.git && cd tandem
-cp .env.example .env     # fill in what you run; everything unset degrades gracefully
-docker compose up -d     # pulls the released ghcr.io/displacedforest/vera-api image
-```
-
-Compose pulls the released image by default. To run from source instead, uncomment `build: services/vera-api` in `docker-compose.yml` and use `docker compose up -d --build`.
-
-### Run the engine without Docker (macOS arm64)
-
-Every release ships a packaged engine binary alongside the image. Download `vera-api-macos-arm64.zip` and its `.sha256` from the GitHub Release, verify with `shasum -a 256 -c vera-api-macos-arm64.zip.sha256`, unzip, and run `./vera-api/vera-api`. It serves on `127.0.0.1:8089` and keeps its data in `~/.vera/data`; `VERA_DATA_DIR`, `VERA_BIND`, and `VERA_PORT` override those defaults. Configuration is the same `.env` surface either way (export the variables or launch through a wrapper that sets them).
-
-Then read the **config report**: vera-api prints exactly what is wired at startup, and it is the first thing to check when something is off:
-
-```sh
-curl localhost:8089/health
-docker compose logs vera-api | head -60
-```
-
-### Durable task API
-
-The task engine runs inside the existing vera-api process. `TASK_DB_PATH` defaults to `tasks.db` under the resolved `VERA_DATA_DIR`, so Docker and the packaged Mac engine use the same storage behavior. Existing stores are unchanged. Run one API process per task database: a process lock rejects a second dispatcher. Keep the database and its WAL together, and use SQLite's backup API for live snapshots.
-
-The `research` worker is registered when the API starts. `GET /tasks` returns persisted tasks and available worker types; `POST /tasks` returns HTTP 503 for an unconfigured worker without creating a record. Native chat still connects directly to its model endpoint. The queue coordinates native inference but does not provide household access controls. Keep the API within the same trusted deployment boundary as its other capabilities.
-
-| Endpoint | Contract |
-| --- | --- |
-| `POST /tasks` | JSON `worker_type`, `payload`, and required `idempotency_key`. An identical retry returns the original task; conflicting reuse returns 409. |
-| `GET /tasks` | Newest first, `limit` from 1 to 200. Pass the previous page's last task ID as `before` for stable pagination, including equal timestamps. |
-| `GET /tasks/{id}` | Current lifecycle, checkpoint, result, and pending decision. |
-| `POST /tasks/{id}/cancel` | Stops queued or waiting work immediately; running work stops at the next step boundary. Repeated cancellation is harmless. |
-| `POST /tasks/{id}/decision` | JSON `decision_id`, `idempotency_key`, and `reply` object. Only the current decision accepts a new reply. Identical retries do not requeue work twice. |
-| `GET /tasks/events` | SSE events with global numeric IDs. Reconnect using `Last-Event-ID`; optional `task_id` filters events without changing cursor meaning. `after` supplies an initial cursor when the header is absent. |
-
-The stream replays committed events in ascending order before following new events. IDs can have gaps and clients should deduplicate by ID. An invalid cursor returns 422, a cursor beyond the current store returns 409, and a cursor from another task is valid within the same database. Events are append-only, have no retention limit yet, and emit a keepalive during idle periods. Do not reuse a cursor after switching or replacing the database.
-
-The source and packaged engine share a disposable HTTP contract for task persistence and event replay. It checks reconnection across multiple event batches after killing and restarting the engine. This verifies the task API; it does not establish an external event subscription or exactly-once tool effects. See [contributor verification](../CONTRIBUTING.md) for the source and packaged commands.
-
-Each worker step atomically saves its checkpoint, lifecycle and event. Recovery returns interrupted running tasks to the queue at their last committed checkpoint; a pending cancel becomes canceled. Queued, blocked, decision-waiting, and terminal tasks retain their state. Eligible steps run FIFO and requeue behind waiting work after yielding. Unknown worker types stay queued until their implementation is configured. A blocked task needs a guarded `TaskStore.resume`; an enrolled native app can resume its own native-unavailable checkpoint. Other user-facing retries use a decision.
-
-Worker implementations register an async `step(task)` with `tasks.register_worker` before startup and declare a finite timeout in seconds. An optional payload validator rejects invalid new requests with HTTP 422 before persistence. Validators must be synchronous, fast local schema checks without I/O because they run inside the creation transaction. Existing request replay and conflicting key reuse are resolved before validation, and validators cannot rewrite the saved payload. Optional immutable tool names describe the trusted worker implementation; they do not grant model-selected access or create a sandbox. A step receives a snapshot with `id`, `payload`, `checkpoint`, and `decision_reply`, and returns `task_store.StepResult` with a lifecycle, checkpoint, optional result, and event data. A decision reply is the supplied object and is cleared by the next committed step. New decisions receive unique server-owned IDs. Payload, checkpoint, result, decision and reply objects each have a 256 KiB encoded JSON limit; event data has a 16 KiB limit. Values must be valid JSON without nonfinite numbers.
-
-Timeouts and worker errors record failure with the last checkpoint. Cancellation has a bounded grace period. A worker that keeps running makes the task engine unavailable and retains database ownership until it exits or the process dies; its late result is discarded. Shutdown wakes the dispatcher and fences claims only after execution ends. Steps must be asynchronous and must not block the event loop. Storage commits retry bounded transient errors without rerunning the step; persistent errors make task endpoints unavailable until the engine restarts after the underlying problem is fixed. This API does not provide exactly-once external effects. Workers must not perform side-effecting tools until a separate durable action protocol handles their crash windows and approval boundaries.
-
-Submit background research with `POST /tasks`:
-
-```json
-{
-  "worker_type": "research",
-  "payload": {"query": "What evidence answers this question?", "use_rag": false},
-  "idempotency_key": "research-request-1"
-}
-```
-
-Research uses the existing configured model and web search integrations. `use_rag` defaults to `true` and includes the existing local document store; set it to `false` for web-only work. `query` accepts 1 to 5,000 characters, `subquestions` accepts 1 to 5 (default 4), and `pages_per_q` accepts 0 to 4 (default 2). Each step has a 180-second deadline. Checkpoints retain up to 14 sources with 1,500 characters of evidence each. Source metadata, errors, and the report are bounded to fit the task store.
-
-Read the saved report and source list from `result` on `GET /tasks/{task_id}`. Progress events include numbered source titles without full source text. Report checks require numeric citations to refer to gathered sources; they do not verify every claim. If there are no usable sources or the model returns an unusable report, the task waits for a decision and preserves its evidence. After resolving the cause, submit `POST /tasks/{task_id}/decision` with the current `decision_id`, a new `idempotency_key`, and `"reply": {"action": "retry"}`. Cancel remains available through the normal task endpoint. A restart can repeat an interrupted read-only search or model call, but committed steps and their source events are not repeated. `POST /research` retains its existing blocking response contract for existing API callers. Native foreground chat no longer advertises it.
-
-### Server document tasks
-
-vera-api's task engine registers its own `document` worker. Submit work through `POST /tasks` with a fresh idempotency key:
-
-```json
-{
-  "worker_type": "document",
-  "idempotency_key": "draft-project-plan-1",
-  "payload": {
-    "title": "Project plan",
-    "brief": "Write a practical plan from the supplied notes.",
-    "inputs": ["The first milestone is a working prototype."],
-    "max_sections": 4
-  }
-}
-```
-
-The title is limited to 200 characters, the brief to 5,000, and inputs to eight texts of up to 4,000 characters each. `max_sections` ranges from one to six and defaults to four. No tools, browsing, native model binding, or provider credentials are accepted in this payload. The existing shared model integration must be enabled and configured. Missing configuration pauses work for an explicit retry instead of reading a native app credential or silently choosing another provider. The enabled integration, endpoint, and model are checked again after admission immediately before sending. A queued request whose configuration changed pauses without sending its inputs to the previous endpoint.
-
-The worker saves an outline, condenses long material first when it has to, drafts each section, revises each section, and assembles Markdown without a final model call. Section sizes follow the [resource policy](#resource-policy). Progress uses the existing task event stream with phase and section counts; it contains no draft text. Cancel preserves the last committed checkpoint. The runtime and task database remain the same as research.
-
-| Variable | Default | Meaning |
-| --- | --- | --- |
-| `DOCUMENT_STEP_TIMEOUT_SECONDS` | `30` | Total model-step deadline, including admission and structured-output repairs; capped at 90 seconds. |
-| `DOCUMENT_MAX_TOKENS` | `2000` | Maximum tokens per model call, capped at 4,000. |
-
-Invalid or nonpositive values use the default. `STRUCTURED_REPAIR_ATTEMPTS` applies with at most two repairs within that same step deadline. Each generation also follows the existing background admission limit. A persisted intent distinguishes a fresh step from an interrupted request. After an uncertain model request, the task waits in `needs_decision`; reply with the current decision ID, a fresh idempotency key and `{"action":"retry"}`. A retry may repeat provider usage. Finished sections are retained and not regenerated automatically.
-
-A completed task's `result` contains `kind: "document_report"`, `title`, `markdown`, a short `spoken_text`, and `display_blocks` using Tandem's existing nested artifact envelope. Artifact identity is the task ID, content is in `artifact.report`, and `sources` is empty. The complete document remains in the task database; no filesystem path or remote image is opened automatically. Source-free Markdown preserves literal reference markers and Sources headings in the native artifact renderer. Native typed decoding and rendering are covered by an engine-result consumer test. The Mac app's own document worker is separate and runs in its in-app task engine.
-
-### Server inference admission
-
-vera-api runs its own admission for the model calls it makes, set with these variables in `.env`:
-
-| Variable | Default | Meaning |
-| --- | --- | --- |
-| `INFERENCE_BACKGROUND_SLOTS` | `1` | Maximum admitted background generations per resource, from 1 to 32. |
-| `INFERENCE_BACKGROUND_SECONDS` | `20` | Total deadline for a generic background generation. |
-| `INFERENCE_RESEARCH_PLAN_SECONDS` | `30` | Internal native research planning deadline, positive and at most 90 seconds. |
-| `INFERENCE_RESEARCH_SYNTHESIS_SECONDS` | `60` | Internal native research synthesis deadline, positive and at most 90 seconds. |
-| `INFERENCE_FOREGROUND_SECONDS` | `600` | Upper bound for foreground generation. Existing API calls retain their shorter declared limits. |
-| `INFERENCE_CLEANUP_SECONDS` | `2` | Additional logical lease lifetime for transport cancellation cleanup. |
-| `INFERENCE_PENDING_SECONDS` | `10` | Pending request lifetime, refreshed only while it is still waiting. |
-| `INFERENCE_RESOURCE_GROUPS` | `{}` | Optional JSON mapping of endpoint fingerprints to a shared group name. |
-
-Explicit research phase variables take precedence. If a phase variable is absent but `INFERENCE_BACKGROUND_SECONDS` is explicitly set, that legacy limit also caps the phase (up to 90 seconds). With neither setting present, planning defaults to 30 seconds and synthesis to 60 seconds.
-
-Endpoint identity lowercases scheme and host, removes default ports and trailing slashes, and hashes the origin plus base path. User information, query strings, and fragments are excluded. Models served by the same base URL share capacity. Distinct URLs sharing a generation resource need an explicit common group; the engine cannot infer hardware placement. Use the same canonical base endpoint in the native app and backend, or map both fingerprints to one group.
-
-A foreground intent is persisted before the native provider request begins. Queued background work cannot pass a pending or active foreground reservation. An already admitted background request is not preempted. Native research has separate internal planning and synthesis budgets; public admission calls and other background generation retain the generic limit. At the default research settings a foreground request can wait up to 60 seconds plus cleanup for admitted research, so this does not promise constant foreground latency. The queue allowance includes the longest configured background budget. With multiple background slots, foreground waits for the current admitted wave, bounded by the largest remaining generation window plus cleanup allowance, not by the depth of the background queue. `model_client.complete` routes through admission automatically; durable worker context selects background, and interactive API call sites can explicitly pass `priority="foreground"`. Untagged legacy API generation retains foreground treatment and its declared duration; preexisting scheduler, Pulse and authoring surfaces outside the durable worker runtime are not automatically reclassified as background. Individual generation timeouts apply inside the worker's separate step deadline, including repair calls.
-
-Successful idle foreground admission has no scheduler sleep or queue delay. Native coordination adds a control round trip before generation and a release round trip afterward; it does not promise unchanged total network latency. The native integration tests report measured elapsed and admission-handler time against a local synthetic endpoint.
-
-Repeated acquisition uses the same UUID and cannot renew an admitted generation. Lost responses can be retried safely; cancellation before acquisition creates a tombstone that rejects a delayed grant. Pending intents and unexpired admitted windows survive an API restart before new background work can proceed. Clients measure elapsed time with a monotonic clock and conservatively subtract the whole admission round trip from the server's remaining budget, so Mac and engine clocks need not be synchronized. Within one engine process, expiry is monotonic. After a restart, persisted wall-clock remaining time is clamped to the original configured duration plus cleanup allowance; a host clock correction across a restart can shorten or extend that recovery window within this bound.
-
-Clients stop accepting output at the generation cutoff and request local cancellation. A late response or frame is discarded. A lease expires at its fixed deadline plus cleanup allowance even if release is lost or the client exits. Expiry releases scheduling capacity only: it does not claim the remote provider has stopped computing. The policy makes no GPU-preemption or remote-termination guarantee. A worker that refuses cancellation can still make its task dispatcher unavailable, while the independent foreground admission route remains usable after the bounded lease expires.
-
-### The `.env` walkthrough
-
-The [environment example](../.env.example) lists the settings for `vera-api`. Fill in the ones you use in the server's `.env`. The Mac app and its packaging scripts read [their own environment](#mac-settings-and-data).
-
-| Block | Variables | What it unlocks |
-|---|---|---|
-| Core LLM | `VERA_BASE`, `VERA_MODEL` | Everything generated: Pulse briefings, card text, judges |
-| Web search | `SEARXNG_BASE` (+ optional `PLAYWRIGHT_WS`) | vera-api's own research, Pulse sourcing, and watcher veins. The Mac app does not use it: it reaches SearXNG directly through Settings, Search |
-| Identity | `VERA_OWNER_ID`, `VERA_OWNER_NAME`, `HOME_LOCATION_NAME`, `HOME_TZ`, `WEATHER_LAT`, `WEATHER_LON`, `TEMPERATURE_UNIT` | Personalization, the owner id that cards/read marks/profiles are keyed by (defaults to `owner`) and that seeds the household roster, schedules in your timezone, weather anchoring |
-| Coder | `DREAM_BASE`, `DREAM_MODEL`, `DREAM_TOOL_PROTOCOL` | Cross-model claim auditing + fact verification |
-| Audit hooks | `AUDIT_WAKE_URL`, `AUDIT_RELEASE_URL` | Cross-model claim audits on every Pulse run when the audit model is served on demand (POSTed before/after the batched end-of-run audit; unset = no hook calls) |
-| Embeddings | `VERA_EMBED_URL`, `VERA_EMBED_MODEL` | Document knowledge collections (upload, indexing, retrieval that grounds research and chat) plus Profile Graph dedup and Pulse novelty math; unset, collection management still works while indexing and retrieval report unconfigured |
-| Image gen | `VERA_IMAGE_BASE`, `IMAGE_PROTOCOL` | Generated cover art on Pulse cards |
-| Vision review | `VERA_VISION_BASE`, `VERA_VISION_MODEL` | Optional Pulse cover-art review and one retry |
-| Scout sources | `GITHUB_API_BASE`, `ARXIV_BASE` (default to public endpoints); Reddit is a plugin (`REDDIT_CLIENT_ID`/`REDDIT_CLIENT_SECRET`, register a script app at reddit.com/prefs/apps) | Pulse candidate search across github/papers/reddit; news and local ride `SEARXNG_BASE`, weather rides `WEATHER_LAT`/`LON` |
-
-Two conventions:
-
-- **Endpoints are `*_BASE`, credentials are `*_KEY`.** Older names still work; the config report flags them with their replacement.
-- **Unset means off, visibly.** A capability without its endpoint reports itself as not configured. It never fakes output and never affects other capabilities.
-
-Integrations (Home Assistant and the rest) are set in `.env`, or through the integrations API: `GET /integrations` lists them, `PUT /integrations/{id}` saves one and `POST /integrations/{id}/test` checks it.
-
-### The household roster
-
-vera-api serves the people on a roster, and each person gets their own Pulse cards over the API, read state, interests, and persona. What Tandem knows about the house stays shared: one set of house facts, one world model, one of everything that is about the home rather than about a person.
-
-You do not have to configure any of this. On first start the roster seeds itself with one member from `VERA_OWNER_ID` and `VERA_OWNER_NAME`, so a single-person install behaves exactly as it always has, and an existing deployment keeps the id its cards and profiles are already written under. Nothing is re-keyed and no people ship with the repo.
-
-To add someone, POST a display name to `/household`. The response carries a generated id; that id is the person, and it never changes. `GET /household` lists members, `PATCH /household/{id}` renames one, and `/household/{id}/disable` takes them out of the rotation without deleting anything they have. A disabled member stops getting Pulse runs and their existing rows stay put, so enabling them again picks up where they left off.
-
-Clients say who they are with the `X-Vera-User` header, carrying the member id. A request with no header resolves to the owner, which is what keeps older clients working. A header naming someone who does not exist, or who is disabled, is refused.
-
-One caveat while this is the whole of it: the header is trusted. The roster separates people from each other, it does not yet verify them, so anyone who can reach the API can name any member. Treat it as separate rather than private until credentials land, and keep the API on a network you trust.
-
-### Reference corpus sync
-
-`python3 scripts/rag-sync.py --all` reconciles mapped folders under `REFERENCE_ROOT/<domain>/` with `vera-api` document collections. It uploads new and changed files and removes deleted ones. Set `VERA_API_BASE` or pass `--vera-api-base` to the Python script. The cron wrapper, `bash scripts/vera-rag-sync.sh`, exports `REFERENCE_ROOT` and runs the same sync. When `VERA_API_BASE` is empty or unset, the wrapper reads it from the deployed service's environment file. Set `VERA_API_ENV_FILE` to select that file.
-
-## 3. The Mac app
+## The Mac app
 
 **From a release**, look for `Tandem.app.zip` on the [latest release](https://github.com/DisplacedForest/tandem/releases/latest). If it’s missing, build from source below. Otherwise, unzip the file and drag `Tandem.app` to Applications. See [first launch](../apps/tandem-mac/README.md#first-launch-of-an-ad-hoc-build) if macOS blocks the download. Tandem requires macOS 26 or later. For earlier macOS versions, use a release through 0.2.x.
 
@@ -220,14 +56,14 @@ Tandem keeps `config.json`, `tandem.sqlite` and `tools.d` in `~/.tandem`. It kee
 
 1. Quit all copies of the app. Back up your existing app, settings, data and preferences. Keep that backup until you’ve verified the upgrade.
 2. Clear all remote installation host settings, including any set under the previous name, to keep the installation local. In a separate checkout of commit `472902f139d1` from [the migration change](https://github.com/DisplacedForest/tandem/pull/525), run `apps/tandem-mac/scripts/deploy.sh`. Clear all app configuration directory overrides, including any set under the previous name. Quit other copies and launch `/Applications/Tandem.app` normally. Only the packaged app in that location runs the automatic migration.
-3. Save your settings. Verify that `~/.tandem/config.json` has the current keys, including `tandem_api_base` if you use it. Check the conversation count in `~/.tandem/tandem.sqlite` and the saved accounts for `org.displacedforest.tandem.native-chat` in Keychain Access. The migration version can read earlier locations, so seeing your chats in that app alone doesn't confirm the move.
+3. Save your settings. Verify that `~/.tandem/config.json` has the current keys. Check the conversation count in `~/.tandem/tandem.sqlite` and the saved accounts for `org.displacedforest.tandem.native-chat` in Keychain Access. The migration version can read earlier locations, so seeing your chats in that app alone doesn't confirm the move.
 4. Verify your history, workspace, companion, memory links and connections. Keep using the migration version if a custom profile, saved workspace identity or reply marker still needs conversion. Those items require separate verification before switching. The automatic move covers only the default locations.
 5. Update Mac environment variables to use `TANDEM_` and copy any [signing settings](#stable-signing-for-local-builds) to the current path. If a service uses a different redirect scheme, register the [Tandem callback](MCP.md) and reconnect.
 6. Quit the migration build and install the current version. Keep the original backup if you need to roll back. Replacing the app alone won’t restore earlier data.
 
 Set `TANDEM_CONFIG_DIR` to use a separate folder for `config.json`, `tandem.sqlite` and `tools.d`. Tandem keeps the other files in a `data` subfolder. Pointing it at `~/.tandem` uses the standard Application Support folder. A normal launch still shares Keychain entries and app preferences. [Selftests and screenshots](../CONTRIBUTING.md#running-tests) use their own credentials and preferences.
 
-Use `TANDEM_MODEL_BASE` for a manually configured chat endpoint. Native chat builds its completions URL from that address. Leave `TANDEM_COMPLETIONS_URL` unset for live tool evaluations. The optional server has its own settings.
+Use `TANDEM_MODEL_BASE` for a manually configured chat endpoint. Native chat builds its completions URL from that address. Leave `TANDEM_COMPLETIONS_URL` unset for live tool evaluations.
 
 ### Stable signing for local builds
 
@@ -314,7 +150,7 @@ A model with tools turned off can still write and plan. If a step needs tools an
 
 ### Search tab
 
-In **Settings, Search**, enter the SearXNG base URL, such as `https://search.example`. Keep any path prefix and leave off `/search`. The Mac app adds it. A nonempty `TANDEM_SEARXNG_BASE` overrides `search_base` in `~/.tandem/config.json`. The optional vera-api service takes the full endpoint in `SEARXNG_BASE`, such as `https://search.example/search`. If the service alone fails, check name resolution from the container as described in [Integrations](#4-integrations-one-by-one).
+In **Settings, Search**, enter the SearXNG base URL, such as `https://search.example`. Keep any path prefix and leave off `/search`. The Mac app adds it. A nonempty `TANDEM_SEARXNG_BASE` overrides `search_base` in `~/.tandem/config.json`.
 
 Enable `json` in SearXNG’s `search.formats` and try **Test search**. The app searches for `weather today` and needs at least one result with a usable web address. To inspect the same query with Python 3, replace the example URL with the Mac base URL.
 
@@ -365,8 +201,6 @@ Waiting for you means the run stopped to ask a question, usually whether to retr
 The scheduler runs inside the app, so it only fires while Tandem is running. If a scheduled time passes while the app is closed, or the Mac is asleep past a five-minute grace window, the schedule catches up with one run when Tandem is next running, as long as the most recent missed time is no more than 24 hours old. Several missed times still mean one run. A miss older than 24 hours doesn't run and isn't shown, and the next occurrence goes ahead normally. A run that catches up is read-only like any other scheduled run. If the previous run is still going when the next time comes, the new occurrence is skipped, so only one run per schedule happens at a time. A schedule made with an earlier version to research a question needs the search URL from the Search tab. Without it, that run doesn't start.
 
 Once a schedule exists, Tandem keeps running in the menu bar after you close the window. Click the icon, then Control-click the face in the panel to see the next scheduled run and how many runs are in progress. You can also open Quick ask, Tandem or Scheduled work, or quit Tandem there. To change this, use **Keep running in the menu bar** in Settings, Identity, beside Appearance. Turning it off makes closing the window quit the app. It's stored as `menu_bar_keep_running` in `~/.tandem/config.json` with the values `on` or `off`. When unset, it behaves as on once a schedule exists.
-
-This is separate from the server scheduler in [section 6](#6-the-scheduler), which drives Pulse and veins on vera-api. In-app schedules drive your companion's work in the app, and schedules made with an earlier version keep running the way they did.
 
 ### Tasks
 
@@ -614,59 +448,6 @@ If one of them rules out dashes, exclamation marks or emoji, Tandem also correct
 
 You can also just say one in chat, in your own words. Every message you type in a chat is checked by the chat model, before the reply, for whether it sets, changes or removes a standing preference. Wording doesn't matter: a like, a dislike or a complaint about how it's been answering all count, and no special words are needed. A request about only the current answer doesn't become a standing preference, and neither do words you quote from someone else, a rule you describe, or a question you ask. Tandem saves the preference, checks the save, and only then lets the assistant acknowledge it, so the reply that acknowledges it already follows it. To remove one, say so the same way, for example by saying you've changed your mind about it or that what it ruled out is fine again. To change one, say what you want instead, and the new wish replaces the old preference. A removal or change only ever touches the one saved preference it fits. If your message fits more than one, or none clearly, nothing is changed and the assistant asks which one you mean, naming them. If the check can't run, for example because the model doesn't answer in time, nothing is saved, changed or removed and the assistant says so if you'd asked for a change. Asking to change what the assistant is allowed to do, such as acting without asking first, isn't a preference: nothing is saved and those choices stay in Settings, Rules. Only messages you type count: picking one of the assistant's suggested options, asking for a revision, and text from pages, tools or mail never set or remove a preference. You can keep up to 40 preferences of up to 300 characters each. Saying the same preference again updates it instead of adding a copy. When a preference is saved, changed or removed from a conversation, a short line under that message names it, for example Saved your preference "Use metric units"., or Changed your preference "Use metric units" to "Use miles and pounds". The reply is checked against what was really saved, so if it says a preference was saved and it wasn't, you're told that instead.
 
-### Migrating Open WebUI knowledge collections
-
-If you are moving off an existing Open WebUI instance, its knowledge collections can be
-migrated into the vera-api document store in one pass:
-
-```bash
-python3 scripts/migrate_owui_knowledge.py \
-  --owui-base http://your-owui-host:PORT \
-  --owui-key YOUR_OWUI_API_KEY \
-  --vera-api-base http://your-vera-api-host:PORT \
-  --dry-run
-```
-
-Drop `--dry-run` to run it for real (the flags also read from `OWUI_BASE`, `OWUI_API_KEY`,
-and `VERA_API_BASE`, the same base URL the reference corpus sync uses). The script recreates each knowledge base as a vera-api collection,
-downloads every stored file, and uploads it through the documents ingestion endpoints, so
-the native engine re-chunks and re-embeds everything with your configured embeddings
-integration; no vectors are copied and the Open WebUI instance is never modified. It
-requires the embeddings integration to be configured first and stops with a clear message
-otherwise. Re-running is safe: files already present with identical content are skipped,
-and the report lists everything created, uploaded, skipped, or failed. Chat history is not
-migrated; the native store starts fresh by design.
-
-Apple Reminders is the first native tool surface. A standard tool-calling endpoint can list reminders, create reminders, and complete a reminder by the identifier returned from a list call. These operations run through EventKit inside the Mac app and don't need vera-api or any other service. They are available only during an explicit chat turn. macOS has to give Tandem access to Reminders first. Tandem asks when you switch the tool on, at launch, and otherwise the first time a reply is about to use Reminders and macOS hasn't been asked. Sending a message never asks by itself, and a call your message ruled out never asks. If access is off, Settings, Tools says so under the switch with a button that opens the right pane in System Settings, and a request in chat gets a plain answer saying access is missing and how to turn it on. Pulse, scheduled work, and other autonomous paths cannot invoke them. Adding or completing a reminder follows the **Change your reminders** rule, so it runs without asking unless you change that rule.
-
-Each call renders as a pending, succeeded, or failed activity chip. Expand it to inspect the JSON request and result. Activity is stored with local conversation history without endpoint credentials or authorization headers. Unknown tools, disabled or unavailable tools, invalid JSON arguments, and calls past the loop limits do not execute. Their bounded error result is returned to the model. Ordinary chat normally allows four rounds, eight total calls and two actual web searches. Each request that offers tools reports the rounds left including the current one and the total call slots still available. A correction can add a round. Several calls in one reply use one round and the individual calls count separately. A cached search result does not spend another call. A reached limit triggers one bounded synthesis without tools. If synthesis cannot answer, the transcript retains useful evidence as an unfinished answer with follow-up or retry controls. A tool failure, malformed stream, or endpoint outage also preserves received text and activity.
-
-The optional coder service reports the remaining steps on each OpenAI or Hermes request. Its step limit applies to replies that can request tools, with no separate limit on the number of calls in each reply. The last request asks for an answer only.
-
-To ask about something on your Mac, open **+** in the message box and choose **Take Screenshot**. Choose **Window or Screen** to use the macOS picker, or **Selected Area** and drag around the part you want. If macOS asks for screen recording access, review the request in **System Settings > Privacy & Security > Screen & System Audio Recording**. You can cancel and attach an image file instead.
-
-Review the image. Choose **Add to Message** or press Escape to cancel. Use **Remove screenshot** on the thumbnail to take it out of the draft. Only sending the message shares the image with the chosen image service. A screenshot gives Tandem no permission to control the app or keep watching it.
-
-For live guidance, choose **+** then **Share Window**. Pick one window in the Mac picker. Check the window name and destination before choosing **Share Window**. If a vision bridge reads the window, it receives your question and the current view. Chat receives your question and a description. If your chat model can read the window but the new attachments exceed its image limit, the sharing bar shows where those attachments will go before you send. These services can be remote.
-
-Each question uses the current view. The live images stay out of saved history. Tandem checks nearby labels on your Mac to keep the highlight on the right control as you scroll. You can follow the written directions with the keyboard or use the highlighted control yourself. If the window changes before an answer arrives, ask again. Choose **Stop** beside the window name to end sharing. Switching chats, closing the window or revoking access also ends sharing. Stopping cannot recall an image already sent.
-
-To let Tandem act, choose **Control** in the sharing bar, then **Allow Control**. Control uses a model with tool calling enabled. With tool calling off, you can still ask for directions. In **System Settings > Privacy & Security**, allow Accessibility for Tandem. If macOS requests Input Monitoring, that lets Tandem notice when you take over. You can revoke either permission there. Sharing a window by itself only lets Tandem guide you.
-
-Describe the change in chat. Tandem checks the selected window before each click, text entry, scroll or keystroke. Review each input before it happens. Choose **Continue** if Tandem pauses partway through a longer sequence. Moving your pointer, pressing a key or choosing **Take Over** stops further input and leaves sharing on. **Stop** also ends sharing.
-
-To interrupt by voice, choose the microphone in the shared chat. Pending input stops immediately. macOS asks separately for microphone access and may download dictation files for your language. When **Listening on this Mac** appears, speak your correction. Choose the microphone again to finish. Edit the draft and press **Send**. Typing while dictation is in progress cancels it and keeps what you type.
-
-Audio stays on your Mac. Sending uses the text and image destinations shown for the shared window. Speech can’t approve a change. If you took over during an action, choose **Control** again before asking Tandem to act. **Stop** ends both sharing and dictation. You can keep typing if the microphone is unavailable.
-
-If the app closes during a change, share the same window again and allow control before choosing **Retry**. Check the result in the window. Choose **Already Done** if the last step finished, **Didn’t Happen** if it didn’t, or **Cancel** if you’re unsure. Confirmed changes stay in the conversation.
-
-Settings, Model also holds each model's capability profile and the optional vision bridge. The profile (accepts image input, supports tool calls, supports streaming replies, images per request) defaults from a bundled name-pattern table of known vision-model families and can be overridden per model; Use defaults clears an override. The profile is enforced at request time: a model marked without tool support receives no tool schemas, a model marked without streaming gets one complete non-streamed response, image history is trimmed to the per-request limit, and a model marked text-only never receives image parts, including images from earlier turns after a model switch. The vision bridge is any separate OpenAI-compatible vision endpoint (base URL ending in `/v1`, model id, optional keychain-stored API key; `TANDEM_VISION_BRIDGE_BASE`, `TANDEM_VISION_BRIDGE_MODEL`, and `TANDEM_VISION_BRIDGE_API_KEY` override the saved values). When the active model does not accept an attached image, a configured bridge describes it and the description enters the request as labeled context with the bridge model named on the turn; without a bridge the app asks whether to send the message without its attachment. Attachments only ever leave the machine toward the model endpoint or the bridge you configured.
-
-Remote MCP tools use the explicit setup described in [connected service tools](MCP.md).
-
-Pulse cards that were continued into a chat in an earlier version stay in that chat, with their text, sources and provenance saved in the local database.
-
 ### Custom chat tools
 
 Chat tools beyond the built-ins are configuration, not code. Drop a JSON file in
@@ -719,9 +500,8 @@ service:
   string property without its own `minLength` must not be empty. A file that uses any
   other keyword, inside a property or next to `properties` (for example `pattern`,
   `format`, `items`, a nested object, `oneOf` or `$ref`), isn't loaded.
-- `endpoint`: an absolute URL, or a path starting with `/`, resolved against the
-  configured vera-api base URL. A path-relative tool stays unavailable, and off the list in
-  Settings, Tools, until that URL is set.
+- Give `endpoint` an absolute URL. For tools that share a host, enter a path starting with `/` and set
+  `tandem_api_base` in your settings or `TANDEM_API_BASE` in your environment. A relative path stays unavailable until the base address is set.
 - `method`: `GET` sends the arguments as query parameters; `POST` sends them as a JSON
   body.
 - `confirmation`: `"required"` always asks before the request fires, whatever your rules
@@ -753,9 +533,6 @@ tolerated, and it is held under a size cap. A non-2xx response shows in chat as 
 tool call with its status. Deleting a declaration, or setting `enabled` to false, removes
 the tool starting with the next message.
 
-The app bundles a few declarations this way: an actions surface and skill authoring. Both
-ride vera-api routes and activate once the vera-api base URL is configured.
-
 ### Native personal memory
 
 Settings, Memory controls the optional native personal-memory feature. It starts off after upgrade. Approved memory is stored only on this Mac, in the app's local database, and are organized in the Memory Library as **You**, **Topics**, **Areas**, and **People**. With embeddings unset, approved memory uses local lexical recall without model calls. A configured embeddings model enables semantic recall. A compatible chat model can create bounded proposals from completed turns and natural-language change requests. Missing or failed optional models leave ordinary chat usable. Generating proposals and embeddings sends the current turn and your existing memories to the memory endpoint, which is separate from the chat endpoint: Settings, Memory has its own base URL (an OpenAI-compatible `/v1` URL), an API key kept in the keychain, a Test button that lists the models it serves, and pickers for the embeddings, extraction and optional rerank models. `TANDEM_MEMORY_BASE`, `TANDEM_MEMORY_API_KEY`, `TANDEM_MEMORY_EMBEDDINGS_MODEL`, `TANDEM_MEMORY_EXTRACTION_MODEL` and `TANDEM_MEMORY_RERANK_MODEL` override the saved values. Switching chat profiles never moves memory. With no memory endpoint, recall uses local search only and the status says so. A llama.cpp server with an embeddings preset and a reranker preset (for example Qwen3-Embedding-0.6B and a Qwen3-Reranker GGUF converted with the reranker tensors) serves all three routes. The native persistent-workspace adapter shares this store and its memory controls; changing the internal runtime does not create a separate memory library.
@@ -769,19 +546,6 @@ Sensitive information has two choices. Never remember (the default) skips any tu
 Opening a memory's source jumps to the exact message in the conversation and highlights it briefly. If that message was deleted or edited, Tandem opens the conversation and says so.
 
 For explicit facts, stock changes, and care records, use **Record from evidence** in Memory, select a saved user message, and review the proposal before accepting it. This needs no extraction model and does not synchronize live inventory. See [Native memory](NATIVE_MEMORY.md) for recall budgets, source deletion, corrections, and the privacy boundary.
-
-### Conversation ingestion (opt-in)
-
-vera-api's Profile Graph learns from conversation transcripts. Alongside the scheduled pull sources, `POST /conversations/ingest` accepts batched transcripts pushed by a client (each with a stable `conv_id`, a unix `ts`, and role/text messages). The endpoint is guarded by the `X-Agent-Token` header matching `KNOWLEDGE_AGENT_TOKEN` and rejects everything when that variable is unset, so nothing is ingested unless you explicitly configure the token and point a client at it. Ingestion is idempotent per `conv_id`: re-posting a conversation is counted as a duplicate and changes nothing.
-
-When vera-api is configured, Pulse and the other ambient capabilities run on the server and are reached through its HTTP API. The Mac app has no screens for them. Two opt-in pieces sit on top:
-
-- **Integrations**: server-side integrations are listed at `GET /integrations`, configured with `PUT /integrations/{id}` (a URL and key), checked with `POST /integrations/{id}/test`, or set directly in `.env`. Experimental features (whole-house event modeling, media curation) sit behind their parent integration with an explicit consent step, off until consented.
-- **Veins**: Pulse's ambient monitors. **Tandem ships with none**: a vein is something you build for your own life (a river gauge, a service-status watch, a geopolitics bar, whatever deserves an ambient eye), and your catalog starts empty. Every vein is a schema-validated JSON definition living one file per vein at `/data/veins.d/<kind>.json`, managed through the API (`GET /pulse/veins/schema` serves the contract, `POST /pulse/veins` creates). A vein carries a `pipeline` of blocks (the built-ins `web_search`, `http_fetch`, `ha_state`, `trip_band`, `llm_judge`, `llm_compose`, `situation_cluster`, `present`, plus code-backed blocks capabilities register, plus any Python modules you drop in the data volume's `blocks.d/`, the code extension point for bespoke sources, each calling `vein_engine.register` at import) and a cron `schedule`, and the vein engine runs it: dropping a valid definition file in place is all it takes to have a running ambient monitor, and a definition marked `standing` keeps one always-present card updated in place instead of alerting. Each pipeline vein registers a scheduler job as `vein_<kind>`, `POST /pulse/veins/{kind}/run` fires it on demand (`dry_run=true` returns the would-be cards without posting), and the engine owns quiet discipline: one card per distinct situation (updated, never stacked), a seen-memory so watchers don't re-alert on a standing story (`VEIN_SEEN_DECAY_DAYS`, default 7), and a schedule floor for LLM-bearing pipelines (`VEIN_LLM_FLOOR_MINUTES`, default 30; engine state in `VEIN_ENGINE_DB_PATH`). Per-vein enable/options state lives separately in `/data/veins.json`. The catalog shows only what this deployment can actually run: a vein whose definition requires an integration appears once that integration is connected (`GET /pulse/veins/catalog` returns exposed veins, `?all=true` adds the requirement-unmet ones for a browse view), and removing the integration hides the vein again while keeping its settings. Veins you author yourself always show, whatever their requirements. You don't have to write definitions by hand: `POST /pulse/veins/builder/turn` runs the authoring conversation against whatever model `VERA_BASE`/`VERA_MODEL` name (describe what you want watched; each turn returns prose plus a schema-validated draft), and `POST /pulse/veins/builder/dry_run` executes an unsaved draft once and returns what would have posted, persisting nothing. With no model configured both endpoints report disabled cleanly. After a vein exists, its definition can be edited in place or deleted outright (`PUT /pulse/veins/{kind}/definition`, `DELETE /pulse/veins/{kind}`), so the whole lifecycle is available through the API.
-
-**Sharing veins.** A vein is a file, so it travels. Export one with `GET /pulse/veins/{kind}/export` and you get a `<kind>.vein.json` with deployment specifics stripped: provider URLs, env-seeded option defaults, and any secret-shaped strings are cleared, so the file is safe to hand to anyone. Import one with `POST /pulse/veins/import`: it validates against the schema, re-resolves requirements on your deployment, warns about anything unmet or any pipeline block this build lacks (the vein simply cannot enable until it exists), and lands the vein **disabled**. Review it, then enable it exactly like a vein you built yourself. A file from a newer deployment format is refused with a clear message rather than imported half-understood.
-
-Both are UI over vera-api's API; headless deployments can do everything with `curl`.
 
 ### Companion work
 
@@ -820,7 +584,7 @@ Use **File** to start a chat or open another window. **View** contains Search an
 
 ### Native session recovery
 
-The narrow global rail stays visible when you collapse the chat sidebar. A strip across the top of the window holds back and forward, which step through the chats and screens you've had open, and the button that shows and hides the sidebar. They sit just right of the close, minimise and zoom buttons on every screen. Messages scroll behind the conversation controls. In an ordinary chat, click the title at the top left or the three dots at the top right to open the same menu. It includes Rename, Pin or Unpin, Instructions, Rules for this chat, project and memory options, and Delete. Home returns to conversations; Library, Scheduled and Plugins open their own destinations. More contains Projects management, Pulse, Workflows, Activity and Memory. Expand a named project in the adjacent sidebar to open its chats. Hover a project row to preview its chat count and source folders without leaving the current chat. Project options also opens the preview from the keyboard. Edit project opens a focused editor: name, instructions and source folders change only on Save, and Cancel discards those edits. Adding or removing files in **Manage files and notes** takes effect immediately. The plus beside Projects creates a project.
+The narrow global rail stays visible when you collapse the chat sidebar. A strip across the top of the window holds back and forward, which step through the chats and screens you've had open, and the button that shows and hides the sidebar. They sit just right of the close, minimise and zoom buttons on every screen. Messages scroll behind the conversation controls. In an ordinary chat, click the title at the top left or the three dots at the top right to open the same menu. It includes Rename, Pin or Unpin, Instructions, Rules for this chat, project and memory options, and Delete. Home returns to conversations; Library, Scheduled and Plugins open their own destinations. More contains Projects and Memory. Expand a named project in the adjacent sidebar to open its chats. Hover a project row to preview its chat count and source folders without leaving the current chat. Project options also opens the preview from the keyboard. Edit project opens a focused editor: name, instructions and source folders change only on Save, and Cancel discards those edits. Adding or removing files in **Manage files and notes** takes effect immediately. The plus beside Projects creates a project.
 
 Project chats keep the project name beneath the message box, with Files and Plugins beside it. The project name opens its editor. Files offers Add files to this chat, Add folder… and Manage files and notes. A new project chat starts with a focused prompt. Switching chats keeps each draft separate. Ordinary New chat starts outside the project.
 
@@ -913,7 +677,7 @@ A simple explicit count such as “with three bullet points” or “exactly 3 b
 
 ### Inference admission
 
-The app arbitrates model admission in process. A foreground chat turn is admitted immediately. Background calls (research steps, automatic memory extraction) wait while a foreground turn is active on the same endpoint and for a short cooldown after it, two seconds by default, set with `TANDEM_FOREGROUND_COOLDOWN_SECONDS`. One background call runs at a time per endpoint, and each waits at most its requested window before giving up. The model request itself still goes directly from the Mac to its configured endpoint with its Keychain-owned credential. The engine's own `POST /inference/admission` routes remain for its workers; the app no longer calls them.
+The app arbitrates model admission in process. A foreground chat turn is admitted immediately. Background calls (research steps, automatic memory extraction) wait while a foreground turn is active on the same endpoint and for a short cooldown after it, two seconds by default, set with `TANDEM_FOREGROUND_COOLDOWN_SECONDS`. One background call runs at a time per endpoint, and each waits at most its requested window before giving up. The model request itself still goes directly from the Mac to its configured endpoint with its Keychain-owned credential.
 
 Native chat constructors used by the app, including settings reloads and vision bridging, join foreground admission. Automatic native memory extraction joins the background class; explicit memory-change requests join foreground. Embeddings and reranking bypass this policy.
 
@@ -957,77 +721,26 @@ When a reply with no tool call says something was done, a quick check reads it a
 
 Counts must be whole numbers from 1 to 200 and lengths from 20 to 4000; anything else uses the default.
 
-## 4. Integrations, one by one
-
-These are vera-api integrations. Each unlocks its capability when its test passes and degrades to "off" when absent. Set them in `.env` or through vera-api's integrations API. Tool servers for the Mac app, Home Assistant's included, are added in Plugins in the rail instead:
-
-| Integration | Unlocks | Notes |
-|---|---|---|
-| Home Assistant | Live home state in chat and Pulse, confirm-gated device actuation, the `ha_state` vein block | Use an IP for the URL, not `.local` (containers can't resolve mDNS). Long-lived access token. |
-| Overseerr | Media requests from chat, availability checks; the media-curation blocks for a weekly digest vein (experimental, consent-gated) | |
-| Unraid | Confirm-gated container updates, host actuation, update digests | Official Unraid API (GraphQL) with an API key |
-| SearXNG | Web search for the Mac app (set in Settings, Search), plus vera-api research, Pulse, watcher veins | Strongly recommended; run it next to vera-api |
-| Embeddings | Pulse novelty ranking and the duplicate-finding floor, profile-graph node embeddings for dedup-merge | Any OpenAI-compatible `POST {base}/v1/embeddings` endpoint; the model id is only needed for multi-model servers (llama-swap, hosted APIs). The LLM server can serve this too |
-| Vision review | Reviews generated Pulse cover art and permits one retry | Any OpenAI-compatible vision-capable endpoint, including the primary-model endpoint when that model accepts images. Configure its base URL and model, then promote Pulse's visual-review workflow draft through the `/agentic` endpoints. |
-
-## 5. Satellite services (all optional)
+## Optional image, vision and coding services
 
 These are **documented HTTP contracts** with reference implementations in this repo. The references are MLX-based (Apple Silicon), but anything that implements the contract fills the slot:
 
 | Slot | Contract | Reference |
 |---|---|---|
-| Image gen | The Mac app talks to ComfyUI directly (set its URL in Settings, Image); the server stack uses the OpenAI Images API `POST {base}/v1/images/generations` | ComfyUI with the Qwen Image 2.1 weights for the app; `services/vera-image` serves the OpenAI contract for vera-api, `IMAGE_PROTOCOL=vera` adds deterministic seeds + the vision pause/resume extension |
+| Image generation | Connect the Mac app to ComfyUI in Settings, Image | The separate `services/vera-image` example serves OpenAI Images clients |
 | Vision | OpenAI chat completions with `image_url` content parts | Any MLX/vLLM-served VLM; see `services/vera-vision` for the launchd template |
-| Coder | OpenAI `/v1` with tool calling (`DREAM_TOOL_PROTOCOL=hermes` for servers that pass model text through untouched) | `services/vera-coder` |
+| Coding | OpenAI-compatible chat with tool calls | `services/vera-coder` |
 
-Every satellite env var (models, ports, paths) is documented in `.env.example`'s
-companion-services section. The image and vision services ship launchd templates installed
-via `scripts/install-launchd.sh`.
-
-## 6. The scheduler
-
-In-app schedules for research and documents are separate and are described under [Scheduled work](#scheduled-work) in the Mac app section.
-
-vera-api runs all recurring work itself, with no external cron. Defaults:
-
-| Job | Default | Gated on |
-|---|---|---|
-| Pulse briefing | daily 5:00 | Nothing (core, needs your LLM) |
-| Home modeling (3 nightly jobs) | 2:00–3:30 | Home Assistant's home-modeling consent |
-| Knowledge grooming | daily 4:00 | `KNOWLEDGE_GROOM_ENABLED` |
-| Ranking weight fit from feedback | Sundays 4:30 | Nothing |
-| Conversation extraction into the Profile Graph | daily 4:45 | Nothing |
-| Vein runs (`vein_<kind>`) | each definition's `schedule` | that vein's enable state |
-
-Pipeline veins register their jobs dynamically (one per definition, appearing and disappearing with the definition file), and the standard override convention applies (`SCHEDULE_VEIN_<KIND>`, `SCHEDULE_VEIN_<KIND>_ENABLED`).
-
-With home-modeling consent on, the capture stream also tees every numeric `sensor.*` reading into a dedicated series store (`SERIES_DB_PATH`, default `/data/series.db`) retained for `SERIES_RETAIN_DAYS` (default 365). This is the substrate household forecasting reads. Inspect it at `GET /home/series` (entities + counts) and `GET /home/series/{entity_id}` (raw points); on first init it backfills from the existing event log. With capture off it stays empty and both endpoints return empty cleanly.
-
-A gated job never fires while its gate is closed: on a fresh install, no vein runs until it is enabled and the home modeling jobs do nothing until that feature is consented to. The ungated jobs in the table run on their schedule from the first start. Schedules can be pinned with `SCHEDULE_<JOB>` / `SCHEDULE_<JOB>_ENABLED` env overrides. A gated job reports *why* it is gated instead of running.
-
-The server also describes its flows as graphs through the `/agentic` endpoints. `GET /agentic/graph` is a server-declared manifest of every flow and the capability it feeds. `GET /agentic/workflows/{id}` serves any flow as a workflow definition with a Schedule trigger at the head reflecting its real schedule, and `GET /agentic/workflows/{id}/catalog` serves the node catalog and graph rules. Scheduled code-backed flows project their steps, veins project one step per pipeline block, and Pulse serves its stored graph. Pulse's graph can be edited through drafts (`POST /agentic/workflows/{id}/drafts`), and the server validates every save and promotion. Code-backed flows carry a locked profile: structural edits are rejected, while the settings each node's schema declares (starting with the trigger's schedule) still round-trip through the same draft and promote path. Promotion applies a changed schedule to the built-in scheduler, which stays the thing that actually fires runs. Editing a draft never changes a published workflow.
-
-Recorded runs are available per node (state, output counts, duration, input, output and any error) through the same endpoints.
-
-Everything autonomous is auditable in one place: `GET /agentic/activity?hours=24` returns a normalized, newest-first feed merging scheduled job runs and the action audit log. A missing backing store contributes nothing instead of erroring, so the feed works on any subset of the stack.
-
-## 7. Verifying the install
+The image and vision services include launchd templates that you can install with `scripts/install-launchd.sh`.
+## Verifying the install
 
 1. In the app, send a message. A reply streams back and the chat is still there after you quit and reopen Tandem.
 2. Add a folder from the plus menu in the message box and ask what's in it. The answer matches the folder.
 3. Ask something that needs a tool, such as a web search once a search URL is saved in Settings, Search, and check that the tool runs.
 
-If you run vera-api:
-
-4. `curl localhost:8089/health` confirms it's up, and the startup config report lists every endpoint you configured, flagging anything deprecated or missing.
-5. Trigger a Pulse run with `POST /pulse/run` and watch `GET /pulse/cards` fill with cards.
-6. Create a vein with `POST /pulse/veins`, enable it, and confirm `GET /pulse/veins/catalog` lists it. Its `vein_<kind>` job in `GET /scheduler/jobs` shows the next run time.
-
-When something on the server doesn't work, check the config report and `docker compose logs vera-api` first.
-
 ## Household assistant gateway
 
-The optional [household messaging gateway](HOUSEHOLD.md) provides isolated inboxes, bilateral sharing consent, and an MCP Events adapter in a dedicated loopback runtime that reuses the API modules. The shared API can keep running unchanged. It is disabled until `HOUSEHOLD_CONFIG_PATH` points to a valid private configuration. Each consenting local assistant receives a distinct endpoint and revocable key; no account signup or OAuth server is required. Follow its setup and acceptance boundaries before enrolling anybody or enabling callbacks.
+The optional [household messaging gateway](HOUSEHOLD.md) runs separately from Tandem. Each participant gets a private inbox, a local endpoint and a revocable key. Both people must agree before their assistants can exchange messages. Set `HOUSEHOLD_CONFIG_PATH` to a private configuration file before starting the gateway.
 
 For a direct ChatGPT connection, the optional `HOUSEHOLD_PUBLIC_ORIGIN` setting enables an accountless OAuth adapter at one shared HTTPS MCP address. Members use a private one-time inbox code in ChatGPT's connection flow. The [gateway guide](HOUSEHOLD.md#direct-https-connection-with-oauth) covers approved HTTPS ingress, code issuance, revocation, setup-page generation, and actual event acceptance.
 

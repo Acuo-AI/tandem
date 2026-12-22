@@ -2,12 +2,20 @@ import Foundation
 
 @MainActor
 extension SelfTest {
+    static func sampleHTTPTools() throws -> [NativeToolDeclaration] {
+        let read = #"{"name":"garden_beds","title":"Garden beds","description":"List garden beds by number. When to use: to find a bed before recording a planting.","summary":"Lists the garden beds.","parameters":{"type":"object","properties":{},"required":[],"additionalProperties":false},"endpoint":"/beds","method":"GET","confirmation":"none"}"#
+        let post = #"{"name":"record_planting","title":"Record planting","description":"Add a planting to the garden log. When to use: after someone plants seeds or moves a plant.","summary":"Records a planting.","parameters":{"type":"object","properties":{"verb":{"type":"string","description":"What changed in the bed."},"args_json":{"type":"string","description":"Extra details as a JSON object."},"title":{"type":"string","description":"Name of the planting."},"body":{"type":"string","description":"What was planted and when."}},"required":["verb","title","body"],"additionalProperties":false},"json_fields":{"args_json":"args"},"endpoint":"/plantings","method":"POST","confirmation":"none"}"#
+        let note = #"{"name":"garden_note","title":"Add garden note","description":"Save a garden note. When to use: to keep a named observation about the garden.","summary":"Saves a garden note.","parameters":{"type":"object","properties":{"name":{"type":"string","description":"Title of the note."},"content":{"type":"string","description":"Observation to save."}},"required":["name","content"],"additionalProperties":false},"endpoint":"/notes","method":"POST","confirmation":"required"}"#
+        return try [read, post, note].enumerated().map { index, text in
+            try NativeCapabilityTools.parse(data: Data(text.utf8), source: "garden-\(index).json")
+        }
+    }
+
     static func runSettingsToolsCopy() async throws {
         let require = NativeTaskFixture.require
         let banned = ["vera", "native chat", "model", "comfyui", "searxng", "tools.d", "config file", "declaration",
                       "args_json", "json", "shell", "working directory", "connection tab", "\u{2014}"]
-        let declarations = NativeCapabilityTools.bundled
-        try require(declarations.count == 3, "The three bundled server tools load")
+        let declarations = try sampleHTTPTools()
         func texts(_ tools: [NativeChatToolDescriptor]) -> [String] {
             tools.flatMap { [$0.name, $0.summary, $0.setup] }
         }
@@ -32,16 +40,10 @@ extension SelfTest {
             try require(row?.summary.isEmpty == false && row?.summary != declaration.description,
                         "\(declaration.name) shows its own plain summary")
         }
-        let expected: [String: String] = [
-            "actions_registry": "Lists the actions the connected server can propose, with the arguments each one takes. When to use: before calling propose_action, to find a real verb and its arguments, or when the person wants to know which actions the server offers. When not to use: to carry out or propose anything, since this only reads. Effects: read only; it changes nothing. Returns verbs, each with verb, summary, args showing the shape of its arguments, risk, reversible and autonomous, and the server may add further catalog fields. Use only verbs and argument names from this result. If it fails, say plainly that the list of actions could not be loaded, and never guess a verb.",
-            "propose_action": "Proposes one action from the server's list for the person to approve or dismiss; nothing runs now. When to use: a specific action from that list is worth taking and the person should decide on it. When not to use: before actions_registry has given you the verb and its arguments in this conversation, so call it first; for something another tool here can do directly. Effects: the server checks the verb and arguments and, if they are valid, posts the proposal for the person's decision; the action runs only if the person approves it. Inputs: verb exactly as actions_registry lists it; args_json holding that verb's arguments as a JSON object written as a string, omitted when the verb takes none; a short title; and a body of one or two sentences on why it is worth doing. Returns ok and, on success, a preview with the risk and whether it can be reversed; when ok is false, error says what was wrong. If ok is false, fix the verb or arguments from actions_registry and retry once, otherwise tell the person it could not be proposed.",
-            "author_skill": "Proposes saving a named skill, a stored set of step-by-step instructions that can be followed again later, or replacing the skill with that name. When to use: the person wants a repeatable procedure kept so it can be reused. When not to use: a one-off answer or a preference, which you handle in the conversation; a document meant for reading, which create_background_task writes when it is offered. Effects: the app asks the person first, and the server then holds the change for approval before the skill is saved; a skill with the same name is replaced. Inputs: name, the full content, and optionally a one-line description. Returns proposed and a preview of the change. If it fails, say plainly that the skill could not be saved.",
-        ]
-        try require(Set(declarations.map(\.name)) == Set(expected.keys), "The bundled server tools keep their names")
         let connected = NativeChatToolCatalog.tools(tandemAPIConfigured: true, declarations: declarations)
         for declaration in declarations {
             let definition = NativeCapabilityTools.definition(declaration, base: { nil }, client: .live)
-            try require(definition.description == expected[declaration.name] && declaration.description == expected[declaration.name],
+            try require(definition.description == declaration.description,
                         "\(declaration.name) sends the assistant its pinned description")
             try require(definition.parameters == declaration.parameters && definition.name == declaration.name && definition.id == declaration.id,
                         "\(declaration.name) sends the assistant the same name and arguments as before")

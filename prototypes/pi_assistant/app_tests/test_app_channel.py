@@ -113,8 +113,16 @@ def test_malicious_child_cannot_authorize_or_hold_app_open(tmp_path, mode):
             os.kill(child, 9)
 
 
-@pytest.mark.parametrize('column,value', [('reserved', 'invalid-number'), ('reserved', 1e30), ('charged', 'invalid-number'), ('charged', None), ('reply', 'text-instead-of-blob'), ('status', b'completed'), ('digest', b'invalid-digest')])
-def test_corrupt_ledger_refuses_without_crashing_app(tmp_path, column, value):
+@pytest.mark.parametrize('statement,value', [
+    ('UPDATE requests SET reserved=?', 'invalid-number'),
+    ('UPDATE requests SET reserved=?', 1e30),
+    ('UPDATE requests SET charged=?', 'invalid-number'),
+    ('UPDATE requests SET charged=?', None),
+    ('UPDATE requests SET reply=?', 'text-instead-of-blob'),
+    ('UPDATE requests SET status=?', b'completed'),
+    ('UPDATE requests SET digest=?', b'invalid-digest'),
+])
+def test_corrupt_ledger_refuses_without_crashing_app(tmp_path, statement, value):
     root = tmp_path / 'experiment'
     repo = fake_repo(tmp_path, 'replay')
     app = App(root, repo)
@@ -124,7 +132,7 @@ def test_corrupt_ledger_refuses_without_crashing_app(tmp_path, column, value):
     finally:
         app.close()
     with sqlite3.connect(root / 'broker.sqlite') as db:
-        db.execute('UPDATE requests SET ' + column + '=?', (value,))
+        db.execute(statement, (value,))
     process = subprocess.Popen([str(REPO / 'apps/tandem-mac/.build/debug/Tandem'), '--pi-broker-mock', '--root', str(root), '--repo', str(repo), '--python', sys.executable, '--node', shutil.which('node'), '--port', '0'], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     output, error = process.communicate(timeout=5)
     assert process.returncode == 1 and output == b'' and b'Fatal error' not in error

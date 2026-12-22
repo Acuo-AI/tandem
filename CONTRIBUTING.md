@@ -22,8 +22,8 @@ Trunk-based, deliberately simple:
 Enforced in review:
 
 1. **Everything is parameterized.** No hardcoded endpoints, IPs, hostnames, home-directory paths, model names, or personal data. Every external service is a URL in config. Every judgment call (taste, thresholds, region) is a config value with a neutral default.
-2. **Degrade gracefully.** Every capability must behave sensibly when its endpoint or integration is unconfigured: report itself as off in the config report, refuse politely at runtime, and never affect the rest of the stack.
-3. **One capability = one router.** New server-side capabilities are a single `APIRouter` module in `services/vera-api/routers/` plus one entry in the `CAPABILITIES` table in `main.py`. No new containers, no sidecars.
+2. **Handle missing connections.** The rest of the app must keep working when an optional tool is unavailable.
+3. **Keep local work in the app.** Changes to task storage, document generation and recovery need tests in the packaged runtime.
 4. **Typed throughout.** Python is type-hinted, Swift is Swift 6 strict.
 5. **Text names the companion through the app's companion name value.** User-visible text never hardcodes a name, and `mise run name-ratchet` (part of `mise run check`) fails when a new string literal contains the app's old name. A second check, `mise run words-ratchet` (also part of `mise run check`), keeps the words task, background, worker, agent and engine out of new text a person reads; run `python3 scripts/words-ratchet.py --list` to see every string it counts. `mise run symbol-ratchet` (also part of `mise run check`) fails when a system symbol is added to a file, because app icons come from the shared icon view.
 
@@ -31,15 +31,15 @@ Enforced in review:
 
 ```
 apps/tandem-mac/               native macOS app (SwiftPM, Swift 6, SwiftUI)
-services/vera-api/             shared FastAPI container with one router per capability
+services/household-inbox/      standalone household messaging gateway
 services/dsh-runtime/          bundled execution loop with host-owned model and tool access
 services/vera-image/           image generation service (MLX, OpenAI Images API and native)
 services/vera-vision/          vision serving notes and launchd template
 services/vera-coder/           coding assistant for the coder endpoint
 prototypes/assistant-ui/       Swift package shared with the Mac app
 prototypes/native-transport/   native transport experiment
-prototypes/pi_assistant/       Pi assistant experiment and integration tests
-scripts/                       local checks, API tools and service scripts
+prototypes/pi_assistant/       local assistant runtime, tasks, documents and tests
+scripts/                       local checks and service scripts
 docs/                          setup, memory, tool and integration guides
 ```
 
@@ -55,28 +55,18 @@ To exercise the extension, use a local installation of Playwright with its Chrom
 
 Run `TANDEM_MODEL_ROLES_SELFTEST=1 .build/debug/Tandem --selftest` after building the Mac app to check saved destinations. Two disposable local servers inspect requests and credentials. The native and DSH cases count planning passes and executed actions. These checks use scripted answers and do not measure model quality.
 
-`mise run dsh-test` tests the pinned DSH plugins, compaction, incremental checkpoints, receipt recovery and protocol failures. The Mac self-tests compare outgoing tool allowances with admitted calls, and the API suite checks both OpenAI and Hermes prompts. `mise run native-dsh-test` builds the Mac app and verifies the runtime through Tandem permission decisions, effect recovery and cancellation. Both are part of `mise run check`. Runtime changes should extend the supported plugin composition and keep tool authority in the app. See [the runtime contract](services/dsh-runtime/README.md).
+`mise run dsh-test` tests the pinned DSH plugins, compaction, incremental checkpoints, receipt recovery and protocol failures. The Mac self-tests compare the tools offered to the model with the calls the app allows. `mise run native-dsh-test` builds the Mac app and verifies the runtime through Tandem permission decisions, effect recovery and cancellation. Both are part of `mise run check`. Runtime changes should extend the supported plugin composition and keep tool authority in the app. See [the runtime contract](services/dsh-runtime/README.md).
 
 From `apps/tandem-mac` after `swift build`, run `TANDEM_COMPANION_WORK_ASIDE_SELFTEST=1 .build/debug/Tandem --selftest` to check pausing, correcting work across a restart and retrying Start over while a worker is still running.
 
 For model window changes, run `TANDEM_CHAT_COMPACTION_SELFTEST=1 .build/debug/Tandem --selftest` in `apps/tandem-mac` after building. The fixtures cover separate endpoints, loaded instances, provider routes, conflicting sizes, failed reads, context rejections and task handoff. Keep explicit settings ahead of served sizes, inferred limits and the fallback. Apply the ceiling separately. Use recorded metadata so the tests never load a model.
 
-**vera-api** (Python 3.12):
-
-```sh
-cd services/vera-api
-pip install -r requirements.txt -r requirements-dev.txt
-pytest
-```
-
-The API suite is hermetic (every store runs against a temp dir; no live endpoints), and
-`pytest.ini` sets the import path. `pytest` works from `services/vera-api` or as
-`pytest services/vera-api/tests` from the repo root, no `PYTHONPATH` required.
+Run `mise run runtime-test` for the local task engine, documents and the standalone inbox. It uses Python 3.12 and disposable data. Python dependencies are pinned under `prototypes/pi_assistant/`.
 
 The two `.txt` files are compiled output with every package pinned, and the direct
 dependencies live in `requirements.in` and `requirements-dev.in`. To add or bump one,
-edit the `.in` file, run `mise run api-deps-upgrade` (it needs [uv](https://docs.astral.sh/uv/)),
-then run the suite. `mise run api-test` builds its own Python 3.12 environment from the
+edit the `.in` file, run `mise run runtime-deps-upgrade` (it needs [uv](https://docs.astral.sh/uv/)),
+then run the suite. `mise run runtime-test` builds its own Python 3.12 environment from the
 pinned files under `.venv`, so it doesn't depend on whatever your system Python has installed.
 
 `mise run native-memory-gate-test` runs the memory correction scenarios against synthetic fixtures, then runs them again with a deliberately broken retrieval to prove the gate catches it. It makes no model calls and is part of `mise run check`. `mise run memory-gate-live` runs the same scenarios against the chat profile and memory endpoint saved in the app, using a throwaway database, and writes a count-only report. It is not part of `check` and needs a configured chat profile and memory endpoint.
@@ -109,11 +99,11 @@ Task-engine tests include deterministic fake workers, process-kill recovery, can
 
 From `apps/tandem-mac`, run `TANDEM_TASK_SELFTEST_CONFIG=actions .build/debug/Tandem --selftest` to check the actions in Tasks. The test refreshes the list after a worker confirms Stop and before deletion. It also checks that the task stays in its chat if Stop can’t reach the worker.
 
-`mise run native-document-test` passes a completed document task from a disposable API engine into the native artifact decoder and renderer. Document-worker tests use scripted model responses, bounded steps, restart/retry and cancellation checks. They do not contact a provider or grant credential access. Full Markdown stays in the artifact and is excluded from speech. `mise run pi-app-broker-test` also verifies document requests through the ordinary native conversation, delayed acknowledgment without an authorization race, original-turn placement, task-scoped file validation, cancellation, and process-kill recovery through the shared app-owned runtime. All model responses are synthetic.
+`mise run native-document-test` passes a completed document task from a disposable instance of the app’s local runtime into the native artifact decoder and renderer. Document-worker tests use scripted model responses, bounded steps, restart/retry and cancellation checks. They do not contact a provider or grant credential access. Full Markdown stays in the artifact and is excluded from speech. `mise run pi-app-broker-test` also verifies document requests through the ordinary native conversation, delayed acknowledgment without an authorization race, original-turn placement, task-scoped file validation, cancellation, and process-kill recovery through the shared app-owned runtime. All model responses are synthetic.
 
 `mise run signing-test` validates local signing configuration, exact certificate selection, and failure behavior with mocked signing commands. It does not access Keychain identities or change trust settings.
 
-`mise run task-engine-contract` runs the task HTTP contract against a disposable source engine. It uses synthetic tasks, a fresh data directory and loopback connections, then kills and restarts its own process to verify durable state and event replay. It makes no provider calls. The API test suite includes this contract. After building the engine with PyInstaller, run `mise run task-engine-package-test` to exercise the same contract against `services/vera-api/dist/vera-api/vera-api`. To test another build, pass its executable to `python scripts/tests/task_engine_contract.py --engine <path>`. Every run creates its own data; it does not attach to an existing engine.
+For a packaged build, copy the app outside your checkout. From the repo root, run `scripts/runtime-python.sh scripts/tests/packaged_runtime_contract.py --app /path/to/Tandem.app --output-dir /path/to/results`. Give the test a disposable copy. It checks startup, recovery and how the app handles changes to its bundled files.
 
 The native app broker tests also exercise the persistent conversation against a disposable runtime over authenticated loopback SSE. They check event-driven updates without polling, task placement in the original turn, cursor replay, owner shutdown and restart, and task control boundaries. UI library selftests cover stale event callbacks, refresh failures and cursor persistence. For an offscreen transcript fixture, run the built app with `--pi-native-selftest --task-card-shot /tmp/task-transcript.png`; this renders synthetic task cards without launching the ordinary app or accessing saved configuration.
 
@@ -127,7 +117,7 @@ swift build
 .build/debug/Tandem --selftest
 ```
 
-The Mac selftest runs without a server. The separate `vera-api` suite above also runs as part of `mise run check`.
+Run `mise run check` before pushing. It includes the app and runtime tests.
 
 A new environment setting that runs a single selftest suite on its own has to be registered in `SelfTestGroup.dispatchKeys` in `SelfTest.swift`. `mise run selftest-groups-check`, part of `mise run check`, fails and says so until it is, and it also fails when a suite sits outside the three groups CI runs in parallel.
 
@@ -173,15 +163,15 @@ Use `TANDEM_TASK_OUTCOME_SELFTEST=1 .build/debug/Tandem --selftest` from `apps/t
 
 1. Fork, branch, build, and make sure the tests above pass locally.
 2. Keep the diff focused: one concern per PR.
-3. If you add config, add it to `.env.example` with a comment and make sure it shows up in the startup config report (a test fails if an env var is read but undocumented).
+Document new settings in the setup guide and update `.env.example` for environment variables.
 4. If you add a capability, it must degrade gracefully when unconfigured. That is the first thing reviewed.
 5. Open the PR with a plain description of what changed and why. No fixed template.
 
 ## Filing issues
 
-**Bugs**: include the app version from Settings, About and what you expected vs. what you saw. For a vera-api problem, also include the output of `GET /version` and the startup config report from the container log (`docker compose logs vera-api | head -60`, secrets are masked).
+For bugs, include the version shown in Settings, About, the steps you took, what you expected and what happened.
 
-**Feature requests**: describe the problem before the solution. The Tandem server stays one shared container with parameterized capabilities; proposals that fit that shape are straightforward to land.
+For feature requests, describe what you’re trying to do and where you get stuck.
 
 ## Interface icons
 

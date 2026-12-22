@@ -157,8 +157,7 @@ extension SelfTest {
         let grant = FolderGrant(id: "contract", path: "/Volumes/Notes/Greenhouse", name: "Greenhouse", bookmark: nil)
         let origin = NativeTaskOrigin(conversationID: "contract-conversation", userMessageID: UUID(), assistantMessageID: UUID())
         let service = NativeTaskHandoffService(repository: repository, configuredBase: { nil })
-        let declarations = NativeCapabilityTools.bundled
-        try require(declarations.count == 3, "The three bundled server tools load")
+        let declarations = try SelfTest.sampleHTTPTools()
 
         var shipped: [NativeToolDefinition] = []
         shipped += NativeRemindersTools.definitions(service: SelfTestRemindersService())
