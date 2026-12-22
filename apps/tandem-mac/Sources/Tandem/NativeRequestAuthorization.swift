@@ -974,9 +974,11 @@ struct NativeRequestAuthorizer: Sendable {
         let plainSteady = chat(transport: transport.withSteadyAnswers(), model: model)
         return { messages in
             let waiting = messages.first?.content == waitingPrompt
+            let useSteady = waiting || NativeOnItsOwn.asks(messages)
+                || messages.first?.content == NativeOnItsOwn.verificationPrompt
             do {
                 try await before()
-                return try await (waiting ? steady : asked)(messages)
+                return try await (useSteady ? steady : asked)(messages)
             } catch let error as NativeChatClient.ClientError where rejectsRequest(error) {
                 try await before()
                 return try await (waiting ? plainSteady : plain)(messages)

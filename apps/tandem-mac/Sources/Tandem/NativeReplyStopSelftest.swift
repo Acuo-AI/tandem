@@ -122,7 +122,7 @@ enum NativeReplyStopSelftest {
             if NativeRequestAuthorizer.asksRestrictions(messages) { return NativeRequestAuthorizer.noRestrictions }
             if messages.first?.content == NativeOnItsOwn.verificationPrompt {
                 let expected = message == nil ? "let it carry on by itself while I keep talking" : "If I stop this reply, keep the research running independently"
-                return messages.last?.content == "\"\(expected)\"" ? #"{"continue":true}"# : #"{"continue":false}"#
+                return messages.last?.content == NativeOnItsOwn.fragment + "\"\(expected)\"" ? #"{"continue":true}"# : #"{"continue":false}"#
             }
             if NativeOnItsOwn.asks(messages) {
                 if let decision { return decision }
@@ -561,6 +561,7 @@ final class NativeOnItsOwnRejecting: NativeChatTransport, @unchecked Sendable {
 
     func discoverModels() async throws -> [String] { ["local-model"] }
     func withNoThinkingAsked() -> any NativeChatTransport { NativeOnItsOwnRejecting(status: status, calls: calls, quiet: true) }
+    func withSteadyAnswers() -> any NativeChatTransport { NativeOnItsOwnRejecting(status: status, calls: calls, quiet: true) }
 
     func stream(messages: [NativeChatMessage], model: String, tools: [NativeToolSchema]) -> AsyncThrowingStream<NativeChatStreamSnapshot, Error> {
         calls.value += 1
