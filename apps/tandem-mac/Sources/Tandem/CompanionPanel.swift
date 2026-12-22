@@ -237,7 +237,6 @@ struct CompanionPanelView: View {
         .onChange(of: store.companionUnreadCount) { _, count in
             if menuHost.view?.isHostVisible == true && count > 0 { store.markCompanionSeen() }
         }
-        .onExitCommand { menuHost.view?.window?.performClose(nil) }
     }
 
     private var quickAsk: some View {
@@ -469,7 +468,7 @@ struct CompanionPanelView: View {
     }
 
     private func openInMain() {
-        if menuBar { menuHost.view?.window?.performClose(nil) }
+        if menuBar { menuHost.view?.window?.close() }
         NSApp.activate(ignoringOtherApps: true)
         if let window = NSApp.windows.first(where: { !($0 is NSPanel) && $0.identifier?.rawValue.hasPrefix("main") == true }) {
             window.makeKeyAndOrderFront(nil)

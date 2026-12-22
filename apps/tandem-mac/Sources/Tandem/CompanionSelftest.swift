@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 
 extension SelfTest {
     @MainActor
@@ -145,7 +145,40 @@ extension SelfTest {
         try NativeTaskFixture.require(!store.companionAwaitingApproval, "nothing awaits approval without a pending tool turn")
 
         try runCompanionMenu()
+        try runMenuEscape()
         print("  companion: PASS (thread prep, draft isolation, panel send, acknowledgement, rebuild, main window, section navigation, approval)")
+    }
+
+    @MainActor
+    private static func runMenuEscape() throws {
+        let require = NativeTaskFixture.require
+        let frame = NSRect(x: -20000, y: -20000, width: 340, height: 146)
+        let panel = NSPanel(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        panel.isReleasedWhenClosed = false
+        panel.ignoresMouseEvents = true
+        panel.alphaValue = 0
+        let editor = NSTextView(frame: NSRect(origin: .zero, size: frame.size))
+        panel.contentView = editor
+        editor.string = "An unsent question"
+        panel.orderBack(nil)
+        defer { panel.orderOut(nil) }
+        panel.makeFirstResponder(editor)
+        let other = NSWindow(contentRect: frame, styleMask: [.titled], backing: .buffered, defer: false)
+        func key(_ window: NSWindow, _ code: UInt16, _ text: String) throws -> NSEvent {
+            guard let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+                                               windowNumber: window.windowNumber, context: nil, characters: text,
+                                               charactersIgnoringModifiers: text, isARepeat: false, keyCode: code) else {
+                throw NativeTaskFixture.Failure.assertion("Creating the menu key event")
+            }
+            return event
+        }
+        let letter = try key(panel, 0, "a")
+        let outside = try key(other, 53, "\u{1b}")
+        let escape = try key(panel, 53, "\u{1b}")
+        try require(CompanionMenuHost.handle(letter, in: panel) === letter && CompanionMenuHost.handle(outside, in: panel) === outside
+                    && panel.isVisible, "Typing and Escape in another window leave the menu alone")
+        try require(CompanionMenuHost.handle(escape, in: panel) == nil && !panel.isVisible && editor.string == "An unsent question",
+                    "Escape closes a borderless companion window with the editor focused and leaves the draft intact")
     }
 
     @MainActor

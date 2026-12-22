@@ -71,16 +71,38 @@ struct CompanionMenuHost: NSViewRepresentable {
         weak var view: TandemHostVisibilityView?
     }
 
+    @MainActor
+    final class Coordinator {
+        var monitor: Any?
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    static func handle(_ event: NSEvent, in window: NSWindow?) -> NSEvent? {
+        guard event.type == .keyDown, event.keyCode == 53, let window, window.isVisible,
+              event.window === window, !ComposerEditing.composing(window.firstResponder as? NSTextView) else { return event }
+        window.close()
+        return nil
+    }
+
     let visibility: (TandemHostVisibilityView) -> Void
 
     func makeNSView(context: Context) -> TandemHostVisibilityView {
         let view = TandemHostVisibilityView()
+        context.coordinator.monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak view] event in
+            Self.handle(event, in: view?.window)
+        }
         view.onChange = { [weak view] _ in
             DispatchQueue.main.async {
                 if let view { visibility(view) }
             }
         }
         return view
+    }
+
+    static func dismantleNSView(_ view: TandemHostVisibilityView, coordinator: Coordinator) {
+        if let monitor = coordinator.monitor { NSEvent.removeMonitor(monitor) }
+        view.onChange = nil
     }
 
     func updateNSView(_ view: TandemHostVisibilityView, context: Context) {
