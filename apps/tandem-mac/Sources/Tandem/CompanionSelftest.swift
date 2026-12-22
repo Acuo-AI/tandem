@@ -144,6 +144,57 @@ extension SelfTest {
 
         try NativeTaskFixture.require(!store.companionAwaitingApproval, "nothing awaits approval without a pending tool turn")
 
+        try runCompanionMenu()
         print("  companion: PASS (thread prep, draft isolation, panel send, acknowledgement, rebuild, main window, section navigation, approval)")
+    }
+
+    @MainActor
+    private static func runCompanionMenu() throws {
+        let require = NativeTaskFixture.require
+        let store = ChatStore(nativeConfig: nil, nativeTransport: nil, repository: nil)
+        store.companionDefaults = AppLocations.scratchPreferences()
+        let old = Message(role: .assistant, text: "Already read")
+        store.conversations = [Conversation(id: "pinned", title: "", messages: [old], updatedAt: Date(),
+                                            originType: ChatStore.companionThreadOriginType, originID: ChatStore.companionThreadOriginID)]
+        store.ensureCompanionThread()
+        store.menuBarPreference = true
+        store.companionDraft = "Keep this draft"
+        store.selectedID = "other"
+        let idle = CompanionMenuSession(store: store)
+        try require(idle.rows(store.conversations[0].messages).isEmpty && store.companionUnreadCount == 0,
+                    "A quiet menu shows no history")
+        var question = Message(role: .assistant, text: "")
+        question.contentType = .checkIn
+        question.checkIn = NativeCheckInRecord(scheduleTitle: "Packing", question: "Try again?")
+        let result = Message(role: .assistant, text: String(repeating: "A long reply. ", count: 40))
+        store.conversations[0].messages += [question, Message(role: .user, text: "Earlier request"), result]
+        try require(store.companionUnreadCount == 2, "A waiting question and a finished reply each count once")
+        let opened = CompanionMenuSession(store: store)
+        let rows = opened.rows(store.conversations[0].messages)
+        try require(rows == [question, result] && CompanionPanelView.shownText(rows[0]).contains("Try again?")
+                    && CompanionPanelView.shownText(rows[1]) == result.text && store.companionUnreadCount == 0,
+                    "Opening acknowledges the waiting messages and keeps both available to read")
+        let response = Message(role: .user, text: "Again please")
+        store.conversations[0].messages.append(response)
+        try require(opened.rows(store.conversations[0].messages).last == response && store.selectedID == "other",
+                    "A response stays with the waiting messages without switching chats")
+        let again = CompanionMenuSession(store: store)
+        try require(again.rows(store.conversations[0].messages).isEmpty && store.companionDraft == "Keep this draft",
+                    "Reopening keeps the draft without replaying previous turns")
+        var reply = Message(role: .assistant, text: "Working", state: .streaming)
+        store.conversations[0].messages.append(reply)
+        try require(store.companionUnreadCount == 0, "An unfinished reply is not a notification")
+        reply.state = .complete
+        guard let index = store.conversations[0].messages.firstIndex(where: { $0.id == reply.id }) else {
+            throw NativeTaskFixture.Failure.assertion("The streaming reply is still in the conversation")
+        }
+        store.conversations[0].messages[index] = reply
+        try require(store.companionUnreadCount == 1 && CompanionMenuSession(store: store).rows(store.conversations[0].messages) == [reply],
+                    "A reply that completes after dismissal appears on the next open")
+        let plain = CompanionMenuIcon.image(appearance: .default, unread: 0)
+        let badge = CompanionMenuIcon.image(appearance: .default, unread: 1)
+        let multiple = CompanionMenuIcon.image(appearance: .default, unread: 123)
+        try require(plain.isTemplate && badge.isTemplate && multiple.isTemplate && plain.size.width < badge.size.width && badge.size.width < multiple.size.width,
+                    "The companion has no empty badge and the count fits multiple digits")
     }
 }

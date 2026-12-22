@@ -161,6 +161,10 @@ final class CompanionCoordinator: ObservableObject {
 
 struct CompanionPanelView: View {
     var renderSafe = false
+    var menuBar = false
+    @State private var menuSession: CompanionMenuSession?
+    @State private var menuHost = CompanionMenuHost.Reference()
+    @State private var transcriptHeight: CGFloat = 0
     @EnvironmentObject var store: ChatStore
     @EnvironmentObject var config: ConfigStore
     @EnvironmentObject var controller: CompanionPanelController
@@ -173,7 +177,11 @@ struct CompanionPanelView: View {
         return store.conversations.first { $0.id == id }
     }
 
-    private var recent: [Message] { Self.recent(thread?.messages ?? []) }
+    private var recent: [Message] {
+        guard menuBar else { return Self.recent(thread?.messages ?? []) }
+        guard let menuSession, menuSession.threadID == thread?.id else { return [] }
+        return menuSession.rows(thread?.messages ?? [])
+    }
 
     static func recent(_ messages: [Message]) -> [Message] {
         Array(messages.filter { message in
@@ -193,6 +201,46 @@ struct CompanionPanelView: View {
     }
 
     var body: some View {
+        Group {
+            if menuBar { menuContent } else { quickAsk }
+        }
+        .preferredColorScheme(renderSafe ? nil : config.colorSchemeOverride)
+    }
+
+    private var menuContent: some View {
+        VStack(spacing: 0) {
+            CompanionMenuFace()
+                .contextMenu { MenuBarStatusMenu() }
+            if !recent.isEmpty {
+                transcript.frame(height: min(310, max(56, transcriptHeight)))
+            }
+            composer
+        }
+        .frame(width: 340)
+        .padding(.bottom, 1)
+        .background {
+            CompanionMenuHost { host in
+                if host.isHostVisible {
+                    menuHost.view = host
+                    if menuSession == nil { menuSession = CompanionMenuSession(store: store) }
+                    editorFocused = true
+                } else {
+                    menuHost.view = nil
+                    menuSession = nil
+                    transcriptHeight = 0
+                }
+            }
+        }
+        .onChange(of: store.companionThreadID) { _, _ in
+            if menuHost.view?.isHostVisible == true { menuSession = CompanionMenuSession(store: store) }
+        }
+        .onChange(of: store.companionUnreadCount) { _, count in
+            if menuHost.view?.isHostVisible == true && count > 0 { store.markCompanionSeen() }
+        }
+        .onExitCommand { menuHost.view?.window?.performClose(nil) }
+    }
+
+    private var quickAsk: some View {
         VStack(spacing: 0) {
             header
             Rectangle().fill(Theme.hairline).frame(height: 1)
@@ -213,7 +261,6 @@ struct CompanionPanelView: View {
         .onChange(of: store.companionUnreadCount) { _, count in
             if count > 0, NSApp.keyWindow is CompanionPanel { store.markCompanionSeen() }
         }
-        .preferredColorScheme(renderSafe ? nil : config.colorSchemeOverride)
     }
 
     private var header: some View {
@@ -264,11 +311,14 @@ struct CompanionPanelView: View {
                     .padding(.top, 40)
             } else {
                 ForEach(recent) { message in
-                    CompanionMessageRow(message: message, ranAt: store.scheduledResultStart(message), onOpen: openInMain)
+                    CompanionMessageRow(message: message, ranAt: store.scheduledResultStart(message), menuBar: menuBar, onOpen: openInMain)
                 }
             }
         }
-        .padding(.horizontal, 16).padding(.vertical, 12)
+        .padding(.horizontal, menuBar ? 10 : 16).padding(.vertical, menuBar ? 4 : 12)
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
+            if menuBar { transcriptHeight = ceil(height) + 1 }
+        }
     }
 
     @ViewBuilder
@@ -323,7 +373,9 @@ struct CompanionPanelView: View {
             if store.companionApprovalWaiting {
                 approvalBanner
             }
-            CompanionWorkingLine(work: store.companionBackgroundWork.current, size: 12)
+            if !menuBar || !recent.isEmpty {
+                CompanionWorkingLine(work: store.companionBackgroundWork.current, size: 12)
+            }
             if !store.companionAttachments.isEmpty {
                 HStack(spacing: 6) {
                     ForEach(store.companionAttachments) { attachment in
@@ -358,14 +410,21 @@ struct CompanionPanelView: View {
                 .buttonStyle(.plain)
                 .disabled(!canSend)
                 .accessibilityLabel("Send")
+                .padding(menuBar ? 4 : 0)
+            }
+            .background {
+                if menuBar {
+                    RoundedRectangle(cornerRadius: 20, style: .continuous).fill(.regularMaterial)
+                        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(.primary.opacity(0.14)))
+                }
             }
         }
-        .padding(.horizontal, 14).padding(.vertical, 12)
+        .padding(.horizontal, menuBar ? 10 : 14).padding(.vertical, menuBar ? 9 : 12)
     }
 
     private var editorHeight: CGFloat {
         let lines = max(1, store.companionDraft.split(separator: "\n", omittingEmptySubsequences: false).count)
-        return min(120, max(44, CGFloat(lines) * 18 + 16))
+        return min(120, max(menuBar ? 38 : 44, CGFloat(lines) * 18 + 16))
     }
 
     private var editor: some View {
@@ -392,7 +451,7 @@ struct CompanionPanelView: View {
                     }
             }
             if store.companionDraft.isEmpty {
-                CompanionNamedText(template: "Message {name}…")
+                CompanionNamedText(template: menuBar ? "Send a message" : "Message {name}…")
                     .font(.system(size: 14))
                     .foregroundStyle(Theme.textSecondary)
                     .padding(.horizontal, 5).padding(.vertical, 8)
@@ -400,9 +459,9 @@ struct CompanionPanelView: View {
             }
         }
         .frame(height: editorHeight)
-        .padding(.horizontal, 8)
-        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Theme.surface))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Theme.hairline, lineWidth: 1))
+        .padding(.horizontal, menuBar ? 12 : 8)
+        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(menuBar ? Color.clear : Theme.surface))
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(menuBar ? Color.clear : Theme.hairline, lineWidth: 1))
     }
 
     private func send() {
@@ -410,6 +469,7 @@ struct CompanionPanelView: View {
     }
 
     private func openInMain() {
+        if menuBar { menuHost.view?.window?.performClose(nil) }
         NSApp.activate(ignoringOtherApps: true)
         if let window = NSApp.windows.first(where: { !($0 is NSPanel) && $0.identifier?.rawValue.hasPrefix("main") == true }) {
             window.makeKeyAndOrderFront(nil)
@@ -417,7 +477,7 @@ struct CompanionPanelView: View {
             openWindow(id: "main")
         }
         store.openCompanionThread()
-        controller.hide()
+        if !menuBar { controller.hide() }
     }
 
     private func openApproval() {
@@ -438,6 +498,7 @@ struct CompanionPanelView: View {
 private struct CompanionMessageRow: View {
     let message: Message
     var ranAt: Date? = nil
+    var menuBar = false
     let onOpen: () -> Void
 
     private var failed: Bool {
@@ -451,7 +512,7 @@ private struct CompanionMessageRow: View {
                 Text(message.text.isEmpty ? (message.attachments.first?.name ?? "") : message.text)
                     .font(.system(size: 13))
                     .foregroundStyle(Theme.textPrimary)
-                    .lineLimit(6)
+                    .lineLimit(menuBar ? nil : 6)
                     .padding(.horizontal, 12).padding(.vertical, 8)
                     .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Theme.surface))
             }
@@ -485,11 +546,17 @@ private struct CompanionMessageRow: View {
                     ScheduledRunTimeLine(date: ranAt)
                 }
                 Text(CompanionPanelView.shownText(message))
-                    .font(.system(size: 13))
-                    .foregroundStyle(Theme.textPrimary)
-                    .lineLimit(6)
+                    .font(.system(size: menuBar ? 14 : 13))
+                    .foregroundStyle(menuBar ? Color.primary : Theme.textPrimary)
+                    .lineLimit(menuBar ? nil : 6)
+                    .textSelection(.enabled)
+                if menuBar && (message.checkIn != nil || message.delivery != nil) {
+                    Button("Open in Tandem", action: onOpen).buttonStyle(.link)
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(menuBar ? 12 : 0)
+            .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.primary.opacity(menuBar ? 0.07 : 0)))
         }
     }
 }

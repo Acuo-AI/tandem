@@ -345,6 +345,7 @@ extension SelfTest {
             let store = ChatStore(nativeConfig: nil, nativeTransport: nil, repository: repository, nativeAssistantName: "Ada", artifactPersistenceEnabled: false)
             store.loadDotProfile()
             store.skipDotSetup()
+            store.companionDefaults = AppLocations.scratchPreferences()
             store.ensureCompanionThread()
             store.nativeScheduleStore = scheduleStore
             store.reloadSchedules()
@@ -352,6 +353,17 @@ extension SelfTest {
             let originBefore = try repository.messages(conversationID: origin.conversationID).count
             store.postScheduleCheckIns()
             let threadMessages = try store.companionThreadID.map { try repository.messages(conversationID: $0) } ?? []
+            if workerType == NativeSchedule.companionWorkerType {
+                try require(store.companionUnreadCount == 1, "A question in the unopened companion thread reaches the menu")
+                let menu = CompanionMenuSession(store: store)
+                let waiting = menu.rows(threadMessages)
+                try require(waiting.count == 1 && waiting.first?.checkIn?.scheduleTitle == "Bed check" && store.companionUnreadCount == 0,
+                            "The menu shows the actual check-in and clears its badge")
+                store.postScheduleCheckIns()
+                try require(store.companionUnreadCount == 0, "The same schedule question does not alert twice")
+            } else {
+                try require(store.companionUnreadCount == 0, "A question confined to another chat does not notify the companion")
+            }
             let originMessages = try repository.messages(conversationID: origin.conversationID)
             let posted = threadMessages.count > threadBefore ? threadMessages.last.map { $0.checkIn.map { "check-in: " + $0.scheduleTitle } ?? $0.text } : nil
             return (posted, origin.conversationID, posted,

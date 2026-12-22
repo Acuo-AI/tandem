@@ -387,7 +387,10 @@ final class ChatStore: ObservableObject {
     var rulesRevision: Int { nativeRuleSource.revision }
     var grantsRevision: Int { nativeGrantSource.revision }
     @Published var schedules: [NativeSchedule] = [] {
-        didSet { refreshRunningScheduleRuns() }
+        didSet {
+            refreshRunningScheduleRuns()
+            if oldValue.isEmpty && !schedules.isEmpty { loadMenuCompanion() }
+        }
     }
     @Published var selectedScheduleID: String?
     @Published var pendingScrollMessageID: UUID?
@@ -402,7 +405,9 @@ final class ChatStore: ObservableObject {
     @Published var schedulesMadeHere: [String] = []
     @Published var scheduledTableChoices = ScheduledTableChoices()
     var scheduleNoticeGeneration = 0
-    @Published var menuBarPreference: Bool?
+    @Published var menuBarPreference: Bool? {
+        didSet { if oldValue != menuBarPreference { loadMenuCompanion() } }
+    }
     var nativeScheduleStore: NativeScheduleStore?
     @Published var dotProfile = NativeDotProfile()
     @Published var dotProfileLoaded = false
@@ -765,6 +770,7 @@ final class ChatStore: ObservableObject {
             conversations.insert(convo, at: 0)
         }
         ensureCompanionThread()
+        loadMenuCompanion()
         loadDotProfile()
         syncGrantSource()
         syncRuleSource()
@@ -2054,6 +2060,7 @@ final class ChatStore: ObservableObject {
             draft = ""
         }
         companionThreadID = nil
+        if keepsRunningInMenuBar { setCompanionSeenReply("") }
     }
 
     // MARK: - Attachments (composer)
@@ -2331,7 +2338,13 @@ final class ChatStore: ObservableObject {
         return (imported, failure)
     }
 
-    private var companionReplies: [Message] {
+    func loadMenuCompanion() {
+        guard keepsRunningInMenuBar, let id = companionThreadID else { return }
+        loadMessagesIfNeeded(id)
+        if companionSeenReplyID == nil { markCompanionSeen() }
+    }
+
+    var companionReplies: [Message] {
         guard let companionThreadID, let thread = conversations.first(where: { $0.id == companionThreadID }) else { return [] }
         return thread.messages.filter { message in
             guard message.role == .assistant, message.state == .complete, message.contentType != .runOrigin else { return false }
@@ -2367,7 +2380,7 @@ final class ChatStore: ObservableObject {
 
     var mainWindowShowsCompanionThread: Bool {
         guard let companionThreadID, selectedID == companionThreadID, section == .companion else { return false }
-        return NSApp.windows.contains { $0.isVisible && !($0 is NSPanel) && $0.identifier?.rawValue.hasPrefix("main") == true }
+        return NSApp.windows.contains { $0.isVisible && $0.isKeyWindow && !($0 is NSPanel) && $0.identifier?.rawValue.hasPrefix("main") == true }
     }
 
     var companionUnreadCount: Int {
