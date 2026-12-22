@@ -592,7 +592,7 @@ enum SettingsToolsCopy {
         case .badValue(let field, let keyword): return "The \"\(keyword)\" on the field \"\(field)\" isn't a value Tandem can use. Fix it and save."
         case .badRequired: return "Its \"required\" must list only fields that are under \"properties\". Fix it and save."
         case .repeatedRequired: return "A field is listed twice as required. Remove the repeat and save."
-        case .badEndpoint: return "Its \"endpoint\" must be an http or https address, or a path on your Tandem server. Fix it and save."
+        case .badEndpoint: return "Its \"endpoint\" must be an http or https address or a relative path. Fix it and save."
         case .badMethod: return "Its \"method\" must be \"GET\" or \"POST\". Fix it and save."
         case .badConfirmation: return "Its \"confirmation\" must be \"none\" or \"required\". Fix it and save."
         case .badTimeout: return "Its \"timeout_s\" must be a number from 1 to 300. Fix it and save."
@@ -1297,11 +1297,6 @@ private final class RecorderWindowBox {
 
 enum AboutSettingsCopy {
     static let app = "Tandem"
-    static let appRow = "App"
-    static let versions = "Versions"
-    static let server = "Tandem server"
-    static let unavailable = "N/A"
-    static let versionsDiffer = "App and server minor versions differ. Update the older side when convenient."
     static let updates = "Updates"
     static let selfBuilt = "Built from source. Update with git pull."
     static let checking = "Checking\u{2026}"
@@ -1309,18 +1304,15 @@ enum AboutSettingsCopy {
     static let project = "Project"
 
     static func version(_ value: String) -> String { "Version \(value)" }
-    static func showsServer(base: String) -> Bool { !base.trimmingCharacters(in: .whitespaces).isEmpty }
     static func install(_ tag: String) -> String { "Install \(tag)" }
 
     static var fixed: [String] {
-        [app, appRow, versions, server, unavailable, versionsDiffer, updates, selfBuilt, checking, check, project, version("1.0.0"), install("v1.0.0"), UpdateError.checkFailed, UpdateError.installFailed]
+        [app, updates, selfBuilt, checking, check, project, version("1.0.0"), install("v1.0.0"), UpdateError.checkFailed, UpdateError.installFailed]
     }
 }
 
 struct AboutTab: View {
-    @EnvironmentObject var config: ConfigStore
     @EnvironmentObject var updates: UpdateChecker
-    @State private var serverVersion: String?
 
     var body: some View {
         Form {
@@ -1335,17 +1327,6 @@ struct AboutTab: View {
                     Spacer(minLength: 0)
                 }
                 .padding(.vertical, 4)
-            }
-            if AboutSettingsCopy.showsServer(base: config["tandem_api_base"]) {
-                Section(AboutSettingsCopy.versions) {
-                    LabeledContent(AboutSettingsCopy.appRow, value: AppVersion.current)
-                    LabeledContent(AboutSettingsCopy.server, value: serverVersion ?? AboutSettingsCopy.unavailable)
-                    if let server = serverVersion,
-                       Semver.minor(server) != Semver.minor(AppVersion.current) {
-                        Label { Text(AboutSettingsCopy.versionsDiffer) } icon: { InterfaceIconView(icon: .warning, size: InterfaceIconSize.mark) }
-                            .font(.system(size: 11)).foregroundStyle(Theme.textSecondary)
-                    }
-                }
             }
             Section(AboutSettingsCopy.updates) {
                 if AppVersion.isSelfBuilt {
@@ -1376,16 +1357,6 @@ struct AboutTab: View {
             }
         }
         .formStyle(.grouped)
-        .task { await loadServerVersion() }
-    }
-
-    private func loadServerVersion() async {
-        let base = config["tandem_api_base"].trimmingCharacters(in: .whitespaces)
-        guard !base.isEmpty, let url = URL(string: "\(base)/version") else { return }
-        if let (data, _) = try? await URLSession.shared.data(from: url),
-           let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
-            serverVersion = obj["version"] as? String
-        }
     }
 }
 

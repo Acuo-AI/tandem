@@ -8,8 +8,6 @@
 [![Latest release](https://img.shields.io/github/v/release/DisplacedForest/tandem)](https://github.com/DisplacedForest/tandem/releases/latest)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Swift 6](https://img.shields.io/badge/Swift-6-F05138?logo=swift&logoColor=white)](apps/tandem-mac)
-[![Python 3.12](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)](services/vera-api)
-[![FastAPI](https://img.shields.io/badge/FastAPI-one_container-009688?logo=fastapi&logoColor=white)](services/vera-api)
 [![macOS app](https://img.shields.io/badge/macOS-26%2B-000000?logo=apple&logoColor=white)](apps/tandem-mac)
 
 [Setup](docs/SETUP.md) · [Tools](docs/TOOLS.md) · [Contributing](CONTRIBUTING.md)
@@ -18,7 +16,7 @@
 
 ---
 
-Tandem is a native Mac app. Point it at any OpenAI-compatible model endpoint, on your own hardware or hosted, and you get streaming chat with local history, a companion that remembers you across conversations, work in folders you allow, Library, Scheduled, Plugins and Apple Reminders. None of that needs a Tandem server. Tandem is the application; the assistant inside it is yours to name during setup. There is no built-in name: until you choose one, the app calls it "your companion", and so do these docs.
+Tandem is a native Mac app. Point it at any OpenAI-compatible model endpoint, on your own hardware or hosted, and you get streaming chat with local history, a companion that remembers you across conversations, work in folders you allow, Library, Scheduled, Plugins and Apple Reminders. You can name your companion during setup. Until then, Tandem calls it "your companion".
 
 All endpoints, model servers, thresholds, and behavioral defaults are configuration: nothing is hardcoded: and every capability degrades gracefully when its dependencies are unconfigured.
 
@@ -29,7 +27,7 @@ Two pieces are required, and everything else is optional and connected by a URL:
 - **Tandem.app**: the native SwiftUI macOS client. Chat, the companion, Library, Scheduled, Plugins, memory, projects and work in your folders all run here, and history stays on the Mac.
 - **An OpenAI-compatible model endpoint**: the app talks directly to its `/v1` API.
 - **Share one model** from **Settings** under **Endpoints**. Other Macs can pair with yours and use your choice without seeing the rest of the server's model list.
-- **Optional services**: a SearXNG instance for web search and research, a ComfyUI server for images (find a nearby one in **Settings** under **Image**), remote tool servers added in Plugins, and **vera-api**, an older FastAPI service with research briefings, ambient watch veins, document collections, a scheduler for its own jobs and confirm-before-acting home actions over an HTTP API. The app doesn't need vera-api for any of its own features.
+- Connect SearXNG for search and research, ComfyUI for images, or a remote tool server in Plugins.
 
 ```mermaid
 flowchart LR
@@ -38,13 +36,11 @@ flowchart LR
     SEARX["SearXNG<br/>(optional)"]
     COMFY["ComfyUI<br/>(optional)"]
     MCP["remote tool servers<br/>(optional)"]
-    API["vera-api<br/>(optional)"]
 
     APP --> LLM
     APP -.-> SEARX
     APP -.-> COMFY
     APP -.-> MCP
-    APP -.-> API
 ```
 
 Run everything on one machine or spread it across several: topology is configuration. There are no hardcoded hosts in the tree.
@@ -53,7 +49,7 @@ Run everything on one machine or spread it across several: topology is configura
 
 ### Chat: native, streaming, and local
 
-Text chat streams directly from the selected saved OpenAI-compatible endpoint. Settings lists every model identifier returned by discovery, shows which model is selected and why, keeps the last successful model list for offline reference, and preserves the selection across relaunches. Conversations, messages, and inspected tool activity live in `~/.tandem/tandem.sqlite`, so chat works without vera-api. Each request's system context is assembled at send time in a fixed order: a compact shipped policy block, the active persona, user context, per-conversation instructions, the current date, time, and owner name, any recalled memory facts, and usage contracts for exactly the tools and presentation formats available to the selected model. Disabling a tool or switching to a model without tool support removes its instructions from the next request.
+Text chat streams directly from the selected saved OpenAI-compatible endpoint. Settings lists every model identifier returned by discovery, shows which model is selected and why, keeps the last successful model list for offline reference, and preserves the selection across relaunches. Conversations, messages, and inspected tool activity live in `~/.tandem/tandem.sqlite`. Each request's system context is assembled at send time in a fixed order: a compact shipped policy block, the active persona, user context, per-conversation instructions, the current date, time, and owner name, any recalled memory facts, and usage contracts for exactly the tools and presentation formats available to the selected model. Disabling a tool or switching to a model without tool support removes its instructions from the next request.
 
 To reuse a method in a new chat, open **+** and choose **Skills**. Write the steps or choose **Draft from Chat**, review them, then save. Choose **Use** for the next message and supply the current files. Each run uses the permissions in effect at the time.
 
@@ -63,13 +59,13 @@ Native chat uses the standard OpenAI Chat Completions `tools` and streamed `tool
 
 Background research needs a direct request in the current message, such as “Please start background research about lunar ice.” Earlier unfinished requests remain quoted context for follow-up questions. Saying what you don't want, in your own words, is understood by meaning: each action the model proposes is checked against what your message ruled out, and a ruled out call doesn't run. Repeated handoff calls from the same message reuse its saved task, even if the model changes its wording. Send a new message to request separate research. A document request works the same way (“Write me a document about lunar ice”) and lands as a markdown artifact in the same conversation and in Library. Progress shows on a card in the chat while the work runs, and the report arrives as its own message. Native research allows 30 seconds for planning and 60 for synthesis by default, with separate transport deadlines. These are bounded, nonpreemptive requests; a foreground message can wait for an already-running generation.
 
-Additional tools are config, not code: drop a JSON declaration in `~/.tandem/tools.d/` and the app loads it as a native chat tool alongside the built-ins, complete with its own Settings toggle, model-facing description, and confirmation policy. The app bundles a few declarations this way: an actions surface and skill authoring over vera-api routes, all of which light up once the vera-api base URL is configured. Anyone can add their own by pointing a declaration at any HTTP endpoint, such as a home inventory service reachable at `http://inventory.example:8090/items`.
+Put a JSON file in `~/.tandem/tools.d/` to [connect your own HTTP tool](docs/SETUP.md#custom-chat-tools). Each tool has its own switch and confirmation policy.
 
 In a chat or the main companion conversation, choose **+** then **Take Screenshot** to share a window, one screen or a selected area. Review the picture, then choose **Add to Message**. You can remove it before sending. Tandem takes one still and leaves you in control of the app.
 
 For step-by-step help, choose **+** then **Share Window**. Pick a window and check the destination before sharing. Ask a question to send the current view. Tandem answers in words and can point out a control. To have Tandem work in that window, choose **Control** and confirm. Move your pointer, use the keyboard or choose **Take Over** to take control back. Use the microphone to interrupt and dictate a correction on your Mac. Check the draft and send it when you’re ready. **Stop** ends sharing.
 
-You can also pick, drop or paste PNG, JPEG, HEIC, WebP or GIF images into the message box. Each image has a 20 MB limit. The Mac app stores images in Application Support and keeps sent attachments with the conversation across relaunches. Local, remote and Pulse media render natively.
+You can also pick, drop or paste PNG, JPEG, HEIC, WebP or GIF images into the message box. Each image has a 20 MB limit. The Mac app stores images in Application Support and keeps sent attachments with the conversation across relaunches. Tandem displays local and remote media in the conversation.
 
 Attachment routing is deterministic and disclosed. Every model carries a capability profile (image input, tool calls, streaming, an images-per-request limit) resolved from a small bundled name-pattern table of known vision families, and every field can be overridden per model in Settings, Model. Before each send the profile decides the route: a vision-capable model receives the image directly; a text-only model with a configured vision bridge (any separate OpenAI-compatible vision endpoint) gets the bridge's description of the image as clearly labeled context, never the image itself, with the route and full description visible on the turn; a text-only model with no bridge produces an explicit choice to send without the attachment or cancel. Nothing is sent silently, and a bridge failure keeps the message and attachment saved locally without contacting the model.
 
@@ -85,15 +81,11 @@ General delegated companion work runs through a bundled DeepSeek Harness (DSH) r
 
 Built-in Apple Weather checks current conditions and forecasts when the app is signed for WeatherKit. Source builds need an Apple Developer account and matching profile. See [Apple Weather signing](docs/SETUP.md#apple-weather-signing).
 
-### Document collections (vera-api)
-
-vera-api stores document collections in its document engine, managed through its HTTP API: create and describe collections, add txt, md, pdf, docx, or html files, watch each file's index state (pending, indexing, ready, failed with the reason, stale), and reindex or remove files. Retrieval returns the most relevant passages with the collection and file behind each one. Nothing retrieved ever writes into personal memory automatically. The Mac app has no screens for collections and does not ground chat on them.
-
 In **Settings > Model**, the context window shows how much fits in one request and where the size came from. You can correct it for a particular server and model. A separate ceiling lets you use less of that window. See [Context size](docs/SETUP.md#context-size).
 
 ### Foreground model priority
 
-When the native app has an engine configured, chat and vision requests reserve foreground capacity before calling the model directly. Background worker generations and automatic memory extraction yield to waiting foreground requests. One background generation per shared endpoint is the default, with a bounded generation deadline. The app keeps its provider key locally; admission sends only an endpoint fingerprint and timing metadata. No engine configured leaves standalone native chat unchanged. See [inference admission](docs/SETUP.md#inference-admission) for failure behavior and configuration.
+Tandem gives chat and vision priority over work in the background. The app manages the queue on your Mac and sends each request directly to your model. See [how requests share a model](docs/SETUP.md#inference-admission).
 
 ### Your companion and ordinary chats
 
@@ -169,11 +161,11 @@ In the companion conversation, a long press or right click on a message brings u
 
 In your companion's persistent conversation, a finished result arrives once as a normal message with its title and source links. A document is made when you ask for a document. Updates arrive from the task event stream, and reopening the app refreshes saved work before resuming that stream. Stop and decision replies go to the task engine. Completed file outputs open only from the configured task workspace.
 
-The app's own task engine holds the queue. It stores queued work, checkpoints, decisions, results, and ordered events in the app's local database next to the conversations. Background research plans sub-questions, searches the configured SearXNG, reads pages, and saves a report with numbered citations. Background documents are written the same way, one bounded model call per step. Tasks resume from committed checkpoints after a relaunch, and cancellation preserves collected evidence. Missing sources or an unusable report ask for an explicit retry. With Research and documents turned on in Settings, Tools, typed native chat can hand research or a document to this queue and continue the conversation. Research is refused with a plain explanation when no search URL is set. The app saves the request before starting it and can replay an interrupted handoff without creating another task. Generation uses the saved model profile and local credential. While work is queued or running, a card in the chat it started from says what it is doing and has Stop. When it finishes, the result arrives as its own message and the card goes; a card stays when the work needs a decision, such as Retry, or was stopped. The Ongoing work panel lists running work and each row has Stop. Completion adds one cited report or document that opens inside the app. Cards recover after relaunch, and saved reports remain readable. The optional vera-api still has its own task API for its own clients; see [the task API setup notes](docs/SETUP.md#durable-task-api) for its contract and limits.
+The app's own task engine holds the queue. It stores queued work, checkpoints, decisions, results, and ordered events in the app's local database next to the conversations. Background research plans sub-questions, searches the configured SearXNG, reads pages, and saves a report with numbered citations. Background documents are written the same way, one bounded model call per step. Tasks resume from committed checkpoints after a relaunch, and cancellation preserves collected evidence. Missing sources or an unusable report ask for an explicit retry. With Research and documents turned on in Settings, Tools, typed native chat can hand research or a document to this queue and continue the conversation. Research is refused with a plain explanation when no search URL is set. The app saves the request before starting it and can replay an interrupted handoff without creating another task. Generation uses the saved model profile and local credential. While work is queued or running, a card in the chat it started from says what it is doing and has Stop. When it finishes, the result arrives as its own message and the card goes; a card stays when the work needs a decision, such as Retry, or was stopped. The Ongoing work panel lists running work and each row has Stop. Completion adds one cited report or document that opens inside the app. Cards recover after relaunch, and saved reports remain readable.
 
 ### Background document drafting
 
-In the native assistant, ask your companion to write a document in the conversation and it hands the work to the app's task engine with a brief, a short title and any inputs. If you say how long it should be, that goes along in your own words and the plan and each section are sized to it. When you did, the finished document is measured as it will print and the writer tightens it before you see it, measuring again and trying up to three times while it's still over a length in pages or words. The app itself never cuts any of the text. With no title given, the writer names the document. The worker outlines, drafts and revises each section with one bounded model call per step. Long briefs and inputs are condensed in saved steps first, and every step is sized from one resource policy based on the model's context size, so a long request is completed rather than refused. Sections and plans have no set length or count. A reply that's cut short is never kept: a cut-off section is split into narrower sections, a cut-off plan is asked for again with fewer sections, and a plan that isn't in the form asked for is asked for again with the reason. A section is the Markdown the model writes, so a finished section is never thrown away over its wrapper. Each step gets up to two of these tries, then the document stops and says so with the sections already written kept. A revision that keeps failing leaves the draft as written. A reply that comes back empty or can't be read counts as one of those tries. A request that fails, times out or can't reach the model gets one automatic retry and then stops with its own explanation. If the model is changed in Settings while a document is being written, the document ends and says to start it again. A brief that asks for exactly N bullets produces one validated list body. Progress is saved between steps, and the finished markdown document is delivered as an artifact in the same conversation and collected in Library. While it runs, a card in the chat reads Writing and has Stop writing. The finished document arrives as its own message and the card goes. An interrupted model call waits for an explicit retry, and completed sections remain saved. It uses the saved provider and only the current request, without connected tools, memory retrieval or earlier conversation content. The vera-api task API still accepts `document` work for its own clients. See [document tasks](docs/SETUP.md#document-tasks).
+In the native assistant, ask your companion to write a document in the conversation and it hands the work to the app's task engine with a brief, a short title and any inputs. If you say how long it should be, that goes along in your own words and the plan and each section are sized to it. When you did, the finished document is measured as it will print and the writer tightens it before you see it, measuring again and trying up to three times while it's still over a length in pages or words. The app itself never cuts any of the text. With no title given, the writer names the document. The worker outlines, drafts and revises each section with one bounded model call per step. Long briefs and inputs are condensed in saved steps first, and every step is sized from one resource policy based on the model's context size, so a long request is completed rather than refused. Sections and plans have no set length or count. A reply that's cut short is never kept: a cut-off section is split into narrower sections, a cut-off plan is asked for again with fewer sections, and a plan that isn't in the form asked for is asked for again with the reason. A section is the Markdown the model writes, so a finished section is never thrown away over its wrapper. Each step gets up to two of these tries, then the document stops and says so with the sections already written kept. A revision that keeps failing leaves the draft as written. A reply that comes back empty or can't be read counts as one of those tries. A request that fails, times out or can't reach the model gets one automatic retry and then stops with its own explanation. If the model is changed in Settings while a document is being written, the document ends and says to start it again. A brief that asks for exactly N bullets produces one validated list body. Progress is saved between steps, and the finished markdown document is delivered as an artifact in the same conversation and collected in Library. While it runs, a card in the chat reads Writing and has Stop writing. The finished document arrives as its own message and the card goes. An interrupted model call waits for an explicit retry, and completed sections remain saved. It uses the saved provider and only the current request, without connected tools, memory retrieval or earlier conversation content. See [document tasks](docs/SETUP.md#document-tasks).
 
 When a document starts in the chat you're looking at, the companion's conversation included, it opens in a pane beside the chat. **Open document** on its card opens it again. The pane shows the sections written so far and fills in as each one is saved. The finished document opens in the same pane, from its result or from its finished entry in the work list. Closing the pane doesn't stop the writing. Stop stays on the card. In a narrow window the document takes the chat's place, with **Back to chat** to return. If a document is stopped, or can't be finished after some of it was written, what was written stays, and it's kept in Library like a finished document. The pane says so above the text, and its card offers **Open document** when there's something to open. **Retry** on that card, or on its row in All work, carries on from the written sections and finishes the same document, so Library still has one entry for it. If you edited it in Library in the meantime, your edit stays the current version and the finished one is kept one version back. A document that couldn't finish after some of it was written arrives as that card at the bottom of the chat.
 
@@ -226,56 +218,10 @@ While a chat has a folder and the model supports tool calling, Tandem can list f
 
 Settings, Rules decides what your companion may do on its own. Each kind of action (editing files in your folders, running commands there, moving files to the Trash, sending on your behalf, running risky commands, changing your reminders, making changes through connected services, making other changes) has one of three settings: allowed, ask first, or not allowed. Risky commands are privileged commands and commands Tandem can't read with confidence. Commands that send data elsewhere follow the sending rule. The defaults are edits allowed, risky commands not allowed, and commands, Trash, sending and other changes ask first. Three things aren't allowed unless you turn them on under Advanced at the bottom of that tab, one at a time: entering credentials, making purchases, and permanently deleting outside your folders. When a setting asks first and the message you typed asks for one specific change to a file in your folders, a command you typed, or a send to an address you typed, Tandem asks the configured model whether your message asks for that exact action and target, and if it does, does that one thing once without asking. Tandem enforces your saved rules and the exact action itself, and it never overrides a setting of not allowed, anything under Advanced that isn't turned on, or a rule you saved to never do something. When the model says no, isn't sure, or the check can't run, you get the usual card. Nothing said in a conversation can loosen your rules without your click. A chat can tighten these from its Rules button, never loosen them. When a rule asks, a card on the turn shows exactly what would run, with Decline and Allow. Allow lets it happen once, and the arrows beside the two buttons hold the choices that stick: always allow in this chat, always allow everywhere, or never. Allowing a command covers later commands that start with the same two words, and Never on a command card stops commands in that chat. Choices you save are rules you can take back from the chat's Rules button. Declining tells the model it was declined and nothing runs again without a new request. Typing a plain yes while a card is showing answers it once, the same way Allow does. That yes answers only the card, and nothing else offered earlier in the chat starts from it. Anything else you type waits until the card is answered. See [Rules and commands in the setup guide](docs/SETUP.md#rules-and-commands).
 
-### Optional server: Pulse, veins and scheduled flows (vera-api)
-
-vera-api researches overnight: topics drawn from its own accumulating interests and what the household actually asks about, producing briefing cards with cited sources, inline statistics, and charts. They are served at `GET /pulse/cards`, and a run can be started with `POST /pulse/run`. The Mac app has no Pulse screen. Pulse cards that were continued into a chat earlier stay in that chat.
-
-A vein is an independently configured monitor that stays quiet until a configured threshold is crossed. **Tandem ships with none**: a vein is something you build for your own life. A river gauge, a service-status watch, a geopolitics bar: describe what deserves an ambient eye and the builder endpoint (`POST /pulse/veins/builder/turn`) turns the conversation into a schema-validated JSON definition with a block pipeline (search, fetch, threshold math, LLM judge/compose) and a schedule; dropping a definition file in place works too. Thresholds determine what surfaces; the model only explains what crossed them, one card per distinct situation, updated rather than stacked. Veins are portable files: export one and you get a `.vein.json` scrubbed of deployment specifics, import one and it lands disabled for review.
-
-Everything the server does on its own rides its built-in scheduler (`GET /scheduler/jobs`). A job tied to a vein or integration does not fire until that vein or integration is enabled, and gated jobs report why they are not running. The `/agentic` endpoints serve each flow as a workflow definition and graph (`GET /agentic/graph`, `GET /agentic/workflows/{id}`), and `GET /agentic/activity` merges scheduled job runs and autonomous actions into one newest-first audit feed. See [the setup guide](docs/SETUP.md#6-the-scheduler) for details.
-
-### Optional server: integrations
-
-Each optional server-side integration is a URL and key. Set it in `.env`, or use vera-api's integrations API: `GET /integrations` lists them, `PUT /integrations/{id}` saves one, and `POST /integrations/{id}/test` checks it. Enabling an integration activates the capability on the server. Experimental features (whole-house behavior modeling, media curation) require explicit consent and state exactly what they do before they can be enabled. The Plugins page in the rail is separate: it holds the tool servers you connect (see [Connected services](#connected-services)).
-
-The optional [household assistant messaging gateway](docs/HOUSEHOLD.md) reuses API modules in a dedicated loopback runtime, with separate inboxes and explicit sharing consent. It defaults to disabled and requires endpoint keys before household use. An optional HTTPS connection lets household members add one MCP address to ChatGPT and connect their own inbox with a one-time code, without a household account signup.
-
-### Optional server: memory grooming and home control
-
-Tandem maintains an inspectable, editable memory store and grooms it nightly: every change reversible and surfaced as an audit card. With Home Assistant connected, Tandem answers from live home state and acts through a typed, confirmation-gated action system; nothing in the home actuates without an explicit confirmation. Trust is graduated per verb: an action explicitly enrolled as autonomous: which the registry permits only for low-risk, trivially reversible verbs: executes without a confirmation and surfaces afterward as a System card. No built-in verb is enrolled.
-
-## The endpoint matrix
-
-Every external dependency is a configuration slot with defined behavior when empty:
-
-| Slot | Contract | Powers | When absent |
-|---|---|---|---|
-| Main LLM | OpenAI `/v1` | Native text chat and configured generation | Chat reports unconfigured; API surfaces still serve |
-| SearXNG | `/search` JSON | Chat web search and background research in the Mac app, research, watcher veins, image sourcing | Search-dependent features report unconfigured |
-| Coder LLM | OpenAI `/v1` + tool calls | Cross-model claim auditing, fact verification | Audits fall back to the main model; daily features unaffected |
-| Image gen | OpenAI Images API | Pulse cover art | Cards use the best researched image instead |
-| Vision | OpenAI chat + `image_url` | Image understanding in chat | Vision tools report unconfigured |
-| Playwright | run-server websocket | Full-page renders for research | Falls back to snippets |
-| Embeddings | OpenAI `/v1/embeddings` | Document knowledge indexing and retrieval, Pulse novelty ranking | Collections stay manageable; indexing and retrieval report unconfigured |
-
-| Integration | Powers | When absent |
-|---|---|---|
-| Home Assistant | Live home state, actuation, the `ha_state` vein block | Home features off |
-| Overseerr | Media requests, weekly curation digest (consent-gated) | Media curation unavailable |
-| Unraid | Container updates, host actuation | Those update sources drop from update digests |
-
-<details>
-<summary><b>Example deployment</b></summary>
-
-<br>
-
-One Linux server runs vera-api, SearXNG, and an RTX 3090 serving the main model via llama-swap. A Mac Studio runs the MLX satellite services (image generation, vision, the coder model) on demand. A single capable machine can run the entire stack, and any component can be replaced by a hosted equivalent by changing one URL.
-
-</details>
-
+The [household messaging gateway](docs/HOUSEHOLD.md) runs separately. Each participant controls who can send messages to their inbox.
 ## Quick start
 
-You need a Mac on macOS 26 or later and an OpenAI-compatible model endpoint: a local server such as llama.cpp, llama-swap, vLLM or Ollama, or a hosted API. No Docker and no Tandem server.
+You need a Mac on macOS 26 or later and an OpenAI-compatible model endpoint: a local server such as llama.cpp, llama-swap, vLLM or Ollama, or a hosted API.
 
 1. Look for `Tandem.app.zip` on the [latest release](https://github.com/DisplacedForest/tandem/releases/latest). Unzip it and drag `Tandem.app` to Applications. If the download is missing, use the source build below. If you’re upgrading from before the rename, follow the [migration steps](docs/SETUP.md#mac-settings-and-data) first.
 2. Choose **Find nearby servers** or enter an address ending in `/v1`. Add the key if the server needs one and choose **Connect**. Pick a model if several are available. Memory and image generation are optional. Choose **Start chatting** or resume later from **Settings** under **Endpoints**.
@@ -288,25 +234,12 @@ To build and install Tandem from source, use the Swift toolchain and Python 3.14
 apps/tandem-mac/scripts/deploy.sh
 ```
 
-See [Mac setup](docs/SETUP.md#3-the-mac-app) for upgrades and [local signing](docs/SETUP.md#stable-signing-for-local-builds) to reuse a certificate across builds.
-
-**Optional: vera-api.** Only needed for its own server features (Pulse briefings over its API, watch veins, document collections, home actions). It runs on any Docker host:
-
-```sh
-git clone https://github.com/DisplacedForest/tandem.git && cd tandem
-cp .env.example .env     # fill in the services you use; everything is optional
-docker compose up -d
-docker compose logs vera-api | head -60    # the config report: what's wired, what's not
-```
-
-Each release also ships `vera-api-macos-arm64.zip` for [running the optional server on an Apple silicon Mac without Docker](docs/SETUP.md#run-the-engine-without-docker-macos-arm64).
-
-The full walkthrough: **[docs/SETUP.md](docs/SETUP.md)**.
+See [Mac setup](docs/SETUP.md#the-mac-app) for upgrades and [local signing](docs/SETUP.md#stable-signing-for-local-builds) to reuse a certificate across builds.
 
 ## Constraints
 
 - The reference satellite services (image, vision, coder) are MLX-based and require Apple Silicon. Each implements a documented HTTP contract (OpenAI Images, OpenAI chat) that any compatible service can satisfy: the contracts are the interface; the references are one implementation.
-- The native app requires macOS 26 or later. The packaged Pi runtime targets Apple silicon. The backend runs anywhere Docker runs.
+- The native app requires macOS 26 or later. The packaged Pi runtime targets Apple silicon.
 - Tandem is built for a single household, not multi-tenancy.
 
 ## Contributing

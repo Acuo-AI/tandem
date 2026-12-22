@@ -18,7 +18,7 @@ from pi_assistant.bridge import create_app
 from pi_assistant.native import NativeMockTransport
 from pi_assistant.process import PiFailure
 from pi_assistant.runtime import Runtime
-from routers.task_store import TaskConflict
+from pi_assistant.task_store import TaskConflict
 
 NODE = shutil.which('node')
 HELPER = Path(__file__).resolve().parents[2] / 'native-transport/.build/debug/TandemNativeTransport'

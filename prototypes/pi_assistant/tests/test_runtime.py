@@ -17,7 +17,7 @@ from pi_assistant.bridge import create_app
 from pi_assistant.process import PiFailure, PiProcess
 from pi_assistant.native import NativeMockTransport, encoded
 from pi_assistant.runtime import CONTEXT_LIMIT, CONTEXT_RESERVE, MESSAGE_BYTES, SYSTEM_PROMPT, ContextOverflow, Runtime, context_size, fit_request, request_size
-from routers.task_store import TaskConflict
+from pi_assistant.task_store import TaskConflict
 
 NODE = shutil.which('node')
 
@@ -206,7 +206,7 @@ async def test_completed_receipt_recovers_without_execution(tmp_path):
     payload = {'assistant_id': request['assistant_id'], 'conversation_id': request['conversation_id'], 'originating_message_id': request['message_id'], 'objective': 'fixture'}
     task = runtime.store.create('pi_worker', payload, 'accepted-before-kill')
     task = runtime.store.claim(('pi_worker',))
-    from routers.task_store import StepResult
+    from pi_assistant.task_store import StepResult
     runtime.store.commit_step(task['id'], task['generation'], StepResult(checkpoint={'approved': True}))
     claimed = runtime.store.claim(('pi_worker',))
     with runtime.connect() as db:

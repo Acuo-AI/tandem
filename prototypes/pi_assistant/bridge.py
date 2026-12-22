@@ -12,14 +12,13 @@ from pathlib import Path
 from typing import Literal
 from uuid import UUID
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'services' / 'vera-api'))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from fastapi import FastAPI, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
 
-from routers import tasks
-from routers.task_store import TaskConflict
+from pi_assistant import tasks
+from pi_assistant.task_store import TaskConflict
 from pi_assistant.process import PiFailure
 from pi_assistant.app_model import ModelTransport
 from pi_assistant.runtime import MESSAGE_BYTES, ContextOverflow, Runtime

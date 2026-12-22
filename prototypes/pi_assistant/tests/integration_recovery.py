@@ -57,7 +57,7 @@ async def intercept(config,host,canceled=lambda:False):
 runtime.process.run=intercept
 uvicorn.run(app,host='127.0.0.1',port=int(sys.argv[3]),access_log=False,log_level='warning')
 ''')
-    env = {'PATH': os.path.dirname(shutil.which('node')) + ':/usr/bin:/bin', 'LANG': 'C.UTF-8', 'PYTHONPATH': str(repo / 'prototypes') + ':' + str(repo / 'services' / 'vera-api'), 'PYTHONDONTWRITEBYTECODE': '1'}
+    env = {'PATH': os.path.dirname(shutil.which('node')) + ':/usr/bin:/bin', 'LANG': 'C.UTF-8', 'PYTHONPATH': str(repo / 'prototypes'), 'PYTHONDONTWRITEBYTECODE': '1'}
     def read(path):
         with urllib.request.urlopen(endpoint + path, timeout=2) as response:
             return json.load(response)

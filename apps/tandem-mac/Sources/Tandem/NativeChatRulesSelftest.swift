@@ -201,8 +201,8 @@ extension SelfTest {
         live.setGlobal(rules(.act, for: .networkSends))
         try require(await run(flipped, confirmed: true) == nil && flipCount.count == 1, "A kind set to act after the card runs")
 
-        let bundled = NativeCapabilityTools.bundled
-        let shipped = bundled.map { NativeCapabilityTools.definition($0, base: { nil }) }
+        let samples = try SelfTest.sampleHTTPTools()
+        let samplesByRule = samples.map { NativeCapabilityTools.definition($0, base: { nil }) }
         let preflightCount = NativeChatRulesCounter()
         var checked = tool("fixture-preflight", action: .networkSends, counter: preflightCount)
         checked.preflight = { arguments in
@@ -230,23 +230,17 @@ extension SelfTest {
         let guardedRuled = ruled(guarded, source(rules(.act, for: .otherChanges)))
         try require(guardedRuled.alwaysAsks && asks(guardedRuled) == true, "It always asks, whatever the rule says")
         let proposal = try { () throws -> NativeToolDefinition in
-            guard let found = bundled.first(where: { $0.name == "propose_action" }) else { throw NativeTaskFixture.Failure.assertion("The action tool ships") }
+            guard let found = samples.first(where: { $0.name == "record_planting" }) else { throw NativeTaskFixture.Failure.assertion("The planting tool loads") }
             return NativeCapabilityTools.definition(found, base: { URL(string: "https://api.example") })
         }()
         let proposed: [String: NativeJSONValue] = ["verb": .string("water"), "title": .string("Water the beds"), "body": .string("Twenty minutes")]
         try require((try? proposal.preflight?(proposed.merging(["args_json": .string("not json")]) { $1 })) == nil
                         && (try? proposal.preflight?(proposed.merging(["args_json": .string("{\"zone\":2}")]) { $1 })) != nil,
-                    "A shipped tool's own checks catch a field that is not a JSON object before anything is sent")
-        try require(shipped.filter { $0.effect == .read }.allSatisfy { $0.confirmation == .none && $0.confirmationFor == nil },
-                    "No shipped lookup can show a card")
-
-        try require(shipped.allSatisfy { $0.proposes == NativeCapabilityTools.proposing.contains($0.name) },
-                    "A shipped tool carries the proposing mark exactly when its name is in the proposing set")
-        try require(shipped.contains { $0.proposes } && shipped.first { $0.name == "propose_action" }?.proposes == true,
-                    "At least one shipped tool carries the proposing mark")
-        try require(shipped.filter(\.proposes).allSatisfy { !ChatStore.followsRules($0) }, "The shipped proposing tools keep their own flow")
-        try require(shipped.filter { $0.effect == .write && !$0.proposes }.allSatisfy(ChatStore.followsRules),
-                    "Every other shipped posting tool follows the rules")
+                    "A custom tool's own checks catch a field that is not a JSON object before anything is sent")
+        try require(samplesByRule.filter { $0.effect == .read }.allSatisfy { $0.confirmation == .none && $0.confirmationFor == nil },
+                    "Lookups do not show a card")
+        try require(samplesByRule.allSatisfy { !$0.proposes } && samplesByRule.filter { $0.effect == .write }.allSatisfy(ChatStore.followsRules),
+                    "Custom posting tools follow the rules")
 
         func file(_ name: String, extra: [String: Any] = [:]) throws -> Data {
             var object: [String: Any] = [
@@ -272,13 +266,13 @@ extension SelfTest {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("tandem-chat-rules-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }
-        try file("propose_action").write(to: folder.appendingPathComponent("propose_action.json"))
+        for name in ["actions_registry", "propose_action", "author_skill"] {
+            try file(name).write(to: folder.appendingPathComponent("\(name).json"))
+        }
         let catalog = NativeCapabilityTools.catalog(directory: folder)
-        try require(catalog.failures.count == 1 && catalog.failures[0].reason.contains("already loaded"),
-                    "A file cannot take a shipped tool's name")
-        try require(catalog.declarations.filter { $0.name == "propose_action" }.count == 1
-                        && catalog.declarations.first { $0.name == "propose_action" }?.source == NativeCapabilityTools.bundledSource,
-                    "The proposing name stays with the shipped declaration")
+        try require(catalog.declarations.isEmpty && catalog.failures.count == 3 &&
+                    catalog.failures.allSatisfy { if case .reservedName = $0.problem { return true }; return false },
+                    "Custom files cannot inherit permissions from retired tools")
 
         let profileCount = NativeChatRulesCounter()
         let profile = tool(NativeCompanionProfileTools.toolID, counter: profileCount)

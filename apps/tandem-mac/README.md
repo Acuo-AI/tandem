@@ -3,7 +3,7 @@
 Native SwiftUI client for Tandem. Text chat streams directly from a configured OpenAI-compatible
 `/v1` endpoint and stores conversations in `~/.tandem/tandem.sqlite`. Chat, the companion,
 Library, Scheduled, Plugins (in the rail), memory, projects and work in folders you add all run
-in the app with no other service. vera-api is optional and only adds its own server features.
+in the app with no other service.
 
 ## Develop
 
@@ -19,9 +19,9 @@ swift build
 
 Run `swift run` in `apps/tandem-mac` to launch the app. For other screenshots, replace `chats` with `scheduled`, `artifacts`, `integrations`, `memory`, `settings` or `onboarding`. The diagnostic command `.build/debug/Tandem --dump-context` prints the assembled system context, which can include your personal settings.
 
-Open Settings (⌘,) to configure a model endpoint ending in `/v1`. Tandem saves settings in `~/.tandem/config.json` and endpoint keys in the Mac Keychain. Use `owner_name` for your name and `tandem_api_base` for the optional `vera-api` address. For manually added endpoints, `TANDEM_MODEL_BASE`, `TANDEM_MODEL_API_KEY` and `TANDEM_MODEL` override the saved address, key and model. Servers added through **Find nearby servers** keep their own values. See [Mac settings and data](../../docs/SETUP.md#mac-settings-and-data) for upgrades and custom locations.
+Open Settings (⌘,) to configure a model endpoint ending in `/v1`. Tandem saves settings in `~/.tandem/config.json` and endpoint keys in the Mac Keychain. Use `owner_name` for your name. For manually added endpoints, `TANDEM_MODEL_BASE`, `TANDEM_MODEL_API_KEY` and `TANDEM_MODEL` override the saved address, key and model. Servers added through **Find nearby servers** keep their own values. See [Mac settings and data](../../docs/SETUP.md#mac-settings-and-data) for upgrades and custom locations.
 
-A fresh install starts with empty chat history. Tandem doesn't import Open WebUI conversations. You can [migrate knowledge collections](../../docs/SETUP.md#migrating-open-webui-knowledge-collections) into the `vera-api` document store. The app has no Pulse screen. Pulse cards you previously continued in a chat keep their text, citations and provenance in that conversation.
+A fresh install starts with empty chat history. Tandem doesn't import Open WebUI conversations. The app has no Pulse screen. Pulse cards you previously continued in a chat keep their text, citations and provenance in that conversation.
 
 Native tools live in Settings, Tools and are disabled by default. Apple Reminders runs
 locally after macOS permission. Web search and research use the SearXNG URL saved in Settings,
@@ -76,7 +76,7 @@ build/Tandem.app/Contents/MacOS/Tandem --pi-candidate-contract --root /tmp/tande
 To check cancellation, recovery after a forced quit and integrity with checkout access denied, copy the package outside the checkout. Run the portable contract from the repository root with the development Python environment.
 
 ```sh
-python3 scripts/tests/packaged_runtime_contract.py --app /tmp/tandem-portable/Tandem.app --output-dir /tmp/tandem-portable/evidence
+scripts/runtime-python.sh scripts/tests/packaged_runtime_contract.py --app /tmp/tandem-portable/Tandem.app --output-dir /tmp/tandem-portable/evidence
 ```
 
 These are offline fixture checks. Clean-user onboarding, real provider access, signing distribution policy and target-device validation remain separate requirements. User settings, conversations and credentials are never package inputs.

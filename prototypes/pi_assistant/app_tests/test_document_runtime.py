@@ -8,12 +8,11 @@ import uuid
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'services/vera-api'))
 
 from pi_assistant.runtime import Runtime
 from pi_assistant.process import PiFailure
 from pi_assistant.documents import DocumentRequest
-from routers.task_store import TaskConflict
+from pi_assistant.task_store import TaskConflict
 
 
 class Model:

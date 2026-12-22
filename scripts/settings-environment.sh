@@ -8,8 +8,12 @@ tandem_setting() {
   if [[ "$value" == *[![:space:]]* ]]; then printf '%s' "$value"; fi
 }
 
-tandem_leak_gate() {
-  local owner
+tandem_leak_gate() (
+  set -eu
+  local owner gate
   owner="$(tandem_setting TANDEM_OWNER_NAME)"
-  TANDEM_OWNER_NAME="$owner" VERA_OWNER_NAME="$owner" sh scripts/leak-gate.sh
-}
+  test -s scripts/leak_patterns.txt
+  gate="$(sed -E 's@services/[^/]+/routers/leak_patterns\.txt@scripts/leak_patterns.txt@g' scripts/leak-gate.sh)"
+  test -n "$gate"
+  TANDEM_OWNER_NAME="$owner" VERA_OWNER_NAME="$owner" sh -c '. /dev/stdin' scripts/leak-gate.sh <<< "$gate"
+)

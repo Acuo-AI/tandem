@@ -3195,7 +3195,6 @@ enum SelfTest {
         """)
     }
 
-    static let bundledSendersWithoutDestination: Set<String> = ["propose_action", "author_skill"]
 
     private static func capabilityKeywords(_ root: URL, reserved: Set<String>) async throws {
         let require = NativeTaskFixture.require
@@ -3316,12 +3315,12 @@ enum SelfTest {
         for name in reservedNames {
             try require(reserved.contains(name), "A shipped tool's name is reserved: \(name)")
             let shadow = load(file(name, parameters: #"{"type": "object", "properties": {}, "additionalProperties": false}"#, method: "POST"))
-            try require(!shadow.declarations.contains { $0.name == name && $0.source != NativeCapabilityTools.bundledSource }
+            try require(!shadow.declarations.contains { $0.name == name }
                         && shadow.failures.map(\.problem) == [.reservedName(name)], "A file can't take a shipped tool's name: \(name)")
         }
     }
 
-    private static func capabilitySendsTo(_ bundled: [NativeToolDeclaration]) throws {
+    private static func capabilitySendsTo() throws {
         let require = NativeTaskFixture.require
         func declaration(_ sendsTo: Any?, method: String = "POST", properties: [String: Any]? = nil) throws -> NativeToolDeclaration {
             var object: [String: Any] = [
@@ -3384,9 +3383,6 @@ enum SelfTest {
             do { _ = try spoken(value, sendsTo: method == "GET" ? nil : ["to"], method: method, confirmation: method == "GET" ? "required" : "none") } catch { loaded = false }
             try require(loaded, "A file with an unusual verbs line still loads: \(value)")
         }
-        let unlisted = bundled.filter { $0.method == .post && !$0.reads && $0.sendsTo == nil }.map(\.name)
-        try require(Set(unlisted).isSubset(of: bundledSendersWithoutDestination),
-                    "Every bundled posting tool says where it sends, or is on the known list: \(unlisted)")
     }
 
     private static func runNativeCapabilityTools() async {
@@ -3396,15 +3392,12 @@ enum SelfTest {
         do {
             try capabilityFixtures(root)
             let reserved = ChatStore.builtInToolNames
-            guard reserved.contains("web_search"), reserved.contains("apple_reminders_list"),
-                  reserved.isDisjoint(with: NativeCapabilityTools.bundled.map(\.name)) else {
+            guard reserved.contains("web_search"), reserved.contains("apple_reminders_list") else {
                 print("SELFTEST ERROR: built-in tool name source of truth"); exit(1)
             }
             let catalog = NativeCapabilityTools.catalog(directory: root, reservedNames: reserved)
             let names = catalog.declarations.map(\.name)
-            guard names.prefix(3) == [
-                "actions_registry", "propose_action", "author_skill",
-            ], names.dropFirst(3) == ["inventory_lookup", "inventory_record", "archived_tool"] else {
+            guard names == ["inventory_lookup", "inventory_record", "archived_tool"] else {
                 print("SELFTEST ERROR: capability tool declaration order \(names)"); exit(1)
             }
             let failures = Dictionary(
@@ -3433,28 +3426,15 @@ enum SelfTest {
             }
             try await capabilityKeywords(root.appendingPathComponent("keywords", isDirectory: true), reserved: reserved)
 
-            let bundled = NativeCapabilityTools.bundled
-            let propose = bundled.first { $0.name == "propose_action" }
-            guard bundled.count == 3,
-                  !bundled.contains(where: { $0.name == "recurring_watch" }),
-                  !bundled.contains(where: { $0.endpoint.contains("/pulse/veins/author") }),
-                  bundled.first(where: { $0.name == "actions_registry" })?.method == .get,
-                  bundled.first(where: { $0.name == "actions_registry" })?.properties.isEmpty == true,
-                  propose?.method == .post,
-                  propose?.confirmation == NativeToolConfirmation.none,
-                  propose?.jsonFields == ["args_json": "args"],
-                  propose?.required == ["body", "title", "verb"],
-                  bundled.first(where: { $0.name == "author_skill" })?.confirmation == .required,
-                  bundled.allSatisfy(\.needsAPIBase) else {
-                print("SELFTEST ERROR: bundled capability tool shapes"); exit(1)
-            }
-            try capabilitySendsTo(bundled)
+            try capabilitySendsTo()
+            let samples = try sampleHTTPTools()
+            let declarations = catalog.declarations + samples
 
             let client = SelfTestHTTPToolClient()
             let base: @Sendable () -> URL? = { URL(string: "https://api.example") }
             let definitions = NativeCapabilityTools.definitions(
-                catalog.declarations, base: base, client: client.client)
-            guard definitions.count == catalog.declarations.count - 1,
+                declarations, base: base, client: client.client)
+            guard definitions.count == declarations.count - 1,
                   !definitions.contains(where: { $0.name == "archived_tool" }),
                   definitions.first(where: { $0.name == "inventory_record" })?.timeout == .seconds(12) else {
                 print("SELFTEST ERROR: capability definitions from declarations"); exit(1)
@@ -3504,29 +3484,29 @@ enum SelfTest {
                 print("SELFTEST ERROR: capability GET query mapping \(client.calls.last as Any)"); exit(1)
             }
 
-            client.respond("/actions/propose_card", status: 200, body: "{\"ok\":true}")
-            guard let proposeAction = byName["propose_action"] else {
-                print("SELFTEST ERROR: bundled propose action missing"); exit(1)
+            client.respond("/plantings", status: 200, body: "{\"ok\":true}")
+            guard let planting = byName["record_planting"] else {
+                print("SELFTEST ERROR: planting fixture missing"); exit(1)
             }
-            _ = try await proposeAction.execute(proposeAction.validatedArguments(
+            _ = try await planting.execute(planting.validatedArguments(
                 "{\"verb\":\"note\",\"title\":\"A note\",\"body\":\"Worth doing.\",\"args_json\":\"{\\\"minutes\\\":\\\"5\\\"}\"}"))
             guard client.calls.last?.method == "POST",
-                  client.calls.last?.url == "https://api.example/actions/propose_card",
+                  client.calls.last?.url == "https://api.example/plantings",
                   client.calls.last?.body
                       == "{\"args\":{\"minutes\":\"5\"},\"body\":\"Worth doing.\",\"title\":\"A note\",\"verb\":\"note\"}" else {
                 print("SELFTEST ERROR: capability POST body mapping \(client.calls.last as Any)"); exit(1)
             }
             do {
-                _ = try await proposeAction.execute(
-                    proposeAction.validatedArguments("{\"verb\":\"note\"}"))
-                print("SELFTEST ERROR: propose action accepted a missing required field"); exit(1)
+                _ = try await planting.execute(
+                    planting.validatedArguments("{\"verb\":\"note\"}"))
+                print("SELFTEST ERROR: planting fixture accepted a missing required field"); exit(1)
             } catch NativeToolError.invalidArguments(let detail) {
                 guard detail.contains("title") || detail.contains("body") else {
-                    print("SELFTEST ERROR: propose action required field detail"); exit(1)
+                    print("SELFTEST ERROR: planting fixture required field detail"); exit(1)
                 }
             }
             do {
-                _ = try await proposeAction.execute(proposeAction.validatedArguments(
+                _ = try await planting.execute(planting.validatedArguments(
                     "{\"verb\":\"note\",\"title\":\"A note\",\"body\":\"Worth doing.\",\"args_json\":\"not json\"}"))
                 print("SELFTEST ERROR: capability json field accepted invalid JSON"); exit(1)
             } catch NativeToolError.invalidArguments(let detail) {
@@ -3535,18 +3515,18 @@ enum SelfTest {
                 }
             }
 
-            guard let registryTool = byName["actions_registry"] else {
-                print("SELFTEST ERROR: bundled actions registry missing"); exit(1)
+            guard let registryTool = byName["garden_beds"] else {
+                print("SELFTEST ERROR: garden fixture missing"); exit(1)
             }
             let oversized = String(repeating: "a", count: 40_000)
-            client.respond("/actions/registry", status: 200, body: oversized)
+            client.respond("/beds", status: 200, body: oversized)
             let capped = try await registryTool.execute(registryTool.validatedArguments("{}"))
             guard case .object(let cappedFields) = capped,
                   cappedFields["text"] != nil,
                   cappedFields["truncated"] == .bool(true),
                   try NativeToolLoop.serializedResult(capped).utf8.count
                       <= NativeCapabilityTools.responseByteCap,
-                  client.calls.last?.url == "https://api.example/actions/registry" else {
+                  client.calls.last?.url == "https://api.example/beds" else {
                 print("SELFTEST ERROR: capability response size cap"); exit(1)
             }
 
@@ -3554,7 +3534,7 @@ enum SelfTest {
             guard escapable.utf8.count < NativeCapabilityTools.responseByteCap else {
                 print("SELFTEST ERROR: escapable fixture is not under the raw cap"); exit(1)
             }
-            client.respond("/actions/registry", status: 200, body: escapable)
+            client.respond("/beds", status: 200, body: escapable)
             let escaped = try await registryTool.execute(registryTool.validatedArguments("{}"))
             let escapedPayload = try NativeToolLoop.serializedResult(escaped)
             guard case .object(let escapedFields) = escaped,
@@ -3569,7 +3549,7 @@ enum SelfTest {
             guard nearCap.utf8.count < NativeCapabilityTools.responseByteCap else {
                 print("SELFTEST ERROR: near-cap fixture is not under the raw cap"); exit(1)
             }
-            client.respond("/actions/registry", status: 200, body: nearCap)
+            client.respond("/beds", status: 200, body: nearCap)
             let nearCapValue = try await registryTool.execute(registryTool.validatedArguments("{}"))
             guard case .object(let nearCapFields) = nearCapValue,
                   nearCapFields["items"] != nil, nearCapFields["text"] == nil,
@@ -3578,13 +3558,13 @@ enum SelfTest {
                 print("SELFTEST ERROR: near-cap JSON object result"); exit(1)
             }
 
-            client.respond("/authoring/skill", status: 503, body: "{\"detail\":\"the service is down\"}")
-            guard let skillAuthor = byName["author_skill"] else {
-                print("SELFTEST ERROR: bundled skill author missing"); exit(1)
+            client.respond("/notes", status: 503, body: "{\"detail\":\"the service is down\"}")
+            guard let noteWriter = byName["garden_note"] else {
+                print("SELFTEST ERROR: note fixture missing"); exit(1)
             }
             do {
-                _ = try await skillAuthor.execute(
-                    skillAuthor.validatedArguments("{\"name\":\"Brew tea\",\"content\":\"Keep going.\"}"))
+                _ = try await noteWriter.execute(
+                    noteWriter.validatedArguments("{\"name\":\"Brew tea\",\"content\":\"Keep going.\"}"))
                 print("SELFTEST ERROR: capability non-2xx treated as success"); exit(1)
             } catch NativeToolError.failed(let detail) {
                 guard detail.contains("503"), detail.contains("the service is down") else {
@@ -3593,8 +3573,8 @@ enum SelfTest {
             }
 
             let unconfigured = NativeToolRegistry(definitions: NativeCapabilityTools.definitions(
-                catalog.declarations, base: { nil }, client: client.client))
-            let allIDs = Set(catalog.declarations.map(\.id))
+                declarations, base: { nil }, client: client.client))
+            let allIDs = Set(declarations.map(\.id))
             guard unconfigured.active(enabledIDs: allIDs).map(\.name) == ["inventory_lookup"],
                   NativeToolRegistry(definitions: definitions).active(enabledIDs: allIDs).count
                       == definitions.count else {
@@ -3602,12 +3582,12 @@ enum SelfTest {
             }
 
             let descriptors = NativeChatToolCatalog.tools(
-                tandemAPIConfigured: false, declarations: catalog.declarations)
+                tandemAPIConfigured: false, declarations: declarations)
             guard descriptors.first(where: { $0.id == lookup.id })?.available == true,
                   descriptors.first(where: { $0.id == registryTool.id })?.available == false,
                   descriptors.first(where: { $0.name == "Archived" }) == nil,
                   NativeChatToolCatalog.tools(
-                    tandemAPIConfigured: true, declarations: catalog.declarations)
+                    tandemAPIConfigured: true, declarations: declarations)
                       .first(where: { $0.id == registryTool.id })?.available == true else {
                 print("SELFTEST ERROR: capability settings descriptors"); exit(1)
             }
@@ -3669,7 +3649,7 @@ enum SelfTest {
                     tools: registry.active(enabledIDs: enabled))).prompt
             }
             guard prompt([lookup.id]).contains("inventory_lookup"),
-                  !prompt([lookup.id]).contains("actions_registry"),
+                  !prompt([lookup.id]).contains("garden_beds"),
                   !prompt([]).contains("inventory_lookup"),
                   registry.active(enabledIDs: [lookup.id]).map(\.schema.name) == ["inventory_lookup"] else {
                 print("SELFTEST ERROR: capability registry and assembler integration"); exit(1)

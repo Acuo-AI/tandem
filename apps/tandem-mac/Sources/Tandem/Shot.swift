@@ -1371,13 +1371,6 @@ struct UpdateShotView: View {
             Text("Settings · About").font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.textSecondary)
             VStack(alignment: .leading, spacing: 10) {
                 HStack { Text("App").foregroundStyle(Theme.textSecondary); Spacer(); Text("0.1.0") }
-                HStack { Text(AboutSettingsCopy.server).foregroundStyle(Theme.textSecondary); Spacer(); Text("0.2.0") }
-                Label {
-                    Text("App and server minor versions differ. Update the older side when convenient.")
-                } icon: {
-                    InterfaceIconView(icon: .warning, size: InterfaceIconSize.mark)
-                }
-                    .font(.system(size: 11)).foregroundStyle(Theme.textSecondary)
             }
             .font(.system(size: 13))
             .padding(14).frame(width: 300)

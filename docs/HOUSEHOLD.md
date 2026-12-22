@@ -1,6 +1,6 @@
 # Household assistant messaging
 
-Each consenting assistant gets its own local endpoint and inbox. There is no account signup, OAuth server, shared chat history, or dependency on the desktop app. The gateway uses modules from `vera-api` and supports a dedicated runtime that stores only deliberately submitted messages or summaries in a separate SQLite database. It ships with no enrolled people or credentials.
+Each consenting assistant gets its own local endpoint and inbox. There is no account signup, OAuth server, shared chat history, or dependency on the desktop app. The gateway stores only deliberately submitted messages or summaries in a separate SQLite database. It ships with no enrolled people or credentials.
 
 ## Isolated runtime
 
@@ -14,7 +14,7 @@ If an owner was provisioned under a previous shared data mount, migrate only tha
 
 ## Configure the local service
 
-`HOUSEHOLD_CONFIG_PATH` enables the capability at API startup. Unset or invalid configuration leaves the routes unavailable with HTTP 503 while other API capabilities continue running. Use an absolute path to a regular JSON file that other users cannot write:
+`HOUSEHOLD_CONFIG_PATH` enables the capability at gateway startup. Unset or invalid configuration leaves the routes unavailable with HTTP 503 while other API capabilities continue running. Use an absolute path to a regular JSON file that other users cannot write:
 
 ```json
 {
@@ -31,7 +31,7 @@ Run local clients through loopback or an authenticated encrypted transport such 
 
 Three dots can use `/household/inboxes/dot-one/mcp`, `/household/inboxes/dot-two/mcp`, and `/household/inboxes/dot-three/mcp`, each with a separate inbox. These are local identities, not user accounts. Only provision endpoints whose owners have opted in. The URL selects an inbox; a separate random key proves permission to use it. A known URL alone grants no access. Keys are SHA-256 hashed in the database, expire after 30 days by default, and cannot administer endpoints or impersonate another inbox. Endpoint administration is an offline operator command, never an MCP tool. Each person's consent is needed before creating or handing over their key.
 
-After obtaining that consent, run from `services/vera-api` on the service host, using private absolute paths:
+After obtaining that consent, run from `services/household-inbox` on the service host, using private absolute paths:
 
 ```sh
 python3 household_admin.py --database /data/household/gateway.db provision \
@@ -69,7 +69,7 @@ The short request invokes the bundled setup skill, which covers native installat
 
 OpenAI also supports a packaged setup skill through `extensions.com.openai.onboardingSkill`. After installing the plugin, the user invokes setup in a native conversation. That skill can guide subscription and the synthetic check, but it cannot create access or treat installation alone as consent to real sharing. The visible setup request remains a fallback. Installation, running native setup, subscription acceptance and the actual test are separate steps; none implies the next has succeeded. See [plugin onboarding](https://developers.openai.com/plugins/build/plugins#add-an-onboarding-skill).
 
-After a consenting dot’s private connection is registered and its App ID is verified in native settings, package it from `services/vera-api`:
+After a consenting dot’s private connection is registered and its App ID is verified in native settings, package it from `services/household-inbox`:
 
 ```sh
 python3 household_plugin.py --app-id "$HOUSEHOLD_REGISTERED_APP_ID" --output /private/packages/inbox.zip
@@ -115,16 +115,16 @@ Official references, verified October 9, 2026: [MCP Events](https://developers.o
 
 ## Verification and rollout
 
-Run `mise run api-test` for the complete API suite. Focused coverage lives in `tests/test_household_gateway.py`, `tests/test_household_mcp.py`, and `tests/test_household_runtime.py`. Tests use temporary private databases, synthetic identities and credentials, and fake callbacks. Integration tests run the actual FastAPI lifecycle and durable delivery worker, then check that callback receipt leaves delivery and processing unset. A socketpair regression checks deadlines on slow, connection-closing HTTP responses. No production credential or callback is needed.
+Run `mise run runtime-test` from the repository root to check the gateway. Focused coverage lives in `tests/test_household_gateway.py`, `tests/test_household_mcp.py`, and `tests/test_household_runtime.py`. Tests use temporary private databases, synthetic identities and credentials, and fake callbacks. Integration tests run the actual FastAPI lifecycle and durable delivery worker, then check that callback receipt leaves delivery and processing unset. A socketpair regression checks deadlines on slow, connection-closing HTTP responses. No production credential or callback is needed.
 
 The core store/event suite can also run without installed third-party packages:
 
 ```sh
-cd services/vera-api
+cd services/household-inbox
 python3 -m unittest discover -s tests -p test_household_gateway.py -v
 ```
 
-Before rollout, review the focused diff, run the full API tests and security checks, preserve the current API image and protected configuration for rollback, and arrange activation of only the dedicated gateway. Preserve the shared API process. Start with only explicitly approved endpoints and no callbacks. Verify gateway health and unauthenticated rejection, then confirm the shared API is unchanged. Provision each endpoint only after its owner's consent, then validate a synthetic pair and message. A changed database must be backed up using SQLite's backup API, not copied during a transaction. Do not attach live data to test processes.
+Before rollout, review the focused diff, run the gateway tests and security checks, preserve the current gateway image and protected configuration for rollback, and arrange activation of only the dedicated gateway. Start with only explicitly approved endpoints and no callbacks. Verify gateway health and unauthenticated rejection, then confirm the shared API is unchanged. Provision each endpoint only after its owner's consent, then validate a synthetic pair and message. A changed database must be backed up using SQLite's backup API, not copied during a transaction. Do not attach live data to test processes.
 
 Record built source, isolated tests, deployed service, client discovery, callback receipt, and observed client processing as distinct acceptance stages. Never infer a later stage from an earlier one.
 
@@ -196,7 +196,7 @@ Once the public connection is verified, render a shared setup page with the exac
 MCP address. It contains no inbox code or private key:
 
 ```sh
-python services/vera-api/household_onboarding.py \
+python services/household-inbox/household_onboarding.py \
   --mcp-url "$HOUSEHOLD_PUBLIC_ORIGIN/mcp" \
   --output /tmp/household-connect.html
 ```

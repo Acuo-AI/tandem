@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 
 from pi_assistant.confirmed_invocations import ConfirmedInvocationFixture, FixtureInvocationAuthority, InvocationDenied, SYNTHETIC_SCHEMA, canonical, digest
-from routers.task_store import TaskConflict, TaskStore
+from pi_assistant.task_store import TaskConflict, TaskStore
 
 
 def binding(**changes):
