@@ -60,6 +60,7 @@ enum FalseDoneSelftest {
             for verdict in [promise, work] { try await claimHidden(place, sentClaim, verdict) }
             for verdict in [outcome, "not json"] { try await plainAnswer(place, verdict) }
         }
+        try await suppliedAnswers()
         try onlyTypedReachJudge()
         try await distantFacts()
         for place in [Place.ordinary, .project] {
@@ -80,6 +81,41 @@ enum FalseDoneSelftest {
             try await pastedText(place)
         }
         print("  claims of work with nothing run OK (ordinary, project and companion chats: one hidden retry, then the claim is withdrawn and the reply carries its status line, a retry that runs the tool shows the real result, a true claim and a plain answer are untouched, a claimed rule change is as before, a true answer about earlier work stands, the judge and the extra ask are told what ran earlier, a first turn's judge request is unchanged, the extra ask keeps four tool rounds and never widens what a call may do, a made-up folder listing gets one extra ask and is withdrawn unless the retry looks, a repeat of a real listing, of what the person said or of pasted text stands, and the judge is told what the person said earlier)")
+    }
+
+    static func suppliedAnswers() async throws {
+        let current = UUID()
+        let question = "What does this show?"
+        let passage = "[1] The brass filter lasts 17 hours. Seal P-704. Serviced September 8."
+        let description = "Two orange notebooks beside a green bag"
+        let image = "data:image/png;base64,AA=="
+        let previous = NativeChatMessage(role: "user", content: "Earlier", images: ["other"], historyID: UUID())
+        for (images, text, block, answer) in [
+            ([image], "", "", "Daily bike trips M7Q2. Tuesday had 57, 23 more than Monday. Orange."),
+            ([], description, "", "Two orange notebooks and a green bag."),
+            ([], "", passage, "Brass, 17 hours. P-704. September 8 [1].")
+        ] {
+            let received = CompanionTalkBox<[NativeChatMessage]>([])
+            var check = NativeCompanionPromiseCheck(assignment: question) { messages in
+                received.value = messages
+                return outcome
+            }
+            check.supply = { .from($0, current: current, description: description, passages: passage) }
+            let transport = ScriptedNativeToolTransport(rounds: [[Talk.say(answer)]])
+            let loop = NativeToolLoop(transport: transport, registry: NativeToolRegistry(definitions: []), promise: check)
+            let history = [NativeChatMessage(role: "system", content: "Instructions\\n" + block), previous,
+                           NativeChatMessage(role: "user", content: question + text, images: images, historyID: current)]
+            var seen = ""
+            for try await snapshot in loop.stream(messages: history, model: "local-model", enabledToolIDs: []) {
+                seen = snapshot.content
+            }
+            let sent = received.value.last
+            try require(seen == answer && sent?.images == images && sent?.content.contains(answer) == true
+                        && sent?.content.contains(description) == !text.isEmpty && sent?.content.contains(passage) == !block.isEmpty,
+                        "Only evidence included with this answer reaches its final check")
+        }
+        let empty = NativeCompanionClaim.Supplied.from([previous], current: current, description: description, passages: passage)
+        try require(empty.images.isEmpty && empty.context.isEmpty, "An earlier attachment cannot stand in for a missing one")
     }
 
     static func open(_ place: Place, verdict: @escaping @Sendable (String) -> String, extra: [NativeToolDefinition] = [],

@@ -3131,6 +3131,15 @@ final class ChatStore: ObservableObject {
             guard await self?.recallsMemory == true else { return [] }
             return remembered?.lines ?? []
         }
+        check.supply = { @MainActor [weak self] history in
+            guard let self, let location = self.turnLocation(turn), let user = location.user else { return .init() }
+            let note = self.conversations[location.conversation].messages[user].routeNote
+            let passages = self.turnPassages[turn.attempt ?? turn.id]?.block
+            if passages != nil {
+                guard await self.turnMemoryIsCurrent(turn) else { throw CancellationError() }
+            }
+            return .from(history, current: turn.userMessageID, description: note?.route == .bridged ? note?.disclosure : nil, passages: passages)
+        }
         check.answered = { document?.answered ?? false }
         return check
     }
