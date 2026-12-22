@@ -535,6 +535,7 @@ enum OwnSettingsSelftest {
         defer { server.stop() }
         let port = server.port
         let base = "http://127.0.0.1:\(port)"
+        let target = "https://\(OwnSettingsWire.host)/after-control"
         server.redirects = [
             "/to-outside": "http://198.51.100.7:9/outside",
             "/to-near": "http://127.1:\(port)/after-near",
@@ -544,7 +545,7 @@ enum OwnSettingsSelftest {
             "/to-near-upload": "http://127.1:\(port)/after-upload",
             "/to-near-factory": "http://127.1:\(port)/after-factory",
             "/socket": "ws://127.1:\(port)/after-socket",
-            "/control": "http://127.1:\(port)/after-control",
+            "/control": target,
             "/redirect-allowed": "http://127.0.0.1:\(port)/after-allowed",
         ]
         try require(!OutboundGuard.permits(URL(string: "http://127.1:\(port)/"), policy: OutboundGuard.policy),
@@ -597,10 +598,19 @@ enum OwnSettingsSelftest {
         try require(try OutboundGuard.webSocketTask(with: URL(string: "ws://198.51.100.7/ws")!, policy: .open).currentRequest?.url?.host == "198.51.100.7",
                     "With the open policy the socket comes from the shared session exactly as today")
 
-        let open = OutboundGuard.session(policy: .open)
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [OwnSettingsWire.self]
+        let guarded = OutboundGuard.session(configuration: configuration)
+        defer { guarded.invalidateAndCancel() }
+        before = OutboundGuard.refusals
+        let (_, blocked) = try await guarded.data(from: url("/control"))
+        try require((blocked as? HTTPURLResponse)?.statusCode == 302 && OutboundGuard.refusals > before,
+                    "The guarded session refuses the redirect to the local response fixture")
+        let open = OutboundGuard.session(configuration: configuration, policy: .open)
         defer { open.invalidateAndCancel() }
-        _ = try? await open.data(from: url("/control"))
-        try require(server.paths.contains("/after-control"), "Without the guard the same redirect does reach the new address, so the guard is what stopped it")
+        let (data, response) = try await open.data(from: url("/control"))
+        try require(response.url?.absoluteString == target && data == Data("fixture".utf8),
+                    "Without the guard the same redirect reaches the local response fixture")
     }
 
     static func checkKeysStayInMemory() throws {
