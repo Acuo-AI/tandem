@@ -114,7 +114,7 @@ extension SelfTest {
         try await authorizationCommands()
         try await authorizationWorker()
         try await authorizationStore()
-        try require(!NativeRequestAuthorizer.systemPrompt.contains("Ver" + "a") && !NativeRequestAuthorizer.systemPrompt.contains("\u{2014}"),
+        try require(!AppLocationsSelftest.containsPreviousTitle(NativeRequestAuthorizer.systemPrompt) && !NativeRequestAuthorizer.systemPrompt.contains("\u{2014}"),
                     "The fixed question names no product and has no long dashes")
         print("  request check OK (strict replies, request shape, service failures and cancellation, chat adapter, descriptions, tool loop, binding, eligibility, remembered refusals, folders, commands, handed-off work, store)")
     }

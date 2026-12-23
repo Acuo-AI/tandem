@@ -131,7 +131,7 @@ extension SelfTest {
 
     static func runRuleOfferCopy() throws {
         let require = NativeTaskFixture.require
-        let banned = ["grant", "kind", "class", "record", "scope", "streak", "origin", "prefix", "effect", "revoke", AppLocationsSelftest.previousName, "she", "her", "he", "his"]
+        let banned = ["grant", "kind", "class", "record", "scope", "streak", "origin", "prefix", "effect", "revoke", "she", "her", "he", "his"]
         let expected: [NativeActionClass: String] = [
             .fileEdits: "file edits", .commands: "running commands", .trash: "moving files to the Trash", .networkSends: "sending on your behalf",
             .riskyCommands: "running risky commands", .reminders: "changing reminders",
@@ -144,7 +144,7 @@ extension SelfTest {
                         "The offer reads plainly for \(action.rawValue)")
             for text in RuleOfferCopy.strings(action) {
                 let tokens = text.lowercased().split { !$0.isLetter }.map(String.init)
-                try require(!tokens.contains { banned.contains($0) } && !text.contains("\u{2014}"), "Offer copy avoids banned words: \(text)")
+                try require(!tokens.contains { banned.contains($0) || AppLocationsSelftest.isPreviousName($0) } && !text.contains("\u{2014}"), "Offer copy avoids banned words: \(text)")
             }
             for effect in [NativeRuleEffect.allow, .forbid, .ask, .handOff] {
                 let record = NativeRuleRecord(scope: .conversation("c"), action: action, effect: effect, statement: "x")

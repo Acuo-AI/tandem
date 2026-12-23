@@ -30,7 +30,7 @@ class SessionState:
             raise RuntimeError('Session files must be private and owned by you')
 
     def __enter__(self) -> 'SessionState':
-        protected = protected_settings()
+        protected = protected_settings(self.root)
         if not 1 <= self.port <= 65535 or self.root.resolve() != self.root or any(
             self.root == live or self.root in live.parents or live in self.root.parents for live in protected
         ):

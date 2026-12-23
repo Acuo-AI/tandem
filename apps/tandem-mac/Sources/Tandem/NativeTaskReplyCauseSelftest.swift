@@ -336,10 +336,10 @@ extension SelfTest {
             let prompt: String = Words.retryPrompt(actual)
             try require(prompt.hasSuffix("?"), "The card ends with the Retry question: \(prompt)")
         }
-        let forbidden = ["provider_", "response_", "finish_reason", "finish reason", "model request", "\u{2014}"] + CompanionTalkControlFixture.banned
+        let forbidden = ["provider_", "response_", "finish_reason", "finish reason", "model request", "\u{2014}"]
         for sentence in Words.replySentences {
             let lowered = sentence.lowercased()
-            try require(!sentence.contains(where: \.isNumber) && !forbidden.contains(where: { lowered.contains($0) }),
+            try require(!sentence.contains(where: \.isNumber) && !CompanionTalkControlFixture.containsBannedFragment(lowered) && !forbidden.contains(where: { lowered.contains($0) }),
                         "A new sentence carries no code, status or internal word: \(sentence)")
         }
         for code in Words.replyCodes {

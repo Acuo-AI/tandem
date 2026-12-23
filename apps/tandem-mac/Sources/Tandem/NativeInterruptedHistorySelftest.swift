@@ -215,7 +215,7 @@ enum NativeInterruptedHistorySelftest {
                     "a finished reply whose work is running or finished gets no note")
         for text in [NativeInterruptedHistory.stoppedNote, NativeInterruptedHistory.failedNote, NativeInterruptedHistory.workNote, NativeInterruptedHistory.noteTail,
                      NativeInterruptedHistory.stoppedAfterNote, NativeInterruptedHistory.askedAfterNote] {
-            try require(!text.contains("\u{2014}") && !text.contains(" I ") && !text.hasPrefix("I ") && !text.localizedCaseInsensitiveContains(AppLocationsSelftest.previousName), "the note is plain and not in the first person")
+            try require(!text.contains("\u{2014}") && !text.contains(" I ") && !text.hasPrefix("I ") && !AppLocationsSelftest.containsPreviousName(text), "the note is plain and not in the first person")
         }
         let old = try JSONDecoder().decode(NativeTurnHistoryMessage.self, from: JSONSerialization.data(withJSONObject: [
             "id": UUID().uuidString, "role": "assistant", "text": "Earlier.", "attachments": [Any](), "activities": [Any]()]))

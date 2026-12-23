@@ -90,7 +90,8 @@ extension SelfTest {
         let banned = ["floor", "lift", "lifted", "unlock", "grant", "granted", "grants", "granting", "composer", "kind", "class", "record", "scope", "effect", "revoke"]
         for name in [Optional("Ada"), nil] {
             for text in RulesAdvancedCopy.screenStrings(name: name) {
-                for fragment in ["Ver" + "a", "Tandem", "{name}", " her ", " she "] {
+                try require(!AppLocationsSelftest.containsPreviousTitle(text), "Advanced copy omits the previous name")
+                for fragment in ["Tandem", "{name}", " her ", " she "] {
                     try require(!text.contains(fragment), "Advanced copy never contains \(fragment): \(text)")
                 }
                 let words = text.lowercased().split(whereSeparator: { !$0.isLetter }).map(String.init)

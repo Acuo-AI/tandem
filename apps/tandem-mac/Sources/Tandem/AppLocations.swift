@@ -1,4 +1,5 @@
 import Foundation
+import TandemSettingsPaths
 import Darwin
 
 struct AppLocations: Equatable, Sendable {
@@ -9,8 +10,7 @@ struct AppLocations: Equatable, Sendable {
     }
 
     static let settingName = "TANDEM_CONFIG_DIR"
-    static let configFolderName = ".tandem"
-    static let serviceFolderName = ".vera"
+    static let configFolderName = SettingsFolders.current
     static let databaseName = "tandem.sqlite"
     static let databaseSiblingSuffixes = ["", "-wal", "-shm", "-journal"]
     static let runPrefix = "tandem-run-"
@@ -68,8 +68,8 @@ struct AppLocations: Equatable, Sendable {
 
     static func configFolder(home: URL) -> URL { home.appendingPathComponent(configFolderName, isDirectory: true) }
 
-    static func protectedConfigFolders(home: URL) -> [URL] {
-        [configFolder(home: home), home.appendingPathComponent(serviceFolderName, isDirectory: true)]
+    static func protectedConfigFolders(home: URL, considering candidate: URL? = nil) throws -> [URL] {
+        try SettingsFolders.standard.roots(home: home, considering: candidate)
     }
 
     static func existingAncestor(_ url: URL) -> URL {
@@ -248,13 +248,14 @@ struct AppLocations: Equatable, Sendable {
 
     static func realSettingsFile(home: URL) -> URL { configFolder(home: home).appendingPathComponent("config.json") }
 
-    static func realSettingsFiles(home: URL) -> [URL] { protectedConfigFolders(home: home).map { $0.appendingPathComponent("config.json") } }
-
     static var realSettingsFile: URL? { accountHome.map(realSettingsFile(home:)) }
 
     static func isRealSettingsFile(_ url: URL, foldCase: Bool? = nil) -> Bool {
         guard let home = accountHome else { return true }
-        return realSettingsFiles(home: home).contains { isRealSettingsFile(url, realFile: $0, foldCase: foldCase) }
+        guard let folders = try? protectedConfigFolders(home: home, considering: url) else { return true }
+        return folders.contains {
+            isRealSettingsFile(url, realFile: $0.appendingPathComponent("config.json"), foldCase: foldCase)
+        }
     }
 
     static func isRealSettingsFile(_ url: URL, realFile: URL, foldCase: Bool? = nil) -> Bool {
@@ -296,16 +297,18 @@ struct AppLocations: Equatable, Sendable {
 
     static func touchesRealFiles(_ url: URL, home: URL? = accountHome, foldCase: Bool? = nil) -> Bool {
         guard let home else { return true }
-        let settings = realSettingsFiles(home: home).contains { isRealSettingsFile(url, realFile: $0, foldCase: foldCase) }
+        guard let folders = try? protectedConfigFolders(home: home, considering: url) else { return true }
+        let settings = folders.contains { isRealSettingsFile(url, realFile: $0.appendingPathComponent("config.json"), foldCase: foldCase) }
         let database = isRealDatabaseFile(url, realFile: realDatabase(home: home), foldCase: foldCase)
-        let configFolder = protectedConfigFolders(home: home).contains { isInside(url, $0, foldCase: foldCase) }
+        let configFolder = folders.contains { isInside(url, $0, foldCase: foldCase) }
         let dataFolder = isInside(url, Self.dataFolder(home: home), foldCase: foldCase)
         return settings || database || configFolder || dataFolder
     }
 
     static func holdsRealFiles(_ folder: URL, home: URL? = accountHome, foldCase: Bool? = nil) -> Bool {
         guard let home else { return true }
-        let holdsConfig = protectedConfigFolders(home: home).contains { isInside($0, folder, foldCase: foldCase) }
+        guard let folders = try? protectedConfigFolders(home: home, considering: folder) else { return true }
+        let holdsConfig = folders.contains { isInside($0, folder, foldCase: foldCase) }
         let holdsData = isInside(dataFolder(home: home), folder, foldCase: foldCase)
         return touchesRealFiles(folder, home: home, foldCase: foldCase) || holdsConfig || holdsData
     }
@@ -387,7 +390,8 @@ struct AppLocations: Equatable, Sendable {
     static func isAcceptableScratchParent(_ folder: URL, home: URL?) -> Bool {
         guard let home else { return false }
         let insideDataFolder = isInside(folder, dataFolder(home: home))
-        let insideConfigFolder = protectedConfigFolders(home: home).contains { isInside(folder, $0) }
+        guard let folders = try? protectedConfigFolders(home: home, considering: folder) else { return false }
+        let insideConfigFolder = folders.contains { isInside(folder, $0) }
         let isHome = namesSameFolder(folder, home)
         return !insideDataFolder && !insideConfigFolder && !isHome
     }

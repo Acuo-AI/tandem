@@ -6,16 +6,16 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "prototypes"))
-from pi_assistant import SETTINGS_FOLDERS
+from pi_assistant import is_previous_name
 
 ROOTS = [
     "apps/tandem-mac/Sources/Tandem",
     "prototypes/assistant-ui/Sources/TandemAssistantUI",
+    "prototypes/assistant-ui/Sources/TandemSettingsPaths",
 ]
 PACKAGE_MANIFEST = "apps/tandem-mac/Package.swift"
 LOCAL_PACKAGE = re.compile(r'\.package\(\s*path:\s*"([^"]+)"')
-PREVIOUS_NAME = SETTINGS_FOLDERS[1].removeprefix(".").capitalize()
-NAME = re.compile(r"\b" + re.escape(PREVIOUS_NAME) + r"\b")
+NAME = re.compile(r"\b[A-Z][a-z]+\b")
 
 INTERPOLATION = "\x01"
 SIMPLE_ESCAPES = {"n": "\n", "r": "\r", "t": "\t", "0": "\x00", "\\": "\\", '"': '"', "'": "'"}
@@ -45,6 +45,7 @@ class Tokenizer:
         self.size = len(text)
         self.line = 1
         self.literals = []
+        self.spans = []
 
     def newline_count(self, start, end):
         self.line += self.text.count("\n", start, end)
@@ -131,6 +132,7 @@ class Tokenizer:
     def string(self, i, pounds):
         text = self.text
         start_line = self.line
+        start = i - pounds
         multiline = text.startswith('"""', i)
         quotes = '"""' if multiline else '"'
         closing = quotes + "#" * pounds
@@ -160,13 +162,26 @@ class Tokenizer:
             body.append(char)
             i += 1
         self.literals.append((start_line, "".join(body)))
+        self.spans.append((start, i))
         return i
 
 
-def string_literals(text):
+def string_literals(text, *, join_adjacent=False):
     tokenizer = Tokenizer(text)
     tokenizer.code(0, False)
-    return tokenizer.literals
+    if not join_adjacent:
+        return tokenizer.literals
+    literals = []
+    end = 0
+    for (line, body), (start, stop) in zip(tokenizer.literals, tokenizer.spans):
+        if literals and start >= end and text[end:start].strip() == "+" and not any(
+            is_previous_name(word) for part in (literals[-1][1], body) for word in NAME.findall(part)
+        ):
+            line, previous = literals.pop()
+            body = previous + body
+        literals.append((line, body))
+        end = stop
+    return literals
 
 
 def identifier_char(char):
@@ -253,8 +268,8 @@ def scan(root):
                 with open(path, encoding="utf-8", errors="replace") as handle:
                     text = handle.read()
                 hits = []
-                for number, body in sorted(string_literals(text)):
-                    if NAME.search(body):
+                for number, body in sorted(string_literals(text, join_adjacent=True)):
+                    if any(is_previous_name(word) for word in NAME.findall(body)):
                         hits.append((number, body.replace(INTERPOLATION, "...")))
                 if hits:
                     found[relative] = hits
@@ -289,7 +304,7 @@ def main():
     here = os.path.dirname(os.path.abspath(__file__))
     parser = argparse.ArgumentParser(
         description="Counts double-quoted Swift string literals that contain Tandem's previous name and compares them with a baseline. "
-        "It does not catch a word assembled from pieces or split across a line continuation, or bare-slash regex literals."
+        "It follows adjacent string literals joined with +. It skips computed expressions and bare-slash regex literals."
     )
     parser.add_argument("--root", default=os.path.dirname(here))
     parser.add_argument("--baseline")

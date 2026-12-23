@@ -299,7 +299,7 @@ extension SelfTest {
         }
         try require(NativeRequestAuthorizer.restrictionValidator != nil && NativeRequestAuthorizer.refusalCheckValidator != nil, "Both answer schemas compile")
         for prompt in [NativeRequestAuthorizer.restrictionPrompt, NativeRequestAuthorizer.refusalCheckPrompt, NativeRefusalList.ruledOutSentence] {
-            try require(!prompt.contains("Ver" + "a") && !prompt.contains("\u{2014}"), "The fixed text names no product and has no long dashes: \(prompt)")
+            try require(!AppLocationsSelftest.containsPreviousTitle(prompt) && !prompt.contains("\u{2014}"), "The fixed text names no product and has no long dashes: \(prompt)")
         }
     }
 
@@ -961,7 +961,7 @@ extension SelfTest {
                                       NativeProposedAction(NativeProposedCall(authorizationSender(NativeChatRulesCounter()), arguments: [:]),
                                                            action: .networkSends, signature: "fixture"))
         try require(store.permissionQuestionsNotice == nil, "An answer to the action question clears it too")
-        try require(!RulesCopy.permissionQuestionsFailing.contains("\u{2014}") && !RulesCopy.permissionQuestionsFailing.contains("Ver" + "a")
+        try require(!RulesCopy.permissionQuestionsFailing.contains("\u{2014}") && !AppLocationsSelftest.containsPreviousTitle(RulesCopy.permissionQuestionsFailing)
                     && RulesCopy.screenStrings(name: nil).contains(RulesCopy.permissionQuestionsFailing),
                     "The notice is plain copy checked with the rest of the screen")
     }

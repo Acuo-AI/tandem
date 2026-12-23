@@ -251,7 +251,7 @@ enum NativeChatLookBackSelftest {
         gate.set(["garden"])
         try require(gated.isAvailable(), "and becomes available in the same reply once a summary is made")
         let shown = [NativeChatLookBack.title, NativeChatLookBack.heading, NativeChatLookBack.withdrawn, NativeChatLookBack.ruleSet, NativeChatLookBack.notFound, NativeChatLookBack.spent]
-        try require(shown.allSatisfy { !$0.contains("\u{2014}") && !$0.localizedCaseInsensitiveContains(AppLocationsSelftest.previousName) }, "the words are plain")
+        try require(shown.allSatisfy { !$0.contains("\u{2014}") && !AppLocationsSelftest.containsPreviousName($0) }, "the words are plain")
     }
 
     static func offered() throws {

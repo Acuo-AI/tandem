@@ -1612,7 +1612,7 @@ enum NativeTaskDeliverySelftest {
     }
 
     static func copySweep() throws {
-        let banned: Set<String> = [AppLocationsSelftest.previousName, "background", "worker", "agent", "task", "card", "she", "her", "he", "his"]
+        let banned: Set<String> = ["background", "worker", "agent", "task", "card", "she", "her", "he", "his"]
         let snapshotText = { (state: String, checkpoint: [String: Any]) -> String in
             let repository = try memoryRepository()
             let work = try work(repository)
@@ -1635,7 +1635,7 @@ enum NativeTaskDeliverySelftest {
         strings.append(NativeTaskDeliveryShot.reply)
         for text in strings {
             let words = Set(text.lowercased().split(whereSeparator: { !($0.isLetter || $0.isNumber || $0 == "_") }).map(String.init))
-            let hits = words.intersection(banned)
+            let hits = words.filter { banned.contains($0) || AppLocationsSelftest.isPreviousName($0) }
             try require(hits.isEmpty && !text.contains("\u{2014}") && !text.contains("Tandem"),
                         "Copy stays first person and plain: \(hits) in \(text)")
         }

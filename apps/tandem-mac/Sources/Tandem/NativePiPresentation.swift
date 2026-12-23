@@ -153,10 +153,10 @@ enum NativePiNativeContext {
         let actualHome = try piCanonical(accountHome)
         try piCheck(home.path != actualHome.path && !actualHome.path.hasPrefix(home.path + "/") && home.path != "/"
             && (try piCanonical(foundationHome)).path == home.path)
-        let folders = [AppLocations.configFolderName, AppLocations.serviceFolderName,
-                       "Library/Application Support/" + NativeAttachmentStore.supportFolderName]
-        for relative in folders + ["Library/Keychains"] {
-            let protected = try piCanonical(actualHome.appendingPathComponent(relative)).path
+        let folders = try AppLocations.protectedConfigFolders(home: actualHome, considering: home)
+        let libraries = ["Library/Application Support/" + NativeAttachmentStore.supportFolderName, "Library/Keychains"]
+        for folder in folders + libraries.map({ actualHome.appendingPathComponent($0) }) {
+            let protected = try piCanonical(folder).path
             try piCheck(home.path != protected && !home.path.hasPrefix(protected + "/") && !protected.hasPrefix(home.path + "/"))
         }
         try piCheck(try piCanonical(URL(fileURLWithPath: arguments[index + 1])).path.hasPrefix(home.path + "/"))

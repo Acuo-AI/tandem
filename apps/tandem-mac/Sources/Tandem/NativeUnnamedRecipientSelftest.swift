@@ -133,7 +133,7 @@ extension SelfTest {
                                    "floor", "lift", "resolver"]
         for text in [sentence, RefusalCopy.label(sample) + ". " + sentence, RefusalCopy.forModel(sample)] {
             let words = Set(text.lowercased().split(whereSeparator: { !$0.isLetter }).map(String.init))
-            try require(words.isDisjoint(with: banned) && !text.contains("Ver" + "a"), "The unnamed reason uses plain words: \(text)")
+            try require(words.isDisjoint(with: banned) && !AppLocationsSelftest.containsPreviousTitle(text), "The unnamed reason uses plain words: \(text)")
         }
         try require(sentence.contains(unnamedAddress) && !RefusalCopy.offersRules(sample), "The sentence names the address and offers no Rules link: \(sentence)")
 

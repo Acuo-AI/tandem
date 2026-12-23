@@ -113,8 +113,17 @@ enum CompanionTalkControlFixture {
     nonisolated static let askApprove = "Tidy the greenhouse folder [ask-approve]"
     nonisolated static let askTwice = "Price the seed trays [ask-twice]"
     nonisolated static let quick = "Count the tomato seedlings [quick]"
-    nonisolated static let banned = ["background", "worker", "workers", "agent", "agents", "task", "tasks", "ver" + "a"]
+    nonisolated private static let banned = ["background", "worker", "workers", "agent", "agents", "task", "tasks"]
     nonisolated static let pronouns = ["he", "she", "him", "her", "his", "hers", "himself", "herself"]
+
+    nonisolated static func isBanned(_ word: String) -> Bool {
+        banned.contains(word) || AppLocationsSelftest.isPreviousName(word)
+    }
+
+    nonisolated static func containsBannedFragment(_ text: String) -> Bool {
+        let lowered = text.lowercased()
+        return banned.contains(where: lowered.contains) || AppLocationsSelftest.containsPreviousName(lowered)
+    }
 
     struct Harness {
         let store: ChatStore
@@ -1258,7 +1267,7 @@ enum CompanionTalkControlFixture {
         let all = CompanionTalkCopy.modelSentences + [NativeDotContext.coordinatorNote, sample.section]
         for text in all {
             let tokens = words(text)
-            try require(!tokens.contains { banned.contains($0) }, "No banned word in model or person facing text: \(text)")
+            try require(!tokens.contains(where: isBanned), "No banned word in model or person facing text: \(text)")
             try require(!tokens.contains { pronouns.contains($0) }, "No gendered pronoun: \(text)")
             try require(!text.contains("\u{2014}"), "No em dash: \(text)")
         }

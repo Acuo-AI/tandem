@@ -12,7 +12,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'prototypes'))
-from pi_assistant import SETTINGS_FOLDERS
+from pi_assistant import protected_settings
 
 
 def main() -> None:
@@ -29,7 +29,7 @@ def main() -> None:
     if any(app.is_relative_to(path) or output.is_relative_to(path) for path in denied):
         raise ValueError('Copy the app and choose evidence storage outside the denied checkouts')
     profile = output / 'offline.sb'
-    profile.write_text('(version 1)\n(allow default)\n(deny network-outbound)\n(allow network-outbound (remote ip "localhost:*"))\n' + '\n'.join('(deny file-read* (subpath ' + json.dumps(str(path)) + '))' for path in denied) + ''.join('\n(deny file-read-data (subpath ' + json.dumps(str(Path.home() / name)) + '))' for name in SETTINGS_FOLDERS) + '\n(deny file-read* (subpath ' + json.dumps(str(Path.home() / 'Library/Keychains')) + '))\n')
+    profile.write_text('(version 1)\n(allow default)\n(deny network-outbound)\n(allow network-outbound (remote ip "localhost:*"))\n' + '\n'.join('(deny file-read* (subpath ' + json.dumps(str(path)) + '))' for path in denied) + ''.join('\n(deny file-read-data (subpath ' + json.dumps(str(folder)) + '))' for folder in protected_settings()) + '\n(deny file-read* (subpath ' + json.dumps(str(Path.home() / 'Library/Keychains')) + '))\n')
     prefix = ['/usr/bin/sandbox-exec', '-f', str(profile)]
     probe = subprocess.run(prefix + ['/bin/cat', str(ROOT / 'VERSION')], capture_output=True)
     if probe.returncode == 0:

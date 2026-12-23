@@ -127,11 +127,11 @@ enum MessageReactionsSelftest {
     }
 
     static func copySweep() throws {
-        let banned = [AppLocationsSelftest.previousName, "background", "worker", "agent", "task", "he", "she", "him", "her", "his", "hers", "himself", "herself"]
+        let banned = ["background", "worker", "agent", "task", "he", "she", "him", "her", "his", "hers", "himself", "herself"]
         let strings = MessageReplyCopy.added + MessageActions.addedStrings + [MessageReaction.addLabel]
         for text in strings {
             let words = text.lowercased().split { !$0.isLetter }.map(String.init)
-            let hit = banned.first { words.contains($0) }
+            let hit = words.first { banned.contains($0) || AppLocationsSelftest.isPreviousName($0) }
             try require(hit == nil, "\"\(text)\" has no banned word")
             try require(!text.contains("\u{2014}"), "\"\(text)\" has no em dash")
         }

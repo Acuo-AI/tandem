@@ -2433,7 +2433,7 @@ enum CompanionWorkAsideFixture {
                   NativeCompanionWorker.carriedSection(sample), CompanionTalkCopy.otherWork]
         for text in all {
             let tokens = Talk.words(text)
-            try require(!tokens.contains { Talk.banned.contains($0) }, "No banned word: \(text)")
+            try require(!tokens.contains(where: Talk.isBanned), "No banned word: \(text)")
             try require(!tokens.contains { Talk.pronouns.contains($0) }, "No gendered pronoun: \(text)")
             try require(!text.contains("\u{2014}"), "No em dash: \(text)")
         }

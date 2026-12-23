@@ -180,8 +180,7 @@ extension SelfTest {
                          [project("p-b", "Borders", [FolderGrant(id: "g-b3", path: "/b/Beds")])])
         try require(again.map(\.id) == unsorted.map(\.id), "The order doesn't depend on the order things were loaded")
 
-        let legacyWord = "Ver" + "a"
-        let hostile = ["\(legacyWord) notes", "Notes about {name}", "**bold** _soft_ [link](example)", "{name}'s plan"]
+        let hostile = ["Demo notes", "Notes about {name}", "**bold** _soft_ [link](example)", "{name}'s plan"]
         for text in hostile {
             let literal = rows([chat("c-hostile", text, [FolderGrant(path: "/x/\(text)")])],
                                [project("p-hostile", text, [FolderGrant(path: "/y/\(text)")])])
@@ -194,7 +193,7 @@ extension SelfTest {
         }
 
         let everyRow = single + rows([companion]) + pair + deep + readOnly + twice + readOnlyThread + rows([chat("m-1", "Member", [], project: "p-garden")], [garden])
-        let banned: Set<String> = [legacyWord.lowercased(), "grant", "grants", "granted", "revoke", "revoked", "scope", "access", "she", "her", "he", "his"]
+        let banned: Set<String> = ["grant", "grants", "granted", "revoke", "revoked", "scope", "access", "she", "her", "he", "his"]
         func words(_ text: String) -> Set<String> {
             Set(text.lowercased().split(whereSeparator: { !$0.isLetter }).map(String.init))
         }
@@ -203,7 +202,7 @@ extension SelfTest {
             try require(SharedFolderRows.screenStrings([], name: name).allSatisfy { RulesCopy.screenStrings(name: name).contains($0) },
                         "The section's fixed copy is part of the screen copy audits")
             for text in strings {
-                let hits = words(text).intersection(banned)
+                let hits = words(text).filter { banned.contains($0) || AppLocationsSelftest.isPreviousName($0) }
                 try require(hits.isEmpty, "Shared folder copy uses no internal or gendered words: \(hits) in \(text)")
                 try require(!text.contains("\u{2014}"), "Shared folder copy has no long dash: \(text)")
                 try require(!text.contains(CompanionSentence.placeholder), "Shared folder copy fills the name: \(text)")

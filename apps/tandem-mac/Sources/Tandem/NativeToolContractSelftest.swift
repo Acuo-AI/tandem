@@ -228,7 +228,7 @@ extension SelfTest {
         }
 
         let stems: [[String]] = [["ta", "sk"], ["back", "ground"], ["work", "er"], ["ag", "ent"], ["eng", "ine"]]
-        var listed: Set<String> = ["ve" + "ra"]
+        var listed: Set<String> = []
         for stem in stems {
             listed.insert(stem.joined())
             listed.insert(stem.joined() + "s")
@@ -251,7 +251,7 @@ extension SelfTest {
             let text = definition.description
             try require(text.contains("When to use:"), "\(definition.name) says when to use it")
             try require(text.utf8.count <= 4096, "\(definition.name) keeps its description within 4096 bytes, not \(text.utf8.count)")
-            let hits = words(text).filter { listed.contains($0) }
+            let hits = words(text).filter { listed.contains($0) || AppLocationsSelftest.isPreviousName($0) }
             try require(hits.isEmpty, "\(definition.name) describes itself in plain words, without \(hits)")
             try require(!text.contains("\u{2014}"), "\(definition.name) has no em dash in its description")
             guard case .object(let root) = definition.parameters else {

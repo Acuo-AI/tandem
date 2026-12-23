@@ -1,4 +1,5 @@
 import Foundation
+import TandemSettingsPaths
 
 enum PrototypeError: Error, LocalizedError {
     case configuration, unavailable, invalidResponse, status(Int), persistence, artifact, replyUnconfirmed
@@ -26,8 +27,8 @@ struct PrototypeConfiguration: Sendable {
     init(dataRoot: URL, endpoint: URL?, workspaceRoot: URL?, runtimeIdentity: String? = nil) throws {
         let root = dataRoot.standardizedFileURL.resolvingSymlinksInPath()
         let home = FileManager.default.homeDirectoryForCurrentUser
-        for name in [".tandem", ".vera"] {
-            let live = home.appendingPathComponent(name).resolvingSymlinksInPath()
+        for folder in try SettingsFolders.standard.roots(home: home, considering: root) {
+            let live = folder.resolvingSymlinksInPath()
             guard dataRoot.isFileURL, root.path != "/", root.path != live.path,
                   !root.path.hasPrefix(live.path + "/"), !live.path.hasPrefix(root.path + "/") else {
                 throw PrototypeError.configuration

@@ -2,7 +2,7 @@ import Foundation
 
 @MainActor
 enum PromptIdentitySelftest {
-    static let builtIn = "Ver" + "a"
+    static let builtIn = "Demo"
     static let fixed = Date(timeIntervalSince1970: 1_786_000_000)
     static let zone = TimeZone(identifier: "America/Chicago")!
 
@@ -23,27 +23,32 @@ enum PromptIdentitySelftest {
 
     static func migration(_ require: (Bool, String) throws -> Void) throws {
         let repository = try LocalChatRepository(inMemory: true)
-        let old = PromptProfile.fresh(name: builtIn, scope: .persona, content: NativePromptMigration.retiredBuiltInPersona + "\n")
-        let renamed = PromptProfile.fresh(name: "Work", scope: .persona, content: NativePromptMigration.retiredBuiltInPersona)
+        let original = "You are Demo, a thoughtful personal assistant. Be clear, practical, and honest about what you can do."
+        let old = PromptProfile.fresh(name: builtIn, scope: .persona, content: original + "\n")
+        let renamed = PromptProfile.fresh(name: "Work", scope: .persona, content: original)
         let custom = PromptProfile.fresh(name: "Brief", scope: .persona, content: "You are " + builtIn + ". Answer in as few words as accuracy allows.")
-        for profile in [old, renamed, custom] { try repository.migratePromptProfile(profile) }
+        let differentCase = PromptProfile.fresh(name: "Personal", scope: .persona, content: original.replacingOccurrences(of: builtIn, with: "demo"))
+        let customName = PromptProfile.fresh(name: "demo", scope: .persona, content: original)
+        for profile in [old, renamed, custom, differentCase, customName] { try repository.migratePromptProfile(profile) }
         var settings = NativeChatSettings.fresh
-        settings.systemPrompt = NativePromptMigration.retiredBuiltInPersona
+        settings.systemPrompt = original
         settings.activePersonaID = old.id
-        try require(try NativePromptMigration.run(repository: repository, settings: &settings), "The retired built-in persona is replaced")
+        try require(try NativePromptMigration.run(repository: repository, settings: &settings, names: .init(previousName: builtIn)), "The retired built-in persona is replaced")
         let migrated = try repository.promptProfile(old.id)
         try require(migrated?.name == "Default" && migrated?.content == NativeChatSettings.defaultSystemPrompt,
                     "The retired built-in persona becomes Default with the current default text")
         let kept = try repository.promptProfile(renamed.id)
         try require(kept?.name == "Work" && kept?.content == NativeChatSettings.defaultSystemPrompt,
                     "A persona with the retired text keeps a name the user chose")
+        try require(try repository.promptProfile(differentCase.id) == differentCase, "Changing the case in a saved prompt makes it custom")
+        try require(try repository.promptProfile(customName.id)?.name == customName.name, "The user can choose a lowercase name")
         let untouched = try repository.promptProfile(custom.id)
         try require(untouched?.name == custom.name && untouched?.content == custom.content, "A custom persona never changes")
         try require(settings.systemPrompt == NativeChatSettings.defaultSystemPrompt && settings.activePersonaID == old.id,
                     "The fallback prompt is replaced and the active persona stays")
         try require(try repository.promptRevisions(entityID: old.id).count == 2, "The replaced text stays in revision history")
         let before = try repository.promptProfiles()
-        try require(try NativePromptMigration.run(repository: repository, settings: &settings) == false, "A second run changes nothing")
+        try require(try NativePromptMigration.run(repository: repository, settings: &settings, names: .init(previousName: builtIn)) == false, "A second run changes nothing")
         try require(try repository.promptProfiles() == before, "A second run leaves every persona as it was")
         let store = ChatStore(nativeConfig: nil, nativeTransport: nil, repository: repository, nativePersonaID: old.id)
         try require(store.resolvePromptScopes(conversationID: nil).persona == NativeChatSettings.defaultSystemPrompt,

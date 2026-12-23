@@ -1,4 +1,5 @@
 import Foundation
+import TandemSettingsPaths
 
 enum PromptScope: String, Codable, CaseIterable, Identifiable, Sendable {
     case persona
@@ -247,27 +248,29 @@ enum PromptPreviewComposer {
 }
 
 enum NativePromptMigration {
-    static let retiredBuiltInPersona = "You are " + "Ver" + "a, a thoughtful personal assistant. Be clear, practical, and honest about what you can do."
-    static let retiredBuiltInName = "Ver" + "a"
-
-    static func isRetiredBuiltIn(_ content: String) -> Bool {
-        content.trimmingCharacters(in: .whitespacesAndNewlines) == retiredBuiltInPersona
+    static func isRetiredBuiltIn(_ content: String, names: SettingsFolders = .standard) -> Bool {
+        let value = content.trimmingCharacters(in: .whitespacesAndNewlines)
+        let prefix = "You are "
+        let suffix = ", a thoughtful personal assistant. Be clear, practical, and honest about what you can do."
+        guard value.hasPrefix(prefix), value.hasSuffix(suffix) else { return false }
+        return names.matchesPreviousTitle(String(value.dropFirst(prefix.count).dropLast(suffix.count)))
     }
 
     @discardableResult
     static func run(
         repository: any NativePromptLibraryRepository,
         settings: inout NativeChatSettings,
-        now: Date = Date()
+        now: Date = Date(),
+        names: SettingsFolders = .standard
     ) throws -> Bool {
         var changed = false
-        if isRetiredBuiltIn(settings.systemPrompt) {
+        if isRetiredBuiltIn(settings.systemPrompt, names: names) {
             settings.systemPrompt = NativeChatSettings.defaultSystemPrompt
             changed = true
         }
-        for var profile in try repository.promptProfiles() where profile.scope == .persona && isRetiredBuiltIn(profile.content) {
+        for var profile in try repository.promptProfiles() where profile.scope == .persona && isRetiredBuiltIn(profile.content, names: names) {
             profile.content = NativeChatSettings.defaultSystemPrompt
-            if profile.name == retiredBuiltInName { profile.name = "Default" }
+            if names.matchesPreviousTitle(profile.name) { profile.name = "Default" }
             profile.updatedAt = now
             try repository.migratePromptProfile(profile)
             changed = true

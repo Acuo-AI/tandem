@@ -2,7 +2,7 @@ import Foundation
 
 @MainActor
 enum WorkCardWordsSelftest {
-    static let banned = ["ver" + "a", "ta" + "sk", "back" + "ground", "work" + "er", "ag" + "ent", "eng" + "ine", "model request", "reservation", "\u{2014}"]
+    static let banned = ["ta" + "sk", "back" + "ground", "work" + "er", "ag" + "ent", "eng" + "ine", "model request", "reservation", "\u{2014}"]
 
     static func run() throws {
         try waitingCards()
@@ -115,7 +115,8 @@ enum WorkCardWordsSelftest {
         let retryLine = NativeTaskWorkerFailures.retryPrompt(NativeTaskWorkerFailures.pauseMessage("request_timeout"))
         for saved in [retryLine, "The model request took too long. Retry this step?"] {
             let asked = ChatStore.checkInQuestion(saved)
-            try require(asked.hasPrefix(NativeTaskWorkerFailures.noAnswerLead) && !banned.contains { asked.lowercased().contains($0) }
+            try require(asked.hasPrefix(NativeTaskWorkerFailures.noAnswerLead) && !AppLocationsSelftest.containsPreviousName(asked)
+                        && !banned.contains { asked.lowercased().contains($0) }
                         && !asked.hasPrefix("I "),
                         "A scheduled check-in asks the same plain question in every conversation, never in the first person: \(saved)")
         }
@@ -362,7 +363,7 @@ enum WorkCardWordsSelftest {
             + actionableReasons.map(\.1)
         for line in lines {
             let lowered = line.lowercased()
-            try require(!banned.contains { lowered.contains($0) }, "A changed line uses plain words: \(line)")
+            try require(!AppLocationsSelftest.containsPreviousName(lowered) && !banned.contains { lowered.contains($0) }, "A changed line uses plain words: \(line)")
         }
     }
 }
