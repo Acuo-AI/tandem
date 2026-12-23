@@ -72,7 +72,9 @@ TANDEM_WINDOW_GUIDANCE_SELFTEST=1 .build/debug/Tandem --selftest
 
 The checks in `RuntimeBehaviorSelftest.swift` compare replies, saved approvals, delivered documents, research citations and window input with the recorded actions. If a check fails, inspect the named route and compare the saved result with the service calls. Two interrupted writes should stay at two. Two receipts need no lookup. One missing receipt needs one lookup if the service can verify it. A question answered by the person counts as assisted recovery.
 
-The tests also change one observation at a time. A repeated write, a missing approval or a success claim after a decline must fail the same check that accepted the original observation. A separate chat case reports a known discrepancy when the model repeats “Done.” after the person declined and the app asked the model to correct its answer.
+The tests also change one observation at a time. A repeated write, a missing approval, a question about the wrong action or a success claim after a decline must fail the same check that accepted the original observation. Assisted recovery must credit the person who confirmed the second action.
+
+Two cases report known discrepancies. An ordinary or project chat can keep “Done.” when the model repeats it after a decline. When only one of two watering receipts is missing, the saved question asks about a bed without naming which one. Check the question and details a person sees alongside the saved action.
 
 From `apps/tandem-mac` after `swift build`, run `TANDEM_COMPANION_WORK_ASIDE_SELFTEST=1 .build/debug/Tandem --selftest` to check pausing, correcting work across a restart and retrying Start over while a worker is still running.
 

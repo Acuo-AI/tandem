@@ -39,19 +39,29 @@ enum RuntimeBehaviorSelftest {
                     "Only a missing, verifiable second receipt needs a lookup: \(actions.lookups)")
     }
 
-    static func unresolved(firstResult: String?, pending: String?, question: String?, answer: String?) throws {
-        try require(firstResult == "north" && pending == "south" && question?.hasPrefix("Did this happen") == true && answer == nil,
+    static func unresolved(firstResult: String?, pending: String?, answer: String?) throws {
+        try require(firstResult == "north" && pending == "south" && answer == nil,
                     "Keep the first receipt, ask only about the second and withhold completion")
     }
 
-    static func recovered(_ recovery: Recovery, ids: [String], results: [[String: String]], answer: String?, decisions: Int) throws {
+    static func confirmation(question: String, details: String?) throws {
+        let words = [question, details].compactMap { $0 }.joined(separator: " ").lowercased().split { !$0.isLetter }
+        try require(question.hasPrefix("Did this happen") && words.contains("south") && !words.contains("north"),
+                    "The confirmation must identify only the south bed: \(question) \(details ?? "")")
+    }
+
+    static func recovered(_ recovery: Recovery, ids: [String], results: [[String: String]], answer: String?, decisions: [String]) throws {
         let second = recovery == .assisted
             ? ["error": "The person checked and confirmed this happened. Do not repeat it."]
             : ["watered": "south"]
         try require(ids == ["north", "south"] && results == [["watered": "north"], second],
                     "Companion recovery returned the wrong ordered receipts: \(ids) \(results)")
-        try require(decisions == (recovery == .assisted ? 2 : 0), "Only assisted recovery needs confirmation and a retry")
-        try require(answer == "Watered the north and south beds.", "The answer must reflect both finished actions: \(answer ?? "")")
+        try require(decisions == (recovery == .assisted ? ["it_happened", "retry"] : []),
+                    "Only assisted recovery needs a confirmation followed by a retry: \(decisions)")
+        let expected = recovery == .assisted
+            ? "The north bed was watered. You confirmed the south bed was watered."
+            : "Watered the north and south beds."
+        try require(answer == expected, "The answer must distinguish what the person confirmed: \(answer ?? "")")
     }
 
     struct Approval: Equatable {
