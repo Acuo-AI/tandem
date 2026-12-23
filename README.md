@@ -1,6 +1,6 @@
 <div align="center">
 
-# [![Tandem by Acuo. Use your own model on your Mac.](docs/assets/tandem.png)](https://acuo.ai/)
+# [![Tandem by Acuo. A frontier experience for any model.](docs/assets/tandem.png)](https://acuo.ai/)
 
 [![CI](https://github.com/Acuo-AI/tandem/actions/workflows/ci.yml/badge.svg)](https://github.com/Acuo-AI/tandem/actions/workflows/ci.yml)
 [![Last commit](https://img.shields.io/github/last-commit/Acuo-AI/tandem)](https://github.com/Acuo-AI/tandem/commits/main/)
