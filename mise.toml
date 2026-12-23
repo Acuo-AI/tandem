@@ -74,8 +74,11 @@ run = "python3 -m unittest discover -s scripts/tests -p 'test_local_signing.py' 
 [tasks.runtime-package-test]
 run = "python3 -m unittest discover -s scripts/tests -p 'test_runtime_package.py' -v"
 
+[tasks.theseus-update-test]
+run = "PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s scripts/tests -p 'test_theseus_update.py' -v"
+
 [tasks.test]
-depends = ["runtime-test", "provider-test", "native-provider-test", "native-task-test", "native-task-engine-test", "signing-test", "runtime-package-test", "pi-prototype-test"]
+depends = ["theseus-update-test", "runtime-test", "provider-test", "native-provider-test", "native-task-test", "native-task-engine-test", "signing-test", "runtime-package-test", "pi-prototype-test"]
 
 [tasks.assistant-ui-test]
 dir = "prototypes/assistant-ui"
