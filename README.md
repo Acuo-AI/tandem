@@ -4,8 +4,8 @@
 
 **A Mac app for chatting with your own model and letting it work on your computer.**
 
-[![CI](https://github.com/DisplacedForest/tandem/actions/workflows/ci.yml/badge.svg)](https://github.com/DisplacedForest/tandem/actions/workflows/ci.yml)
-[![Latest release](https://img.shields.io/github/v/release/DisplacedForest/tandem)](https://github.com/DisplacedForest/tandem/releases/latest)
+[![CI](https://github.com/Acuo-AI/tandem/actions/workflows/ci.yml/badge.svg)](https://github.com/Acuo-AI/tandem/actions/workflows/ci.yml)
+[![Latest release](https://img.shields.io/github/v/release/Acuo-AI/tandem)](https://github.com/Acuo-AI/tandem/releases/latest)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Swift 6](https://img.shields.io/badge/Swift-6-F05138?logo=swift&logoColor=white)](apps/tandem-mac)
 [![macOS app](https://img.shields.io/badge/macOS-26%2B-000000?logo=apple&logoColor=white)](apps/tandem-mac)
@@ -223,7 +223,7 @@ The [household messaging gateway](docs/HOUSEHOLD.md) runs separately. Each parti
 
 You need a Mac on macOS 26 or later and an OpenAI-compatible model endpoint: a local server such as llama.cpp, llama-swap, vLLM or Ollama, or a hosted API.
 
-1. Look for `Tandem.app.zip` on the [latest release](https://github.com/DisplacedForest/tandem/releases/latest). Unzip it and drag `Tandem.app` to Applications. If the download is missing, use the source build below. If you’re upgrading from before the rename, follow the [migration steps](docs/SETUP.md#mac-settings-and-data) first.
+1. Look for `Tandem.app.zip` on the [latest release](https://github.com/Acuo-AI/tandem/releases/latest). Unzip it and drag `Tandem.app` to Applications. If the download is missing, use the source build below. If you’re upgrading from before the rename, follow the [migration steps](docs/SETUP.md#mac-settings-and-data) first.
 2. Choose **Find nearby servers** or enter an address ending in `/v1`. Add the key if the server needs one and choose **Connect**. Pick a model if several are available. Memory and image generation are optional. Choose **Start chatting** or resume later from **Settings** under **Endpoints**.
 3. Choose **What’s worth doing first?** in your first empty chat or type your own question. Edit it as you like and send it. Tandem saves the conversation on your Mac.
 4. To have it work on your files, choose **Add folder…** from the plus menu in the message box and ask about that folder. Tandem can only reach folders you add, and Settings, Rules decides what it may change without asking.
