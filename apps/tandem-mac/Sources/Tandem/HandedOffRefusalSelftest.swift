@@ -634,7 +634,7 @@ enum HandedOffRefusalSelftest {
         let pronouns = ["he", "she", "his", "her", "hers", "him"]
         for text in texts {
             let words = text.lowercased().split(whereSeparator: { !$0.isLetter }).map(String.init)
-            try require(!text.contains("Ve" + "ra") && !text.contains("\u{2014}") && !words.contains(where: pronouns.contains),
+            try require(!AppLocationsSelftest.containsPreviousTitle(text) && !text.contains("\u{2014}") && !words.contains(where: pronouns.contains),
                         "The new wording stays plain: \(text)")
         }
     }

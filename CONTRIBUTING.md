@@ -33,9 +33,9 @@ Enforced in review:
 apps/tandem-mac/               native macOS app (SwiftPM, Swift 6, SwiftUI)
 services/household-inbox/      standalone household messaging gateway
 services/dsh-runtime/          bundled execution loop with host-owned model and tool access
-services/vera-image/           image generation service (MLX, OpenAI Images API and native)
-services/vera-vision/          vision serving notes and launchd template
-services/vera-coder/           coding assistant for the coder endpoint
+services/tandem-image/         image generation service (MLX, OpenAI Images API and native)
+services/tandem-vision/        vision serving notes and launchd template
+services/tandem-coder/         coding assistant for the coder endpoint
 prototypes/assistant-ui/       Swift package shared with the Mac app
 prototypes/native-transport/   native transport experiment
 prototypes/pi_assistant/       local assistant runtime, tasks, documents and tests
@@ -179,7 +179,7 @@ Every app-owned icon (the sidebar, the destination rail, the conversation views 
 
 ## License
 
-By contributing, you agree your contributions are licensed under the [MIT License](LICENSE).
+You keep any copyright you hold in your work. By contributing, you license your contribution under the [MIT License](LICENSE).
 
 Run `TANDEM_PROJECT_CONTEXT_SELFTEST=1 .build/debug/Tandem --selftest` in `apps/tandem-mac` to check project note revisions, source changes and the requests sent for chats in different projects. The `composer-project-note` and `composer-project-notes` previews use a temporary database and a scripted reply.
 

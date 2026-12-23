@@ -436,7 +436,7 @@ extension SelfTest {
 
         let every = ConversationTopBarShot.cards().flatMap(\.items).flatMap { [$0] + $0.children }.map(\.title)
             + [ConversationTopBarModel.moreTitle]
-        try require(!every.contains { $0.localizedCaseInsensitiveContains("vera") || $0.contains("\u{2014}") },
+        try require(!every.contains { AppLocationsSelftest.containsPreviousName($0) || $0.contains("\u{2014}") },
                     "Menu wording stays plain")
         print("  conversation top bar OK (\(InterfaceIcon.allCases.count) icons, menus, one sidebar control)")
     }

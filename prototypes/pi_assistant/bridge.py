@@ -17,7 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from fastapi import FastAPI, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
 
-from pi_assistant import tasks
+from pi_assistant import protected_settings, tasks
 from pi_assistant.task_store import TaskConflict
 from pi_assistant.process import PiFailure
 from pi_assistant.app_model import ModelTransport
@@ -152,7 +152,7 @@ def main() -> None:
     except (ValueError, OSError):
         parser.error('Invalid supervised launch configuration')
     root = args.data_root.expanduser().resolve()
-    protected = [(Path.home() / name).resolve() for name in ('.tandem', '.vera')]
+    protected = protected_settings(root)
     if root == Path.home() or any(root == live or live in root.parents for live in protected):
         parser.error('Use a dedicated prototype data directory')
     node = shutil.which('node')

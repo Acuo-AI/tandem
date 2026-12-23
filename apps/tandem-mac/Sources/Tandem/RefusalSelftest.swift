@@ -209,6 +209,9 @@ extension SelfTest {
             !phrase.isEmpty && phrase == phrase.lowercased() && phrase.allSatisfy { $0.isLetter || $0 == " " || $0 == "." }
         }, "Every shell feature phrase is plain words")
 
+        let protectedLocation = NativeCommandClassifier.feature(NativeCommandClassifier.Feature.settings)
+        try require(RefusalCopy.triggered(protectedLocation) == ", and this command reaches a protected settings folder",
+                    "A protected location has a reason without exposing the folder name")
         let samples = RefusalCopy.samples()
         try require(Set(samples.map(\.kind)) == Set(NativeRuleWhy.Kind.allCases) && samples.count == NativeRuleWhy.Kind.allCases.count,
                     "Every reason has exactly one sample")
@@ -227,7 +230,7 @@ extension SelfTest {
             + NativeCommandClassifier.Feature.all + [RefusalCopy.changeInRules]
         for text in shown {
             let words = Set(text.lowercased().split(whereSeparator: { !$0.isLetter }).map(String.init))
-            try require(!text.contains("Ver" + "a") && !text.contains("Tandem") && !text.contains("{name}") && words.isDisjoint(with: banned),
+            try require(!AppLocationsSelftest.containsPreviousTitle(text) && !text.contains("Tandem") && !text.contains("{name}") && words.isDisjoint(with: banned),
                         "Refusal copy uses plain words: \(text)")
         }
 

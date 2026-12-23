@@ -199,11 +199,11 @@ extension SelfTest {
         try require(try shown(empty).card.stop == nil, "A stop with no step draws as before")
 
         let banned: Set<String> = ["grant", "kind", "class", "record", "scope", "origin", "effect", "resolver", "task", "worker", "handed",
-                                   "vera", "she", "her", "he", "his", "him"]
+                                   "she", "her", "he", "his", "him"]
         for name in [nil, "Ada"] as [String?] {
             for line in StoppedStepCopy.strings(name: name) {
                 let words = Set(line.lowercased().components(separatedBy: CharacterSet.letters.inverted).filter { !$0.isEmpty })
-                try require(words.isDisjoint(with: banned) && !line.contains("\u{2014}"), "Plain words only: \(line)")
+                try require(words.isDisjoint(with: banned) && !words.contains(where: AppLocationsSelftest.isPreviousName) && !line.contains("\u{2014}"), "Plain words only: \(line)")
             }
         }
         let unnamed = StoppedStepCopy.line(NativeTaskStop.left).plain(name: nil)
@@ -284,10 +284,10 @@ extension SelfTest {
         let ran = result("{\"command\":\"make pdf\",\"exit_code\":0,\"stderr\":\"\",\"stdout\":\"Wrote notes.pdf\\n\",\"timed_out\":false}")
         try require(ran == "Command: make pdf\nExit code: 0\nStdout: Wrote notes.pdf\nTimed out: No", "A command result reads as plain lines: \(ran)")
 
-        let banned = CompanionTalkControlFixture.banned + ["tool", "eng" + "ine", "arguments"]
+        let banned = ["tool", "eng" + "ine", "arguments"]
         for text in [send, commandLines, edit, schedule, past, started, incomplete, unset, missing, ran, only, both, slow, failed, killed, empty, gone, cut] {
             let words = Set(text.lowercased().components(separatedBy: CharacterSet.letters.inverted))
-            try require(words.isDisjoint(with: banned) && !text.contains("{") && !text.contains("\"") && !text.contains("\u{2014}"),
+            try require(words.isDisjoint(with: banned) && !words.contains(where: CompanionTalkControlFixture.isBanned) && !text.contains("{") && !text.contains("\"") && !text.contains("\u{2014}"),
                         "Opened steps use plain words: \(text)")
         }
 

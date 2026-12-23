@@ -113,10 +113,10 @@ enum IntegrationsPageSelftest {
         try require(named.contains("Test Companion") && unnamed.contains(CompanionSentence.unnamedSubject), "The line under the title names the companion")
         let shown = [named, unnamed, IntegrationsPageModel.noMatch, IntegrationsPageModel.emptyTitle, IntegrationsPageModel.installedTitle, IntegrationsPageModel.seeAll, IntegrationsPageModel.showFewer, IntegrationsPageModel.reconnect, IntegrationsPageModel.failed, IntegrationsPageModel.added, IntegrationsText.disconnectNote, IntegrationsText.removeQuestion("Example")]
             + IntegrationsPageModel.MenuAction.allCases.map(\.title) + IntegrationsTab.allCases.map(\.title)
-        let banned = ["ver" + "a", "ta" + "sk", "back" + "ground", "work" + "er", "ag" + "ent", "she", "her", "he", "him", "his", "\u{2014}"]
+        let banned = ["ta" + "sk", "back" + "ground", "work" + "er", "ag" + "ent", "she", "her", "he", "him", "his", "\u{2014}"]
         for text in shown {
             let words = Set(text.lowercased().split { !$0.isLetter && $0 != "\u{2014}" }.map(String.init))
-            try require(words.isDisjoint(with: banned), "The page's copy stays plain: \(text)")
+            try require(words.isDisjoint(with: banned) && !words.contains(where: AppLocationsSelftest.isPreviousName), "The page's copy stays plain: \(text)")
         }
     }
 }

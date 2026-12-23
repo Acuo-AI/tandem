@@ -727,9 +727,9 @@ These are **documented HTTP contracts** with reference implementations in this r
 
 | Slot | Contract | Reference |
 |---|---|---|
-| Image generation | Connect the Mac app to ComfyUI in Settings, Image | The separate `services/vera-image` example serves OpenAI Images clients |
-| Vision | OpenAI chat completions with `image_url` content parts | Any MLX/vLLM-served VLM; see `services/vera-vision` for the launchd template |
-| Coding | OpenAI-compatible chat with tool calls | `services/vera-coder` |
+| Image generation | Connect the Mac app to ComfyUI in Settings, Image | The separate `services/tandem-image` example serves OpenAI Images clients |
+| Vision | OpenAI chat completions with `image_url` content parts | Any MLX/vLLM-served VLM; see `services/tandem-vision` for the launchd template |
+| Coding | OpenAI-compatible chat with tool calls | `services/tandem-coder` |
 
 The image and vision services include launchd templates that you can install with `scripts/install-launchd.sh`.
 ## Verifying the install

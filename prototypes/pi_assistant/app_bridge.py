@@ -7,6 +7,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from pi_assistant import protected_settings
 from pi_assistant.app_model import AppModelTransport, decode_frame
 from pi_assistant.bridge import create_app
 
@@ -67,7 +68,7 @@ def main() -> None:
     if type(boot['port']) is not int or not 0 <= boot['port'] <= 65535:
         raise ValueError('port')
     root = Path(boot['root'])
-    protected = [(Path.home() / name).resolve() for name in ('.tandem', '.vera')]
+    protected = protected_settings(root)
     if not root.is_absolute() or root != root.resolve() or any(
         home == root or home in root.parents or root in home.parents for home in protected
     ):

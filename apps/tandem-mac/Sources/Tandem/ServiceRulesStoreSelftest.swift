@@ -108,9 +108,7 @@ enum ServiceRulesStoreSelftest {
                           statement: "Never")
         try require(RuleRows.sentence(send, tools: places.tools).hasSuffix(RuleRows.goneTool), "A send through a missing tool keeps its wording")
         let copy = RuleRows.screenStrings([row(conditional), row(gone), row(tagged)], name: nil)
-        for word in SettingsPlainWordsSelftest.banned {
-            try require(copy.allSatisfy { !$0.lowercased().contains(word) }, "Row copy never says \(word)")
-        }
+        for text in copy { try SettingsPlainWordsSelftest.checkCopy(text) }
         try require(IntegrationsText.fixed.contains(IntegrationsText.addressNote)
                     && IntegrationsText.fixed.contains(IntegrationsText.removeQuestion("Fixture hub")), "The new lines are in the copy sweep")
         try require(IntegrationsText.addressNote == "Changing the address removes its saved permissions and rules."

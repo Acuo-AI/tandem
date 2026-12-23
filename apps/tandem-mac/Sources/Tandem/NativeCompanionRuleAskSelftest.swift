@@ -628,11 +628,10 @@ enum NativeCompanionRuleAskFixture {
 
     static func sweep() throws {
         let require = NativeTaskFixture.require
-        let banned = CompanionTalkControlFixture.banned
         let pronouns = CompanionTalkControlFixture.pronouns
         for text in NativeCompanionProfileTools.modelSentences {
             let tokens = CompanionTalkControlFixture.words(text)
-            try require(!tokens.contains { banned.contains($0) }, "No banned word in model facing text: \(text)")
+            try require(!tokens.contains(where: CompanionTalkControlFixture.isBanned), "No banned word in model facing text: \(text)")
             try require(!tokens.contains { pronouns.contains($0) }, "No gendered pronoun: \(text)")
             try require(!text.contains("\u{2014}"), "No em dash: \(text)")
         }

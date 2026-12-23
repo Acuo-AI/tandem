@@ -246,7 +246,7 @@ enum CompanionAskedWorkFixture {
                         "Work from a message the person did not type carries nothing typed")
             let lines = results(answer) + results(second) + [answer.text, second.text, NativeTaskTools.pausedReply, NativeTaskTools.laterRound]
             for line in lines {
-                try require(!line.contains("Ver" + "a") && !line.contains(CompanionSavedText.marker), "No name leaks into what is written: \(line)")
+                try require(!AppLocationsSelftest.containsPreviousTitle(line) && !line.contains(CompanionSavedText.marker), "No name leaks into what is written: \(line)")
             }
         }
     }

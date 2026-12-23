@@ -29,7 +29,7 @@ Tandem saves your chats and memories on your Mac. If you use a hosted model, you
 
 You’ll need a Mac with Apple silicon running macOS 26 or later and an OpenAI-compatible model server or API. [Web research and image generation](docs/SETUP.md#quick-start-the-mac-app-on-its-own) need separate services.
 
-If you’re upgrading from Vera or an early build of Tandem, [check the migration guide first](docs/SETUP.md#mac-settings-and-data).
+If you’re upgrading from an earlier build, [check the migration guide first](docs/SETUP.md#mac-settings-and-data).
 
 With Swift 6.2+ and Python 3.14+ installed, run this from the repository root to build and install Tandem.
 

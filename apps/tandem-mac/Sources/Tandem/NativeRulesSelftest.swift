@@ -488,11 +488,12 @@ extension SelfTest {
         let block = NativeDisplayBlock.commandRun(NativeCommandRun(id: "a", command: "ls", directory: root, outcome: .declined))
         let roundTrip = try JSONDecoder().decode(NativeDisplayBlock.self, from: try JSONEncoder().encode(block))
         try require(roundTrip == block && roundTrip.id == "command:a", "Command cards persist with the message")
-        let forbidden = ["Ver" + "a", "declared table", "pre-approval is recognized", "working directory", "without saying what kind", " her ", " she "]
+        let forbidden = ["declared table", "pre-approval is recognized", "working directory", "without saying what kind", " her ", " she "]
         for named in ["Ada", "  Ada  ", nil, "", "   "] {
             let saved = CompanionSentence.savedName(named)
             let strings = RulesCopy.screenStrings(name: named)
             for sentence in strings {
+                try require(!AppLocationsSelftest.containsPreviousTitle(sentence), "The rules screen omits the previous name")
                 for word in forbidden {
                     try require(!sentence.contains(word), "Rules screen copy avoids \(word): \(sentence)")
                 }
@@ -556,7 +557,7 @@ extension SelfTest {
         }
         func screenIsClean(_ expectedSubject: String) throws {
             let strings = RulesCopy.screenStrings(name: nameChat.companionDisplayName)
-            try require(strings.allSatisfy { !$0.contains("Ver" + "a") && !$0.contains("Tandem") }, "The rules screen carries no default name")
+            try require(strings.allSatisfy { !AppLocationsSelftest.containsPreviousTitle($0) && !$0.contains("Tandem") }, "The rules screen carries no default name")
             try require(strings[0].contains(expectedSubject), "The rules header follows the saved name: \(strings[0])")
             try require(CompanionState.ready.accessibilityLabel(name: nameChat.companionDisplayName) == "\(expectedSubject == "your companion" ? "Your companion" : expectedSubject) is ready",
                         "The avatar label follows the saved name")

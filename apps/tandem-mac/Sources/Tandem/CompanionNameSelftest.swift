@@ -4,7 +4,6 @@ import Foundation
 extension SelfTest {
     static func companionUnnamedWorker() async throws {
         let require = NativeTaskFixture.require
-        let builtIn = "Ver" + "a"
         for name in [nil, "Ada"] as [String?] {
             var harness = try NativeCompanionHarness(rules: [.networkSends: .ask]) { messages in
                 NativeCompanionScriptedModel.call("water_bed", "{\"bed\":\"north\"}", id: "call-\(NativeCompanionScriptedModel.toolResults(messages).count)")
@@ -21,9 +20,9 @@ extension SelfTest {
                             "A named companion's worker prompt and its question to the person use the name")
             } else {
                 try require(system.hasPrefix("You are the user's assistant, working on one assignment")
-                                && !system.contains("our companion") && !system.contains(builtIn),
+                                && !system.contains("our companion") && !AppLocationsSelftest.containsPreviousTitle(system),
                             "An unnamed companion's worker prompt claims no name: \(system.prefix(80))")
-                try require(question.hasPrefix(CompanionSavedText.marker + " wants to ") && CompanionSavedText.plain(question, name: nil, appWritten: true).hasPrefix("Your companion wants to ") && !question.contains(builtIn),
+                try require(question.hasPrefix(CompanionSavedText.marker + " wants to ") && CompanionSavedText.plain(question, name: nil, appWritten: true).hasPrefix("Your companion wants to ") && !AppLocationsSelftest.containsPreviousTitle(question),
                             "An unnamed companion's question to the person starts with Your companion: \(question.prefix(80))")
             }
         }

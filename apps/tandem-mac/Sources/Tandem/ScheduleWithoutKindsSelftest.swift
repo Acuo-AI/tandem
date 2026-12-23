@@ -416,10 +416,10 @@ extension SelfTest {
         try require(!plain.isEmpty && !plain.contains("search the web in this run") && noted.contains(NativeCompanionWorkerContext.noSearchURL)
                     && noted.replacingOccurrences(of: "\n\n" + NativeCompanionWorkerContext.noSearchURL, with: "") == plain,
                     "The prompt gains exactly the one line when search isn't offered and is otherwise unchanged")
-        let banned = Set(CompanionTalkControlFixture.banned + CompanionTalkControlFixture.pronouns)
+        let banned = Set(CompanionTalkControlFixture.pronouns)
         for line in [NativeCompanionWorkerContext.noSearchURL, NativeCompanionWorkerContext.searchNotOn] {
             let words = line.lowercased().components(separatedBy: CharacterSet.letters.inverted).filter { !$0.isEmpty }
-            try require(!words.contains { banned.contains($0) }, "The search line stays plain: \(line)")
+            try require(!words.contains { banned.contains($0) || CompanionTalkControlFixture.isBanned($0) }, "The search line stays plain: \(line)")
         }
     }
 
@@ -475,10 +475,10 @@ extension SelfTest {
             if case .object(let fields) = result, case .string(let message)? = fields["message"] { shown.append(message) }
         }
         try require(shown.count == 1 + 6 + 4, "Every line was gathered")
-        let banned = Set(CompanionTalkControlFixture.banned + CompanionTalkControlFixture.pronouns + ["research", "document", "writing"])
+        let banned = Set(CompanionTalkControlFixture.pronouns + ["research", "document", "writing"])
         for text in shown {
             let words = text.lowercased().components(separatedBy: CharacterSet.letters.inverted).filter { !$0.isEmpty }
-            try require(!words.contains { banned.contains($0) } && !text.contains("\u{2014}"), "Schedule wording names no kind: \(text)")
+            try require(!words.contains { banned.contains($0) || CompanionTalkControlFixture.isBanned($0) } && !text.contains("\u{2014}"), "Schedule wording names no kind: \(text)")
         }
     }
 
@@ -591,11 +591,11 @@ extension SelfTest {
     private static func scheduleWithoutKindsOldRoutineWords(_ require: (Bool, String) throws -> Void) throws {
         let kindWords: Set<String> = ["research", "researching", "document", "documents", "writing", "write", "written", "report", "reports",
                                         "section", "sections", "outline", "draft", "drafting", "revising", "revised"]
-        let banned = Set(CompanionTalkControlFixture.banned + CompanionTalkControlFixture.pronouns)
+        let banned = Set(CompanionTalkControlFixture.pronouns)
         func words(_ text: String) -> [String] {
             text.lowercased().components(separatedBy: CharacterSet.letters.inverted).filter { !$0.isEmpty }
         }
-        func plain(_ text: String) -> Bool { !words(text).contains { kindWords.contains($0) || banned.contains($0) } }
+        func plain(_ text: String) -> Bool { !words(text).contains { kindWords.contains($0) || banned.contains($0) || CompanionTalkControlFixture.isBanned($0) } }
         let failures = NativeTaskWorkerFailures.self
         let codes = ["response_cut_short", "response_empty", "response_finish", "response_tool_calls", "response_unreadable", "provider_error",
                      "response_too_large", "request_timeout", "provider_auth", "provider_quota", "credential_unavailable", "previous_request_uncertain", "other"]

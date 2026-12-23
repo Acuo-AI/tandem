@@ -1,6 +1,0 @@
-#!/bin/sh
-if [ -z "${VERA_CODER_SSH_HOST:-}" ]; then
-    echo 'Set VERA_CODER_SSH_HOST to the SSH destination of the coder host.' >&2
-    exit 1
-fi
-exec ssh -- "$VERA_CODER_SSH_HOST" '~/.vera/vera-coder.sh stop'

@@ -84,7 +84,7 @@ enum ChatContextSelftest {
                     "the point shown as applying is the one the ring fills to, and a choice that applies as it is shows no second number")
         let shown = [ChatContextReading.title, ChatContextReading.pickerTitle, ChatContextReading.pickerLine, ChatContextReading.soonLine, ChatContextReading.unknownLine]
             + ChatContextReading.Kind.allCases.map(\.name) + small.choices.map(\.label)
-        try require(shown.allSatisfy { !$0.localizedCaseInsensitiveContains("vera") && !$0.contains("\u{2014}") && !$0.contains("_") }, "the panel's words are plain")
+        try require(shown.allSatisfy { !AppLocationsSelftest.containsPreviousName($0) && !$0.contains("\u{2014}") && !$0.contains("_") }, "the panel's words are plain")
     }
 
     static func chats() throws {

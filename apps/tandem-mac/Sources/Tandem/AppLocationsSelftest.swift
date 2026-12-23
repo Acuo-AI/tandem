@@ -1,7 +1,26 @@
 import Foundation
+import TandemSettingsPaths
 
 @MainActor
 enum AppLocationsSelftest {
+    nonisolated static func isPreviousName(_ word: String) -> Bool {
+        SettingsFolders.standard.matchesPreviousName(word)
+    }
+
+    nonisolated static func containsPreviousWord(_ text: String, names: SettingsFolders = .standard) -> Bool {
+        text.lowercased().split { !$0.isLetter && !$0.isNumber && $0 != "_" }.contains {
+            names.matchesPreviousName(String($0)) || ($0.hasSuffix("s") && names.matchesPreviousName(String($0.dropLast())))
+        }
+    }
+
+    nonisolated static func containsPreviousTitle(_ text: String) -> Bool {
+        SettingsFolders.standard.containsPreviousTitle(text)
+    }
+
+    nonisolated static func containsPreviousName(_ text: String) -> Bool {
+        SettingsFolders.standard.containsPreviousName(text)
+    }
+
     static func run() throws {
         guard let runRoot = AppLocations.headlessRoot else { throw NativeTaskFixture.Failure.assertion("This check runs inside a headless run") }
         let scratch = runRoot.appendingPathComponent("tandem-locations-check-\(UUID().uuidString)", isDirectory: true)
@@ -369,7 +388,25 @@ enum AppLocationsSelftest {
         try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
         try require(AppLocations.isAcceptableScratchParent(parent, home: home), "An ordinary temporary folder is accepted")
         try require(!AppLocations.isAcceptableScratchParent(home, home: home), "The account home is refused")
-        for folder in [".tandem/tmp", ".vera/tmp"] {
+        let names = SettingsFolders(previousName: "Demo")
+        let previous = home.appendingPathComponent(".demo", isDirectory: true)
+        let nested = previous.appendingPathComponent("tmp", isDirectory: true)
+        let other = home.appendingPathComponent(".work", isDirectory: true)
+        try require(containsPreviousWord("Ask Demo.", names: names) && containsPreviousWord("Two DEMOS", names: names), "Whole names and plurals match")
+        try require(!containsPreviousWord("A demonstration in _demo, demo1 or ademo", names: names), "Parts of other words stay valid")
+        try require(names.containsPreviousTitle("Ask Demo") && !names.containsPreviousTitle("Ask demo"), "Title checks retain their case")
+        try require(names.matchesPreviousName("DEMO") && names.containsPreviousName("Ask Demo"), "Copy checks find the old name")
+        try require(names.referencesPreviousFolder("cat ~/.demo/file") && !names.referencesPreviousFolder("cat ~/.work/file"), "Only the protected command matches")
+        try require(try names.roots(home: home, considering: nested).contains(previous), "A new path under a previous folder is protected")
+        try require(try !names.roots(home: home, considering: other).contains(other), "An unrelated folder stays usable")
+        try FileManager.default.createSymbolicLink(at: previous, withDestinationURL: parent)
+        try require(try names.roots(home: home).contains { AppLocations.isInside(parent, $0) }, "A previous folder's link still protects its target")
+        try FileManager.default.removeItem(at: previous)
+        let unreadable = root.appendingPathComponent("file-instead-of-home")
+        try Data().write(to: unreadable)
+        try require(!AppLocations.isAcceptableScratchParent(parent, home: unreadable), "An unverified home cannot be used to approve a scratch folder")
+        try require(AppLocations.holdsRealFiles(parent, home: unreadable), "An unverified home cannot be used to approve cleanup")
+        for folder in [AppLocations.configFolderName, AppLocations.configFolderName + "/tmp"] {
             try require(!AppLocations.isAcceptableScratchParent(home.appendingPathComponent(folder), home: home), "A folder inside a config folder is refused: \(folder)")
         }
         try require(!AppLocations.isAcceptableScratchParent(AppLocations.dataFolder(home: home).appendingPathComponent("tmp"), home: home),

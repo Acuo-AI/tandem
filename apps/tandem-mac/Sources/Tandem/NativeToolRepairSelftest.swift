@@ -230,7 +230,7 @@ extension SelfTest {
         let stems = ["ta" + "sk", "back" + "ground", "work" + "er", "ag" + "ent", "eng" + "ine", "pro" + "vider"]
         for text in constants {
             let lowered = text.lowercased()
-            try require(!text.contains("Ve" + "ra") && !stems.contains { lowered.contains($0) } && !text.contains("\u{2014}"),
+            try require(!AppLocationsSelftest.containsPreviousTitle(text) && !stems.contains { lowered.contains($0) } && !text.contains("\u{2014}"),
                         "The repair wording is plain: \(text)")
         }
         try require(NativeToolRepair.notCorrected.contains("\(NativeToolRepairs.maximumRepairs + 1) tries")

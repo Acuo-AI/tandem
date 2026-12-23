@@ -10,7 +10,7 @@ from typing import Any, Awaitable, Callable, IO
 from .task_store import StepResult, TaskConflict, TaskStore
 
 Step = Callable[[dict[str, Any]], Awaitable[StepResult]]
-log = logging.getLogger('vera.tasks')
+log = logging.getLogger('tandem.tasks')
 
 
 @dataclass(frozen=True)

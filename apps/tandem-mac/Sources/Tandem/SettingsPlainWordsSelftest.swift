@@ -2,7 +2,15 @@ import Foundation
 
 @MainActor
 enum SettingsPlainWordsSelftest {
-    static let banned = ["vera", "/users", "~/", "/library", "configuration file", "\u{2014}"]
+    private static let banned = ["/users", "~/", "/library", "configuration file", "\u{2014}"]
+
+    static func checkCopy(_ text: String) throws {
+        let lowered = text.lowercased()
+        try check(!AppLocationsSelftest.containsPreviousName(lowered), "Settings omits the old name")
+        if let word = banned.first(where: { lowered.contains($0) }) {
+            throw NativeTaskFixture.Failure.assertion("Settings shows \"\(word)\" in: \(text)")
+        }
+    }
 
     static func run() throws {
         guard AboutSettingsCopy.version("1.2.3") == "Version 1.2.3",
@@ -11,12 +19,7 @@ enum SettingsPlainWordsSelftest {
         }
         let shown = ServicesSettingsCopy.fixed + AboutSettingsCopy.fixed + IdentitySettingsCopy.fixed
             + IntegrationsText.fixed + SettingsTab.allCases.map(\.title)
-        for text in shown {
-            let lowered = text.lowercased()
-            if let word = banned.first(where: { lowered.contains($0) }) {
-                throw NativeTaskFixture.Failure.assertion("Settings shows \"\(word)\" in: \(text)")
-            }
-        }
+        for text in shown { try checkCopy(text) }
 
         try check(SettingsTab.allCases == [.connection, .model, .persona, .memory, .nativeTools, .rules, .vault, .image, .search, .identity, .about],
                   "Settings lists the same tabs with or without a server address")
@@ -91,7 +94,8 @@ enum SettingsPlainWordsSelftest {
             NSFilePathErrorKey: "/private/tmp/example/LaunchAgents/" + plistName,
         ])
         let updateLine = UpdateError.shown(systemError)
-        try check(updateLine == UpdateError.installFailed && !banned.contains(where: updateLine.lowercased().contains) && !updateLine.contains("/"),
+        try checkCopy(updateLine)
+        try check(updateLine == UpdateError.installFailed && !updateLine.contains("/"),
                   "A failed update shows a plain sentence: \(updateLine)")
         try check(UpdateError.shown(UpdateError("The update download failed")) == "Install failed: The update download failed",
                   "The updater's own wording is kept")

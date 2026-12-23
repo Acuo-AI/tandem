@@ -25,6 +25,7 @@ let package = Package(
                 "ShareKit",
                 .product(name: "Logging", package: "swift-log"),
                 .product(name: "MCP", package: "swift-sdk"),
+                .product(name: "TandemSettingsPaths", package: "assistant-ui"),
                 .product(name: "TandemAssistantUI", package: "assistant-ui"),
                 .product(name: "GRDB", package: "GRDB.swift"),
                 .product(name: "MarkdownUI", package: "swift-markdown-ui"),

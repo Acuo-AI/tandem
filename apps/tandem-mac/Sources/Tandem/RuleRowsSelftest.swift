@@ -259,7 +259,7 @@ extension SelfTest {
             for text in RuleRows.screenStrings(everyRow, name: name) {
                 let hits = words(text).intersection(internalWords)
                 try require(hits.isEmpty, "Saved rule copy uses no internal words: \(hits) in \(text)")
-                try require(!text.contains("Ver" + "a") && !text.replacingOccurrences(of: "Notes about {name}", with: "").contains(CompanionSentence.placeholder),
+                try require(!AppLocationsSelftest.containsPreviousTitle(text) && !text.replacingOccurrences(of: "Notes about {name}", with: "").contains(CompanionSentence.placeholder),
                             "Saved rule copy names no default and fills the name: \(text)")
             }
             try require(RuleRows.screenStrings(everyRow, name: name).contains("Always allow: this action, in Notes about {name}"),
@@ -267,7 +267,7 @@ extension SelfTest {
             for text in RulesCopy.screenStrings(name: name) {
                 let hits = words(text).intersection(internalWords)
                 try require(hits.isEmpty, "Rules screen copy uses no internal words: \(hits) in \(text)")
-                try require(!text.contains("Ver" + "a") && !text.contains(CompanionSentence.placeholder), "Rules screen copy names no default: \(text)")
+                try require(!AppLocationsSelftest.containsPreviousTitle(text) && !text.contains(CompanionSentence.placeholder), "Rules screen copy names no default: \(text)")
             }
         }
         try await runRuleRowsLiteral()

@@ -13,7 +13,7 @@ extension SelfTest {
 
     static func runSettingsToolsCopy() async throws {
         let require = NativeTaskFixture.require
-        let banned = ["vera", "native chat", "model", "comfyui", "searxng", "tools.d", "config file", "declaration",
+        let banned = ["native chat", "model", "comfyui", "searxng", "tools.d", "config file", "declaration",
                       "args_json", "json", "shell", "working directory", "connection tab", "\u{2014}"]
         let declarations = try sampleHTTPTools()
         func texts(_ tools: [NativeChatToolDescriptor]) -> [String] {
@@ -23,6 +23,7 @@ extension SelfTest {
         let full = NativeChatToolCatalog.tools(tandemAPIConfigured: true, imageConfigured: true, searchConfigured: true, declarations: declarations)
         for text in texts(bare) + texts(full) + SettingsToolsCopy.fixedStrings {
             let lowered = text.lowercased()
+            try require(!AppLocationsSelftest.containsPreviousName(lowered), "The line omits the old name")
             for word in banned {
                 try require(!lowered.contains(word), "Tools copy never says '\(word)': \(text)")
             }
@@ -99,6 +100,7 @@ extension SelfTest {
             }
             let lowered = plain.lowercased().replacingOccurrences(of: "wasn't", with: "").replacingOccurrences(of: "can't", with: "")
                 .replacingOccurrences(of: "couldn't", with: "").replacingOccurrences(of: "isn't", with: "").replacingOccurrences(of: "what's", with: "")
+            try require(!AppLocationsSelftest.containsPreviousName(lowered), "The line omits the old name")
             for word in banned + internals {
                 try require(!lowered.contains(word), "A refused file's line never says '\(word)': \(line)")
             }

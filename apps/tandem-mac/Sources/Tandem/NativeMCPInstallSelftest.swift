@@ -379,8 +379,8 @@ enum NativeMCPInstallSelftest {
             lines += [entry.name, entry.publisher, entry.description, entry.category]
             lines += entry.fields.flatMap { [$0.label, $0.placeholder ?? "", $0.help ?? ""] }
         }
-        let banned = try NSRegularExpression(pattern: "\\b(vera|task|background|worker|agent|she|he|her|his)s?\\b|__|\u{2014}", options: .caseInsensitive)
-        for line in lines where banned.firstMatch(in: line, range: NSRange(line.startIndex..., in: line)) != nil {
+        let banned = try NSRegularExpression(pattern: "\\b(task|background|worker|agent|she|he|her|his)s?\\b|__|\u{2014}", options: .caseInsensitive)
+        for line in lines where AppLocationsSelftest.containsPreviousWord(line) || banned.firstMatch(in: line, range: NSRange(line.startIndex..., in: line)) != nil {
             throw Failure(description: "a line on the install sheet needs plainer words: \(line)")
         }
     }

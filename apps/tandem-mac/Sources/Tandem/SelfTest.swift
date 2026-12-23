@@ -2111,11 +2111,10 @@ enum SelfTest {
                 persona: "You are an assistant.", timestamp: Date(timeIntervalSince1970: 1_786_000_000),
                 timeZone: TimeZone(identifier: "America/Chicago")!, ownerName: "Riley", assistantName: named.companionName, companionThread: true))
             let unnamedWorker = named.nativeWorkerIdentity.current
-            let builtIn = "Ver" + "a"
             let unnamedPrompts = [unnamedContext.prompt, NativeResearchWorker.planPrompt(identity: unnamedWorker),
                                   NativeResearchWorker.synthesisPrompt(identity: unnamedWorker), PiCheckpointPricing.system,
                                   NativeDotContext.render(resolver: NativeRuleSource().resolver(for: "c", requestText: ""))]
-            guard unnamedPrompts.allSatisfy({ !$0.contains("Your name is") && !$0.contains(builtIn) && !$0.contains("our companion") }),
+            guard unnamedPrompts.allSatisfy({ !$0.contains("Your name is") && !AppLocationsSelftest.containsPreviousTitle($0) && !$0.contains("our companion") }),
                   unnamedWorker.assistantName == nil, unnamedWorker.opening == "You are the user's assistant" else {
                 print("SELFTEST ERROR: a prompt for an unnamed companion claims a name"); exit(1)
             }

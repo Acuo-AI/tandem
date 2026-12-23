@@ -17,7 +17,7 @@ from .household_auth import EndpointKeys
 from .household_events import Events, PublicHTTPS
 from .household_gateway_store import Store
 
-log = logging.getLogger("vera.household")
+log = logging.getLogger("tandem.household")
 
 
 def configured_gateway() -> Gateway | None:

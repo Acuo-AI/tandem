@@ -109,7 +109,7 @@ class EnvironmentTests(unittest.TestCase):
 
     def test_only_the_configured_owner_is_forwarded_to_the_leak_gate(self) -> None:
         current = "TANDEM_OWNER_NAME"
-        gate_input = "VERA_OWNER_NAME"
+        gate_input = "LEGACY_OWNER_NAME"
         settings = SCRIPT.parents[3] / "scripts/settings-environment.sh"
         for name in ("ci.yml", "release.yml"):
             workflow = (SCRIPT.parents[3] / ".github/workflows" / name).read_text()
@@ -120,13 +120,13 @@ class EnvironmentTests(unittest.TestCase):
             scripts = Path(temporary) / "scripts"
             scripts.mkdir()
             (scripts / "leak_patterns.txt").write_text("fixture\n")
-            (scripts / "leak-gate.sh").write_text("env\n")
+            (scripts / "leak-gate.sh").write_text(f'printf "owner=%s\\\\n" "${gate_input}"\nenv\n')
             for env, expected in [({gate_input: "ignored"}, ""), ({current: " "}, ""),
                                   ({current: "selected", gate_input: "ignored"}, "selected")]:
                 result = subprocess.run(["bash", "-ec", 'set -u; source "$1"; tandem_leak_gate', "gate", str(settings)],
                                         cwd=temporary, env=env, capture_output=True, text=True, check=True)
                 self.assertIn(f"{current}={expected}", result.stdout.splitlines())
-                self.assertIn(f"{gate_input}={expected}", result.stdout.splitlines())
+                self.assertIn(f"owner={expected}", result.stdout.splitlines())
 
     def test_gate_reads_the_repository_patterns_without_the_service(self) -> None:
         settings = SCRIPT.parents[3] / "scripts/settings-environment.sh"
