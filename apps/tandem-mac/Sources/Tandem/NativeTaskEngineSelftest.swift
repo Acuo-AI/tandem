@@ -954,6 +954,11 @@ extension SelfTest {
         try require(posted.count == 1 && message.id == posted.first?.message.id && !replyHasCard
                     && artifact?.kind == "document" && artifact?.title == "Workshop plan" && artifact?.report == report,
                     "The document arrives as the next message with the document attached, and the reply has no card")
+        _ = try repository.deliverTaskMessages(id: reference.id)
+        let deliveries = try RuntimeBehaviorFixture.results(repository, reference)
+        try RuntimeBehaviorSelftest.document(outlines: outlines, drafts: drafts, revisions: revisions, deliveries: deliveries.count,
+                                             title: artifact?.title, report: artifact?.report)
+        print("  document OK (one delivery, two revised sections)")
         let card = try NativeTaskProjection.display(reference: try repository.taskReference(id: reference.id)!, snapshot: projection.snapshot).card
         try require(card.workerType == "document" && card.status == .completed && card.statusTitle == "Document ready" && card.milestone.isEmpty, "The card speaks about writing, not research")
         await harness.stop()
@@ -996,7 +1001,14 @@ extension SelfTest {
         let require = NativeTaskFixture.require
         let repository = try LocalChatRepository(inMemory: true)
         let counter = NativeTaskEngineCounter()
-        let harness = try NativeTaskEngineHarness.make(repository: repository, counter: counter) { job in
+        let search = NativeResearchSearch { query, _ in
+            await counter.bump("search")
+            let paths = ["Luma": "moon", "Luma blue": "color"]
+            guard let path = paths[query] else { throw NativeTaskFixture.Failure.assertion("Unexpected research query: \(query)") }
+            return [NativeResearchSource(n: 0, title: "Fictional moon guide", url: "https://fictional.test/\(path)",
+                                         content: "The fictional moon Luma is blue. Asked: \(query)")]
+        }
+        let harness = try NativeTaskEngineHarness.make(repository: repository, counter: counter, search: search) { job in
             job.phase == "plan" ? "{\"subquestions\": [\"What is Luma?\", \"Why is Luma blue?\"]}"
                 : "Luma is a blue moon [1].\n\nFindings: it stays blue [2].\n\nSources\n[1] Fictional moon guide\n[2] Fictional moon guide"
         }
@@ -1027,6 +1039,11 @@ extension SelfTest {
                     "The original reply carries no card or report, and the result arrives once as the next message")
         let repeated = try await harness.service.submit(origin: reference.origin, request: reference.request, profile: harness.profile)
         try require(repeated.id == reference.id, "A repeated handoff reuses its task")
+        _ = try repository.deliverTaskMessages(id: repeated.id)
+        let deliveries = try RuntimeBehaviorFixture.results(repository, reference)
+        try RuntimeBehaviorSelftest.research(plans: plans, searches: searches, syntheses: syntheses, deliveries: deliveries.count,
+                                             text: deliveries.first?.text ?? "")
+        print("  research OK (two searches, one delivery with both citations)")
         await harness.stop()
 
         let cancelRepository = try LocalChatRepository(inMemory: true)
