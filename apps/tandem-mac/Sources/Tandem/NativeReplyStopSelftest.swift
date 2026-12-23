@@ -219,6 +219,9 @@ enum NativeReplyStopSelftest {
         let ended = try await rig.harness.wait(seconds: 10) { try rig.engineState(reference) == "canceled" && rig.card()?.status == .stopped }
         let results = try rig.repository.messages(conversationID: rig.conversationID).filter { $0.contentType == .deliveredResult }
         try require(ended && results.isEmpty, "The work ends stopped and no document arrives: \(String(describing: rig.card()?.status))")
+        try RuntimeBehaviorSelftest.stopped(independent: false, canceledByReply: rig.saved(reference)?.cancelRequested == true,
+                                           stillRunning: rig.engineState(reference) == "running", canceled: ended, deliveries: results.count)
+        print("  attached document OK (reply Stop canceled the work without delivery)")
         await rig.stop()
     }
 
@@ -253,9 +256,15 @@ enum NativeReplyStopSelftest {
         try await Task.sleep(for: .milliseconds(500))
         try require(try rig.saved(reference)?.cancelRequested == false && (try rig.engineState(reference)) == "running" && rig.card()?.status == .working,
                     "Stopping the reply leaves work on its own running and findable: \(String(describing: rig.card()?.status))")
+        let canceledByReply = try rig.saved(reference)?.cancelRequested == true
+        let running = try rig.engineState(reference) == "running"
         rig.store.cancelNativeTask(reference.id.uuidString)
         let ended = try await rig.harness.wait(seconds: 10) { try rig.engineState(reference) == "canceled" && rig.card()?.status == .stopped }
         try require(ended, "Its own Stop stops it")
+        let results = try rig.repository.messages(conversationID: rig.conversationID).filter { $0.contentType == .deliveredResult }
+        try RuntimeBehaviorSelftest.stopped(independent: true, canceledByReply: canceledByReply, stillRunning: running,
+                                           canceled: ended, deliveries: results.count)
+        print("  independent document OK (kept running until its own Stop, no delivery)")
         await rig.stop()
     }
 

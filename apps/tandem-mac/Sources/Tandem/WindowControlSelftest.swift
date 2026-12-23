@@ -46,6 +46,13 @@ enum WindowControlSelftest {
         guided.draft = "Where is View?"
         try await Fixture.sendAndWait(guided)
         try check(text.schemas.count == 1 && text.schemas[0].isEmpty && source.target == target, "A guidance request needs no tools")
+        guard let repository = guided.repository as? LocalChatRepository, let answer = guided.selected?.messages.last,
+              let guidance = guided.conversationTurns.first(where: { $0.assistantMessageID == answer.id }) else {
+            throw NativeTaskFixture.Failure.assertion("Missing window guidance history")
+        }
+        let inputs = try NativeEffectLedgerStore(database: repository.database).records(turnID: guidance.id.uuidString)
+        try RuntimeBehaviorSelftest.guidance(answer: answer.text, inputs: inputs.count)
+        print("  window guidance OK (target highlighted without input)")
         guided.endWindowSharing()
         for scenario in ["allow", "decline", "changed", "takeover", "stop", "lost", "absent", "delete"] {
             let uncertain = ["lost", "absent", "delete"].contains(scenario)
@@ -55,12 +62,16 @@ enum WindowControlSelftest {
             let store = try await Fixture.make(transport)
             let session = try Fixture.begin(store)
             var edits = 0
+            var windows: [UInt32] = []
+            var values: [String] = []
             let device = WindowControlDevice(listen: { _ in }, activate: { _, guardState in try guardState.check() },
-                prepare: { _, step, _ in
+                prepare: { window, step, _ in
                     try check(step == requested, "Only the requested edit reaches the host")
                     return WindowPreparedStep(label: "Name", fingerprint: String(edits), typedResult: requested.kind == .type ? String(edits + 1) : nil, execute: { probe in
                         try probe.check()
                         edits += 1
+                        windows.append(window.inputWindow)
+                        values.append(step.value ?? "")
                     }, verify: { _ in !uncertain || edits > 1 })
                 })
             let control = WindowControlSession(session.id, device: device)
@@ -84,6 +95,8 @@ enum WindowControlSelftest {
             let records = try ledger.records(turnID: turn.id.uuidString)
             try check(edits == (["allow", "lost", "absent", "delete"].contains(scenario) ? 1 : 0), "Only a current approved step runs \(scenario) \(edits)")
             if scenario == "allow" {
+                try RuntimeBehaviorSelftest.input(answer: store.selected?.messages.last?.text, windows: windows, values: values)
+                print("  window input OK (one approved edit in the requested window)")
                 try check(records.count == 1 && records.first?.state == .completed &&
                           store.selected?.messages.last?.text.contains("Entered") == true, "Show the observed edit")
             }

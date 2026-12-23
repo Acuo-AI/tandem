@@ -3,6 +3,8 @@ import Foundation
 final class NativeCompanionFakeService: @unchecked Sendable {
     private let lock = NSLock()
     private var watered: [String: String] = [:]
+    private var changes: [String] = []
+    private var lookups: [String] = []
     private var counts: [String: Int] = [:]
     var readFailures = 0
     var hangWrites = false
@@ -15,9 +17,22 @@ final class NativeCompanionFakeService: @unchecked Sendable {
 
     func count(_ name: String) -> Int { lock.withLock { counts[name, default: 0] } }
     func bump(_ name: String) { lock.withLock { counts[name, default: 0] += 1 } }
-    func applied(_ key: String) -> String? { lock.withLock { watered[key] } }
     var appliedCount: Int { lock.withLock { watered.count } }
-    func apply(_ key: String, bed: String) { lock.withLock { watered[key] = bed } }
+    var writes: [String] { lock.withLock { changes } }
+    var checkedBeds: [String] { lock.withLock { lookups } }
+    func apply(_ key: String, bed: String) {
+        lock.withLock {
+            changes.append(bed)
+            watered[key] = bed
+        }
+    }
+    func lookup(_ key: String) -> String? {
+        lock.withLock {
+            let bed = watered[key]
+            lookups.append(bed ?? "")
+            return bed
+        }
+    }
     func takeReadFailure() -> Bool {
         lock.withLock {
             guard readFailures > 0 else { return false }
@@ -211,7 +226,7 @@ struct NativeCompanionHarness {
         if reconcile {
             water.reconcile = { _, key in
                 service.bump("reconcile")
-                if let bed = service.applied(key) { return .applied(.object(["watered": .string(bed)])) }
+                if let bed = service.lookup(key) { return .applied(.object(["watered": .string(bed)])) }
                 return .absent
             }
         }

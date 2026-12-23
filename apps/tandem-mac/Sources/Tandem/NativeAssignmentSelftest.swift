@@ -178,6 +178,10 @@ enum NativeAssignmentSelftest {
         try require(applied.state == .queued && harness.service.appliedCount == 1, "one approved action happened before the reply")
         let replacement = try change(harness, original, "Also tell me which bed you watered.")
         try require(try harness.store.get(applied.id).state == .canceled, "the correction stops the approved work before it can reply")
+        let late = NativeTaskDeliverySelftest.Work(reference: original, remote: applied.id)
+        let stale = try NativeTaskDeliverySelftest.companionResult(late, report: "The old request finished.", keep: false)
+        _ = try NativeTaskDeliverySelftest.save(harness.repository, late, stale)
+        _ = try harness.repository.deliverTaskMessages(id: original.id)
         let replacementID = try start(harness, replacement)
         try await beforeUpgrade(harness)
         let result = try await NativeDSHSelftest.settle(harness)
@@ -188,6 +192,13 @@ enum NativeAssignmentSelftest {
                     "an existing correction retains the complete request after upgrading")
         try require(result.state == .completed && harness.service.appliedCount == 1
                     && harness.service.count("water_bed") == 1, "the next run recognized a completed action without spending an old approval")
+        try RuntimeBehaviorFixture.project(harness.repository, replacement, result)
+        _ = try harness.repository.deliverTaskMessages(id: original.id)
+        _ = try harness.repository.deliverTaskMessages(id: replacement.id)
+        try RuntimeBehaviorSelftest.correction(previous: RuntimeBehaviorFixture.results(harness.repository, original).map(\.text),
+                                               replacement: RuntimeBehaviorFixture.results(harness.repository, replacement).map(\.text),
+                                               attempts: harness.service.count("water_bed"), writes: harness.service.writes)
+        print("  companion edit OK (late answer suppressed, one result and one write)")
     }
 
     static func folder(_ root: URL, _ name: String) throws -> FolderGrant {

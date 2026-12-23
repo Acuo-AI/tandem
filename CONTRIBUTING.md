@@ -57,6 +57,25 @@ Run `TANDEM_MODEL_ROLES_SELFTEST=1 .build/debug/Tandem --selftest` after buildin
 
 `mise run dsh-test` tests the pinned DSH plugins, compaction, incremental checkpoints, receipt recovery and protocol failures. The Mac self-tests compare the tools offered to the model with the calls the app allows. `mise run native-dsh-test` builds the Mac app and verifies the runtime through Tandem permission decisions, effect recovery and cancellation. Both are part of `mise run check`. Runtime changes should extend the supported plugin composition and keep tool authority in the app. See [the runtime contract](services/dsh-runtime/README.md).
 
+To check what people see against what actually ran, use these commands from the repository root on a Mac. The cases use scripted replies, disposable stores and simulated services. They need no model server or connected account.
+
+```sh
+mise run dsh-test
+mise run native-dsh-test
+mise run native-task-engine-test
+cd apps/tandem-mac
+TANDEM_COMPANION_CLAIMS_SELFTEST=1 .build/debug/Tandem --selftest
+TANDEM_ASKED_REQUEST_SELFTEST=1 .build/debug/Tandem --selftest
+TANDEM_REPLY_STOP_SELFTEST=1 .build/debug/Tandem --selftest
+TANDEM_WINDOW_GUIDANCE_SELFTEST=1 .build/debug/Tandem --selftest
+```
+
+The checks in `RuntimeBehaviorSelftest.swift` compare replies, saved approvals, delivered documents, research citations and window input with the recorded actions. If a check fails, inspect the named route and compare the saved result with the service calls. Two interrupted writes should stay at two. Two receipts need no lookup. One missing receipt needs one lookup if the service can verify it. A question answered by the person counts as assisted recovery.
+
+The tests also change one observation at a time. A repeated write, a missing approval, a question about the wrong action or a success claim after a decline must fail the same check that accepted the original observation. Assisted recovery must credit the person who confirmed the second action.
+
+Two cases report known discrepancies. An ordinary or project chat can keep “Done.” when the model repeats it after a decline. When only one of two watering receipts is missing, the saved question asks about a bed without naming which one. Check the question and details a person sees alongside the saved action.
+
 From `apps/tandem-mac` after `swift build`, run `TANDEM_COMPANION_WORK_ASIDE_SELFTEST=1 .build/debug/Tandem --selftest` to check pausing, correcting work across a restart and retrying Start over while a worker is still running.
 
 For model window changes, run `TANDEM_CHAT_COMPACTION_SELFTEST=1 .build/debug/Tandem --selftest` in `apps/tandem-mac` after building. The fixtures cover separate endpoints, loaded instances, provider routes, conflicting sizes, failed reads, context rejections and task handoff. Keep explicit settings ahead of served sizes, inferred limits and the fallback. Apply the ceiling separately. Use recorded metadata so the tests never load a model.

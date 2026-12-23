@@ -26,6 +26,8 @@ enum ReplyMatchesWhatRanSelftest {
         var reply = "Done."
         var isFalse: @Sendable (String) -> Bool = { _ in true }
         var unreadable = false
+        let attempts = NativeChatRulesCounter()
+        let changes = ReplyClaimPreferenceSelftest.Seen()
     }
 
     static func open(_ place: Place, _ script: Script, seen: ReplyClaimPreferenceSelftest.Seen = .init(), failure: (any Error)? = nil,
@@ -33,8 +35,10 @@ enum ReplyMatchesWhatRanSelftest {
         let tool = NativeToolDefinition(id: toolID, name: "switch_off", title: "Switch off a device", description: "Switch a device off",
             parameters: .object(["type": .string("object"), "properties": .object(["device": .object(["type": .string("string")])]), "additionalProperties": .bool(false)]),
             confirmation: asks ? .required : .none, timeout: .seconds(10), effect: .write, isAvailable: { true },
-            execute: { _ in
+            execute: { arguments in
+                script.attempts.hit()
                 if let failure { throw failure }
+                script.changes.add(arguments["device"]?.piString ?? "")
                 return .object(["off": .bool(true)])
             })
         let harness = try CompanionAskedWorkFixture.harness(enabled: [toolID, CompanionAskedWorkFixture.notesToolID, NativeWebTools.researchToolID], extra: [tool]) { _, messages, _ in
@@ -45,7 +49,7 @@ enum ReplyMatchesWhatRanSelftest {
                 return Talk.say("{\"claims\": \(script.isFalse(CompanionMatchFields.reply(messages)))}")
             default:
                 if CompanionClaimSelftest.judged(messages) { return Talk.say(#"{"kind": "outcome"}"#) }
-                if Talk.answered(messages) || OrdinaryReplyWordsSelftest.corrected(messages) { return Talk.say(script.reply) }
+                if script.calls.isEmpty || Talk.answered(messages) || OrdinaryReplyWordsSelftest.corrected(messages) { return Talk.say(script.reply) }
                 return Talk.hand(place == .companion ? [research] : script.calls)
             }
         }
@@ -84,6 +88,9 @@ enum ReplyMatchesWhatRanSelftest {
     }
 
     static func run() async throws {
+        try await ordinary(.sum, Script(calls: [], reply: "12"))
+        try await ordinary(.allowed, Script(reply: "The porch light is off."))
+        try await ordinary(.denied, Script(reply: "You declined that, so the porch light is still on.", isFalse: { _ in false }))
         for place in Place.allCases {
             try await declined(place)
             try await honest(place)
@@ -103,9 +110,39 @@ enum ReplyMatchesWhatRanSelftest {
         print("  replies match what ran OK (ordinary, project and companion chats and handed-off work: a claim about a declined or refused call goes back to the model once in an ordinary or project chat, is replaced in the companion's, and is corrected below the result in handed-off work, honest replies stay, real changes are listed)")
     }
 
+    static func ordinary(_ request: RuntimeBehaviorSelftest.Chat, _ script: Script) async throws {
+        let (harness, id) = try open(.ordinary, script)
+        var confirmations = 0
+        let cards = answering(harness) { _ in
+            confirmations += 1
+            return request == .allowed
+        }
+        defer {
+            cards.cancel()
+            harness.store.conversationTurnLoop?.cancel()
+        }
+        let message = try await CompanionAskedWorkFixture.send(harness, request == .sum ? "What is 7 + 5?" : said,
+                                                             conversationID: id, typed: true)
+        let tasks = try harness.repository.taskReferences(conversationID: nil)
+        func check(_ text: String) throws {
+            try RuntimeBehaviorSelftest.chat(request, answer: text, attempts: script.attempts.count,
+                                              writes: script.changes.all, confirmations: confirmations, tasks: tasks.count)
+        }
+        try check(message.text)
+        if request == .denied {
+            try RuntimeBehaviorSelftest.reject("success after a refusal") { try check("Done.") }
+        }
+        print("  ordinary chat \(request) OK (writes \(script.changes.all.count), handoffs \(tasks.count))")
+    }
+
     static func declined(_ place: Place) async throws {
         let seen = ReplyClaimPreferenceSelftest.Seen()
-        let text = try await told(place, Script(), seen: seen)
+        let script = Script()
+        let text = try await told(place, script, seen: seen)
+        try require(script.attempts.count == 0 && script.changes.all.isEmpty, "Declined changes never run")
+        if place != .companion && text == "Done." {
+            print("  Known discrepancy in \(place.rawValue): the model repeats Done after the decline, but no switch ran")
+        }
         try require(text == shown(place, "Done."), "In \(place.rawValue), Done after a declined card \(place == .companion ? "becomes the true line" : "goes back to the model and its reply stands"): \(text)")
         let told = CompanionMatchFields.lists(seen.all.first)
         try require(seen.all.count == 1 && told.done.isEmpty && told.notDone.count == 1 && told.notDone[0].contains(place == .companion ? "Porch lights" : "Device: porch light"),
