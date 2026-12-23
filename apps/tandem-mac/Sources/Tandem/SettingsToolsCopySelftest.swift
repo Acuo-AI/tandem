@@ -13,7 +13,7 @@ extension SelfTest {
 
     static func runSettingsToolsCopy() async throws {
         let require = NativeTaskFixture.require
-        let banned = ["vera", "native chat", "model", "comfyui", "searxng", "tools.d", "config file", "declaration",
+        let banned = [AppLocationsSelftest.previousName, "native chat", "model", "comfyui", "searxng", "tools.d", "config file", "declaration",
                       "args_json", "json", "shell", "working directory", "connection tab", "\u{2014}"]
         let declarations = try sampleHTTPTools()
         func texts(_ tools: [NativeChatToolDescriptor]) -> [String] {

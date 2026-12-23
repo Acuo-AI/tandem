@@ -1,0 +1,6 @@
+#!/bin/sh
+if [ -z "${TANDEM_CODER_SSH_HOST:-}" ]; then
+    echo 'Set TANDEM_CODER_SSH_HOST to the SSH destination of the coder host.' >&2
+    exit 1
+fi
+exec ssh -- "$TANDEM_CODER_SSH_HOST" '~/.local/bin/tandem-coder.sh stop'

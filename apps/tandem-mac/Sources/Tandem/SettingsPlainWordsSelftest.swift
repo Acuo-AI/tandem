@@ -2,7 +2,7 @@ import Foundation
 
 @MainActor
 enum SettingsPlainWordsSelftest {
-    static let banned = ["vera", "/users", "~/", "/library", "configuration file", "\u{2014}"]
+    static let banned = [AppLocationsSelftest.previousName, "/users", "~/", "/library", "configuration file", "\u{2014}"]
 
     static func run() throws {
         guard AboutSettingsCopy.version("1.2.3") == "Version 1.2.3",

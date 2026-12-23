@@ -356,7 +356,7 @@ enum ArtifactExportSelftest {
             try check(message.contains("\"Heating report\""), "Every failure names the item: \(message)")
             try check(!paths.contains { message.contains($0) } && !message.contains("/"), "No failure shows a path: \(message)")
             try check(!realErrors.contains { message.contains($0) }, "No failure shows system error text: \(message)")
-            try check(!message.localizedCaseInsensitiveContains("vera") && !message.localizedCaseInsensitiveContains("artifact"),
+            try check(!message.localizedCaseInsensitiveContains(AppLocationsSelftest.previousName) && !message.localizedCaseInsensitiveContains("artifact"),
                       "No failure uses internal words: \(message)")
         }
         try check(ArtifactExportNotice.failed(lockedAttempt, .sourceMissing).message

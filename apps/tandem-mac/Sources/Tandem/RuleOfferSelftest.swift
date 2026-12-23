@@ -131,7 +131,7 @@ extension SelfTest {
 
     static func runRuleOfferCopy() throws {
         let require = NativeTaskFixture.require
-        let banned = ["grant", "kind", "class", "record", "scope", "streak", "origin", "prefix", "effect", "revoke", "vera", "she", "her", "he", "his"]
+        let banned = ["grant", "kind", "class", "record", "scope", "streak", "origin", "prefix", "effect", "revoke", AppLocationsSelftest.previousName, "she", "her", "he", "his"]
         let expected: [NativeActionClass: String] = [
             .fileEdits: "file edits", .commands: "running commands", .trash: "moving files to the Trash", .networkSends: "sending on your behalf",
             .riskyCommands: "running risky commands", .reminders: "changing reminders",

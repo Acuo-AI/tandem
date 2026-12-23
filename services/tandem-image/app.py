@@ -1,19 +1,3 @@
-"""
-vera-image — minimal HTTP image-generation service for an Apple Silicon host.
-
-Wraps the saved 8-bit Qwen-Image (~/models/qwen-image-8bit) via the mflux CLI. Two
-surfaces over the same pipeline:
-  POST /v1/images/generations  — the standard OpenAI Images API (what callers use by
-                                 default; any compatible client works)
-  POST /generate               — the native contract: {prompt, style?, width?, height?,
-                                 steps?, seed?} -> {image_base64, dominant, ...} with
-                                 deterministic seeds and the card-tint extra
-
-Subprocess-per-request (the CLI reloads the model each call — fine for the overnight
-Pulse batch). Pause the vision agent before a batch so the much larger image model has
-RAM headroom.
-"""
-
 import base64
 import os
 import subprocess
@@ -24,19 +8,14 @@ from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
 from PIL import Image
 
-app = FastAPI(title="vera-image")
+app = FastAPI(title="tandem-image")
 
-MODEL = os.path.expanduser(os.environ.get("VERA_IMAGE_MODEL_PATH", "~/models/qwen-image-8bit"))
-GEN = os.path.expanduser(os.environ.get("VERA_MFLUX_BIN", "~/venvs/vera/bin/mflux-generate-qwen"))
+MODEL = os.path.expanduser(os.environ.get("TANDEM_IMAGE_MODEL_PATH", "~/models/qwen-image-8bit"))
+GEN = os.path.expanduser(os.environ.get("TANDEM_MFLUX_BIN", "~/venvs/tandem/bin/mflux-generate-qwen"))
 
-# The host's unified memory can't hold the image model alongside the vision model OR the on-demand
-# coder. Callers (Pulse) bracket their image batch with /vision/pause .. /vision/resume so the 34GB
-# model has headroom; pause evicts BOTH the resident vision agent and the coder (if running), so
-# nothing competes. Resume only brings vision back — the coder is on-demand and re-starts when next
-# used. Best-effort — never fails a request.
-VISION_LABEL = os.environ.get("VERA_VISION_LABEL", "com.vera.vision")
+VISION_LABEL = os.environ.get("TANDEM_VISION_LABEL", "com.tandem.vision")
 VISION_PLIST = os.path.expanduser(f"~/Library/LaunchAgents/{VISION_LABEL}.plist")
-CODER_SCRIPT = os.path.expanduser(os.environ.get("VERA_CODER_SCRIPT", "~/.vera/vera-coder.sh"))
+CODER_SCRIPT = os.path.expanduser(os.environ.get("TANDEM_CODER_SCRIPT", "~/.local/bin/tandem-coder.sh"))
 
 
 def _vision_ctl(action: str) -> bool:
@@ -45,7 +24,6 @@ def _vision_ctl(action: str) -> bool:
         if action == "pause":
             subprocess.run(["/bin/launchctl", "bootout", f"{domain}/{VISION_LABEL}"],
                            capture_output=True, timeout=30)
-            # also free the coder's ~17GB if a coding session left it resident (it re-starts on demand)
             if os.path.exists(CODER_SCRIPT):
                 subprocess.run(["/bin/sh", CODER_SCRIPT, "stop"], capture_output=True, timeout=30)
         else:
@@ -66,14 +44,13 @@ class GenRequest(BaseModel):
 
 
 def _dominant(img: Image.Image) -> str:
-    """A representative, slightly muted hue for the card panel tint."""
+
     small = img.convert("RGB").resize((64, 64))
     q = small.quantize(colors=5, method=Image.Quantize.FASTOCTREE).convert("RGB")
     colors = q.getcolors(64 * 64) or []
     if not colors:
         r, g, b = small.resize((1, 1)).getpixel((0, 0))
     else:
-        # Most common color, but skip near-black/near-white if a colorful option exists.
         colors.sort(reverse=True)
         r, g, b = colors[0][1]
         for _, (cr, cg, cb) in colors:
@@ -91,19 +68,19 @@ def health():
 
 @app.post("/vision/pause")
 def vision_pause():
-    """Evict the vision model (free unified memory for image gen). Idempotent, best-effort."""
+
     return {"ok": _vision_ctl("pause")}
 
 
 @app.post("/vision/resume")
 def vision_resume():
-    """Bring the vision service back up after an image batch."""
+
     return {"ok": _vision_ctl("resume")}
 
 
 @app.post("/admin/coder/ensure")
 def coder_ensure():
-    """Bring the coder model up (no-op when already up). Blocks through the cold load."""
+
     if not os.path.exists(CODER_SCRIPT):
         raise HTTPException(503, "coder script not present on this host")
     try:
@@ -118,7 +95,7 @@ def coder_ensure():
 
 @app.post("/admin/coder/stop")
 def coder_stop():
-    """Release the coder model's unified memory."""
+
     if not os.path.exists(CODER_SCRIPT):
         raise HTTPException(503, "coder script not present on this host")
     try:
@@ -133,20 +110,18 @@ class OpenAIImageRequest(BaseModel):
     n: int = 1
     size: str = "1024x1024"
     response_format: str = "b64_json"
-    model: str | None = None  # accepted for client compatibility; this service has one model
+    model: str | None = None
 
 
 @app.post("/v1/images/generations")
 def openai_generate(req: OpenAIImageRequest):
-    """OpenAI Images API over the same pipeline, so this service fills the standard
-    protocol slot out of the box. One image per request (n is clamped — the model
-    reloads per subprocess, so batching multiplies minutes, not value)."""
+
     if req.response_format != "b64_json":
         raise HTTPException(400, "only response_format=b64_json is supported")
     try:
         w, h = (int(x) for x in req.size.lower().split("x", 1))
     except ValueError:
-        raise HTTPException(400, f"unparseable size '{req.size}' — expected WIDTHxHEIGHT")
+        raise HTTPException(400, f"unparseable size '{req.size}'. Use WIDTHxHEIGHT")
     out = generate(GenRequest(prompt=req.prompt, width=w, height=h))
     return {"created": int(time.time()), "data": [{"b64_json": out["image_base64"]}]}
 

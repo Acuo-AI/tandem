@@ -199,7 +199,7 @@ extension SelfTest {
         try require(try shown(empty).card.stop == nil, "A stop with no step draws as before")
 
         let banned: Set<String> = ["grant", "kind", "class", "record", "scope", "origin", "effect", "resolver", "task", "worker", "handed",
-                                   "vera", "she", "her", "he", "his", "him"]
+                                   AppLocationsSelftest.previousName, "she", "her", "he", "his", "him"]
         for name in [nil, "Ada"] as [String?] {
             for line in StoppedStepCopy.strings(name: name) {
                 let words = Set(line.lowercased().components(separatedBy: CharacterSet.letters.inverted).filter { !$0.isEmpty })

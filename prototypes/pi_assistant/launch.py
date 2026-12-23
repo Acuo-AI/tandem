@@ -11,6 +11,7 @@ from types import TracebackType
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from pi_assistant import protected_settings
 from pi_assistant._session_process import run_session
 
 
@@ -29,7 +30,7 @@ class SessionState:
             raise RuntimeError('Session files must be private and owned by you')
 
     def __enter__(self) -> 'SessionState':
-        protected = [(Path.home() / name).resolve() for name in ('.tandem', '.vera')]
+        protected = protected_settings()
         if not 1 <= self.port <= 65535 or self.root.resolve() != self.root or any(
             self.root == live or self.root in live.parents or live in self.root.parents for live in protected
         ):

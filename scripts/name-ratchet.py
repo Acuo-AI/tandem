@@ -3,6 +3,10 @@ import argparse
 import os
 import re
 import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "prototypes"))
+from pi_assistant import SETTINGS_FOLDERS
 
 ROOTS = [
     "apps/tandem-mac/Sources/Tandem",
@@ -10,7 +14,8 @@ ROOTS = [
 ]
 PACKAGE_MANIFEST = "apps/tandem-mac/Package.swift"
 LOCAL_PACKAGE = re.compile(r'\.package\(\s*path:\s*"([^"]+)"')
-NAME = re.compile(r"\bVera\b")
+PREVIOUS_NAME = SETTINGS_FOLDERS[1].removeprefix(".").capitalize()
+NAME = re.compile(r"\b" + re.escape(PREVIOUS_NAME) + r"\b")
 
 INTERPOLATION = "\x01"
 SIMPLE_ESCAPES = {"n": "\n", "r": "\r", "t": "\t", "0": "\x00", "\\": "\\", '"': '"', "'": "'"}

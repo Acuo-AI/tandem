@@ -435,7 +435,7 @@ enum NativeMCPSavedTokenSelftest {
         let lines = [IntegrationsText.tokenNote, IntegrationsText.tokenSaved, IntegrationsText.footer(.bearer), IntegrationsText.footer(.none), NativeMCPAuthority.tokenNeeded,
                      NativeMCPManager.tokenUnsaved, NativeMCPManager.tokenUnremoved, NativeMCPManager.tokenUnused, NativeMCPAuthority.oversized] + NativeMCPAddress.reasons
         for line in lines {
-            for word in ["hour", "temporary", "enter it again", "reopen", "vera", " she ", " her ", "\u{2014}"] {
+            for word in ["hour", "temporary", "enter it again", "reopen", AppLocationsSelftest.previousName, " she ", " her ", "\u{2014}"] {
                 try check(!line.lowercased().contains(word), "The copy says \(word): \(line)")
             }
         }

@@ -180,7 +180,7 @@ enum NativeMCPReportedToolsSelftest {
     static func copy() throws {
         let lines = NativeMCPAuthority.notes(nameless: 2, repeated: 2) + [IntegrationsText.footer(.bearer, reports: true), IntegrationsText.disconnectNote, NativeMCPAddress.publicNeedsHTTPS]
         for line in lines {
-            for word in ["vera", " she ", " her ", "approve", "\u{2014}"] { try check(!line.lowercased().contains(word), "The copy says \(word): \(line)") }
+            for word in [AppLocationsSelftest.previousName, " she ", " her ", "approve", "\u{2014}"] { try check(!line.lowercased().contains(word), "The copy says \(word): \(line)") }
         }
     }
 }

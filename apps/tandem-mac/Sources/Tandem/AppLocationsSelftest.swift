@@ -2,6 +2,8 @@ import Foundation
 
 @MainActor
 enum AppLocationsSelftest {
+    nonisolated static let previousName = String(AppLocations.serviceFolderName.dropFirst())
+
     static func run() throws {
         guard let runRoot = AppLocations.headlessRoot else { throw NativeTaskFixture.Failure.assertion("This check runs inside a headless run") }
         let scratch = runRoot.appendingPathComponent("tandem-locations-check-\(UUID().uuidString)", isDirectory: true)
@@ -369,7 +371,7 @@ enum AppLocationsSelftest {
         try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
         try require(AppLocations.isAcceptableScratchParent(parent, home: home), "An ordinary temporary folder is accepted")
         try require(!AppLocations.isAcceptableScratchParent(home, home: home), "The account home is refused")
-        for folder in [".tandem/tmp", ".vera/tmp"] {
+        for folder in [AppLocations.configFolderName + "/tmp", AppLocations.serviceFolderName + "/tmp"] {
             try require(!AppLocations.isAcceptableScratchParent(home.appendingPathComponent(folder), home: home), "A folder inside a config folder is refused: \(folder)")
         }
         try require(!AppLocations.isAcceptableScratchParent(AppLocations.dataFolder(home: home).appendingPathComponent("tmp"), home: home),

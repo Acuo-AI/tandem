@@ -420,7 +420,7 @@ enum DocumentEditSelftest {
         for line in [DocumentEditCopy.edit, DocumentEditCopy.save, DocumentEditCopy.cancel, DocumentEditCopy.writing, DocumentEditCopy.revising,
                      DocumentEditCopy.stopped, DocumentEditCopy.unsaved, DocumentEditCopy.changedLine, DocumentEditCopy.saveMine,
                      DocumentEditCopy.discardMine, DocumentEditCopy.failedLine, DocumentEditCopy.libraryEdited] {
-            try check(!line.localizedCaseInsensitiveContains("vera"), "the words never name the app's old name: \(line)")
+            try check(!line.localizedCaseInsensitiveContains(AppLocationsSelftest.previousName), "the words never name the app's old name: \(line)")
         }
     }
 }

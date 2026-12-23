@@ -92,7 +92,7 @@ class WordsRatchetTests(unittest.TestCase):
         self.assertEqual(self.counts(lines), 0)
 
     def test_separators_other_than_underscore_split_words(self):
-        lines = ['let a = "User-Agent"', 'let b = "tasks/events"', 'let c = "task:"', 'let d = "com.vera.engine"']
+        lines = ['let a = "User-Agent"', 'let b = "tasks/events"', 'let c = "task:"', 'let d = "app.tandem.engine"']
         self.assertEqual(self.counts(lines), 4)
 
     def test_a_literal_counts_once_however_many_words_it_has(self):

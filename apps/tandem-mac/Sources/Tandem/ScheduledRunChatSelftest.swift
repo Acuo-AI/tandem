@@ -445,7 +445,7 @@ enum ScheduledRunChatSelftest {
         let require = NativeTaskFixture.require
         let shown = [ScheduledRunPrompt.label, ScheduledRunPrompt.showMore, NativeScheduleClock.worked(116)]
         for line in shown {
-            try require(!line.localizedCaseInsensitiveContains("vera") && !line.contains("_") && !line.contains("\u{2014}"),
+            try require(!line.localizedCaseInsensitiveContains(AppLocationsSelftest.previousName) && !line.contains("_") && !line.contains("\u{2014}"),
                         "\(line) names nothing internal")
         }
     }

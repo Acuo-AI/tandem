@@ -1612,7 +1612,7 @@ enum NativeTaskDeliverySelftest {
     }
 
     static func copySweep() throws {
-        let banned: Set<String> = ["vera", "background", "worker", "agent", "task", "card", "she", "her", "he", "his"]
+        let banned: Set<String> = [AppLocationsSelftest.previousName, "background", "worker", "agent", "task", "card", "she", "her", "he", "his"]
         let snapshotText = { (state: String, checkpoint: [String: Any]) -> String in
             let repository = try memoryRepository()
             let work = try work(repository)
