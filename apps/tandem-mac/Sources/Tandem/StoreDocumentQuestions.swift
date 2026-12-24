@@ -133,9 +133,9 @@ extension ChatStore {
         if let refusals = handOffRefusals(said: said, restrictions: restrictions) {
             start.refusals = (try? await refusals()) ?? .unread
         }
-        if case .string(let work)? = Self.documentArguments(activity.request)?["objective"],
-           let check = onItsOwnDecision(turn, said: said, work: work) {
-            start.onItsOwn = await check()
+        if case .string(let work)? = Self.documentArguments(activity.request)?["objective"] {
+            start.onItsOwn = await onItsOwnDecision(turn, said: said, work: work)?()
+            start.replacingDraft = await draftToReplace(turn, said: said, work: work)
         }
         return start
     }
@@ -266,6 +266,7 @@ extension ChatStore {
             origin = NativeTaskOrigin(conversationID: hold.conversationID, userMessageID: user.id, assistantMessageID: messageID)
         }
         origin.index = hold.start?.index
+        origin.replacingDraft = hold.start?.replacingDraft
         if hold.start?.onItsOwn == true { origin.onItsOwn = true }
         return origin
     }

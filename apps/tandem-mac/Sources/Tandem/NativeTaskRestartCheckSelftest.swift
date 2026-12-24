@@ -132,6 +132,68 @@ enum NativeTaskRestartCheckSelftest {
         try require(try references(harness, in: id).count == 2, "With nothing stopped, the start runs")
     }
 
+    static func correctedDraft() async throws {
+        let initial = "Draft a guide for new campers as a document with four sections on tents, packing, water and departure."
+        let correction = "Change the camping guide in progress to address experienced hikers. Add a water filter check. Keep all four original sections. Draft only."
+        let separate = "Write a separate guide to trail meals. Keep the camping guide."
+        let harness = try Fixture.harness { sent, messages, _ in
+            if messages.first?.content == NativeRequestAuthorizer.confirmPrompt {
+                let matches = messages.last?.content.contains(correction) == true
+                return Talk.say(matches ? #"{"decision":"authorized"}"# : #"{"decision":"not_authorized"}"#)
+            }
+            if Talk.answered(messages) { return Talk.say(onIt) }
+            let name = sent.contains(correction) ? "Backcountry guide for experienced hikers" : sent.contains(separate) ? "Trail meals" : "New camper guide"
+            return Talk.hand([Talk.call(NativeTaskTools.toolName, ["worker_type": .string("document"), "title": .string(name),
+                              "objective": .string(name), NativeTaskTools.placeKey: .string(NativeTaskTools.asDocument)])])
+        }
+        defer { harness.store.conversationTurnLoop?.cancel() }
+        let id = try ordinaryChat(harness)
+        _ = try await Fixture.send(harness, initial, conversationID: id, typed: true)
+        let first = try references(harness, in: id)
+        guard let original = first.first else { throw NativeTaskFixture.Failure.assertion("The initial document starts") }
+        guard let store = harness.store.nativeRuleRecordStore else { throw NativeTaskFixture.Failure.assertion("Document rules unavailable") }
+        _ = try NativeSpokenAsk.save([.documents], conversationID: id, messageID: UUID().uuidString,
+                                    quote: "Always ask before creating documents", store: store)
+        harness.store.reloadRuleRecords()
+        func answer(_ words: String, allow: Bool) async throws {
+            try require(harness.store.sendText(words, conversationID: id, fromComposer: true), "The request sends")
+            try await CompanionTalkControlFixture.eventually("The draft waits for approval") { !harness.store.turnConfirmations.isEmpty }
+            guard let (reply, card) = harness.store.turnConfirmations.first else { throw NativeTaskFixture.Failure.assertion("Missing approval") }
+            harness.store.resolveTurnConfirmation(reply, approved: allow, requestID: card.id)
+            try await settled(harness)
+        }
+        try await answer(correction, allow: false)
+        let declined = try references(harness, in: id)
+        try require(declined.count == 1 && declined.first?.isActiveDraft == true, "Declining the change leaves the original running")
+        try await answer(correction, allow: true)
+        let pair = try references(harness, in: id)
+        guard let old = pair.first(where: { $0.id == original.id }), let current = pair.first(where: { $0.id != original.id }) else {
+            throw NativeTaskFixture.Failure.assertion("The corrected document starts")
+        }
+        try require(old.replacedBy == current.id && old.cancelRequested && old.revoked == true && !current.cancelRequested,
+                    "A correction must retire only the original draft")
+        guard let remote = old.remoteTaskID else { throw NativeTaskFixture.Failure.assertion("Missing remote draft") }
+        let late = try NativeTaskDeliverySelftest.snapshot(old, remote: remote, state: "completed",
+            result: ["kind": "document_report", "query": old.request.objective, "report": "# New camper guide\n\nOld draft.", "sources": []])
+        _ = try harness.repository.projectTask(id: old.id, snapshot: late)
+        try require(try harness.repository.deliverTaskMessages(id: old.id).isEmpty, "Late results cannot deliver the old draft")
+        let repeated = try harness.repository.prepareTaskReference(origin: current.origin, engine: current.engine, request: current.request, profile: current.profile)
+        try require(repeated.id == current.id && (try references(harness, in: id)).count == 2, "Replay keeps one replacement")
+        try await answer(separate, allow: true)
+        let active = try references(harness, in: id).filter { !$0.cancelRequested }
+        try require(active.count == 2 && active.contains { $0.id == current.id }, "Independent documents remain active")
+        guard let revisedID = current.remoteTaskID else { throw NativeTaskFixture.Failure.assertion("Missing revised draft") }
+        let revised = try NativeTaskDeliverySelftest.snapshot(current, remote: revisedID, state: "completed",
+            result: ["kind": "document_report", "query": current.request.objective,
+                     "report": "# Backcountry guide\n\nTents, packing, water filter check and departure.", "sources": []])
+        _ = try harness.repository.projectTask(id: current.id, snapshot: revised)
+        _ = try harness.repository.deliverTaskMessages(id: current.id)
+        try require(try harness.repository.deliverTaskMessages(id: current.id).isEmpty, "Repeated completion stays quiet")
+        try require(try harness.repository.deliverTaskMessages(id: old.id).isEmpty, "An old result cannot follow the corrected draft")
+        let posts = try NativeTaskDeliverySelftest.delivered(harness.repository, id).filter { $0.delivery?.isResult == true }
+        try require(posts.count == 1 && posts.first?.delivery?.referenceID == current.id.uuidString, "Only the corrected draft reaches chat")
+    }
+
     static func companionLookupAsks() async throws {
         let checks = NativeRestartCheckCounter()
         let harness = try harness(checks)
