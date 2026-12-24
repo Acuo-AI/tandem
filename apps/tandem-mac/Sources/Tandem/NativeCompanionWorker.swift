@@ -2146,13 +2146,24 @@ struct NativeCompanionRun {
         return nil
     }
 
-    static func recoveryDetails(_ fields: [String: NativeJSONValue]) -> String? {
+    static func recoveryTitle(_ definition: NativeToolDefinition) -> String {
+        if let action = definition.service { return action.shownWords }
+        if let service = definition.serviceName {
+            return NativeServiceDisplay.action(definition.name, service: service) + " in " + service
+        }
+        return definition.title
+    }
+
+    static func recoveryDetails(_ fields: [String: NativeJSONValue], files: Bool = false) -> String? {
         let targets: Set<String> = ["name", "target", "device", "area", "room", "bed", "location", "destination", "recipient", "to", "list", "channel", "path", "file"]
         let lines = NativeCompanionWorker.shownOrder(Array(fields.keys)).compactMap { key -> String? in
             let label = key.lowercased()
-            guard targets.contains(label), case .string(let raw)? = fields[key] else { return nil }
+            let fileTarget = files && ["from", "to", "file", "path", "destination"].contains(label)
+            guard targets.contains(label) || fileTarget, case .string(let raw)? = fields[key] else { return nil }
             let value = raw.trimmingCharacters(in: .whitespaces)
-            guard !value.isEmpty, UUID(uuidString: value) == nil, !NativeServiceDisplay.identifier(value),
+            guard !value.isEmpty, UUID(uuidString: value) == nil, fileTarget || !NativeServiceDisplay.identifier(value),
+                  value.range(of: #"(?:^|\s)[a-zA-Z][a-zA-Z0-9+.-]*:"#, options: .regularExpression) == nil,
+                  value.range(of: #"^(?:[A-Z][A-Z0-9]{7,}|[0-9a-fA-F]{12,})$"#, options: .regularExpression) == nil,
                   !value.allSatisfy(\.isNumber), NativeDiagnosticRedaction.console(value) == value,
                   value.rangeOfCharacter(from: .controlCharacters.union(.newlines)) == nil,
                   !value.contains("://"), !value.contains("{"), !value.contains("["),
@@ -2164,9 +2175,9 @@ struct NativeCompanionRun {
 
     private func recoveryDecision(_ checkpoint: NativeCompanionCheckpoint, record: NativeEffectRecord) throws -> NativeTaskStepResult {
         let definition = definition(named: record.proposal.function)
-        let title = definition.map { NativeToolTurnRecord.shown($0, [:]) } ?? record.proposal.action.title
+        let title = definition.map(Self.recoveryTitle) ?? record.proposal.action.title
         var extra: [String: Any] = [:]
-        if let arguments = record.checkedArguments, let details = Self.recoveryDetails(arguments) {
+        if let arguments = record.checkedArguments, let details = Self.recoveryDetails(arguments, files: definition?.id == NativeFolderTools.toolID) {
             extra["details"] = details
         }
         return try NativeCompanionWorker.decide(checkpoint, "Did this happen: \(CompanionSavedText.sanitized(title))?",

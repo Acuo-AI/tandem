@@ -464,6 +464,22 @@ enum NativeDSHSelftest {
         try require(NativeCompanionRun.recoveryDetails(fields) == "Recipient: Sam", "Recovery shows the recipient without the payload")
         try require(NativeCompanionRun.recoveryDetails(["name": .string("password=private"), "area": .string("south\nnorth")]) == nil,
                     "Missing safe targets do not fabricate details")
+        let move = NativeToolDefinition(id: NativeFolderTools.toolID, name: NativeFolderTools.moveName, title: "Move or rename",
+            description: "Move a file", parameters: .object([:]), confirmation: .required, isAvailable: { true }, execute: { _ in .object([:]) })
+        let paths: [String: NativeJSONValue] = ["from": .string("north.txt"), "to": .string("south.txt")]
+        let details = NativeCompanionRun.recoveryDetails(paths, files: true)
+        try require(NativeCompanionRun.recoveryTitle(move) == "Move or rename" && details?.contains("From: north.txt") == true
+                    && details?.contains("To: south.txt") == true, "File actions show both readable paths")
+        func switchTitle(_ tool: String) -> String {
+            let action = NativeServiceTool(tool: tool, service: "Lights", detail: "")
+            let definition = NativeToolDefinition(id: "fixture", name: "fixture", title: "Fixture", description: "",
+                parameters: .object([:]), confirmation: .required, isAvailable: { true }, execute: { _ in .object([:]) },
+                service: action, serviceName: action.service)
+            return NativeCompanionRun.recoveryTitle(definition)
+        }
+        try require(switchTitle("Turn on").contains("Turn on") && switchTitle("Turn off").contains("Turn off"), "Service actions stay distinct")
+        try require(NativeCompanionRun.recoveryDetails(["channel": .string("C0123456789"), "destination": .string("mailto:private@example.com"),
+                                                       "device": .string("light.porch")]) == nil, "Keep IDs and links out of recovery")
         try await approvalAfterRestart(approve: true)
         try await approvalAfterRestart(approve: false)
         try await interruptedPair(.saved)
