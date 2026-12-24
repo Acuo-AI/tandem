@@ -246,7 +246,13 @@ struct NativeDocumentHoldStore: Sendable {
                     start = CASE WHEN ? = 0 AND json_valid(start) AND json_type(start, '$.canvas') = 'object' THEN NULL ELSE start END
                 WHERE id = ? AND state = 'waiting'
                 """, arguments: [state.rawValue, answeredBy.rawValue, stamp, allow && owes ? 1 : 0, allow, id])
-            return db.changesCount == 1
+            guard db.changesCount == 1 else { return false }
+            if allow && owes,
+               let hold = try Row.fetchOne(db, sql: "SELECT \(Self.columns) FROM native_document_holds WHERE id = ?", arguments: [id]).flatMap(Self.decode),
+               let target = hold.start?.replacingDraft, let message = hold.messageID.flatMap(UUID.init(uuidString:)) {
+                try LocalChatRepository.retireDraft(db, target: target, conversationID: hold.conversationID, message: message)
+            }
+            return true
         }
     }
 

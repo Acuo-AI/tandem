@@ -89,6 +89,7 @@ enum NativeTaskDeliverySelftest {
 
     static func run() async throws {
         try await NativeTaskRestartCheckSelftest.correctedDraft()
+        try correctionDuringApproval()
         try await referenceFlow()
         try needsAnswer()
         try onceOnly()
@@ -1094,6 +1095,42 @@ enum NativeTaskDeliverySelftest {
         let cut = try ChatStore.companionRequest(instruction, said: said).titled(long)
         try require((cut.title ?? "").unicodeScalars.count <= 200 && cut.title?.hasPrefix("word word") == true && cut.dot == (try ChatStore.companionRequest(instruction, said: said)).dot,
                     "A title that's too long is cut instead of refused, and the work itself is unchanged")
+    }
+
+    static func correctionDuringApproval() throws {
+        for deliveredBeforeApproval in [false, true] {
+            let files = try fileRepositories(1)
+            defer { try? FileManager.default.removeItem(at: files.directory) }
+            let first = files.repositories[0]
+            let draft = try work(first, workerType: "document", title: "Camping guide")
+            let id = draft.reference.id
+            var next = try origin(first, request: "Change the guide for experienced hikers", conversationID: draft.conversationID)
+            let holds = NativeDocumentHoldStore(database: first.database)
+            let hold = try holds.open(NativeDocumentHold(conversationID: draft.conversationID,
+                messageID: next.assistantMessageID.uuidString, title: "Hiking guide", start: NativeDocumentHoldStart(replacingDraft: id)))
+            let finished = try snapshot(draft.reference, remote: draft.remote, state: "completed",
+                result: ["kind": "document_report", "query": draft.reference.request.objective, "report": "# Camping guide\n\nTents.", "sources": []])
+            if deliveredBeforeApproval {
+                _ = try save(first, draft, finished)
+                try require(try first.deliverTaskMessages(id: id).count == 1, "An earlier result can still arrive before the decision")
+            }
+            try require(try holds.answer(id: hold.id, allow: true, by: .card, owes: true), "The correction is approved")
+            let reopened = try LocalChatRepository(url: files.directory.appendingPathComponent("chat.sqlite"), artifactDirectory: scratch)
+            let owed = try NativeDocumentHoldStore(database: reopened.database).owed()
+            next.replacingDraft = owed.first?.start?.replacingDraft
+            try require(owed.count == 1 && next.replacingDraft == id, "Opening the chat again restores the approved target")
+            for _ in 0..<2 {
+                _ = try reopened.projectTask(id: id, snapshot: finished)
+                try require(try reopened.deliverTaskMessages(id: id).isEmpty, "An old completion during submission cannot deliver a result")
+            }
+            let expected = deliveredBeforeApproval ? 1 : 0
+            try require(try delivered(reopened, draft.conversationID).count == expected && reopened.listArtifacts().count == expected,
+                        "Approval protects chat and Library without removing prior results")
+            let replacement = try reopened.prepareTaskReference(origin: next, engine: draft.reference.engine, request: draft.reference.request, profile: nil)
+            let original = try reopened.taskReference(id: id)
+            try require(original?.replacedBy == (deliveredBeforeApproval ? nil : replacement.id)
+                        && (original?.revoked == true) != deliveredBeforeApproval, "Only the unfinished draft is retired")
+        }
     }
 
     static func document() async throws {
