@@ -101,7 +101,11 @@ final class NativeMCPInstallDraft: ObservableObject {
         guard self.generation == generation, !Task.isCancelled else { return }
         guard let state, state.connected, !state.tools.isEmpty else {
             step = .fill
-            error = state?.connected == true ? Self.nothing : Self.unreachable
+            if let state, state.refused {
+                error = state.status
+            } else {
+                error = state?.connected == true ? Self.nothing : Self.unreachable
+            }
             return
         }
         self.endpoint = endpoint

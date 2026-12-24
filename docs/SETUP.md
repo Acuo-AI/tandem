@@ -750,6 +750,8 @@ Native MCP connections are explicitly configured and connected from Settings, To
 
 On Plugins, the list below Installed holds the services that ship with the app, Home Assistant and GitHub. To connect Home Assistant, set up a tool server for it. Home Assistant's own is the Model Context Protocol Server integration: its address is where you open Home Assistant followed by /api/mcp, it takes a long-lived access token from your profile, Security, and it sees only what you exposed to Assist. A community add-on works too, with the address it shows you. Then choose the plus on its row, enter the full address and the token if there is one. Tandem shows what the server offers before it saves anything.
 
+If Tandem asks for a valid token, check that the address and token belong to the same Home Assistant instance. You can correct either field and try again in the same window. If an add-on supplies its own address, use it exactly as shown. A Keychain error means Tandem couldn't save the connection on this Mac.
+
 ## Delegated companion execution
 
 Packaged Mac builds include the pinned DSH runtime and Node executable. No global `dsh` installation is needed. A source checkout needs Node 24.22.3 or newer and `mise run dsh-deps` before starting general delegated work. `mise run native-dsh-test` checks the real DSH loop against scripted model replies and Tandem permissions without contacting a model.

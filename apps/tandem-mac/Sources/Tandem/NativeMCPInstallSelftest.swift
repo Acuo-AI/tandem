@@ -169,6 +169,10 @@ enum NativeMCPInstallSelftest {
         refused.values = ["address": expected, "token": "two words"]
         await refused.check()
         try check(refused.step == .fill && handed.all.isEmpty, "a malformed token should stop before anything is contacted")
+        let offline = NativeMCPInstallDraft(entry: entry, factory: { _, _ in throw NativeMCPTransportError.network })
+        offline.values = ["address": expected, "token": "fixture-token"]
+        await offline.check()
+        try check(offline.step == .fill && offline.error == NativeMCPInstallDraft.unreachable, "a network failure should not request a new token")
         let silent = NativeMCPInstallDraft(entry: entry, factory: { _, _ in PreviewConnection(tools: []) })
         silent.values = ["address": expected]
         await silent.check()
