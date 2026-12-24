@@ -2146,6 +2146,35 @@ struct NativeCompanionRun {
         return nil
     }
 
+    static func recoveryDetails(_ fields: [String: NativeJSONValue], title: String) -> String? {
+        let action = title.prefix { $0 != ":" }
+        let words = Set(action.lowercased().split { !$0.isLetter }.map(String.init))
+        let targets: Set<String> = ["name", "target", "device", "area", "room", "location", "destination", "recipient", "to", "list", "channel", "path", "file"]
+        let lines = NativeCompanionWorker.shownOrder(Array(fields.keys)).compactMap { key -> String? in
+            let label = key.lowercased()
+            guard targets.contains(label) || words.contains(label),
+                  !NativeDiagnosticRedaction.isSensitiveKey(label),
+                  !["text", "message", "body", "command", "url", "id", "content", "code"].contains(label),
+                  case .string(let value)? = fields[key],
+                  !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                  value.rangeOfCharacter(from: .controlCharacters.union(.newlines)) == nil,
+                  !value.contains("://"), !value.contains("{"), !value.contains("["),
+                  !NativeMemorySafety.containsSensitiveData(value), NativeDiagnosticRedaction.text(value) == value,
+                  !title.hasSuffix(": " + value) else { return nil }
+            return label.prefix(1).uppercased() + label.dropFirst() + ": " + CompanionSavedText.sanitized(value)
+        }
+        return lines.isEmpty ? nil : lines.joined(separator: "\n")
+    }
+
+    private func recoveryDecision(_ checkpoint: NativeCompanionCheckpoint, title: String, record: NativeEffectRecord) throws -> NativeTaskStepResult {
+        var extra: [String: Any] = [:]
+        if let arguments = record.checkedArguments, let details = Self.recoveryDetails(arguments, title: title) {
+            extra["details"] = details
+        }
+        return try NativeCompanionWorker.decide(checkpoint, "Did this happen: \(CompanionSavedText.sanitized(title))?",
+                                              ["it_happened", "it_did_not", "stop"], extra: extra)
+    }
+
     func reconcile(_ record: NativeEffectRecord, call: NativeTaskGenerationToolCall, definition: NativeToolDefinition?,
                    _ checkpoint: inout NativeCompanionCheckpoint) async throws -> NativeTaskStepResult? {
         let title = definition.map { definitionTitle in
@@ -2182,8 +2211,7 @@ struct NativeCompanionRun {
             }
         }
         checkpoint.pending = NativeCompanionPending(kind: "reconcile", callID: call.id, digest: record.digest, title: title)
-        return try NativeCompanionWorker.decide(checkpoint, "Did this happen: \(CompanionSavedText.sanitized(title))?",
-                                          ["it_happened", "it_did_not", "stop"])
+        return try recoveryDecision(checkpoint, title: title, record: record)
     }
 
     func reconcileUncertain(_ checkpoint: inout NativeCompanionCheckpoint) async throws -> NativeTaskStepResult? {
@@ -2339,11 +2367,12 @@ struct NativeCompanionRun {
                                       why: approved.why, proposal: record.proposal, &checkpoint)
         case "reconcile":
             guard let digest = pending.digest, let call = call(pending.callID, checkpoint) else { return nil }
-            guard let proposal = try environment.ledger.record(digest: digest)?.proposal,
-                  proposal.taskID == task.id || brief?.priorTasks.contains(proposal.taskID) == true,
-                  proposal.function == call.name else {
+            guard let unresolved = try environment.ledger.record(digest: digest),
+                  unresolved.proposal.taskID == task.id || brief?.priorTasks.contains(unresolved.proposal.taskID) == true,
+                  unresolved.proposal.function == call.name else {
                 return try NativeCompanionWorker.fail(&checkpoint, code: "request_conflict", message: "The earlier action no longer matches this work.")
             }
+            let proposal = unresolved.proposal
             let title = pending.title ?? "an earlier step"
             switch action {
             case "it_happened":
@@ -2372,8 +2401,7 @@ struct NativeCompanionRun {
                     return nil
                 }
                 checkpoint.pending = pending
-                return try NativeCompanionWorker.decide(checkpoint, "Did this happen: \(CompanionSavedText.sanitized(title))?",
-                                                  ["it_happened", "it_did_not", "stop"])
+                return try recoveryDecision(checkpoint, title: title, record: unresolved)
             }
         case NativeCompanionWorker.documentKind:
             let decision = try await documentAnswer(pending, action: action, &checkpoint)
