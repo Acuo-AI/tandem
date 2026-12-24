@@ -81,12 +81,15 @@ enum CompanionPermissionText {
         }
     }
 
+    static func dispatched(_ fields: [String: NativeJSONValue]) -> (name: String, arguments: [String: NativeJSONValue])? {
+        guard Set(fields.keys) == ["name", "arguments"], case .string(let name)? = fields["name"] else { return nil }
+        if case .object(let arguments)? = fields["arguments"] { return (name, arguments) }
+        if case .string(let text)? = fields["arguments"], case .object(let arguments)? = decoded(text) { return (name, arguments) }
+        return nil
+    }
+
     private static func dispatcher(_ fields: [String: NativeJSONValue]) -> Bool {
-        guard Set(fields.keys) == ["name", "arguments"], case .string? = fields["name"] else { return false }
-        if case .object? = fields["arguments"] { return true }
-        if case .string(let text)? = fields["arguments"],
-           let value = decoded(text), case .object = value { return true }
-        return false
+        dispatched(fields) != nil
     }
 
     static func actionName(_ raw: String, service: String?) -> String {

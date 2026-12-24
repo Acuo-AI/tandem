@@ -73,7 +73,9 @@ enum NativeDSHSelftest {
             if ids.isEmpty {
                 return NativeTaskGenerationCompletion(content: "", toolCalls: [
                     .init(id: "north", name: "water_bed", arguments: #"{"bed":"north"}"#),
-                    .init(id: "south", name: "water_bed", arguments: #"{"bed":"south","note":"private","name":"password=private","command":"private","target":"2fe8b03a-e2f7-493d-b349-2320819bcb29"}"#)], finishReason: "tool_calls")
+                    .init(id: "south", name: "water_bed", arguments: earlierQuestion
+                        ? #"{"name":"garden__water_bed","arguments":{"bed":"south","note":"private"}}"#
+                        : #"{"bed":"south","note":"private","name":"password=private","command":"private","target":"2fe8b03a-e2f7-493d-b349-2320819bcb29"}"#)], finishReason: "tool_calls")
             }
             let south = messages.first { $0.role == "tool" && $0.toolCallID == "south" }
             if south?.content.contains("The person checked and confirmed") == true {
@@ -117,7 +119,8 @@ enum NativeDSHSelftest {
             try RuntimeBehaviorSelftest.unresolved(firstResult: north?.receipt?.piObject?["watered"]?.piString, pending: open.pending?.callID,
                                                    answer: try RuntimeBehaviorFixture.results(harness.repository, reference).first?.text)
             try RuntimeBehaviorSelftest.confirmation(question: question, details: details)
-            try require(question == "Did this happen: Water a bed?" && card.arguments == nil && details == "Bed: south", "Only the pending target should be visible")
+            let expected = earlierQuestion ? "Did this happen: Water bed?" : "Did this happen: Water a bed?"
+            try require(question == expected && card.arguments == nil && details == "Bed: south", "Only the pending target should be visible")
             try RuntimeBehaviorSelftest.reject("an ambiguous confirmation") {
                 try RuntimeBehaviorSelftest.confirmation(question: "Did this happen: Water a bed?", details: nil)
             }
@@ -480,6 +483,25 @@ enum NativeDSHSelftest {
         try require(switchTitle("Turn on").contains("Turn on") && switchTitle("Turn off").contains("Turn off"), "Service actions stay distinct")
         try require(NativeCompanionRun.recoveryDetails(["channel": .string("C0123456789"), "destination": .string("mailto:private@example.com"),
                                                        "device": .string("light.porch")]) == nil, "Keep IDs and links out of recovery")
+        let restored = NativeCompanionRun.recoveryCard(nil, toolID: move.id, fallback: "Move a file", fields: [
+            "from": .string("reports/quarterly-results/north.txt"), "to": .string("reports/quarterly-results/south.txt")])
+        try require(restored.details?.contains("From: reports/quarterly-results/north.txt") == true
+                    && restored.details?.contains("To: reports/quarterly-results/south.txt") == true, "Nested file targets survive restart")
+        for (tool, service) in [("Send to mailto:sam@example.com", "Garden"), ("Send a note", "mailto:sam@example.com")] {
+            let action = NativeServiceTool(tool: tool, service: service, detail: "")
+            let definition = NativeToolDefinition(id: "fixture", name: "fixture", title: "Fixture", description: "",
+                parameters: .object([:]), confirmation: .required, isAvailable: { true }, execute: { _ in .object([:]) },
+                service: action, serviceName: service)
+            let card = NativeCompanionRun.recoveryCard(definition, toolID: definition.id, fallback: "Send", fields: fields)
+            try require(card.question == "Did this happen: Send?" && card.details == "Recipient: Sam", "Unsafe service text stays private")
+        }
+        for nested in [NativeJSONValue.object(["bed": .string("south"), "note": .string("private")]),
+                       .string(#"{"bed":"south","note":"private"}"#)] {
+            let card = NativeCompanionRun.recoveryCard(nil, toolID: "garden", fallback: "Change",
+                fields: ["name": .string("garden__water_bed"), "arguments": nested])
+            try require(card.question == "Did this happen: Water bed?" && card.details == "Bed: south",
+                        "A restored service action shows the actual operation without the selector or payload")
+        }
         try await approvalAfterRestart(approve: true)
         try await approvalAfterRestart(approve: false)
         try await interruptedPair(.saved)

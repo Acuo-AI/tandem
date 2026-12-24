@@ -217,7 +217,8 @@ struct NativeCompanionHarness {
                 return .object(["command": .string("water"), "timed_out": .bool(true), "error": .string("The command took too long and was stopped")])
             }
             let bed: String
-            if case .string(let value)? = arguments["bed"] { bed = value } else { bed = "" }
+            let inputs = CompanionPermissionText.dispatched(arguments)?.arguments ?? arguments
+            if case .string(let value)? = inputs["bed"] { bed = value } else { bed = "" }
             if service.hangWrites { try await Task.sleep(for: .seconds(60)) }
             service.apply(key, bed: bed)
             if service.applyThenStall { try await Task.sleep(for: .seconds(60)) }

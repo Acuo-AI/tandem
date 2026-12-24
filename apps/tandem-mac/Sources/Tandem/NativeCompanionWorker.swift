@@ -2146,6 +2146,18 @@ struct NativeCompanionRun {
         return nil
     }
 
+    static func safeRecoveryText(_ text: String, file: Bool = false) -> Bool {
+        guard !text.isEmpty, !text.contains("__"), !text.contains("://"),
+              text.rangeOfCharacter(from: .controlCharacters.union(.newlines)) == nil,
+              text.range(of: #"(?i)\b[a-z][a-z0-9+.-]*:"#, options: .regularExpression) == nil,
+              text.range(of: #"\b(?:[A-Z][A-Z0-9]{7,}|[0-9a-fA-F]{12,})\b"#, options: .regularExpression) == nil,
+              !NativeMemorySafety.containsSensitiveData(text), NativeDiagnosticRedaction.text(text) == text else { return false }
+        let parts = file ? text.split(separator: "/").map(String.init) : [text]
+        return !parts.isEmpty && parts.allSatisfy { part in
+            UUID(uuidString: part) == nil && NativeDiagnosticRedaction.console(part) == part && !NativeMemorySafety.containsSensitiveData(part)
+        }
+    }
+
     static func recoveryTitle(_ definition: NativeToolDefinition) -> String {
         if let action = definition.service { return action.shownWords }
         if let service = definition.serviceName {
@@ -2161,27 +2173,37 @@ struct NativeCompanionRun {
             let fileTarget = files && ["from", "to", "file", "path", "destination"].contains(label)
             guard targets.contains(label) || fileTarget, case .string(let raw)? = fields[key] else { return nil }
             let value = raw.trimmingCharacters(in: .whitespaces)
-            guard !value.isEmpty, UUID(uuidString: value) == nil, fileTarget || !NativeServiceDisplay.identifier(value),
-                  value.range(of: #"(?:^|\s)[a-zA-Z][a-zA-Z0-9+.-]*:"#, options: .regularExpression) == nil,
-                  value.range(of: #"^(?:[A-Z][A-Z0-9]{7,}|[0-9a-fA-F]{12,})$"#, options: .regularExpression) == nil,
-                  !value.allSatisfy(\.isNumber), NativeDiagnosticRedaction.console(value) == value,
-                  value.rangeOfCharacter(from: .controlCharacters.union(.newlines)) == nil,
-                  !value.contains("://"), !value.contains("{"), !value.contains("["),
-                  !NativeMemorySafety.containsSensitiveData(value), NativeDiagnosticRedaction.text(value) == value else { return nil }
+            guard fileTarget || !NativeServiceDisplay.identifier(value), !value.allSatisfy(\.isNumber),
+                  safeRecoveryText(value, file: fileTarget) else { return nil }
             return label.prefix(1).uppercased() + label.dropFirst() + ": " + CompanionSavedText.sanitized(value)
         }
         return lines.isEmpty ? nil : lines.joined(separator: "\n")
     }
 
-    private func recoveryDecision(_ checkpoint: NativeCompanionCheckpoint, record: NativeEffectRecord) throws -> NativeTaskStepResult {
-        let definition = definition(named: record.proposal.function)
-        let title = definition.map(Self.recoveryTitle) ?? record.proposal.action.title
-        var extra: [String: Any] = [:]
-        if let arguments = record.checkedArguments, let details = Self.recoveryDetails(arguments, files: definition?.id == NativeFolderTools.toolID) {
-            extra["details"] = details
+    static func recoveryCard(_ definition: NativeToolDefinition?, toolID: String, fallback: String,
+                             fields: [String: NativeJSONValue]) -> (question: String, details: String?) {
+        var title = definition.map(recoveryTitle) ?? fallback
+        var targets = fields
+        if let dispatch = CompanionPermissionText.dispatched(fields) {
+            let service = definition?.service?.service ?? definition?.serviceName
+            title = safeRecoveryText(dispatch.name.replacingOccurrences(of: "__", with: " "))
+                ? CompanionPermissionText.actionName(dispatch.name, service: service) : fallback
+            if let service, safeRecoveryText(service) { title += " in " + service }
+            targets = dispatch.arguments
+        } else if fields["arguments"] != nil {
+            targets.removeValue(forKey: "name")
         }
-        return try NativeCompanionWorker.decide(checkpoint, "Did this happen: \(CompanionSavedText.sanitized(title))?",
-                                              ["it_happened", "it_did_not", "stop"], extra: extra)
+        let action = safeRecoveryText(title) ? title : fallback
+        let details = recoveryDetails(targets, files: toolID == NativeFolderTools.toolID)
+        return ("Did this happen: \(CompanionSavedText.sanitized(action))?", details)
+    }
+
+    private func recoveryDecision(_ checkpoint: NativeCompanionCheckpoint, record: NativeEffectRecord) throws -> NativeTaskStepResult {
+        let card = Self.recoveryCard(definition(named: record.proposal.function), toolID: record.proposal.toolID,
+                                     fallback: record.proposal.action.title, fields: record.checkedArguments ?? [:])
+        var extra: [String: Any] = [:]
+        if let details = card.details { extra["details"] = details }
+        return try NativeCompanionWorker.decide(checkpoint, card.question, ["it_happened", "it_did_not", "stop"], extra: extra)
     }
 
     func reconcile(_ record: NativeEffectRecord, call: NativeTaskGenerationToolCall, definition: NativeToolDefinition?,
