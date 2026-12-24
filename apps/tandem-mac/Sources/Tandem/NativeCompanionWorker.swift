@@ -65,6 +65,7 @@ struct NativeCompanionWorkerEnvironment: Sendable {
     var checkRecorded: NativeRequestAuthorizer.Recorder? = nil
     var modelObserved: (@Sendable ([NativeTaskGenerationMessage], NativeTaskGenerationCompletion) -> Void)? = nil
     var restrictionCache = NativeRequestRestrictionCache()
+    var host: NativeHostTask?
     var typedMessage: (@Sendable (_ conversationID: String, _ messageID: UUID) async -> String?)? = nil
 }
 
@@ -489,14 +490,30 @@ enum NativeCompanionWorker {
         checkpoint.nativeWait = nil
         var run = NativeCompanionRun(task: task, dot: dot, context: context, environment: environment, model: model, needsReport: checkpoint.needsReport == true, workPlan: checkpoint.workPlan,
                                      activeBudget: await environment.tasks.currentBudget(for: task))
+        let prior = environment.host == nil ? nil : checkpoint
+        func renew() {
+            if environment.host == nil { checkpoint.attempt = NativeCompanionCheckpoint.freshAttempt() }
+            else { checkpoint.dshAttempt = NativeCompanionCheckpoint.freshAttempt() }
+        }
         do {
             if let step = try await run.privateSiteResult(checkpoint) { return step }
             if let step = try await run.prepareAssignment(&checkpoint) { return step }
+            if let host = environment.host {
+                try host.check(run)
+                try await host.run.resumeIfSuspended()
+                _ = try await host.observations(run, checkpoint)
+                let result = try await run.advance(&checkpoint)
+                return try await host.prepared(result, work: run)
+            }
             return try await run.advance(&checkpoint)
         } catch let loss as NativeAssignmentLoss {
             return try loss.pause(task)
         } catch is CancellationError where run.heldProbe() {
-            checkpoint.attempt = NativeCompanionCheckpoint.freshAttempt()
+            if var paused = prior, paused.pending != nil || !paused.outstandingCalls.isEmpty {
+                paused.refusals = checkpoint.refusals
+                checkpoint = paused
+            }
+            renew()
             var step = try run.progress(checkpoint)
             step.keepsReply = checkpoint.pending != nil
             return step
@@ -507,7 +524,7 @@ enum NativeCompanionWorker {
                 data: try NativeTaskStore.canonical(["message": NativeTaskWaiting.parkNote(unavailable, otherwise: "Open Tandem with the saved model profile to continue this work.")]))
         } catch let failure as NativeTaskGenerationFailure {
             if failure.code == NativeTaskWorkerFailures.conflictCode {
-                checkpoint.attempt = NativeCompanionCheckpoint.freshAttempt()
+                renew()
                 return try run.progress(checkpoint)
             }
             if NativeTaskWorkerFailures.terminalCodes.contains(failure.code) {
@@ -515,11 +532,11 @@ enum NativeCompanionWorker {
             }
             if NativeTaskWorkerFailures.retriesAutomatically(failure.code), checkpoint.automaticRetryRound != checkpoint.rounds {
                 checkpoint.automaticRetryRound = checkpoint.rounds
-                checkpoint.attempt = NativeCompanionCheckpoint.freshAttempt()
+                renew()
                 return NativeTaskStepResult(state: .queued, checkpoint: try checkpoint.encoded(), event: "progress",
                     data: try NativeTaskStore.canonical(["message": NativeTaskWorkerFailures.automaticRetryNote]))
             }
-            checkpoint.attempt = NativeCompanionCheckpoint.freshAttempt()
+            renew()
             checkpoint.pending = NativeCompanionPending(kind: "retry")
             return try decide(checkpoint, NativeTaskWorkerFailures.retryPrompt(NativeTaskWorkerFailures.pauseMessage(failure.code)), ["retry"])
         }
@@ -997,7 +1014,7 @@ struct NativeCompanionResultRoom: Equatable, Sendable {
 struct NativeCompanionRun {
     let task: NativeTaskRecord
     let dot: NativeCompanionTaskPayload
-    let context: NativeCompanionWorkerContext
+    var context: NativeCompanionWorkerContext
     let environment: NativeCompanionWorkerEnvironment
     let model: NativeCompanionWorker.Model
     var needsReport = false
@@ -1269,7 +1286,11 @@ struct NativeCompanionRun {
         let fitted = NativeCompanionWorker.fitted([NativeTaskGenerationMessage(role: "system", content: try systemPrompt(finishing: finishing, stoppedOnRepairs: checkpoint.stoppedOnRepairs, now: now)),
          NativeTaskGenerationMessage(role: "user", content: assignmentText(checkpoint))] + checkpoint.transcript,
                                      room: resultRoom)
-        return addingProgress(progressLines(checkpoint), to: fitted, tools: offered.isEmpty ? nil : offered, closing: finishing)
+        var prompt = fitted
+        if environment.host != nil, !finishing, checkpoint.transcript.last?.role == "tool" {
+            prompt.append(.init(role: "user", content: "Continue the assignment using the saved tool results. Do not repeat completed actions."))
+        }
+        return addingProgress(progressLines(checkpoint), to: prompt, tools: offered.isEmpty ? nil : offered, closing: finishing)
     }
 
     func fits(_ messages: [NativeTaskGenerationMessage], tools: [NativeTaskGenerationTool]?, closing: Bool = false) -> Bool {
@@ -1296,6 +1317,13 @@ struct NativeCompanionRun {
             }
             return try await finish(&checkpoint)
         }
+        if environment.host != nil {
+            if !checkpoint.outstandingCalls.isEmpty {
+                if let paused = try await NativeDSHWorker.answerOutstanding(self, &checkpoint) { return paused }
+                return try progress(checkpoint)
+            }
+            if task.decisionReply != nil { return try progress(checkpoint) }
+        }
         if let paused = try await reconcileUncertain(&checkpoint) { return paused }
         if !checkpoint.outstandingCalls.isEmpty {
             if let paused = try await answerOutstanding(&checkpoint) { return paused }
@@ -1319,8 +1347,15 @@ struct NativeCompanionRun {
         let prompt = try messages(checkpoint, finishing: false, now: now)
         guard fits(prompt, tools: tools) else { return try ending(&checkpoint) }
         let refresh = refreshing(prompt, finishing: false, stoppedOnRepairs: checkpoint.stoppedOnRepairs, now: now, tools: tools, issued: issued, checkpoint: checkpoint)
+        let round = checkpoint.rounds
+        let attempt = environment.host == nil ? checkpoint.attempt : checkpoint.dshAttempt ?? checkpoint.attempt
         let completion = try await NativeTaskRequestPreparation.$prepare.withValue(refresh) {
-            try await model("work-\(checkpoint.rounds)", checkpoint.attempt, 0, prompt, tools, "auto")
+            if let host = environment.host {
+                return try await host.infer(self, checkpoint, prompt: prompt, now: now) { _ in
+                    try await model("work-\(round)", attempt, 0, prompt, tools, "auto")
+                }
+            }
+            return try await model("work-\(round)", attempt, 0, prompt, tools, "auto")
         }
         try checkReply(issued, draft: completion.toolCalls.isEmpty ? checkpoint : nil)
         var next = checkpoint
@@ -1345,6 +1380,7 @@ struct NativeCompanionRun {
         }
         checkpoint.transcript.append(assistant)
         recordProgress(assistant.content, in: &checkpoint)
+        if environment.host != nil { return try progress(checkpoint) }
         checkpoint.note = assistant.content.isEmpty ? checkpoint.note : NativeTaskNote(text: assistant.content, at: Date().timeIntervalSince1970)
         if let paused = try await answerOutstanding(&checkpoint) { return paused }
         return try progress(checkpoint)
@@ -1366,8 +1402,15 @@ struct NativeCompanionRun {
             let completion: NativeTaskGenerationCompletion
             let refresh = refreshing(prompt, finishing: true, stoppedOnRepairs: checkpoint.stoppedOnRepairs, now: now, tools: tools, issued: issued, checkpoint: checkpoint)
             do {
+                let phase = "work-\(checkpoint.rounds)"
+                let attempt = (environment.host == nil ? checkpoint.attempt : checkpoint.dshAttempt ?? checkpoint.attempt) + "-finish"
                 completion = try await NativeTaskRequestPreparation.$prepare.withValue(refresh) {
-                    try await model("work-\(checkpoint.rounds)", checkpoint.attempt + "-finish", 0, prompt, tools, "none")
+                    if let host = environment.host {
+                        return try await host.infer(self, checkpoint, prompt: prompt, now: now, finishing: true) { _ in
+                            try await model(phase, attempt, 0, prompt, tools, "none")
+                        }
+                    }
+                    return try await model(phase, attempt, 0, prompt, tools, "none")
                 }
             } catch let failure as NativeTaskGenerationFailure where NativeTaskWorkerFailures.terminalCodes.contains(failure.code) {
                 return try await unwritten(&checkpoint)
@@ -1402,6 +1445,16 @@ struct NativeCompanionRun {
         try requireCoverage(checkpoint)
         if dot.inReply || summaryOnly { checkpoint.keep = false }
         let unresolved = checkpoint.effects.filter { $0.settled != true || $0.reason == NativeCompanionWorker.alreadyHappenedReason }
+        var text = text
+        var correction = correction
+        if environment.host != nil {
+            let bare = text.trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters)).lowercased() == "done"
+            let missed = unresolved.filter(\.undone).map(\.title)
+            if let outcome = correction ?? (bare && !missed.isEmpty ? NativeReplyMatch.line(missed) : nil) {
+                text = NativeHostAction.corrected(text, outcome: outcome)
+                correction = nil
+            }
+        }
         let notices = [NativeReadOnlyRun.undone(unresolved.filter { $0.outcome == NativeReadOnlyRun.outcome }.map(\.title)),
                        NativeCompanionWorker.notRunLine(unresolved), correction,
                        checkpoint.repairs?.askedForUnavailable == true ? NativeDSHWorker.unavailableStepMessage : nil].compactMap { $0 }
@@ -1867,6 +1920,7 @@ struct NativeCompanionRun {
                     guard try await environment.tasks.database.read({ ReviewedWorkflow.current($0, task.id) }) else {
                         throw NativeCompanionStopped()
                     }
+                    try await environment.host?.authorize(self, call: call, definition: definition)
                     return try await definition.execute(arguments)
                 }
                 settleRepairs(call, &checkpoint)
@@ -1923,8 +1977,9 @@ struct NativeCompanionRun {
             case .completed:
                 checkpoint.note(action: actionIdentity(call, proposal: existing.proposal), kind: kind(call, proposal: existing.proposal), title, NativeCompanionWorker.ranWithFailure(existing.receipt ?? .null) ? "failed" : "done")
                 if !NativeCompanionWorker.ranWithFailure(existing.receipt ?? .null) { checkpoint.stepped(definition, arguments) }
-                checkpoint.answer(call, NativeCompanionWorker.bounded(existing.receipt ?? .null,
-                                                                      bytes: NativeCompanionWorker.resultLimit(checkpoint, definition: definition, budget: environment.budget, room: resultRoom)))
+                let saved = existing.receipt ?? .null
+                let limit = NativeCompanionWorker.resultLimit(checkpoint, definition: definition, budget: environment.budget, room: resultRoom)
+                checkpoint.answer(call, try environment.host?.replay(saved, limit: limit) ?? NativeCompanionWorker.bounded(saved, bytes: limit))
                 return nil
             case .uncertain:
                 return try await reconcile(existing, call: call, definition: definition, &checkpoint)
@@ -2021,12 +2076,14 @@ struct NativeCompanionRun {
         if case .refused(.instructionSpent) = admission { return try ask(&checkpoint) }
         if !authorizedBy.isEmpty, case .admitted = admission { environment.recordsChanged() }
         return try await dispatch(admission, call: call, definition: definition, arguments: arguments, key: key, title: title,
-                                  footprint: footprint, action: action, why: why, &checkpoint)
+                                  footprint: footprint, action: action, why: why,
+                                  changedRules: environment.host == nil ? [] : NativeHostTask.spent(authorizedBy, from: authority), &checkpoint)
     }
 
     func dispatch(_ admission: NativeEffectAdmission, call: NativeTaskGenerationToolCall, definition: NativeToolDefinition,
                   arguments: [String: NativeJSONValue], key: String, title: String, footprint: [String]? = nil, action: NativeActionClass? = nil,
-                  why: NativeRuleWhy? = nil, proposal: NativeEffectProposal? = nil, _ checkpoint: inout NativeCompanionCheckpoint) async throws -> NativeTaskStepResult? {
+                  why: NativeRuleWhy? = nil, proposal: NativeEffectProposal? = nil, changedRules: Set<String> = [],
+                  _ checkpoint: inout NativeCompanionCheckpoint) async throws -> NativeTaskStepResult? {
         guard case .admitted(let record) = admission else {
             if case .refused(let reason) = admission { return try refused(reason, call: call, title: title, action: action, why: why, proposal: proposal, &checkpoint) }
             return nil
@@ -2050,6 +2107,7 @@ struct NativeCompanionRun {
                 try await NativeCompanionWorker.withDeadline(seconds, stopped: stopProbe) {
                     try await NativeRuleAdmission.$footprint.withValue(footprint) {
                         try await NativeRuleAdmission.$admitted.withValue(true) {
+                            try await environment.host?.authorize(self, call: call, definition: definition, record: record, changedRules: changedRules)
                             if let keyed = definition.executeWithKey { return try await keyed(arguments, key) }
                             guard !edits.isEmpty else { return try await definition.execute(arguments) }
                             return try await NativeFolderTools.$didEdit.withValue({ path, before, after in
@@ -2164,7 +2222,8 @@ struct NativeCompanionRun {
         if let definition, let hook = definition.reconcile {
             let arguments = (try? definition.validatedArguments(call.arguments)) ?? [:]
             let observation = (try? await NativeCompanionWorker.withDeadline(environment.defaultToolSeconds) {
-                try await hook(arguments, record.proposal.idempotencyKey)
+                try await environment.host?.authorize(self, call: call, definition: definition, record: record)
+                return try await hook(arguments, record.proposal.idempotencyKey)
             }) ?? .unknown
             try environment.ledger.observe(digest: record.digest, observation)
             switch observation {
@@ -2238,8 +2297,9 @@ struct NativeCompanionRun {
             switch record.state {
             case .completed:
                 checkpoint.note(action: actionIdentity(call, proposal: record.proposal), kind: kind(call, proposal: record.proposal), title, NativeCompanionWorker.ranWithFailure(record.receipt ?? .null) ? "failed" : "done")
-                checkpoint.answer(call, NativeCompanionWorker.bounded(record.receipt ?? .null,
-                                                                      bytes: NativeCompanionWorker.remainingLimit(checkpoint, cap: NativeResourcePolicy.companionAnswerBytes, budget: environment.budget)))
+                let saved = record.receipt ?? .null
+                let limit = NativeCompanionWorker.remainingLimit(checkpoint, cap: NativeResourcePolicy.companionAnswerBytes, budget: environment.budget)
+                checkpoint.answer(call, try environment.host?.replay(saved, limit: limit) ?? NativeCompanionWorker.bounded(saved, bytes: limit))
                 return nil
             case .uncertain, .admitted:
                 return try await reconcile(record, call: call, definition: definition(named: call.name), &checkpoint)
@@ -2330,13 +2390,14 @@ struct NativeCompanionRun {
                                                          grantsRevision: authority.grantsRevision, decision: .ask,
                                                          decisionID: try environment.tasks.latestDecisionID(task.id), reply: reply,
                                                          live: liveRevisions, rulesDurable: authority.resolver.durable)
+            var changedRules = Set<String>()
             if chosen.saves, case .admitted = admission, let shown {
                 let drafts = NativeCardChoices.records(chosen, subject: shown, place: cardPlace(authority), originMessageID: nil, free: free)
-                if !drafts.isEmpty { _ = await environment.saveRules(drafts) }
+                if !drafts.isEmpty, await environment.saveRules(drafts) { changedRules = Set(drafts.map(\.id)) }
             }
             return try await dispatch(admission, call: call, definition: definition, arguments: arguments,
                                       key: record.proposal.idempotencyKey, title: title, footprint: approved.footprint, action: approved.action,
-                                      why: approved.why, proposal: record.proposal, &checkpoint)
+                                      why: approved.why, proposal: record.proposal, changedRules: changedRules, &checkpoint)
         case "reconcile":
             guard let digest = pending.digest, let call = call(pending.callID, checkpoint) else { return nil }
             guard let proposal = try environment.ledger.record(digest: digest)?.proposal,

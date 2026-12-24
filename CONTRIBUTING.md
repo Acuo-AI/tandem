@@ -70,6 +70,8 @@ TANDEM_REPLY_STOP_SELFTEST=1 .build/debug/Tandem --selftest
 TANDEM_WINDOW_GUIDANCE_SELFTEST=1 .build/debug/Tandem --selftest
 ```
 
+The Mac runtime check also runs the same chat and recovery requests through a separate scripted process. Look for `Host comparison OK` in the output of `mise run native-dsh-test`. Compare the tools offered, model requests, approval choices, actual writes, lookups and saved replies. A repeated success claim after a decline must be replaced by the outcome. When only one receipt is missing, the question must identify that action. [The protocol guide](services/dsh-runtime/README.md#comparing-a-separate-process) explains how to trace a difference.
+
 The checks in `RuntimeBehaviorSelftest.swift` compare replies, saved approvals, delivered documents, research citations and window input with the recorded actions. If a check fails, inspect the named route and compare the saved result with the service calls. Two interrupted writes should stay at two. Two receipts need no lookup. One missing receipt needs one lookup if the service can verify it. A question answered by the person counts as assisted recovery.
 
 The tests also change one observation at a time. A repeated write, a missing approval, a question about the wrong action or a success claim after a decline must fail the same check that accepted the original observation. Assisted recovery must credit the person who confirmed the second action.

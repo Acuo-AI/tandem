@@ -1,0 +1,173 @@
+import Foundation
+
+struct NativeHostSource: Sendable, Equatable {
+    let conversation: String
+    let task: String
+    let turn: String?
+    let attempt: String
+    let round: Int
+
+    func key(_ id: String) -> String {
+        if let turn {
+            return NativeChatEffects.idempotencyKey(turnID: turn, attempt: attempt, round: round, call: id)
+        }
+        return NativeCompanionWorker.idempotencyKey(task: task, attempt: attempt, round: round, call: id)
+    }
+}
+
+struct NativeHostObservation: Sendable {
+    let id: String
+    let value: NativeJSONValue
+    let failed: Bool
+    let refused: Bool
+    let record: NativeEffectRecord?
+    var displayed: NativeJSONValue?
+}
+
+struct NativeHostAction: Sendable {
+    let source: NativeHostSource
+    let call: NativeHostRun.Call
+    let schema: NativeToolSchema
+    let toolID: String
+    let changes: Bool
+    struct Target: Equatable, Sendable {
+        let service: String?
+        let connection: String?
+        let action: NativeActionClass?
+        let subjects: [[NativeRuleTarget]]?
+        let description: String?
+        let confirmation: NativeToolConfirmation
+        var asks: Bool?
+        let effect: NativeToolEffect
+
+        init(_ definition: NativeToolDefinition, _ arguments: [String: NativeJSONValue]) {
+            service = definition.serviceID
+            connection = definition.receiptScope
+            action = definition.actionClass(for: arguments)
+            subjects = definition.ruleSubjects?(arguments)
+            description = NativeActionDescription.checked(definition, arguments: arguments)
+            confirmation = definition.confirmation
+            asks = definition.confirmationFor?(arguments)
+            effect = definition.effect
+        }
+    }
+
+    let target: Target
+
+    static func batch(_ reply: NativeTaskGenerationCompletion, context: NativeHostRun.Context,
+                      previous: NativeHostRun.State) throws -> [Self] {
+        if reply.toolCalls.isEmpty {
+            guard reply.finishReason == "stop", !reply.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                  !NativeDSHWorker.containsUnexecutedCall(reply.content) else { throw NativeHostRun.Failure.invalid }
+            return []
+        }
+        guard reply.finishReason == "tool_calls",
+              reply.toolCalls.count <= (context.source.turn == nil ? 64 : NativeToolLoop.maximumCalls) else {
+            throw NativeHostRun.Failure.invalid
+        }
+        var seen = Set(previous.results.map(\.call.id))
+        return try reply.toolCalls.map { raw in
+            let call = try NativeHostRun.Call(raw)
+            guard seen.insert(call.id).inserted,
+                  let schema = context.offered.first(where: { $0.name == call.name }),
+                  let original = previous.tools.first(where: { $0.name == call.name }),
+                  try nativeTaskEncoded(original) == nativeTaskEncoded(NativeHostRun.Tool(schema)),
+                  let definition = context.definitions.first(where: { $0.name == call.name }), definition.isAvailable() else {
+                throw NativeHostRun.Failure.invalid
+            }
+            let values = try definition.validatedArguments(raw.arguments)
+            try NativeMCPJSONSchema(schema.parameters).validate(.object(values))
+            guard try nativeTaskEncoded(call.arguments) == nativeTaskEncoded(NativeTaskPlainJSON(value: .object(values))) else {
+                throw NativeHostRun.Failure.invalid
+            }
+            return Self(source: context.source, call: call, schema: schema, toolID: definition.id,
+                        changes: NativeChatEffects.records(definition, values),
+                        target: Target(definition, values))
+        }
+    }
+
+    func check(_ raw: NativeChatToolCall, definition: NativeToolDefinition, savedAllow: Bool = false) throws {
+        let values = try definition.validatedArguments(raw.arguments)
+        var current = Target(definition, values)
+        if savedAllow, target.asks == true, current.asks == false { current.asks = true }
+        guard definition.isAvailable(), definition.id == toolID, definition.name == call.name,
+              try nativeTaskEncoded(call) == nativeTaskEncoded(NativeHostRun.Call(raw)),
+              try nativeTaskEncoded(schema) == nativeTaskEncoded(NativeToolAdapter.schema(definition)),
+              NativeChatEffects.records(definition, values) == changes,
+              current == target else { throw NativeHostRun.Failure.invalid }
+    }
+
+    func record(_ ledger: NativeEffectLedgerStore) throws -> NativeEffectRecord? {
+        try ledger.record(taskID: source.task, idempotencyKey: source.key(call.id))
+    }
+
+    func matches(_ record: NativeEffectRecord) -> Bool {
+        let proposal = record.proposal
+        return record.digest == proposal.digest && proposal.taskID == source.task && proposal.conversationID == source.conversation
+            && proposal.turnID == source.turn && proposal.turnAttempt == (source.turn == nil ? nil : source.attempt)
+            && proposal.idempotencyKey == source.key(call.id) && proposal.toolID == toolID && proposal.function == call.name
+            && proposal.argumentsJSON.utf8.elementsEqual(NativeEffectProposal.canonicalArguments(call.arguments.value).utf8)
+    }
+
+    static func receipt(_ value: NativeJSONValue) throws -> NativeJSONValue {
+        guard value.piObject?["observed"] == .string("applied") else { return value }
+        guard let receipt = value.piObject?["receipt"] else { throw NativeHostRun.Failure.invalid }
+        return receipt
+    }
+
+    static let person = NativeJSONValue.object(["confirmed_by": .string("person")])
+    static let confirmation = "The person checked and confirmed this happened. Do not repeat it."
+
+    func result(_ text: String, record: NativeEffectRecord?) throws -> NativeJSONValue {
+        let marker = " [result truncated]"
+        guard text.hasSuffix(marker) else {
+            return try NativeJSONValue.piRead(Data(text.utf8), maximumBytes: NativeTaskStore.maximumCheckpointBytes)
+        }
+        if !changes { return .string(text) }
+        guard let record, matches(record), record.state == .completed, let saved = record.receipt else { throw NativeHostRun.Failure.invalid }
+        let value = try Self.receipt(saved)
+        let prefix = text.dropLast(marker.count)
+        guard !prefix.isEmpty, NativeEffectProposal.canonicalArguments(value).utf8.starts(with: prefix.utf8) else { throw NativeHostRun.Failure.invalid }
+        return value
+    }
+
+    static func report(_ attempts: [(title: String, failed: Bool)], skipped: [String]) -> String {
+        let lines = attempts.map {
+            NativeToolLoop.escapedEvidence($0.title) + ($0.failed ? " failed." : " succeeded.")
+        } + [NativeReplyMatch.line(skipped)]
+        return lines.filter { !$0.isEmpty }.joined(separator: "\n")
+    }
+
+    static func corrected(_ text: String, outcome: String) -> String {
+        let kept = NativeServiceDisplay.review(Artifact.opened(text)).kept
+        return kept.isEmpty ? outcome : outcome + "\n\n" + kept
+    }
+
+    func verify(_ observation: NativeHostObservation) throws -> NativeJSONValue {
+        guard observation.id == call.id else { throw NativeHostRun.Failure.invalid }
+        let denied: NativeJSONValue = .object(["kind": .string("denied"), "reason": .string("Not approved")])
+        let failed: NativeJSONValue = .object(["kind": .string("failed"), "reason": .string("Did not complete")])
+        if let record = observation.record {
+            guard changes, matches(record) else { throw NativeHostRun.Failure.invalid }
+            if observation.failed && [.declined, .proposed, .expired].contains(record.state) { return denied }
+            if record.state == .uncertain && record.receipt?.piObject?["observed"] == .string("absent") && observation.failed { return failed }
+            guard record.state == .completed, let stored = record.receipt else { throw NativeHostRun.Failure.invalid }
+            let receipt = try Self.receipt(stored)
+            if receipt == Self.person {
+                guard observation.value.piObject?["error"] == .string(Self.confirmation) else {
+                    throw NativeHostRun.Failure.invalid
+                }
+                return .object(["kind": .string("value"), "value": receipt])
+            }
+            guard !observation.failed || NativeCompanionWorker.ranWithFailure(receipt),
+                  try nativeTaskEncoded(NativeTaskPlainJSON(value: receipt)) ==
+                    nativeTaskEncoded(NativeTaskPlainJSON(value: observation.value)) else { throw NativeHostRun.Failure.invalid }
+            if NativeCompanionWorker.ranWithFailure(receipt) { return failed }
+            return .object(["kind": .string("effect"), "receipt": .object(["result": observation.displayed ?? observation.value])])
+        }
+        if observation.refused { return denied }
+        if observation.failed { return failed }
+        guard !changes else { throw NativeHostRun.Failure.invalid }
+        return .object(["kind": .string("value"), "value": observation.value])
+    }
+}

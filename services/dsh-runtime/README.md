@@ -10,6 +10,16 @@ DSH owns agent turns, message history, tool-call interpretation, and history com
 
 The integration uses public DSH plugins and extension APIs. `runtime.mjs` registers a model adapter and a tool executor. The executor checkpoints the full batch and yields. It never invokes the registered tool implementations. Only the supplied tool schemas are advertised, in the supplied order.
 
+## Comparing a separate process
+
+Run `mise run native-dsh-test` from the repository root. The comparison uses disposable Mac stores and a simulated service. The app still uses its usual chat loop and DSH driver by default.
+
+The comparison starts `tests/host-run.mjs` with just the files it needs to read. Each command runs in a new child. The host supplies the run state, receives the transition event and checks any model request against the active run and revision. The child can request the host’s selected model. It has no credentials, network access or ability to run the tools. The host checks progress and the final proposal against the model response, waits for a clean exit and validates the whole batch before allowing any action.
+
+This interface uses version 1 commands (`start`, `results`, `suspend`, `resume` and `cancel`) and argument objects. Tandem compares those objects with the arguments it approved and binds each result to the original call in order. The DSH sidecar below keeps its own checkpoint version and JSON argument strings.
+
+If a comparison fails, check the first difference. A rejected request should never reach the model. A rejected batch should leave the service untouched. A lost reply can still have a saved receipt, so compare actual writes with the ledger before repeating anything. The scripted run checks the host contract. It does not measure model quality.
+
 ## Process protocol
 
 Input and output use one JSON object per line over standard input and standard output. Each frame is limited to 16 MiB. The process handles one start request and exits after a boundary, a final answer, or an error. Standard output is reserved for protocol messages.

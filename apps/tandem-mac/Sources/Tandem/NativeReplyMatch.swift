@@ -106,19 +106,32 @@ extension NativeCompanionRun {
         var declined: [NativeEffectProposal] = []
         for record in try environment.ledger.records(taskID: task.id) {
             if record.state == .completed {
-                ran.append(record.proposal)
+                if environment.host == nil || !NativeCompanionWorker.ranWithFailure(record.receipt ?? .null) {
+                    ran.append(record.proposal)
+                }
                 declined.removeAll { identity($0) == identity(record.proposal) }
             } else if record.state == .declined, !approvedTooLate(record) {
                 declined.append(record.proposal)
             }
         }
-        guard !declined.isEmpty else { return nil }
-        let line = NativeReplyMatch.line(declined.map(shown))
+        let unresolved = environment.host == nil ? [] : checkpoint.effects.filter(\.undone)
+        let failed = unresolved.filter { $0.outcome == "failed" }.map(\.title)
+        let missing = unresolved.filter {
+            $0.outcome != "failed" && !declined.map(identity).contains($0.action ?? "")
+        }.map(\.title)
+        guard !declined.isEmpty || !missing.isEmpty || !failed.isEmpty else { return nil }
+        let skipped = declined.map(shown) + missing
+        let attempts = checkpoint.effects.filter { $0.outcome == "failed" || $0.outcome == "done" }.map { ($0.title, $0.outcome == "failed") }
+        let line = environment.host == nil ? NativeReplyMatch.line(skipped) : NativeHostAction.report(attempts, skipped: skipped)
+        if environment.host != nil, text.trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters)).lowercased() == "done" {
+            return line
+        }
         let phase = "work-\(checkpoint.rounds)"
         let attempt = checkpoint.attempt
         let model = model
         let stopped = stopProbe
-        let match = NativeReplyMatch(asked: dot.assignment, done: ran.map(named), notDone: declined.map(named), line: line, ask: { messages in
+        let notDone = declined.map(named) + missing + failed.map { $0 + " failed" }
+        let match = NativeReplyMatch(asked: dot.assignment, done: ran.map(named), notDone: notDone, line: line, ask: { messages in
             do {
                 let completion = try await NativeCompanionWorker.withDeadline(NativeCompanionPromise.judgeSeconds, stopped: stopped) {
                     try await model(phase, attempt + "-ran", 0, messages.map { NativeTaskGenerationMessage(role: $0.role, content: $0.content) }, nil, "none")

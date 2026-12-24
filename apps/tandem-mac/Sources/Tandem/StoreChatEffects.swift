@@ -26,7 +26,7 @@ extension ChatStore {
                 await self?.commitTurnAnswer(activity, answer: answer, turn: turn)
             },
             settle: { await ledger.settle($0, $1) })
-        hook.staleAnswers = chatStaleAnswers
+        hook.staleAnswers = hostWorker == nil ? chatStaleAnswers : .refuse
         return hook
     }
 }

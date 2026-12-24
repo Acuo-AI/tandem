@@ -323,6 +323,7 @@ final class ChatStore: ObservableObject {
     let turnCommandReasonSource = NativeCommandReasonSource()
     var turnInstructionUseSources: [UUID: NativeInstructionUses] = [:]
     var chatStaleAnswers = NativeChatEffects.staleAnswers
+    var hostWorker: NativeHostWorker?
     var chatEffectClock: @Sendable () -> Date = { Date() }
     let nativeRuleSource = NativeRuleSource()
     let companionWorkerRelay: NativeCompanionWorkerRelay
@@ -3288,6 +3289,7 @@ final class ChatStore: ObservableObject {
             promise: replyClaimCheck(turn, said: text, transport: nativeTransport, model: nativeConfig.model, spoken: spokenHeld, document: documentHeld,
                                     remembered: rememberedHeld, progress: actions),
             systemAccess: { [weak self] toolID, access in await self?.requestSystemAccess(for: toolID, access) })
+            .comparing(hostChat(turn, input: text))
             .inCompanionThread(isCompanionThread(turn.conversationID))
             .askingFirst(askFirst)
             .compactingAt(compactPoint)
