@@ -128,6 +128,16 @@ extension LocalChatRepository: NativeTaskRepository {
             INSERT INTO native_task_outbox(id, intent_key, conversation_id, reference_json)
             VALUES (?, ?, ?, ?)
             """, arguments: [id.uuidString, intentKey, origin.conversationID, try nativeTaskEncoded(reference)])
+        if let target = origin.replacingDraft, request.workerType == "document", replacing == nil,
+           var draft = try readTaskReference(db, id: target), draft.isActiveDraft,
+           draft.engine == engine, draft.origin.conversationID == origin.conversationID,
+           draft.origin.userMessageID != origin.userMessageID,
+           try readTaskProjection(db, id: target)?.snapshot?.state.isTerminal != true,
+           try Bool.fetchOne(db, sql: "SELECT 1 FROM native_task_deliveries WHERE reference_id = ? AND kind IN (?, ?)",
+                             arguments: [target.uuidString, NativeDeliveredMessage.result, NativeDeliveredMessage.library]) != true {
+            draft.replacedBy = id
+            try revokeAssignment(db, reference: &draft)
+        }
         let previous = try replacing.flatMap { try NativeAssignmentSource.ensure(db, $0) }
         try NativeAssignmentSource.capture(db, reference, previous: previous, change: change)
         try ReviewedWorkflow.bind(db, reference: reference)

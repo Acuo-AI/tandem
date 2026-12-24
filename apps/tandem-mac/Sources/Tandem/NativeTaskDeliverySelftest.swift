@@ -88,6 +88,7 @@ enum NativeTaskDeliverySelftest {
     }
 
     static func run() async throws {
+        try await NativeTaskRestartCheckSelftest.correctedDraft()
         try await referenceFlow()
         try needsAnswer()
         try onceOnly()

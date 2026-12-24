@@ -2991,6 +2991,27 @@ final class ChatStore: ObservableObject {
         return memorySelectionIsCurrent(selected)
     }
 
+    func draftToReplace(_ turn: NativeConversationTurn, said: String, work: String) async -> UUID? {
+        guard turn.mode == .chat, turn.companionEvent == nil, !isCompanionThread(turn.conversationID),
+              !said.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        if let hold = owedDocumentHold(turn.assistantMessageID) { return hold.start?.replacingDraft }
+        guard let references = try? nativeTaskRepository?.taskReferences(conversationID: turn.conversationID),
+              let transport = nativeTransport, let model = nativeConfig?.model else { return nil }
+        let authorizer = turnAuthorizer(transport: transport, model: model)
+        var selected: UUID?
+        for draft in references where draft.origin.conversationID == turn.conversationID &&
+            draft.origin.userMessageID != turn.userMessageID && draft.isActiveDraft {
+            let previous = CompanionTalkTools.quoted(draft.request.title ?? draft.request.objective)
+            let replacement = CompanionTalkTools.quoted(work)
+            let action = "Replace the unfinished document \(previous) with this revised draft: \(replacement). The person must ask to change that specific document in progress. A separate document, another version to keep alongside it, or a progress question does not authorize replacement."
+            guard await CompanionTalkTools.checkable(said, action: action, earlier: nil, authorizer: authorizer),
+                  (try? await authorizer.confirms(said: said, action: action, earlier: nil)) == true else { continue }
+            guard selected == nil else { return nil }
+            selected = draft.id
+        }
+        return selected
+    }
+
     func onItsOwnDecision(_ turn: NativeConversationTurn, said: String, work: String) -> (@Sendable () async -> Bool)? {
         let key = NativeOnItsOwnKey(turn: turn.id, work: NativeOnItsOwn.plain(work))
         if let decided = onItsOwnDecisions[key] { return decided }
@@ -3055,6 +3076,9 @@ final class ChatStore: ObservableObject {
                             let query = NativeRuleQuery(action: .documents, toolID: NativeTaskTools.toolID)
                             let outcome = resolver.decideUnderSpokenAsk(query, honoringLimitedUse: false)
                             return (outcome, resolver.why(query, decision: outcome.decision, resolution: outcome.resolution, honoringLimitedUse: false))
+                        },
+                        correcting: { [weak self] work in
+                            await self?.draftToReplace(turn, said: typed.said, work: work)
                         },
                         said: typed.current,
                         didSave: { [weak self] reference in

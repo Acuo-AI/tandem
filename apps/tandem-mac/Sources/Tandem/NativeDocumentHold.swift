@@ -5,6 +5,7 @@ struct NativeDocumentHoldStart: Codable, Equatable, Hashable, Sendable {
     var index: Int? = nil
     var refusals: NativeCarriedRefusals? = nil
     var onItsOwn: Bool? = nil
+    var replacingDraft: UUID? = nil
     var canvas: Artifact? = nil
     var revising: String? = nil
 }
