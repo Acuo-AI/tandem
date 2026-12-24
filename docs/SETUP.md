@@ -426,6 +426,8 @@ Each default is one row: the kind of action, one line saying what its picker cho
 
 #### Why something wasn't done
 
+Allowing an action gives Tandem permission to try it. If a reply still claims success after a correction, the chat shows what ran or what remains unconfirmed. A scheduled run that could only read won't ask you to check a save it never attempted.
+
 When an action isn't run, the chat says why in one sentence, and a command that wasn't run keeps its card with the same sentence. In place of a failure the step shows **Not allowed** when a Not allowed setting or rule stopped it, and **Not run** when a rule you saved never allows it. Anything else shows **Left to you**, for example a step that would have asked first with nobody there to answer, or a path outside your folders. It is always one of seven reasons:
 
 - The setting for that kind of action is Ask first or Not allowed, in Settings or tightened in that chat. For a command it also says what made it risky, such as asking for administrator rights.

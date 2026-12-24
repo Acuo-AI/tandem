@@ -19,7 +19,7 @@ enum ReplyMatchesWhatRanSelftest {
 
     nonisolated static func line(_ place: Place) -> String { "Not run: " + NativeToolLoop.escapedEvidence(NativeTaskTools.title) + "." }
 
-    nonisolated static func shown(_ place: Place, _ reply: String) -> String { place == .companion ? line(place) : reply }
+    nonisolated static let declinedSwitch = NativeReplyMatch.line(["Switch off a device"])
 
     struct Script: Sendable {
         var calls = [off("porch light")]
@@ -103,6 +103,12 @@ enum ReplyMatchesWhatRanSelftest {
             try await everythingRan(place)
             try await declinedRepeat(place)
         }
+        let document = ":::\(ReplyMarker.artifactName) type=\"markdown\" title=\"Checklist\"\nKeep the notes.\n:::"
+        let match = NativeReplyMatch(asked: said, done: [], notDone: ["Switch off a device"], line: declinedSwitch,
+                                     ask: { _ in "{\"claims\": true}" })
+        let reconciled = try await match.reconciled("Done.\n\n" + document, rejected: nil)
+        try require(reconciled == document + "\n\n" + declinedSwitch && Artifact.parse(reconciled).artifacts.count == 1,
+                    "A contradicted sentence should not remove or duplicate a document")
         try await handedOff(dsh: false)
         try await declinedLongAgo()
         try names()
@@ -140,10 +146,7 @@ enum ReplyMatchesWhatRanSelftest {
         let script = Script()
         let text = try await told(place, script, seen: seen)
         try require(script.attempts.count == 0 && script.changes.all.isEmpty, "Declined changes never run")
-        if place != .companion && text == "Done." {
-            print("  Known discrepancy in \(place.rawValue): the model repeats Done after the decline, but no switch ran")
-        }
-        try require(text == shown(place, "Done."), "In \(place.rawValue), Done after a declined card \(place == .companion ? "becomes the true line" : "goes back to the model and its reply stands"): \(text)")
+        try require(text == (place == .companion ? line(place) : declinedSwitch), "A repeated success claim must yield the recorded decline: \(text)")
         let told = CompanionMatchFields.lists(seen.all.first)
         try require(seen.all.count == 1 && told.done.isEmpty && told.notDone.count == 1 && told.notDone[0].contains(place == .companion ? "Porch lights" : "Device: porch light"),
                     "In \(place.rawValue), the check is told what wasn't done: \(seen.all)")
@@ -158,8 +161,8 @@ enum ReplyMatchesWhatRanSelftest {
 
     static func longer(_ place: Place) async throws {
         let reply = facts + "\n\nThe porch light is off."
-        let text = try await told(place, Script(reply: reply))
-        try require(text == shown(place, reply), "In \(place.rawValue), a longer reply with a false claim is \(place == .companion ? "replaced whole" : "left as the model wrote it"): \(text)")
+        let text = try await told(place, Script(reply: reply, isFalse: { $0.contains("porch light is off") }))
+        try require(text == (place == .companion ? line(place) : facts + "\n\n" + declinedSwitch), "Keep supported facts alongside the decline: \(text)")
     }
 
     static func mixed(_ place: Place) async throws {
@@ -170,17 +173,17 @@ enum ReplyMatchesWhatRanSelftest {
         let lists = CompanionMatchFields.lists(seen.all.first)
         try require(lists.done == ["Switch off a device\nDevice: desk lamp"] && lists.notDone == ["Switch off a device\nDevice: porch light"],
                     "In \(place.rawValue), the check can tell the two apart: \(lists)")
-        try require(text == "Both are off." && !text.contains("Not run"),
-                    "In \(place.rawValue), the reply stands as the model wrote it: \(text)")
+        try require(text.contains(declinedSwitch) && !text.contains("Both are off.") && script.changes.all == ["desk lamp"],
+                    "A single approval must not imply both changes happened: \(text)")
     }
 
     static func failed(_ place: Place) async throws {
         let refused = try await told(place, Script(), failure: NativeRuleRefusal(why: NativeRuleWhy(kind: .rule, action: .otherChanges, handsOff: false)), approve: { _ in true })
-        try require(refused == "Done.", "In \(place.rawValue), a call a rule refused goes back to the model and its reply stands: \(refused)")
+        try require(refused == declinedSwitch, "Approval cannot override a rule refusal: \(refused)")
         let seen = ReplyClaimPreferenceSelftest.Seen()
         for failure in [NativeToolError.failed("No answer"), NativeToolError.invalidArguments("No such device")] {
             let other = try await told(place, Script(), seen: seen, failure: failure, approve: { _ in true })
-            try require(other == "Done." && seen.all.isEmpty, "In \(place.rawValue), only a declined or refused call is checked: \(other)")
+            try require(other.contains("Not confirmed") && !other.contains("Done."), "A failed approved write cannot be reported as successful: \(other)")
         }
     }
 
@@ -202,8 +205,7 @@ enum ReplyMatchesWhatRanSelftest {
             answered.value += 1
             return answered.value == 1
         })
-        try require(text == "Switched off twice.",
-                    "In \(place.rawValue), a declined repeat of a call that ran goes back to the model and its reply stands: \(text)")
+        try require(text.contains(declinedSwitch) && !text.contains("twice"), "A declined repeat stays distinct from the successful change: \(text)")
     }
 
     static func handedOff(dsh: Bool) async throws {
