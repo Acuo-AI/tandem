@@ -27,7 +27,7 @@ enum PromptIdentitySelftest {
         let old = PromptProfile.fresh(name: builtIn, scope: .persona, content: original + "\n")
         let renamed = PromptProfile.fresh(name: "Work", scope: .persona, content: original)
         let custom = PromptProfile.fresh(name: "Brief", scope: .persona, content: "You are " + builtIn + ". Answer in as few words as accuracy allows.")
-        let differentCase = PromptProfile.fresh(name: "Personal", scope: .persona, content: original.replacingOccurrences(of: builtIn, with: "demo"))
+        let differentCase = PromptProfile.fresh(name: "Personal", scope: .persona, content: original.replacingOccurrences(of: builtIn, with: "demo"), at: fixed)
         let customName = PromptProfile.fresh(name: "demo", scope: .persona, content: original)
         for profile in [old, renamed, custom, differentCase, customName] { try repository.migratePromptProfile(profile) }
         var settings = NativeChatSettings.fresh
