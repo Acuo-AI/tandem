@@ -514,6 +514,7 @@ enum NativeDSHSelftest {
         try await interruptedPair(.verified)
         try await interruptedPair(.assisted)
         try await interruptedPair(.assisted, earlierQuestion: true)
+        try await NativeHostSelftest.run()
         try await webReads()
         try await delegatedAllowance()
         try await largerWindow()

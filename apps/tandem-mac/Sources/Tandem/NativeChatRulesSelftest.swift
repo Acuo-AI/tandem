@@ -374,7 +374,7 @@ extension SelfTest {
         print("  native chat rules OK (reads, act, ask, hand off, other changes, always confirm, saved never and allow, one-use allow, rule change, proposing tools, tool files, profile tool, kept values, reminders)")
     }
 
-    static func runNativeChatRulesStore() async throws {
+    static func runNativeChatRulesStore(worker: NativeHostWorker? = nil, batch: Bool = false) async throws {
         let require = NativeTaskFixture.require
         let config = NativeChatConfig(baseURL: URL(string: "https://model.example/v1")!, apiKey: nil, model: "local-model", chatTemplateKwargs: nil)
         let callRound = [NativeChatStreamSnapshot(content: "", toolCalls: [
@@ -411,7 +411,11 @@ extension SelfTest {
         }
 
         let ran = NativeChatRulesCounter()
-        let asking = await store(.defaults, counter: ran, rounds: [callRound, doneRound, callRound, doneRound])
+        let pair = [NativeChatStreamSnapshot(content: "", toolCalls: callRound[0].toolCalls + [
+            NativeChatToolCall(id: "another", name: "garden_log", arguments: #"{"line":"Watered the peas"}"#)
+        ], finishReason: "tool_calls")]
+        let asking = await store(.defaults, counter: ran, rounds: [batch ? pair : callRound, doneRound, callRound, doneRound])
+        asking.hostWorker = worker
         guard let chat = asking.selectedID else { throw NativeTaskFixture.Failure.assertion("The chat rules store opens a chat") }
         asking.sendText("Post the note to the garden log")
         var waited = 0
@@ -429,16 +433,20 @@ extension SelfTest {
         let saved = asking.ruleRecords.filter { $0.scope == .conversation(chat) && $0.toolID == "capability-garden_log" }
         try require(saved.count == 1 && saved[0].effect == .allow && saved[0].action == .networkSends && saved[0].target == nil,
                     "Allow in this chat saves a chat-scoped allow for the tool")
-        try require(ran.count == 1 && asking.selected?.messages.last?.toolActivities.first?.state == .succeeded, "Allow in this chat runs the tool once")
+        try require(ran.count == (batch ? 2 : 1) && asking.selected?.messages.last?.toolActivities.first?.state == .succeeded,
+                    "Allow in this chat runs each approved action once")
         asking.sendText("Post the note to the garden log again")
         let carded = try await settle(asking)
-        try require(!carded && ran.count == 2 && asking.selected?.messages.last?.toolActivities.first?.state == .succeeded,
+        try require(!carded && ran.count == (batch ? 3 : 2) && asking.selected?.messages.last?.toolActivities.first?.state == .succeeded,
                     "The saved allow runs the same call with no card")
+
+        if batch { return }
 
         let refused = NativeChatRulesCounter()
         var handOff = NativeRules.defaults
         handOff.set(.handOff, for: .networkSends)
         let handing = await store(handOff, counter: refused, rounds: [callRound, doneRound])
+        handing.hostWorker = worker
         handing.sendText("Post the note to the garden log")
         let handedCard = try await settle(handing)
         try require(!handedCard && refused.count == 0, "A handed off posting tool shows no card and never runs")

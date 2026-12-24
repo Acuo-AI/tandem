@@ -76,12 +76,13 @@ enum NativeServiceEvidenceSelftest {
     }
 
     static func runLoop(_ manager: NativeMCPManager, question: String, rounds: [[NativeChatStreamSnapshot]],
-                        history: [NativeChatMessage] = [], judge: @escaping NativeRequestAuthorizer.Transport)
+                        history: [NativeChatMessage] = [], host: NativeHostChat? = nil, judge: @escaping NativeRequestAuthorizer.Transport)
         async throws -> (NativeToolTurnSnapshot, ScriptedNativeToolTransport) {
         let definitions = manager.authority.definitions(scope: "focused")
         let transport = ScriptedNativeToolTransport(rounds: rounds)
         let loop = NativeToolLoop(transport: transport, registry: NativeToolRegistry(definitions: definitions),
                                   promise: NativeCompanionPromiseCheck(assignment: question, judge: judge))
+            .comparing(host)
             .refreshing { ("Current rules", 13) }
         var last: NativeToolTurnSnapshot?
         let messages = [NativeChatMessage(role: "system", content: "Initial rules")] + history + [NativeChatMessage(role: "user", content: question)]
