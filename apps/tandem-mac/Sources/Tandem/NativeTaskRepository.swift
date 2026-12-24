@@ -128,6 +128,10 @@ extension LocalChatRepository: NativeTaskRepository {
             INSERT INTO native_task_outbox(id, intent_key, conversation_id, reference_json)
             VALUES (?, ?, ?, ?)
             """, arguments: [id.uuidString, intentKey, origin.conversationID, try nativeTaskEncoded(reference)])
+        if let target = origin.replacingDraft, request.workerType == "document", replacing == nil,
+           let draft = try readTaskReference(db, id: target), draft.engine == engine, draft.origin.userMessageID != origin.userMessageID {
+            try retireDraft(db, target: target, conversationID: origin.conversationID, message: origin.assistantMessageID, replacement: id)
+        }
         let previous = try replacing.flatMap { try NativeAssignmentSource.ensure(db, $0) }
         try NativeAssignmentSource.capture(db, reference, previous: previous, change: change)
         try ReviewedWorkflow.bind(db, reference: reference)
@@ -208,6 +212,24 @@ extension LocalChatRepository: NativeTaskRepository {
     static func persistReference(_ db: Database, _ reference: NativeTaskReference) throws {
         try db.execute(sql: "UPDATE native_task_outbox SET reference_json = ? WHERE id = ?",
                        arguments: [try nativeTaskEncoded(reference), reference.id.uuidString])
+    }
+
+    static func retireDraft(_ db: Database, target: UUID, conversationID: String, message: UUID, replacement: UUID? = nil) throws {
+        guard var draft = try readTaskReference(db, id: target), draft.origin.conversationID == conversationID,
+              draft.origin.assistantMessageID != message, draft.request.workerType == "document", draft.request.scheduleID == nil,
+              draft.pendingChange == nil, draft.replacedBy == nil else { return }
+        if draft.revoked == true {
+            guard let replacement, draft.correctionMessageID == message else { return }
+            draft.replacedBy = replacement
+            try persistReference(db, draft)
+            return
+        }
+        guard !draft.cancelRequested, draft.deliveryState != .rejected,
+              try Bool.fetchOne(db, sql: "SELECT 1 FROM native_task_deliveries WHERE reference_id = ? AND kind IN (?, ?)",
+                                arguments: [target.uuidString, NativeDeliveredMessage.result, NativeDeliveredMessage.library]) != true else { return }
+        draft.correctionMessageID = message
+        draft.replacedBy = replacement
+        try revokeAssignment(db, reference: &draft)
     }
 
     static func revokeAssignment(_ db: Database, reference: inout NativeTaskReference) throws {

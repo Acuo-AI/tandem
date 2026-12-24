@@ -87,6 +87,7 @@ enum NativeTaskTools {
                            refusals: (@Sendable () async throws -> NativeCarriedRefusals)? = nil,
                            onItsOwn: (@Sendable (String) async -> Bool)? = nil,
                            documents: (@Sendable () -> (outcome: NativeSpokenAskOutcome, why: NativeRuleWhy?))? = nil,
+                           correcting: (@Sendable (String) async -> UUID?)? = nil,
                            said: String? = nil,
                            didSave: @escaping @Sendable (NativeTaskReference) async -> Void) -> NativeToolDefinition {
         let ledger = NativeTaskCallLedger()
@@ -244,6 +245,9 @@ enum NativeTaskTools {
                 let sized = await NativeModelContext.reported(profile)
                 var from = placed(position)
                 if let deciding, await deciding.value { from.onItsOwn = true }
+                if createsDocument(arguments), general == nil {
+                    from.replacingDraft = await correcting?(request.objective)
+                }
                 if let mayHandOff, !(await mayHandOff()) {
                     return .object(["message": .string(pausedReply), "started": .bool(false)])
                 }

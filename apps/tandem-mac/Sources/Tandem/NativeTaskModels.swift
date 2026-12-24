@@ -638,6 +638,7 @@ struct NativeTaskOrigin: Codable, Equatable, Hashable, Sendable {
     let assistantMessageID: UUID
     var index: Int? = nil
     var onItsOwn: Bool? = nil
+    var replacingDraft: UUID? = nil
 }
 
 enum NativeTaskDeliveryState: String, Codable, Equatable, Hashable, Sendable {
@@ -659,14 +660,21 @@ struct NativeTaskReference: Codable, Equatable, Hashable, Identifiable, Sendable
     var lastDeliveryError: String?
     var snapshot: NativeTaskSnapshot?
     var replacedBy: UUID? = nil
+    var correctionMessageID: UUID? = nil
     var pendingChange: NativeTaskPendingChange? = nil
     var assignmentGeneration: Int? = nil
     var revoked: Bool? = nil
     var asked: String? = nil
 
+    var isActiveDraft: Bool {
+        request.workerType == "document" && request.scheduleID == nil && deliveryState != .rejected && !cancelRequested &&
+            revoked != true && replacedBy == nil && pendingChange == nil &&
+            snapshot?.state.isTerminal != true && snapshot?.cancelRequested != true
+    }
+
     private enum CodingKeys: String, CodingKey {
         case id, origin, engine, request, createRequest, body, profile, remoteTaskID, deliveryState, cancelRequested, cancelDelivered
-        case lastDeliveryError, snapshot, replacedBy, pendingChange, assignmentGeneration, revoked
+        case lastDeliveryError, snapshot, replacedBy, correctionMessageID, pendingChange, assignmentGeneration, revoked
     }
 }
 
