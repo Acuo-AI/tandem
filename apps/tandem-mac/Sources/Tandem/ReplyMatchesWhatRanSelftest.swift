@@ -26,7 +26,8 @@ enum ReplyMatchesWhatRanSelftest {
         var reply = "Done."
         var correction: String?
         var partialSelection = false
-        var lookup = false
+        var reads = 0
+        var delayed = false
         var isFalse: @Sendable (String) -> Bool = { _ in true }
         var unreadable = false
         let attempts = NativeChatRulesCounter()
@@ -59,7 +60,11 @@ enum ReplyMatchesWhatRanSelftest {
             default:
                 if CompanionClaimSelftest.judged(messages) { return Talk.say(#"{"kind": "outcome"}"#) }
                 if OrdinaryReplyWordsSelftest.corrected(messages) {
-                    if script.lookup && !Talk.answered(messages) { return Talk.hand([Talk.call("notes_lookup", [:])]) }
+                    let completed = messages.filter { $0.role == "tool" }.count
+                    if completed <= script.reads && script.reads > 0 {
+                        return Talk.hand([Talk.call("notes_lookup", ["page": .number(Double(completed))])])
+                    }
+                    if script.delayed { Thread.sleep(forTimeInterval: 0.35) }
                     return Talk.say(script.correction ?? script.reply)
                 }
                 if script.calls.isEmpty || Talk.answered(messages) { return Talk.say(script.reply) }
