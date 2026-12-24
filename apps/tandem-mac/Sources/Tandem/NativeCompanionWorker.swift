@@ -2148,6 +2148,7 @@ struct NativeCompanionRun {
 
     static func safeRecoveryText(_ text: String, file: Bool = false) -> Bool {
         guard !text.isEmpty, !text.contains("__"), !text.contains("://"),
+              text.range(of: #"(?i)\b(?:token|password|secret|authorization|cookie|credential|api[_ -]?key)\s*[:=]"#, options: .regularExpression) == nil,
               text.rangeOfCharacter(from: .controlCharacters.union(.newlines)) == nil,
               text.range(of: #"(?i)\b[a-z][a-z0-9+.-]*:"#, options: .regularExpression) == nil,
               text.range(of: #"\b(?:[A-Z][A-Z0-9]{7,}|[0-9a-fA-F]{12,})\b"#, options: .regularExpression) == nil,
@@ -2182,10 +2183,13 @@ struct NativeCompanionRun {
 
     static func recoveryCard(_ definition: NativeToolDefinition?, toolID: String, fallback: String,
                              fields: [String: NativeJSONValue]) -> (question: String, details: String?) {
-        var title = definition.map(recoveryTitle) ?? fallback
+        let original = definition.flatMap { $0.id == toolID ? $0 : nil }
+        let service = original?.service?.service ?? original?.serviceName
+        let actionName = original?.service?.tool ?? original?.title
+        let trustedTitle = [service, actionName].compactMap { $0 }.allSatisfy { safeRecoveryText($0) }
+        var title = trustedTitle ? original.map(recoveryTitle) ?? fallback : fallback
         var targets = fields
         if let dispatch = CompanionPermissionText.dispatched(fields) {
-            let service = definition?.service?.service ?? definition?.serviceName
             title = safeRecoveryText(dispatch.name.replacingOccurrences(of: "__", with: " "))
                 ? CompanionPermissionText.actionName(dispatch.name, service: service) : fallback
             if let service, safeRecoveryText(service) { title += " in " + service }
