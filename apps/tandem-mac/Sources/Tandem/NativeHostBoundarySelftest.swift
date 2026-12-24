@@ -31,7 +31,7 @@ extension NativeHostSelftest {
     }
 
     static func stopAtUse(_ worker: NativeHostWorker) async throws {
-        for mode in ["allow", "stop", "decline", "full", "nonzero", "retry"] {
+        for mode in ["allow", "stop", "decline", "full", "nonzero", "retry", "timeout", "failedFirst", "completedFirst"] {
             let stop = mode == "stop"
             let decline = mode == "decline" || mode == "full"
             let repository = try LocalChatRepository(inMemory: true)
@@ -40,7 +40,12 @@ extension NativeHostSelftest {
             defer { store.conversationTurnLoop?.cancel() }
             let log = NativeChatLedgerLog()
             var tool = SelfTest.chatLedgerFixture(id: "garden", name: "water", action: .networkSends, confirmation: decline ? .required : .none, log: log) {
-                if mode == "nonzero" || (mode == "retry" && log.count("ran:water") == 1) {
+                let attempt = log.count("ran:water")
+                if mode == "timeout" || (mode == "completedFirst" && attempt == 2) {
+                    return .object(["command": .string("water"), "timed_out": .bool(true)])
+                }
+                if mode == "failedFirst", attempt == 2 { throw NativeToolError.failed("Connection closed") }
+                if mode == "nonzero" || ((mode == "retry" || mode == "failedFirst") && attempt == 1) {
                     return .object(["command": .string("water"), "timed_out": .bool(false), "exit_code": .number(1)])
                 }
                 return .object(["ok": .bool(true), "log": .string(String(repeating: "a", count: 2048))])
@@ -52,8 +57,10 @@ extension NativeHostSelftest {
             let input = "Look after the garden"
             let host = NativeHostChat(run: run, conversation: turn.conversationID, turn: turn.id.uuidString,
                                       attempt: turn.attempt?.uuidString ?? "", input: input, ledger: ledger)
-            let calls = (0..<(mode == "full" ? NativeToolLoop.maximumCalls : 1)).map {
-                NativeChatToolCall(id: "water-\($0)", name: tool.name, arguments: "{}")
+            let pair = mode == "failedFirst" || mode == "completedFirst"
+            let count = mode == "full" ? NativeToolLoop.maximumCalls : pair ? 2 : 1
+            let calls = (0..<count).map {
+                NativeChatToolCall(id: "water-\($0)", name: tool.name, arguments: pair && $0 == 1 ? #"{"path":"south"}"# : "{}")
             }
             var rounds = [[NativeChatStreamSnapshot(content: decline ? "Done." : "", toolCalls: calls, finishReason: "tool_calls")]]
             if mode == "retry" {
@@ -78,6 +85,10 @@ extension NativeHostSelftest {
             if decline {
                 try require(transport.histories.count == 2 && log.count("ran:water") == 0 && answer.contains("Not run") && !answer.contains("Done.") && !answer.contains("Watered"),
                             "Neither a call preamble nor a repeated claim can contradict a decline")
+            } else if pair || mode == "timeout" {
+                try require(log.count("ran:water") == count && answer.contains("Not confirmed") && !answer.contains("Watered") &&
+                            answer.contains("succeeded") == (mode == "completedFirst") && answer.contains("failed") == (mode == "failedFirst"),
+                            "A missing receipt preserves only verified earlier outcomes (\(mode))")
             } else if mode == "retry" {
                 try require(log.count("ran:water") == 2 && answer.contains("failed") && answer.contains("succeeded") && !answer.contains("Not run"),
                             "A failed command cannot hide the successful retry")

@@ -74,7 +74,7 @@ struct NativeServiceDisplay {
         var labels: [NSRange: NSRange] = [:]
     }
 
-    private static func literals(_ text: String) -> Literals {
+    private static func literals(_ text: String, keepingInlineCode: Bool = false) -> Literals {
         let source = text as NSString
         var marked = Literals()
         if text.contains(ReplyMarker.artifactName) || text.contains("    ") || text.contains("\t") {
@@ -88,6 +88,7 @@ struct NativeServiceDisplay {
                 if span.hasPrefix("[") || span.hasPrefix("!") { continue }
                 let ticks = span.prefix { $0 == "`" }.count
                 if (1...2).contains(ticks), !span.contains("\n") {
+                    if keepingInlineCode { continue }
                     let inner = NSRange(location: range.location + ticks, length: range.length - 2 * ticks)
                     if tokens.firstMatch(in: text, range: inner)?.range == inner {
                         marked.labels[inner] = range
@@ -100,11 +101,11 @@ struct NativeServiceDisplay {
         return marked
     }
 
-    static func review(_ text: String) -> (prose: String, kept: String) {
+    static func review(_ text: String, keepingInlineCode: Bool = false) -> (prose: String, kept: String) {
         let source = text as NSString
         var prose = text
         var ranges = [NSRange]()
-        for span in literals(text).held.rangeView {
+        for span in literals(text, keepingInlineCode: keepingInlineCode).held.rangeView {
             let range = NSRange(span)
             if let last = ranges.last, source.substring(with: NSRange(NSMaxRange(last)..<range.location)).allSatisfy(\.isWhitespace) {
                 ranges[ranges.count - 1] = NSUnionRange(last, range)

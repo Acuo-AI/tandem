@@ -139,28 +139,12 @@ struct NativeHostTask: Sendable {
             try await run.continueIfNeeded(after: source(work, checkpoint, round: checkpoint.rounds), transcript: checkpoint.transcript)
         }
         try await run.bind(checkpoint.transcript, recording: true)
-        guard result.state == .needsDecision, let data = result.decision else { return result }
+        guard result.state == .needsDecision, result.decision != nil else { return result }
         guard let question = checkpoint.pending, question.kind == "reconcile" || question.kind == "approval" else { return result }
         let prefix = try await observations(work, checkpoint, prepared: true)
         let pending = try await run.pending()
         guard pending.indices.contains(prefix.count) else { throw NativeHostRun.Failure.invalid }
-        var step = result
-        var decision = try NativeTaskStore.object(data)
-        if question.kind == "reconcile", decision["details"] == nil,
-           let arguments = pending[prefix.count].call.arguments.value.piObject {
-            let fields = arguments.filter { key, value in
-                guard ["name", "device", "room", "bed", "target", "location", "recipient", "list", "channel"].contains(key),
-                      let text = value.piString, !text.isEmpty, !text.contains("://"),
-                      text.rangeOfCharacter(from: .controlCharacters) == nil, !NativeMemorySafety.containsSensitiveData(text),
-                      NativeDiagnosticRedaction.text(text) == text else { return false }
-                return true
-            }
-            if !fields.isEmpty {
-                decision["details"] = CompanionSavedText.sanitized(NativeCompanionWorker.shownDetails("", argumentsJSON: NativeEffectProposal.canonicalArguments(.object(fields))))
-                step.decision = try NativeTaskStore.canonical(decision)
-            }
-        }
         try await run.control(.suspend)
-        return step
+        return result
     }
 }

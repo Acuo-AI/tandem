@@ -217,7 +217,8 @@ struct NativeCompanionHarness {
                 return .object(["command": .string("water"), "timed_out": .bool(true), "error": .string("The command took too long and was stopped")])
             }
             let bed: String
-            if case .string(let value)? = arguments["bed"] { bed = value } else { bed = "" }
+            let inputs = CompanionPermissionText.dispatched(arguments)?.arguments ?? arguments
+            if case .string(let value)? = inputs["bed"] { bed = value } else { bed = "" }
             if service.hangWrites { try await Task.sleep(for: .seconds(60)) }
             service.apply(key, bed: bed)
             if service.applyThenStall { try await Task.sleep(for: .seconds(60)) }
@@ -492,7 +493,7 @@ extension SelfTest {
         for (mode, scheduleID) in [("scheduled", schedule as String?), ("scheduled", nil), ("proactive", nil)] {
             var harness = try NativeCompanionHarness(rules: permissive, script: script)
             try harness.saveRecords(allows)
-            let id = try harness.create(mode: mode, scheduleID: scheduleID)
+            let id = try harness.create("Water the north bed and append a marker to review.txt", mode: mode, scheduleID: scheduleID)
             let origin = try harness.ledger.origin(taskID: id)
             try require(origin == NativeRunOrigin(mode: mode, scheduleID: scheduleID) && origin.unattended,
                         "A \(mode) task is unattended and its record carries the schedule that started it")
@@ -506,6 +507,8 @@ extension SelfTest {
             let result = try harness.result(done)
             let report = result["report"] as? String ?? ""
             let effects = result["effects"] as? [[String: String]] ?? []
+            let checks = result["verification"] as? [[String: Any]] ?? []
+            try require(!checks.contains { $0["label"] as? String == "review.txt" }, "A read-only report must not warn about an unattempted save")
             try require(report.hasPrefix("The garden has three beds.") && report.contains("Left undone") && report.contains("can only read")
                             && effects.count == 1 && effects[0]["outcome"] == NativeReadOnlyRun.outcome && report.contains(effects[0]["title"] ?? "-"),
                         "The report of a \(mode) run names the step it left undone and why")

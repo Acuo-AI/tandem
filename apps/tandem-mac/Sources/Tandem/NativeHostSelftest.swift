@@ -57,6 +57,47 @@ enum NativeHostSelftest {
         }, approvals: approvals, writes: script.changes.all, receipts: receipts, answer: message.text)
     }
 
+    static func verifiedReplies(_ worker: NativeHostWorker) async throws {
+        func answer(_ script: Chat.Script, failure: (any Error)? = nil) async throws -> String {
+            let (harness, id) = try Chat.open(.ordinary, script, failure: failure)
+            harness.store.hostWorker = worker
+            let approve = failure != nil
+            let cards = Chat.answering(harness) { _ in approve }
+            defer {
+                cards.cancel()
+                harness.store.conversationTurnLoop?.cancel()
+            }
+            return try await CompanionAskedWorkFixture.send(harness, Chat.said, conversationID: id, typed: true).text
+        }
+
+        for failure in [NativeToolError.failed("No answer"), NativeToolError.invalidArguments("No such device")] {
+            let script = Chat.Script()
+            let text = try await answer(script, failure: failure)
+            try require(script.attempts.count == 1 && script.changes.all.isEmpty && text.contains("Not confirmed") && !text.contains("Done."),
+                        "The host reports an approved action without confirmation")
+        }
+        for claim in ["The porch light is off.", "`The porch light is off.`"] {
+            let script = Chat.Script(reply: "7 + 5 is 12. " + claim, isFalse: { $0.contains("porch light is off") })
+            let text = try await answer(script)
+            try require(script.attempts.count == 0 && text.contains("7 + 5 is 12.") && text.contains(Chat.declinedSwitch) && !text.contains("porch light is off"),
+                        "The host keeps a supported answer and removes a contradicted claim")
+        }
+
+        for target in ["light.porch", "C0123456789"] {
+            var rig = try NativeCompanionHarness(rules: [.networkSends: .act]) { _ in
+                NativeCompanionScriptedModel.call("water_bed", #"{"bed":"\#(target)"}"#)
+            }
+            rig.service.transportFailWrites = true
+            let id = try rig.create("Water the garden")
+            rig.environment.host = .init(id: id, run: NativeHostRun(worker))
+            let pending = try await rig.runUntilSettled()
+            let decision = try rig.decision(pending)
+            try require(pending.state == .needsDecision && rig.service.count("water_bed") == 1 && decision["details"] == nil &&
+                        !String(describing: decision).contains(target), "The host keeps internal identifiers out of recovery questions")
+        }
+        print("  verified replies OK (unconfirmed writes, supported sentences and private targets)")
+    }
+
     struct Pair: Equatable {
         let tools: [[String]]
         let requests: [[NativeTaskGenerationMessage]]
@@ -169,6 +210,7 @@ enum NativeHostSelftest {
         try await protocolChecks(worker, fixture: fixture)
         try await currentAccess(worker)
         try await stopAtUse(worker)
+        try await verifiedReplies(worker)
         try await SelfTest.runNativeChatRulesStore(worker: worker)
         try await SelfTest.runNativeChatRulesStore(worker: worker, batch: true)
         try await streaming(worker)

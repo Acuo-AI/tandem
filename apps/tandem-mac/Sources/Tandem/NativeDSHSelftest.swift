@@ -73,7 +73,9 @@ enum NativeDSHSelftest {
             if ids.isEmpty {
                 return NativeTaskGenerationCompletion(content: "", toolCalls: [
                     .init(id: "north", name: "water_bed", arguments: #"{"bed":"north"}"#),
-                    .init(id: "south", name: "water_bed", arguments: #"{"bed":"south"}"#)], finishReason: "tool_calls")
+                    .init(id: "south", name: "water_bed", arguments: earlierQuestion
+                        ? #"{"name":"garden__water_bed","arguments":{"bed":"south","note":"private"}}"#
+                        : #"{"bed":"south","note":"private","name":"password=private","command":"private","target":"2fe8b03a-e2f7-493d-b349-2320819bcb29"}"#)], finishReason: "tool_calls")
             }
             let south = messages.first { $0.role == "tool" && $0.toolCallID == "south" }
             if south?.content.contains("The person checked and confirmed") == true {
@@ -116,13 +118,11 @@ enum NativeDSHSelftest {
             try RuntimeBehaviorSelftest.pair(RuntimeBehaviorFixture.actions(harness.service), recovery: recovery)
             try RuntimeBehaviorSelftest.unresolved(firstResult: north?.receipt?.piObject?["watered"]?.piString, pending: open.pending?.callID,
                                                    answer: try RuntimeBehaviorFixture.results(harness.repository, reference).first?.text)
-            if card.title == request && question == "Did this happen: Water a bed?" && details == nil && card.arguments == nil {
-                try RuntimeBehaviorSelftest.reject("an ambiguous confirmation") {
-                    try RuntimeBehaviorSelftest.confirmation(question: question, details: details)
-                }
-                print("  Known discrepancy in companion recovery: \(card.title) asks “\(question)” without identifying the south bed")
-            } else {
-                try RuntimeBehaviorSelftest.confirmation(question: question, details: details)
+            try RuntimeBehaviorSelftest.confirmation(question: question, details: details)
+            let expected = earlierQuestion ? "Did this happen: Water bed?" : "Did this happen: Water a bed?"
+            try require(question == expected && card.arguments == nil && details == "Bed: south", "Only the pending target should be visible")
+            try RuntimeBehaviorSelftest.reject("an ambiguous confirmation") {
+                try RuntimeBehaviorSelftest.confirmation(question: "Did this happen: Water a bed?", details: nil)
             }
             try RuntimeBehaviorSelftest.confirmation(question: "Did this happen: Water the south bed?", details: nil)
             try RuntimeBehaviorSelftest.confirmation(question: "Did this happen: Water a bed?", details: "Bed: south")
@@ -461,6 +461,53 @@ enum NativeDSHSelftest {
     }
 
     static func run() async throws {
+        let fields: [String: NativeJSONValue] = ["recipient": .string("Sam"), "message": .string("private"),
+                                                "note": .string("private"), "target": .string(UUID().uuidString),
+                                                "token": .string("private"), "id": .string("private"), "url": .string("https://example.com")]
+        try require(NativeCompanionRun.recoveryDetails(fields) == "Recipient: Sam", "Recovery shows the recipient without the payload")
+        try require(NativeCompanionRun.recoveryDetails(["name": .string("password=private"), "area": .string("south\nnorth")]) == nil,
+                    "Missing safe targets do not fabricate details")
+        let move = NativeToolDefinition(id: NativeFolderTools.toolID, name: NativeFolderTools.moveName, title: "Move or rename",
+            description: "Move a file", parameters: .object([:]), confirmation: .required, isAvailable: { true }, execute: { _ in .object([:]) })
+        let paths: [String: NativeJSONValue] = ["from": .string("north.txt"), "to": .string("south.txt")]
+        let details = NativeCompanionRun.recoveryDetails(paths, files: true)
+        try require(NativeCompanionRun.recoveryTitle(move) == "Move or rename" && details?.contains("From: north.txt") == true
+                    && details?.contains("To: south.txt") == true, "File actions show both readable paths")
+        func switchTitle(_ tool: String) -> String {
+            let action = NativeServiceTool(tool: tool, service: "Lights", detail: "")
+            let definition = NativeToolDefinition(id: "fixture", name: "fixture", title: "Fixture", description: "",
+                parameters: .object([:]), confirmation: .required, isAvailable: { true }, execute: { _ in .object([:]) },
+                service: action, serviceName: action.service)
+            return NativeCompanionRun.recoveryTitle(definition)
+        }
+        try require(switchTitle("Turn on").contains("Turn on") && switchTitle("Turn off").contains("Turn off"), "Service actions stay distinct")
+        try require(NativeCompanionRun.recoveryDetails(["channel": .string("C0123456789"), "destination": .string("mailto:private@example.com"),
+                                                       "device": .string("light.porch")]) == nil, "Keep IDs and links out of recovery")
+        let restored = NativeCompanionRun.recoveryCard(nil, toolID: move.id, fallback: "Move a file", fields: [
+            "from": .string("reports/quarterly-results/north.txt"), "to": .string("reports/quarterly-results/south.txt")])
+        try require(restored.details?.contains("From: reports/quarterly-results/north.txt") == true
+                    && restored.details?.contains("To: reports/quarterly-results/south.txt") == true, "Nested file targets survive restart")
+        for (tool, service) in [("Send to mailto:sam@example.com", "Garden"), ("Send a note", "mailto:sam@example.com"),
+                                ("token=private", "Garden"), ("Send a note", "token=private")] {
+            let action = NativeServiceTool(tool: tool, service: service, detail: "")
+            let definition = NativeToolDefinition(id: "fixture", name: "fixture", title: "Fixture", description: "",
+                parameters: .object([:]), confirmation: .required, isAvailable: { true }, execute: { _ in .object([:]) },
+                service: action, serviceName: service)
+            let card = NativeCompanionRun.recoveryCard(definition, toolID: definition.id, fallback: "Send", fields: fields)
+            try require(card.question == "Did this happen: Send?" && card.details == "Recipient: Sam", "Unsafe service text stays private")
+        }
+        let changed = NativeToolDefinition(id: "new", name: "garden", title: "Fertilize a bed", description: "",
+            parameters: .object([:]), confirmation: .required, isAvailable: { true }, execute: { _ in .object([:]) })
+        let replaced = NativeCompanionRun.recoveryCard(changed, toolID: "old", fallback: "Change", fields: ["bed": .string("south")])
+        try require(replaced.question == "Did this happen: Change?" && replaced.details == "Bed: south",
+                    "A new service using an earlier name cannot rename the pending operation")
+        for nested in [NativeJSONValue.object(["bed": .string("south"), "note": .string("private")]),
+                       .string(#"{"bed":"south","note":"private"}"#)] {
+            let card = NativeCompanionRun.recoveryCard(nil, toolID: "garden", fallback: "Change",
+                fields: ["name": .string("garden__water_bed"), "arguments": nested])
+            try require(card.question == "Did this happen: Water bed?" && card.details == "Bed: south",
+                        "A restored service action shows the actual operation without the selector or payload")
+        }
         try await approvalAfterRestart(approve: true)
         try await approvalAfterRestart(approve: false)
         try await interruptedPair(.saved)
