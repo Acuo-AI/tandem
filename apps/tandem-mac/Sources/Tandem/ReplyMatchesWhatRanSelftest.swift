@@ -51,8 +51,9 @@ enum ReplyMatchesWhatRanSelftest {
                 guard let body = messages.last?.content, let fields = try? JSONSerialization.jsonObject(with: Data(body.utf8)) as? [String: Any],
                       let sentences = fields["sentences"] as? [String] else { return Talk.say("{}") }
                 let matches = sentences.indices.filter { script.isFalse(sentences[$0]) }
-                let rejected = script.partialSelection ? Array(matches.prefix(1)) : matches
-                return Talk.say("{\"unsupported\": \(rejected)}")
+                if script.partialSelection { return Talk.say("{\"unsupported\": \(Array(matches.prefix(1)))}") }
+                let supported = sentences.indices.filter { !matches.contains($0) }
+                return Talk.say("{\"supported\": \(supported), \"unsupported\": \(matches)}")
             case NativeReplyMatch.claimPrompt?:
                 seen.add(messages.last?.content ?? "")
                 if script.unreadable { return Talk.say("not json") }

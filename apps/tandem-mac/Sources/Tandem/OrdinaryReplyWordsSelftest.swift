@@ -409,6 +409,8 @@ enum OrdinaryReplyWordsSelftest {
                      (answer + "\n\n" + falseClaim + "\n\n" + fact, "", true),
                      (answer + " " + code + " " + falseClaim, "", true),
                      (answer + " " + falseClaim, answer + " " + fact + " Done.", true),
+                     (answer + " Done.", "Done. " + falseClaim, true),
+                     (answer + " Done. " + falseClaim, code + " Done. " + falseClaim, true),
                      (answer + " Done.", code + " Done.", true),
                      (answer + " Done.", code + " " + falseClaim, true),
                      (answer + " " + falseClaim, "Done.", true),
