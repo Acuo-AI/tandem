@@ -60,10 +60,17 @@ struct WorkDocument: Equatable, Identifiable {
     }
 
     static func reference(_ open: OpenWorkDocument, in references: [NativeTaskReference]) -> NativeTaskReference? {
-        references.first { reference in
+        var current = references.first { reference in
             if let id = open.referenceID { return reference.id == id }
             return reference.remoteTaskID != nil && reference.remoteTaskID == open.artifact?.id
         }
+        var visited = Set<UUID>()
+        while let draft = current, let message = draft.correctionMessageID {
+            guard visited.insert(draft.id).inserted, let replacement = draft.replacedBy else { return nil }
+            current = references.first { $0.id == replacement && $0.origin.conversationID == open.conversationID
+                && $0.origin.assistantMessageID == message && $0.origin.replacingDraft == draft.id }
+        }
+        return current
     }
 
     struct Saved: Equatable {

@@ -109,7 +109,7 @@ enum TasksList {
     static func noMatch(_ search: String) -> String { "No matches for \u{201C}\(search)\u{201D}" }
 
     static func included(_ reference: NativeTaskReference) -> Bool {
-        reference.request.scheduleID == nil && reference.replacedBy == nil
+        reference.request.scheduleID == nil && reference.replacedBy == nil && reference.correctionMessageID == nil
     }
 
     static func group(_ computed: TasksGroup, marks: TasksMarks) -> TasksGroup {

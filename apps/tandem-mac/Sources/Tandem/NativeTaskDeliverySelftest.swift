@@ -89,7 +89,7 @@ enum NativeTaskDeliverySelftest {
 
     static func run() async throws {
         try await NativeTaskRestartCheckSelftest.correctedDraft()
-        try correctionDuringApproval()
+        try await correctionDuringApproval()
         try await referenceFlow()
         try needsAnswer()
         try onceOnly()
@@ -1097,17 +1097,21 @@ enum NativeTaskDeliverySelftest {
                     "A title that's too long is cut instead of refused, and the work itself is unchanged")
     }
 
-    static func correctionDuringApproval() throws {
+    static func correctionDuringApproval() async throws {
         for deliveredBeforeApproval in [false, true] {
             let files = try fileRepositories(1)
             defer { try? FileManager.default.removeItem(at: files.directory) }
             let first = files.repositories[0]
             let draft = try work(first, workerType: "document", title: "Camping guide")
             let id = draft.reference.id
-            var next = try origin(first, request: "Change the guide for experienced hikers", conversationID: draft.conversationID)
+            let next = try origin(first, request: "Change the guide for experienced hikers", conversationID: draft.conversationID)
+            let open = OpenWorkDocument(referenceID: id, artifact: nil, conversationID: draft.conversationID)
+            let objective = "Write a guide for experienced hikers"
+            let request: [String: NativeJSONValue] = ["worker_type": .string("document"), "title": .string("Hiking guide"),
+                                                     "objective": .string(objective), NativeTaskTools.placeKey: .string(NativeTaskTools.asDocument)]
             let holds = NativeDocumentHoldStore(database: first.database)
             let hold = try holds.open(NativeDocumentHold(conversationID: draft.conversationID,
-                messageID: next.assistantMessageID.uuidString, title: "Hiking guide", start: NativeDocumentHoldStart(replacingDraft: id)))
+                messageID: next.assistantMessageID.uuidString, title: "Hiking guide", request: request, start: NativeDocumentHoldStart(replacingDraft: id)))
             let finished = try snapshot(draft.reference, remote: draft.remote, state: "completed",
                 result: ["kind": "document_report", "query": draft.reference.request.objective, "report": "# Camping guide\n\nTents.", "sources": []])
             if deliveredBeforeApproval {
@@ -1117,8 +1121,9 @@ enum NativeTaskDeliverySelftest {
             try require(try holds.answer(id: hold.id, allow: true, by: .card, owes: true), "The correction is approved")
             let reopened = try LocalChatRepository(url: files.directory.appendingPathComponent("chat.sqlite"), artifactDirectory: scratch)
             let owed = try NativeDocumentHoldStore(database: reopened.database).owed()
-            next.replacingDraft = owed.first?.start?.replacingDraft
-            try require(owed.count == 1 && next.replacingDraft == id, "Opening the chat again restores the approved target")
+            guard owed.count == 1, let restored = owed.first, restored.start?.replacingDraft == id else {
+                throw NativeTaskFixture.Failure.assertion("Opening the chat again restores the approved target")
+            }
             for _ in 0..<2 {
                 _ = try reopened.projectTask(id: id, snapshot: finished)
                 try require(try reopened.deliverTaskMessages(id: id).isEmpty, "An old completion during submission cannot deliver a result")
@@ -1126,10 +1131,46 @@ enum NativeTaskDeliverySelftest {
             let expected = deliveredBeforeApproval ? 1 : 0
             try require(try delivered(reopened, draft.conversationID).count == expected && reopened.listArtifacts().count == expected,
                         "Approval protects chat and Library without removing prior results")
-            let replacement = try reopened.prepareTaskReference(origin: next, engine: draft.reference.engine, request: draft.reference.request, profile: nil)
+            let before = try reopened.taskReferences(conversationID: draft.conversationID)
+            let visible = WorkDocument.make(open, references: before)
+            try require((visible?.finished == true) == deliveredBeforeApproval && TasksList.rows(before).count == expected,
+                        "The open pane and work list show only results delivered before approval")
+            let remote = UUID().uuidString
+            let client = NativeTaskClient { method, _, body, _ in
+                guard method == "POST", let body, let json = try JSONSerialization.jsonObject(with: body) as? [String: Any],
+                      let payload = json["payload"] as? [String: Any], payload["query"] as? String == objective else {
+                    throw NativeTaskHTTPError.invalidResponse
+                }
+                return (try JSONSerialization.data(withJSONObject: ["id": remote, "worker_type": "document", "payload": payload,
+                    "state": "running", "checkpoint": [:], "cancel_requested": false, "generation": 1, "updated_at": 1.0]), 201)
+            }
+            let store = ChatStore(tandemAPI: TandemAPIClient(base: draft.reference.engine.base), nativeConfig: nil, nativeTransport: nil,
+                                  repository: reopened, nativeTaskClient: client, artifactPersistenceEnabled: false)
+            let resumed = await store.startHeldDocument(restored, messageID: next.assistantMessageID)
+            guard resumed, let replacement = try reopened.taskReferences(conversationID: draft.conversationID).first(where: { $0.id != id }),
+                  replacement.request.objective == objective, replacement.remoteTaskID == remote else {
+                throw NativeTaskFixture.Failure.assertion("The stored correction resumes after restart")
+            }
             let original = try reopened.taskReference(id: id)
             try require(original?.replacedBy == (deliveredBeforeApproval ? nil : replacement.id)
                         && (original?.revoked == true) != deliveredBeforeApproval, "Only the unfinished draft is retired")
+            let updated = try snapshot(replacement, remote: remote, state: "completed",
+                result: ["kind": "document_report", "query": objective, "report": "# Hiking guide\n\nFilters.", "sources": []])
+            for _ in 0..<2 {
+                _ = try reopened.projectTask(id: replacement.id, snapshot: updated)
+                _ = try reopened.deliverTaskMessages(id: replacement.id)
+                _ = try reopened.projectTask(id: id, snapshot: finished)
+                try require(try reopened.deliverTaskMessages(id: id).isEmpty, "No obsolete callback can post after submission")
+            }
+            let after = try reopened.taskReferences(conversationID: draft.conversationID)
+            let pane = WorkDocument.make(open, references: after)
+            try require(pane?.finished == true && pane?.text.contains(deliveredBeforeApproval ? "Tents." : "Filters.") == true,
+                        "The pane follows only an approved replacement of an unfinished draft")
+            let rows = TasksList.rows(after)
+            try require(rows.count == expected + 1 && rows.contains { $0.id == replacement.id && TasksStepsModel.detail($0).result != nil },
+                        "The work list shows the replacement result once")
+            try require(try delivered(reopened, draft.conversationID).count == expected + 1 && reopened.listArtifacts().count == expected + 1,
+                        "Repeated callbacks keep one copy in chat and Library")
         }
     }
 
