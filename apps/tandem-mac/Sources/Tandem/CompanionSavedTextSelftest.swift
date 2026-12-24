@@ -318,7 +318,7 @@ extension SelfTest {
         let checkPrompt = try blind.decision(unsure)["prompt"] as? String ?? ""
         try require(unsure.state == .needsDecision && (try blind.decision(unsure)["choices"] as? [String]) == ["it_happened", "it_did_not", "stop"],
                     "An unconfirmed write asks the person to check")
-        try require(checkPrompt == "Did this happen: Water a bed: " + CompanionSavedText.sanitized(hostileJoined) + "?"
+        try require(checkPrompt == "Did this happen: Water a bed?"
                         && !hasMarkerScalar(checkPrompt) && !checkPrompt.contains("Ada") && !checkPrompt.lowercased().contains("your companion"),
                     "The check question asks plainly, never speaks for the companion and sanitizes the outside title: \(checkPrompt)")
         try blind.reply(unsure, "stop")

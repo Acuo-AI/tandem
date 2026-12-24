@@ -2146,29 +2146,27 @@ struct NativeCompanionRun {
         return nil
     }
 
-    static func recoveryDetails(_ fields: [String: NativeJSONValue], title: String) -> String? {
-        let action = title.prefix { $0 != ":" }
-        let words = Set(action.lowercased().split { !$0.isLetter }.map(String.init))
-        let targets: Set<String> = ["name", "target", "device", "area", "room", "location", "destination", "recipient", "to", "list", "channel", "path", "file"]
+    static func recoveryDetails(_ fields: [String: NativeJSONValue]) -> String? {
+        let targets: Set<String> = ["name", "target", "device", "area", "room", "bed", "location", "destination", "recipient", "to", "list", "channel", "path", "file"]
         let lines = NativeCompanionWorker.shownOrder(Array(fields.keys)).compactMap { key -> String? in
             let label = key.lowercased()
-            guard targets.contains(label) || words.contains(label),
-                  !NativeDiagnosticRedaction.isSensitiveKey(label),
-                  !["text", "message", "body", "command", "url", "id", "content", "code"].contains(label),
-                  case .string(let value)? = fields[key],
-                  !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+            guard targets.contains(label), case .string(let raw)? = fields[key] else { return nil }
+            let value = raw.trimmingCharacters(in: .whitespaces)
+            guard !value.isEmpty, UUID(uuidString: value) == nil, !NativeServiceDisplay.identifier(value),
+                  !value.allSatisfy(\.isNumber), NativeDiagnosticRedaction.console(value) == value,
                   value.rangeOfCharacter(from: .controlCharacters.union(.newlines)) == nil,
                   !value.contains("://"), !value.contains("{"), !value.contains("["),
-                  !NativeMemorySafety.containsSensitiveData(value), NativeDiagnosticRedaction.text(value) == value,
-                  !title.hasSuffix(": " + value) else { return nil }
+                  !NativeMemorySafety.containsSensitiveData(value), NativeDiagnosticRedaction.text(value) == value else { return nil }
             return label.prefix(1).uppercased() + label.dropFirst() + ": " + CompanionSavedText.sanitized(value)
         }
         return lines.isEmpty ? nil : lines.joined(separator: "\n")
     }
 
-    private func recoveryDecision(_ checkpoint: NativeCompanionCheckpoint, title: String, record: NativeEffectRecord) throws -> NativeTaskStepResult {
+    private func recoveryDecision(_ checkpoint: NativeCompanionCheckpoint, record: NativeEffectRecord) throws -> NativeTaskStepResult {
+        let definition = definition(named: record.proposal.function)
+        let title = definition.map { NativeToolTurnRecord.shown($0, [:]) } ?? record.proposal.action.title
         var extra: [String: Any] = [:]
-        if let arguments = record.checkedArguments, let details = Self.recoveryDetails(arguments, title: title) {
+        if let arguments = record.checkedArguments, let details = Self.recoveryDetails(arguments) {
             extra["details"] = details
         }
         return try NativeCompanionWorker.decide(checkpoint, "Did this happen: \(CompanionSavedText.sanitized(title))?",
@@ -2211,7 +2209,7 @@ struct NativeCompanionRun {
             }
         }
         checkpoint.pending = NativeCompanionPending(kind: "reconcile", callID: call.id, digest: record.digest, title: title)
-        return try recoveryDecision(checkpoint, title: title, record: record)
+        return try recoveryDecision(checkpoint, record: record)
     }
 
     func reconcileUncertain(_ checkpoint: inout NativeCompanionCheckpoint) async throws -> NativeTaskStepResult? {
@@ -2401,7 +2399,7 @@ struct NativeCompanionRun {
                     return nil
                 }
                 checkpoint.pending = pending
-                return try recoveryDecision(checkpoint, title: title, record: unresolved)
+                return try recoveryDecision(checkpoint, record: unresolved)
             }
         case NativeCompanionWorker.documentKind:
             let decision = try await documentAnswer(pending, action: action, &checkpoint)

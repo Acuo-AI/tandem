@@ -73,7 +73,7 @@ enum NativeDSHSelftest {
             if ids.isEmpty {
                 return NativeTaskGenerationCompletion(content: "", toolCalls: [
                     .init(id: "north", name: "water_bed", arguments: #"{"bed":"north"}"#),
-                    .init(id: "south", name: "water_bed", arguments: #"{"bed":"south"}"#)], finishReason: "tool_calls")
+                    .init(id: "south", name: "water_bed", arguments: #"{"bed":"south","note":"private","name":"password=private","command":"private","target":"2fe8b03a-e2f7-493d-b349-2320819bcb29"}"#)], finishReason: "tool_calls")
             }
             let south = messages.first { $0.role == "tool" && $0.toolCallID == "south" }
             if south?.content.contains("The person checked and confirmed") == true {
@@ -117,7 +117,7 @@ enum NativeDSHSelftest {
             try RuntimeBehaviorSelftest.unresolved(firstResult: north?.receipt?.piObject?["watered"]?.piString, pending: open.pending?.callID,
                                                    answer: try RuntimeBehaviorFixture.results(harness.repository, reference).first?.text)
             try RuntimeBehaviorSelftest.confirmation(question: question, details: details)
-            try require(card.arguments == nil && details == "Bed: south", "Only the pending target should be visible")
+            try require(question == "Did this happen: Water a bed?" && card.arguments == nil && details == "Bed: south", "Only the pending target should be visible")
             try RuntimeBehaviorSelftest.reject("an ambiguous confirmation") {
                 try RuntimeBehaviorSelftest.confirmation(question: "Did this happen: Water a bed?", details: nil)
             }
@@ -459,9 +459,10 @@ enum NativeDSHSelftest {
 
     static func run() async throws {
         let fields: [String: NativeJSONValue] = ["recipient": .string("Sam"), "message": .string("private"),
+                                                "note": .string("private"), "target": .string(UUID().uuidString),
                                                 "token": .string("private"), "id": .string("private"), "url": .string("https://example.com")]
-        try require(NativeCompanionRun.recoveryDetails(fields, title: "Send message") == "Recipient: Sam", "Recovery shows the recipient without the payload")
-        try require(NativeCompanionRun.recoveryDetails(["name": .string("password=private"), "area": .string("south\nnorth")], title: "Switch off") == nil,
+        try require(NativeCompanionRun.recoveryDetails(fields) == "Recipient: Sam", "Recovery shows the recipient without the payload")
+        try require(NativeCompanionRun.recoveryDetails(["name": .string("password=private"), "area": .string("south\nnorth")]) == nil,
                     "Missing safe targets do not fabricate details")
         try await approvalAfterRestart(approve: true)
         try await approvalAfterRestart(approve: false)
