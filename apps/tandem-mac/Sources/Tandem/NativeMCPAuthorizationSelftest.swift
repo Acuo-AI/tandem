@@ -68,6 +68,7 @@ enum NativeMCPAuthorizationSelftest {
             try require(try count(path, "initialize") == 1, "Authentication replayed request")
             await client.disconnect()
         }
+        try await checkSetup(url("bearer-setup"))
         let anonymous = try NativeMCPSDKConnection(endpoint: url("bearer"), timeout: 2)
         do { try await anonymous.connect(); throw Failure.assertion("Anonymous protected connect accepted") }
         catch NativeMCPTransportError.authenticationRequired {}
@@ -132,6 +133,24 @@ enum NativeMCPAuthorizationSelftest {
         authorization.revoke()
         fresh.revoke()
         print("MCP AUTHORIZATION SELFTEST OK")
+    }
+
+    @MainActor
+    private static func checkSetup(_ endpoint: URL) async throws {
+        let catalog = try NativeMCPStarterCatalog.bundled()
+        guard let entry = catalog.entries.first(where: { $0.id == "home-assistant" }) else { throw Failure.assertion("Missing service") }
+        let draft = NativeMCPInstallDraft(entry: entry)
+        draft.values = ["address": endpoint.absoluteString]
+        for credential in ["", "invalid-fixture-token"] {
+            draft.values["token"] = credential
+            await draft.check()
+            try require(draft.step == .fill && !draft.canInstall && draft.offers.isEmpty, "Rejected setup reached review")
+            try require(draft.error == NativeMCPAuthority.tokenNeeded, "Setup lost the request for a valid token")
+            try require(draft.values["address"] == endpoint.absoluteString, "Setup lost the address")
+        }
+        draft.values["token"] = token
+        await draft.check()
+        try require(draft.error == nil && draft.canInstall && draft.offers.map(\.name) == ["fixture_read"], "Corrected token did not reach review")
     }
 
     private static func require(_ condition: Bool, _ message: String) throws {
