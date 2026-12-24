@@ -74,15 +74,29 @@ struct NativeReplyMatch: Sendable {
         let input = [NativeChatMessage(role: "system", content: Self.sentencesPrompt),
                      NativeChatMessage(role: "user", content: NativeEffectProposal.canonicalArguments(.object(fields)))]
         struct Decision: Decodable { let unsupported: [Int] }
-        guard let raw = try await ask(input), let selection = try? JSONDecoder().decode(Decision.self, from: Data(raw.utf8)),
-              !selection.unsupported.isEmpty, selection.unsupported.allSatisfy(sentences.indices.contains) else { return "" }
-        let rejected = Set(selection.unsupported)
+        var rejected = Set<String>()
+        if let raw = try await ask(input), let selection = try? JSONDecoder().decode(Decision.self, from: Data(raw.utf8)),
+           selection.unsupported.allSatisfy(sentences.indices.contains) {
+            rejected.formUnion(selection.unsupported.map { sentences[$0] })
+        }
+        for ranges in passages where ranges.count == 1 {
+            rejected.insert(sentences[ranges[0].0])
+        }
+        for ranges in passages where !ranges.contains(where: { rejected.contains(sentences[$0.0]) }) {
+            var unsupported = Set<String>()
+            for (index, _) in ranges {
+                try Task.checkCancellation()
+                if try await verdict(sentences[index]) != .matches { unsupported.insert(sentences[index]) }
+            }
+            if unsupported.isEmpty { unsupported.formUnion(ranges.map { sentences[$0.0] }) }
+            rejected.formUnion(unsupported)
+        }
         var seen = Set<String>()
         var kept = [String]()
         for (text, ranges) in zip(attempts, passages) where ranges.count > 1 {
             var result = text
             let removed = ranges.filter { index, _ in
-                rejected.contains(index) || !seen.insert(sentences[index]).inserted
+                rejected.contains(sentences[index]) || !seen.insert(sentences[index]).inserted
             }
             for (_, range) in removed.reversed() { result.removeSubrange(range) }
             result = result.trimmingCharacters(in: .whitespacesAndNewlines)

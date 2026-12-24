@@ -961,7 +961,8 @@ struct NativeToolLoop: Sendable {
                         guard let promise else { return text }
                         let match = promise.match(turnRecord)
                         if companion { return try await match.settled(text) }
-                        return try await match.reconciled(text, rejected: contradicted?.record == turnRecord ? contradicted?.text : nil)
+                        let rejected = contradicted.flatMap { turnRecord.stillDeclined(from: $0.record) ? $0.text : nil }
+                        return try await match.reconciled(text, rejected: rejected)
                     }
                     func unfulfilled(_ text: String, drafts: [Artifact]) async throws -> String? {
                         guard !companion, !drafts.isEmpty, turnRecord.changed.isEmpty, turnRecord.looked.isEmpty,

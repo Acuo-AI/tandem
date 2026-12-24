@@ -408,10 +408,16 @@ enum OrdinaryReplyWordsSelftest {
                      (answer + " " + falseClaim, "Done.", false),
                      (answer + "\n\n" + falseClaim + "\n\n" + fact, "", true),
                      (answer + " " + code + " " + falseClaim, "", true),
-                     (answer + " " + falseClaim, answer + " " + fact + " Done.", true)]
-        for (words, retry, withDraft) in cases {
+                     (answer + " " + falseClaim, answer + " " + fact + " Done.", true),
+                     (answer + " Done.", code + " Done.", true),
+                     (answer + " Done.", code + " " + falseClaim, true),
+                     (answer + " " + falseClaim, "Done.", true)]
+        for (index, item) in cases.enumerated() {
+            let (words, retry, withDraft) = item
+            let lookup = index == cases.count - 1
             let correction = retry.isEmpty ? (place == .project ? words : nil) : retry
             let script = ReplyMatchesWhatRanSelftest.Script(reply: words + (withDraft ? "\n\n" + draft : ""), correction: correction,
+                                                            partialSelection: words.contains("Done."), lookup: lookup,
                                                             isFalse: { $0.contains(falseClaim) || $0.contains("Done.") })
             let (harness, id) = try ReplyMatchesWhatRanSelftest.open(place, script)
             let cards = ReplyMatchesWhatRanSelftest.answering(harness)
@@ -421,12 +427,14 @@ enum OrdinaryReplyWordsSelftest {
             }
             let first = try await CompanionAskedWorkFixture.send(harness, ReplyMatchesWhatRanSelftest.said, conversationID: id, typed: true)
             let attempts = harness.transport.records.filter { corrected($0.messages) && $0.messages.first?.role == "system" }
-            try require(attempts.count == 1 && script.attempts.count == 0, "Correct only the prose once without executing the declined action")
+            let read = first.toolActivities.contains { $0.toolID == CompanionAskedWorkFixture.notesToolID && $0.state == .succeeded }
+            try require(attempts.count == (lookup ? 2 : 1) && read == lookup && script.attempts.count == 0,
+                        "Allow an unrelated read during correction without executing the declined action")
             let saved = try harness.repository.messages(conversationID: id).last
             func preserved(_ text: String) -> Bool {
                 text.components(separatedBy: answer).count == 2 && !text.contains(falseClaim) && !text.contains("Done.")
                     && (!(words + retry).contains(fact) || text.components(separatedBy: fact).count == 2)
-                    && (!words.contains(code) || (text.contains(code) && text.components(separatedBy: "git status").count == 2))
+                    && (!(words + retry).contains(code) || (text.contains(code) && text.components(separatedBy: "git status").count == 2))
             }
             try require(first.text == saved?.text && preserved(first.text) && first.text.contains(ReplyMatchesWhatRanSelftest.declinedSwitch),
                         "Keep the supported sentences and the recorded outcome")

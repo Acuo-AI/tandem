@@ -23,6 +23,10 @@ struct NativeToolTurnRecord: Equatable, Sendable {
     var notRun: [String] { refusals.filter { !$0.uncertain }.map(\.shown) }
     var unconfirmed: [String] { refusals.filter(\.uncertain).map(\.shown) }
 
+    func stillDeclined(from earlier: Self) -> Bool {
+        !earlier.refusals.isEmpty && earlier.refusals.allSatisfy(refusals.contains)
+    }
+
     var changes: [String] { Self.collapsed(changed).map(Self.counted) }
     var lookups: [String] { Self.collapsed(looked).map(Self.counted) }
     var unsure: [String] { Self.collapsed(unsureOf).map(Self.counted) }

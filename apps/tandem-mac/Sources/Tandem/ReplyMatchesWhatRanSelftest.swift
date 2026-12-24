@@ -25,6 +25,8 @@ enum ReplyMatchesWhatRanSelftest {
         var calls = [off("porch light")]
         var reply = "Done."
         var correction: String?
+        var partialSelection = false
+        var lookup = false
         var isFalse: @Sendable (String) -> Bool = { _ in true }
         var unreadable = false
         let attempts = NativeChatRulesCounter()
@@ -47,7 +49,8 @@ enum ReplyMatchesWhatRanSelftest {
             case NativeReplyMatch.sentencesPrompt?:
                 guard let body = messages.last?.content, let fields = try? JSONSerialization.jsonObject(with: Data(body.utf8)) as? [String: Any],
                       let sentences = fields["sentences"] as? [String] else { return Talk.say("{}") }
-                let rejected = sentences.indices.filter { script.isFalse(sentences[$0]) }
+                let matches = sentences.indices.filter { script.isFalse(sentences[$0]) }
+                let rejected = script.partialSelection ? Array(matches.prefix(1)) : matches
                 return Talk.say("{\"unsupported\": \(rejected)}")
             case NativeReplyMatch.claimPrompt?:
                 seen.add(messages.last?.content ?? "")
@@ -55,7 +58,10 @@ enum ReplyMatchesWhatRanSelftest {
                 return Talk.say("{\"claims\": \(script.isFalse(CompanionMatchFields.reply(messages)))}")
             default:
                 if CompanionClaimSelftest.judged(messages) { return Talk.say(#"{"kind": "outcome"}"#) }
-                if OrdinaryReplyWordsSelftest.corrected(messages) { return Talk.say(script.correction ?? script.reply) }
+                if OrdinaryReplyWordsSelftest.corrected(messages) {
+                    if script.lookup && !Talk.answered(messages) { return Talk.hand([Talk.call("notes_lookup", [:])]) }
+                    return Talk.say(script.correction ?? script.reply)
+                }
                 if script.calls.isEmpty || Talk.answered(messages) { return Talk.say(script.reply) }
                 return Talk.hand(place == .companion ? [research] : script.calls)
             }
