@@ -403,9 +403,16 @@ enum OrdinaryReplyWordsSelftest {
         let answer = "7 + 5 is 12."
         let fact = "Water the herbs in the morning."
         let draft = ":::\(ReplyMarker.artifactName) type=\"markdown\" title=\"Notes\"\nKeep the notes.\n:::"
-        for words in [answer + " " + falseClaim, answer + "\n\n" + falseClaim + "\n\n" + fact] {
-            let script = ReplyMatchesWhatRanSelftest.Script(reply: words + "\n\n" + draft, correction: place == .project ? words : nil,
-                                                            isFalse: { $0.contains(falseClaim) })
+        let code = "Use `git status` to inspect changes."
+        let cases = [(answer + " " + falseClaim, "Done.", true),
+                     (answer + " " + falseClaim, "Done.", false),
+                     (answer + "\n\n" + falseClaim + "\n\n" + fact, "", true),
+                     (answer + " " + code + " " + falseClaim, "", true),
+                     (answer + " " + falseClaim, answer + " " + fact + " Done.", true)]
+        for (words, retry, withDraft) in cases {
+            let correction = retry.isEmpty ? (place == .project ? words : nil) : retry
+            let script = ReplyMatchesWhatRanSelftest.Script(reply: words + (withDraft ? "\n\n" + draft : ""), correction: correction,
+                                                            isFalse: { $0.contains(falseClaim) || $0.contains("Done.") })
             let (harness, id) = try ReplyMatchesWhatRanSelftest.open(place, script)
             let cards = ReplyMatchesWhatRanSelftest.answering(harness)
             defer {
@@ -416,19 +423,22 @@ enum OrdinaryReplyWordsSelftest {
             let attempts = harness.transport.records.filter { corrected($0.messages) && $0.messages.first?.role == "system" }
             try require(attempts.count == 1 && script.attempts.count == 0, "Correct only the prose once without executing the declined action")
             let saved = try harness.repository.messages(conversationID: id).last
-            try require(first.text == saved?.text && first.text.contains(answer) && !first.text.contains(falseClaim)
-                        && first.text.contains(ReplyMatchesWhatRanSelftest.declinedSwitch)
-                        && (!words.contains(fact) || first.text.contains(fact)), "Keep the supported sentences and the recorded outcome")
+            func preserved(_ text: String) -> Bool {
+                text.components(separatedBy: answer).count == 2 && !text.contains(falseClaim) && !text.contains("Done.")
+                    && (!(words + retry).contains(fact) || text.components(separatedBy: fact).count == 2)
+                    && (!words.contains(code) || (text.contains(code) && text.components(separatedBy: "git status").count == 2))
+            }
+            try require(first.text == saved?.text && preserved(first.text) && first.text.contains(ReplyMatchesWhatRanSelftest.declinedSwitch),
+                        "Keep the supported sentences and the recorded outcome")
             let versions = try harness.repository.artifactIDs(conversationID: id).flatMap { try harness.repository.artifactVersions($0) }
-            try require(versions.count == 1 && versions.first?.messageID == first.id.uuidString
-                        && versions.first.flatMap { harness.store.artifactData($0) } == Data("Keep the notes.".utf8),
+            try require(withDraft ? (versions.count == 1 && versions.first?.messageID == first.id.uuidString
+                        && versions.first.flatMap { harness.store.artifactData($0) } == Data("Keep the notes.".utf8)) : versions.isEmpty,
                         "Keep the original document once on the saved reply")
             _ = try await CompanionAskedWorkFixture.send(harness, "Thanks.", conversationID: id, typed: true)
             let next = harness.transport.records.first { $0.user == "Thanks." }?.messages ?? []
             let replies = next.filter { $0.role == "assistant" }.map(\.content).joined(separator: "\n")
-            let retained = try harness.repository.artifactVersions(versions[0].artifactID)
-            try require(replies.contains(answer) && !replies.contains(falseClaim) && retained == versions
-                        && (!words.contains(fact) || replies.contains(fact)), "The next turn retains the supported reply and draft")
+            let retained = try versions.flatMap { try harness.repository.artifactVersions($0.artifactID) }
+            try require(preserved(replies) && retained == versions, "The next turn retains the supported reply and draft")
         }
     }
 

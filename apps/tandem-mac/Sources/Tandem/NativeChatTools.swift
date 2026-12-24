@@ -1122,7 +1122,7 @@ struct NativeToolLoop: Sendable {
                                 var checkedProse = false
                                 if !companion, !unfinished, !turnRecord.notDone.isEmpty, !claimRetried, round < Self.maximumRounds, let promise {
                                     checkedProse = true
-                                    let draft = NativeServiceDisplay.review(Artifact.opened(content))
+                                    let draft = NativeServiceDisplay.review(Artifact.opened(content), keepingInlineCode: true)
                                     if try await promise.match(turnRecord).verdict(draft.prose) == .claims {
                                         try Task.checkCancellation()
                                         claimRetried = true
