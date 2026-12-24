@@ -155,6 +155,8 @@ enum OrdinaryReplyWordsSelftest {
         try await stoppedWhileSending()
         try await storeEndings()
         try await nextTurnHistory()
+        try await correctedDocumentHistory(.ordinary)
+        try await correctedDocumentHistory(.project)
         print("  ordinary reply words OK (an empty, cut-off or dropped reply keeps only the model's words with its status apart, a repeated false claim yields the recorded outcome, an action that may have run says so on its row until a later call confirms it, a stop during a sent action or a work start says so on its row and a stop during a lookup doesn't, the companion conversation keeps its own lines, and the next request carries the real results)")
     }
 
@@ -393,6 +395,40 @@ enum OrdinaryReplyWordsSelftest {
             let status = end == "empty" ? ReplyStatus.unfinished : ReplyStatus.failed(URLError(.networkConnectionLost))
             try require(saved.text == words && saved.failure == status && saved.interruptionNote == status && saved.toolActivities.count == 1,
                         "An ordinary reply that ends \(end) keeps the model's words and shows its status apart: \(saved.text) / \(saved.failure ?? "-")")
+        }
+    }
+
+    static func correctedDocumentHistory(_ place: ReplyMatchesWhatRanSelftest.Place) async throws {
+        let falseClaim = "The porch light is off."
+        let answer = "7 + 5 is 12."
+        let fact = "Water the herbs in the morning."
+        let draft = ":::\(ReplyMarker.artifactName) type=\"markdown\" title=\"Notes\"\nKeep the notes.\n:::"
+        for words in [answer + " " + falseClaim, answer + "\n\n" + falseClaim + "\n\n" + fact] {
+            let script = ReplyMatchesWhatRanSelftest.Script(reply: words + "\n\n" + draft, correction: place == .project ? words : nil,
+                                                            isFalse: { $0.contains(falseClaim) })
+            let (harness, id) = try ReplyMatchesWhatRanSelftest.open(place, script)
+            let cards = ReplyMatchesWhatRanSelftest.answering(harness)
+            defer {
+                cards.cancel()
+                harness.store.conversationTurnLoop?.cancel()
+            }
+            let first = try await CompanionAskedWorkFixture.send(harness, ReplyMatchesWhatRanSelftest.said, conversationID: id, typed: true)
+            let attempts = harness.transport.records.filter { corrected($0.messages) && $0.messages.first?.role == "system" }
+            try require(attempts.count == 1 && script.attempts.count == 0, "Correct only the prose once without executing the declined action")
+            let saved = try harness.repository.messages(conversationID: id).last
+            try require(first.text == saved?.text && first.text.contains(answer) && !first.text.contains(falseClaim)
+                        && first.text.contains(ReplyMatchesWhatRanSelftest.declinedSwitch)
+                        && (!words.contains(fact) || first.text.contains(fact)), "Keep the supported sentences and the recorded outcome")
+            let versions = try harness.repository.artifactIDs(conversationID: id).flatMap { try harness.repository.artifactVersions($0) }
+            try require(versions.count == 1 && versions.first?.messageID == first.id.uuidString
+                        && versions.first.flatMap { harness.store.artifactData($0) } == Data("Keep the notes.".utf8),
+                        "Keep the original document once on the saved reply")
+            _ = try await CompanionAskedWorkFixture.send(harness, "Thanks.", conversationID: id, typed: true)
+            let next = harness.transport.records.first { $0.user == "Thanks." }?.messages ?? []
+            let replies = next.filter { $0.role == "assistant" }.map(\.content).joined(separator: "\n")
+            let retained = try harness.repository.artifactVersions(versions[0].artifactID)
+            try require(replies.contains(answer) && !replies.contains(falseClaim) && retained == versions
+                        && (!words.contains(fact) || replies.contains(fact)), "The next turn retains the supported reply and draft")
         }
     }
 

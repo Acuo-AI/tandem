@@ -937,6 +937,7 @@ struct NativeToolLoop: Sendable {
                     var changeRetried = false
                     var claimRetried = false
                     var contradicted: (text: String, record: NativeToolTurnRecord)?
+                    var retainedDocument = false
                     var workRetried = false
                     var claimedRule: NativeActionClass? = nil
                     let kept = await promise?.kept()
@@ -1095,7 +1096,8 @@ struct NativeToolLoop: Sendable {
                         last = NativeChatStreamSnapshot(content: NativeCallTranscript.removed(NativeStrayCall.removed(last.content, arriving: !whole), arriving: !whole, turn: written),
                                                         toolCalls: last.toolCalls, finishReason: last.finishReason)
                         let earlier = content
-                        content = Self.join(content, whole ? Artifact.closed(last.content) : Artifact.arriving(last.content))
+                        let incoming = whole ? Artifact.closed(last.content) : Artifact.arriving(last.content)
+                        content = Self.join(content, retainedDocument ? Artifact.parse(incoming).clean : incoming)
                         if last.toolCalls.isEmpty {
                             var promise = self.promise
                             if activities.isEmpty, let supply = promise?.supply {
@@ -1117,7 +1119,24 @@ struct NativeToolLoop: Sendable {
                             let drafts = Artifact.parse(content).artifacts
                             if !drafts.isEmpty {
                                 await release(content)
-                                if !unfinished, let promise, let written = try await unfulfilled(content, drafts: drafts) {
+                                var checkedProse = false
+                                if !companion, !unfinished, !turnRecord.notDone.isEmpty, !claimRetried, round < Self.maximumRounds, let promise {
+                                    checkedProse = true
+                                    let draft = NativeServiceDisplay.review(Artifact.opened(content))
+                                    if try await promise.match(turnRecord).verdict(draft.prose) == .claims {
+                                        try Task.checkCancellation()
+                                        claimRetried = true
+                                        contradicted = (content, turnRecord)
+                                        quietRounds += 1
+                                        let note = NativeReplyMatch.carryOnNote(turnRecord.notDone) + "\nThe document is already kept. Correct only the surrounding prose. Do not repeat the document."
+                                        history = NativeRequestShape.withOpeningInstruction(history + [NativeChatMessage(role: "assistant", content: draft.prose)], note)
+                                        retainedDocument = true
+                                        content = draft.kept
+                                        continuation.yield(NativeToolTurnSnapshot(content: content, activities: activities, retainsDraft: true))
+                                        continue
+                                    }
+                                }
+                                if turnRecord.notDone.isEmpty, !unfinished, let promise, let written = try await unfulfilled(content, drafts: drafts) {
                                     try Task.checkCancellation()
                                     content = written
                                     let canContinue = activities.isEmpty && !claimRetried && round < Self.maximumRounds
@@ -1135,7 +1154,7 @@ struct NativeToolLoop: Sendable {
                                     history = NativeRequestShape.withOpeningInstruction(history, note)
                                     continue
                                 }
-                                if !empty, !activities.isEmpty {
+                                if !checkedProse, !empty, !activities.isEmpty {
                                     content = try await matched(content)
                                     try Task.checkCancellation()
                                 }

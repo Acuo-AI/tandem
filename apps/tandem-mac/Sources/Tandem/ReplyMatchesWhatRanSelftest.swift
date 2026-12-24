@@ -24,6 +24,7 @@ enum ReplyMatchesWhatRanSelftest {
     struct Script: Sendable {
         var calls = [off("porch light")]
         var reply = "Done."
+        var correction: String?
         var isFalse: @Sendable (String) -> Bool = { _ in true }
         var unreadable = false
         let attempts = NativeChatRulesCounter()
@@ -43,13 +44,19 @@ enum ReplyMatchesWhatRanSelftest {
             })
         let harness = try CompanionAskedWorkFixture.harness(enabled: [toolID, CompanionAskedWorkFixture.notesToolID, NativeWebTools.researchToolID], extra: [tool]) { _, messages, _ in
             switch messages.first?.content {
+            case NativeReplyMatch.sentencesPrompt?:
+                guard let body = messages.last?.content, let fields = try? JSONSerialization.jsonObject(with: Data(body.utf8)) as? [String: Any],
+                      let sentences = fields["sentences"] as? [String] else { return Talk.say("{}") }
+                let rejected = sentences.indices.filter { script.isFalse(sentences[$0]) }
+                return Talk.say("{\"unsupported\": \(rejected)}")
             case NativeReplyMatch.claimPrompt?:
                 seen.add(messages.last?.content ?? "")
                 if script.unreadable { return Talk.say("not json") }
                 return Talk.say("{\"claims\": \(script.isFalse(CompanionMatchFields.reply(messages)))}")
             default:
                 if CompanionClaimSelftest.judged(messages) { return Talk.say(#"{"kind": "outcome"}"#) }
-                if script.calls.isEmpty || Talk.answered(messages) || OrdinaryReplyWordsSelftest.corrected(messages) { return Talk.say(script.reply) }
+                if OrdinaryReplyWordsSelftest.corrected(messages) { return Talk.say(script.correction ?? script.reply) }
+                if script.calls.isEmpty || Talk.answered(messages) { return Talk.say(script.reply) }
                 return Talk.hand(place == .companion ? [research] : script.calls)
             }
         }
