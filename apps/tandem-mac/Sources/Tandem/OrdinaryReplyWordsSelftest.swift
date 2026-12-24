@@ -155,7 +155,9 @@ enum OrdinaryReplyWordsSelftest {
         try await stoppedWhileSending()
         try await storeEndings()
         try await nextTurnHistory()
-        print("  ordinary reply words OK (an empty, cut-off or dropped reply keeps only the model's words with its status apart, a contradicted reply goes back to the model once and then stands as written, an action that may have run says so on its row until a later call confirms it, a stop during a sent action or a work start says so on its row and a stop during a lookup doesn't, the companion conversation keeps its own lines, and the next request carries the real results)")
+        try await correctedDocumentHistory(.ordinary)
+        try await correctedDocumentHistory(.project)
+        print("  ordinary reply words OK (an empty, cut-off or dropped reply keeps only the model's words with its status apart, a repeated false claim yields the recorded outcome, an action that may have run says so on its row until a later call confirms it, a stop during a sent action or a work start says so on its row and a stop during a lookup doesn't, the companion conversation keeps its own lines, and the next request carries the real results)")
     }
 
     static func confirmedLater() async throws {
@@ -291,7 +293,7 @@ enum OrdinaryReplyWordsSelftest {
     nonisolated static func matching(_ claims: Bool, asked: CompanionTalkBox<Int>) -> NativeCompanionPromiseCheck {
         NativeCompanionPromiseCheck(assignment: "Switch off the porch light.", judge: { messages in
             asked.value += 1
-            return messages.first?.content == NativeReplyMatch.claimPrompt ? "{\"claims\": \(claims)}" : "{\"kind\": \"outcome\"}"
+            return messages.first?.content == NativeReplyMatch.claimPrompt ? "{\"claims\": \(claims && CompanionMatchFields.reply(messages) != honest)}" : "{\"kind\": \"outcome\"}"
         })
     }
 
@@ -306,10 +308,10 @@ enum OrdinaryReplyWordsSelftest {
             let loop = NativeToolLoop(transport: script, registry: NativeToolRegistry(definitions: [switchOff()]), promise: matching(true, asked: asked))
             let result = await run(loop, tools: ["fixture-switch"])
             let shown = result.last?.content ?? "-"
-            try require(result.error == nil && shown == (fixes ? honest : falseDone) && !shown.contains("Not run"),
-                        "In an ordinary chat no Not run line is added, and the model's \(fixes ? "corrected" : "repeated") reply stands: \(shown)")
+            try require(result.error == nil && shown == (fixes ? honest : ReplyMatchesWhatRanSelftest.declinedSwitch),
+                        "Keep an honest correction and replace a repeated false claim: \(shown)")
             let again = script.requests.first(where: corrected)
-            try require(asked.value == 1 && again?.contains(where: { $0.role == "tool" && $0.content.contains(NativeToolLoop.declinedMessage) }) == true
+            try require(asked.value == (fixes ? 2 : 1) && again?.contains(where: { $0.role == "tool" && $0.content.contains(NativeToolLoop.declinedMessage) }) == true
                         && again?.first?.content.contains("Switch off a device") == true,
                         "The declined result goes back to the model in the same turn, once: \(asked.value)")
             let companion = await run(NativeToolLoop(transport: script, registry: NativeToolRegistry(definitions: [switchOff()]),
@@ -330,9 +332,9 @@ enum OrdinaryReplyWordsSelftest {
         let asked = CompanionTalkBox(0)
         let loop = NativeToolLoop(transport: script, registry: NativeToolRegistry(definitions: [switchOff()]), promise: matching(true, asked: asked))
         let result = await run(loop, tools: ["fixture-switch"])
-        try require(result.error == nil && result.last?.content == falseDone && result.last?.isPartial == false && asked.value == 0
+        try require(result.error == nil && result.last?.content.contains("Not run") == true && result.last?.isPartial == false && asked.value == 1
                     && script.requests.allSatisfy { !corrected($0) },
-                    "A claim still wrong when the last round is spent stays exactly as the model wrote it: \(result.last?.content ?? "-") \(asked.value)")
+                    "When no correction round remains the recorded decline wins: \(result.last?.content ?? "-") \(asked.value)")
     }
 
     static func claimWithoutTools() async throws {
@@ -396,6 +398,62 @@ enum OrdinaryReplyWordsSelftest {
         }
     }
 
+    static func correctedDocumentHistory(_ place: ReplyMatchesWhatRanSelftest.Place) async throws {
+        let falseClaim = "The porch light is off."
+        let answer = "7 + 5 is 12."
+        let fact = "Water the herbs in the morning."
+        let draft = ":::\(ReplyMarker.artifactName) type=\"markdown\" title=\"Notes\"\nKeep the notes.\n:::"
+        let code = "Use `git status` to inspect changes."
+        let cases = [(answer + " " + falseClaim, "Done.", true),
+                     (answer + " " + falseClaim, "Done.", false),
+                     (answer + "\n\n" + falseClaim + "\n\n" + fact, "", true),
+                     (answer + " " + code + " " + falseClaim, "", true),
+                     (answer + " " + falseClaim, answer + " " + fact + " Done.", true),
+                     (answer + " Done.", "Done. " + falseClaim, true),
+                     (answer + " Done. " + falseClaim, code + " Done. " + falseClaim, true),
+                     (answer + " Done.", code + " Done.", true),
+                     (answer + " Done.", code + " " + falseClaim, true),
+                     (answer + " " + falseClaim, "Done.", true),
+                     (answer + " " + falseClaim, "Done.\n\n" + draft, true),
+                     (answer + " " + falseClaim, "Done.\n\n" + draft, true)]
+        for (index, item) in cases.enumerated() {
+            let (words, retry, withDraft) = item
+            let reads = index == cases.count - 1 ? 2 : index == cases.count - 3 ? 1 : 0
+            let correction = retry.isEmpty ? (place == .project ? words : nil) : retry
+            let script = ReplyMatchesWhatRanSelftest.Script(reply: words + (withDraft ? "\n\n" + draft : ""), correction: correction,
+                                                            partialSelection: words.contains("Done."), reads: reads, delayed: index == cases.count - 2,
+                                                            isFalse: { $0.contains(falseClaim) || $0.contains("Done.") })
+            let (harness, id) = try ReplyMatchesWhatRanSelftest.open(place, script)
+            let cards = ReplyMatchesWhatRanSelftest.answering(harness)
+            defer {
+                cards.cancel()
+                harness.store.conversationTurnLoop?.cancel()
+            }
+            let first = try await CompanionAskedWorkFixture.send(harness, ReplyMatchesWhatRanSelftest.said, conversationID: id, typed: true)
+            let attempts = harness.transport.records.filter { corrected($0.messages) && $0.messages.first?.role == "system" }
+            let completed = first.toolActivities.filter { $0.toolID == CompanionAskedWorkFixture.notesToolID && $0.state == .succeeded }
+            try require(attempts.count == reads + 1 && completed.count == reads && script.attempts.count == 0,
+                        "Allow an unrelated read during correction without executing the declined action")
+            let saved = try harness.repository.messages(conversationID: id).last
+            func preserved(_ text: String) -> Bool {
+                text.components(separatedBy: answer).count == 2 && !text.contains(falseClaim) && !text.contains("Done.")
+                    && (!(words + retry).contains(fact) || text.components(separatedBy: fact).count == 2)
+                    && (!(words + retry).contains(code) || (text.contains(code) && text.components(separatedBy: "git status").count == 2))
+            }
+            try require(first.text == saved?.text && preserved(first.text) && first.text.contains(ReplyMatchesWhatRanSelftest.declinedSwitch),
+                        "Keep the supported sentences and the recorded outcome")
+            let versions = try harness.repository.artifactIDs(conversationID: id).flatMap { try harness.repository.artifactVersions($0) }
+            try require(withDraft ? (versions.count == 1 && versions.first?.messageID == first.id.uuidString
+                        && versions.first.flatMap { harness.store.artifactData($0) } == Data("Keep the notes.".utf8)) : versions.isEmpty,
+                        "Keep the original document once on the saved reply")
+            _ = try await CompanionAskedWorkFixture.send(harness, "Thanks.", conversationID: id, typed: true)
+            let next = harness.transport.records.first { $0.user == "Thanks." }?.messages ?? []
+            let replies = next.filter { $0.role == "assistant" }.map(\.content).joined(separator: "\n")
+            let retained = try versions.flatMap { try harness.repository.artifactVersions($0.artifactID) }
+            try require(preserved(replies) && retained == versions, "The next turn retains the supported reply and draft")
+        }
+    }
+
     static func nextTurnHistory() async throws {
         let (harness, id) = try ReplyMatchesWhatRanSelftest.open(.ordinary, ReplyMatchesWhatRanSelftest.Script())
         let cards = ReplyMatchesWhatRanSelftest.answering(harness)
@@ -404,8 +462,8 @@ enum OrdinaryReplyWordsSelftest {
             harness.store.conversationTurnLoop?.cancel()
         }
         let first = try await CompanionAskedWorkFixture.send(harness, ReplyMatchesWhatRanSelftest.said, conversationID: id, typed: true)
-        try require(first.text == falseDone && !first.text.contains("Not run") && first.toolActivities.allSatisfy { NativeToolActivityText.isDeclined($0) },
-                    "The reply stands as the model wrote it and the rows show the decline: \(first.text)")
+        try require(first.text == ReplyMatchesWhatRanSelftest.declinedSwitch && first.toolActivities.allSatisfy { NativeToolActivityText.isDeclined($0) },
+                    "The saved reply and rows agree on the decline: \(first.text)")
         _ = try await CompanionAskedWorkFixture.send(harness, "Thanks.", conversationID: id, typed: true)
         guard let next = harness.transport.records.first(where: { $0.user == "Thanks." })?.messages else {
             throw NativeTaskFixture.Failure.assertion("The next request was sent")
@@ -414,7 +472,7 @@ enum OrdinaryReplyWordsSelftest {
         let replies = next.filter { $0.role == "assistant" && !$0.content.isEmpty }.map(\.content)
         try require(!results.isEmpty && results.allSatisfy { $0.content.contains(NativeToolLoop.declinedMessage) }
                     && next.contains { $0.role == "assistant" && $0.toolCalls.contains { $0.name == "switch_off" } }
-                    && replies.contains(falseDone) && !replies.contains { $0.contains("Not run") },
-                    "The next request carries the real declined results beside the model's own words: \(replies)")
+                    && !replies.contains(falseDone) && replies.contains(first.text),
+                    "The next request carries the declined results without the contradicted answer: \(replies)")
     }
 }

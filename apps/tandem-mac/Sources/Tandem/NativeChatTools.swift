@@ -936,6 +936,8 @@ struct NativeToolLoop: Sendable {
                     var startPlace = NativeTaskTools.asDocument
                     var changeRetried = false
                     var claimRetried = false
+                    var contradicted: (text: String, record: NativeToolTurnRecord)?
+                    var retainedDocument = false
                     var workRetried = false
                     var claimedRule: NativeActionClass? = nil
                     let kept = await promise?.kept()
@@ -947,6 +949,9 @@ struct NativeToolLoop: Sendable {
                         guard changeRetried, !profileChanged, let promise else { return nil }
                         return promise.unchanged(claimedRule, kept: kept, saved: savedAskFirst)
                     }
+                    func appending(_ incoming: String) -> String {
+                        Self.join(content, retainedDocument ? Artifact.parse(incoming).clean : incoming)
+                    }
                     func working(_ text: String, _ shown: [NativeToolActivity]) -> NativeToolTurnSnapshot {
                         NativeToolTurnSnapshot(content: unsettledChange() == nil ? evidence.shown(text, activities: shown) : "", activities: shown)
                     }
@@ -957,10 +962,13 @@ struct NativeToolLoop: Sendable {
                     }
                     func matched(_ text: String) async throws -> String {
                         guard let promise else { return text }
-                        return try await promise.match(turnRecord).settled(text)
+                        let match = promise.match(turnRecord)
+                        if companion { return try await match.settled(text) }
+                        let rejected = contradicted.flatMap { turnRecord.stillDeclined(from: $0.record) ? $0.text : nil }
+                        return try await match.reconciled(text, rejected: rejected)
                     }
                     func unfulfilled(_ text: String, drafts: [Artifact]) async throws -> String? {
-                        guard !companion, !drafts.isEmpty, turnRecord.changed.isEmpty, turnRecord.looked.isEmpty,
+                        guard !companion, !drafts.isEmpty, turnRecord.notDone.isEmpty, turnRecord.changed.isEmpty, turnRecord.looked.isEmpty,
                               turnRecord.unsureOf.isEmpty, let promise else { return nil }
                         return try await promise.outstandingWork(text, drafts: drafts, kept: kept)
                     }
@@ -969,7 +977,8 @@ struct NativeToolLoop: Sendable {
                             try Task.checkCancellation()
                             return NativeToolTurnSnapshot(content: written, activities: activities, isPartial: true, retainsDraft: true)
                         }
-                        return NativeToolTurnSnapshot(content: evidence.shown(text, activities: activities), activities: activities, isPartial: partial)
+                        let result = partial ? text : try await matched(text)
+                        return NativeToolTurnSnapshot(content: evidence.shown(result, activities: activities), activities: activities, isPartial: partial)
                     }
                     for round in 1...(Self.maximumRounds + 1) {
                         guard round <= roundLimit else { break }
@@ -1058,7 +1067,7 @@ struct NativeToolLoop: Sendable {
                                             activities.append(activity)
                                         }
                                     }
-                                    let arrived = Self.arrived(content, snapshot, turn: NativeCallTranscript.Turn(offered: offered.map(\.name), activities: activities))
+                                    let arrived = appending(Self.arrived("", snapshot, turn: NativeCallTranscript.Turn(offered: offered.map(\.name), activities: activities)))
                                     await release(arrived)
                                     continuation.yield(working(arrived, activities))
                                 }
@@ -1070,7 +1079,7 @@ struct NativeToolLoop: Sendable {
                             } catch is CancellationError {
                                 throw CancellationError()
                             } catch {
-                                content = Self.arrived(content, last, turn: NativeCallTranscript.Turn(offered: offered.map(\.name), activities: activities))
+                                content = appending(Self.arrived("", last, turn: NativeCallTranscript.Turn(offered: offered.map(\.name), activities: activities)))
                                 let hasResults = activities.contains { $0.result != nil }
                                 Self.failPending(in: &activities, message: error.localizedDescription)
                                 if hasResults, companion {
@@ -1091,7 +1100,8 @@ struct NativeToolLoop: Sendable {
                         last = NativeChatStreamSnapshot(content: NativeCallTranscript.removed(NativeStrayCall.removed(last.content, arriving: !whole), arriving: !whole, turn: written),
                                                         toolCalls: last.toolCalls, finishReason: last.finishReason)
                         let earlier = content
-                        content = Self.join(content, whole ? Artifact.closed(last.content) : Artifact.arriving(last.content))
+                        let incoming = whole ? Artifact.closed(last.content) : Artifact.arriving(last.content)
+                        content = appending(incoming)
                         if last.toolCalls.isEmpty {
                             var promise = self.promise
                             if activities.isEmpty, let supply = promise?.supply {
@@ -1103,7 +1113,7 @@ struct NativeToolLoop: Sendable {
                                 let answer = try await synthesize(history: history, base: systemBase, model: model, activities: activities, record: turnRecord,
                                                                   evidence: evidence, prefix: &content, neverRan: neverRan.line, plainOnly: true)
                                 try Task.checkCancellation()
-                                continuation.yield(try await closedReply(Self.join(content, answer.text), partial: answer.isPartial))
+                                continuation.yield(try await closedReply(appending(answer.text), partial: answer.isPartial))
                                 if let failure = answer.failure { throw failure }
                                 continuation.finish()
                                 return
@@ -1113,6 +1123,23 @@ struct NativeToolLoop: Sendable {
                             let drafts = Artifact.parse(content).artifacts
                             if !drafts.isEmpty {
                                 await release(content)
+                                var checkedProse = false
+                                if !companion, !unfinished, !turnRecord.notDone.isEmpty, !claimRetried, round < Self.maximumRounds, let promise {
+                                    checkedProse = true
+                                    let draft = NativeServiceDisplay.review(Artifact.opened(content), keepingInlineCode: true)
+                                    if try await promise.match(turnRecord).verdict(draft.prose) == .claims {
+                                        try Task.checkCancellation()
+                                        claimRetried = true
+                                        contradicted = (content, turnRecord)
+                                        quietRounds += 1
+                                        let note = NativeReplyMatch.carryOnNote(turnRecord.notDone) + "\nThe document is already kept. Correct only the surrounding prose. Do not repeat the document."
+                                        history = NativeRequestShape.withOpeningInstruction(history + [NativeChatMessage(role: "assistant", content: draft.prose)], note)
+                                        retainedDocument = true
+                                        content = draft.kept
+                                        continuation.yield(NativeToolTurnSnapshot(content: content, activities: activities, retainsDraft: true))
+                                        continue
+                                    }
+                                }
                                 if !unfinished, let promise, let written = try await unfulfilled(content, drafts: drafts) {
                                     try Task.checkCancellation()
                                     content = written
@@ -1131,7 +1158,7 @@ struct NativeToolLoop: Sendable {
                                     history = NativeRequestShape.withOpeningInstruction(history, note)
                                     continue
                                 }
-                                if companion, !empty, !activities.isEmpty {
+                                if !checkedProse, !empty, !activities.isEmpty {
                                     content = try await matched(content)
                                     try Task.checkCancellation()
                                 }
@@ -1149,7 +1176,7 @@ struct NativeToolLoop: Sendable {
                                         let answer = try await synthesize(history: history, base: systemBase, model: model, activities: activities, record: turnRecord,
                                                                           evidence: evidence, prefix: &content, neverRan: neverRan.line, plainOnly: true)
                                         try Task.checkCancellation()
-                                        continuation.yield(try await closedReply(Self.join(content, answer.text), partial: answer.isPartial))
+                                        continuation.yield(try await closedReply(appending(answer.text), partial: answer.isPartial))
                                         if let failure = answer.failure { throw failure }
                                         continuation.finish()
                                         return
@@ -1161,6 +1188,7 @@ struct NativeToolLoop: Sendable {
                                                                               toolsRan: !activities.isEmpty, kept: kept) {
                                     try Task.checkCancellation()
                                     claimRetried = true
+                                    if !turnRecord.notDone.isEmpty { contradicted = (content, turnRecord) }
                                     workRetried = correction.work
                                     quietRounds += 1
                                     if correction.work { roundLimit = Self.maximumRounds + 1 }
@@ -1169,6 +1197,9 @@ struct NativeToolLoop: Sendable {
                                     content = earlier
                                     continuation.yield(NativeToolTurnSnapshot(content: content, activities: activities))
                                     continue
+                                }
+                                if !empty, !unfinished, claimRetried || round >= Self.maximumRounds {
+                                    content = try await matched(content)
                                 }
                                 if workRetried, !empty, !unfinished, activities.isEmpty, let promise {
                                     let again = try await promise.verdict(last.content)
@@ -1283,7 +1314,7 @@ struct NativeToolLoop: Sendable {
                             }
                             let answer = try await synthesize(history: history, base: systemBase, model: model, activities: activities, record: turnRecord, evidence: evidence, prefix: &content, neverRan: neverRan.line)
                             try Task.checkCancellation()
-                            let final = Self.join(content, answer.text)
+                            let final = appending(answer.text)
                             if !companion {
                                 continuation.yield(try await closedReply(final, partial: answer.isPartial))
                                 if let failure = answer.failure { throw failure }
@@ -1656,7 +1687,11 @@ struct NativeToolLoop: Sendable {
                                 if !companion { activities[index].unconfirmed = turnRecord.unsureOf.contains { $0.id == call.id } ? true : nil }
                             }
                             if let askedKey, let described {
-                                if state == .succeeded { turnRecord.did(askedKey, described) } else if refused { turnRecord.refused(askedKey, described, shown: NativeReplyMatch.shown(call, definitions[call.name])) }
+                                if state == .succeeded {
+                                    turnRecord.did(askedKey, described)
+                                } else if refused || (!companion && definitions[call.name]?.effect == .write) {
+                                    turnRecord.refused(askedKey, described, shown: NativeReplyMatch.shown(call, definitions[call.name]), uncertain: !refused)
+                                }
                             }
                             if usesStart { otherToolRan = true }
                             try Task.checkCancellation()
@@ -1671,7 +1706,7 @@ struct NativeToolLoop: Sendable {
                             }
                             let answer = try await synthesize(history: history, base: systemBase, model: model, activities: activities, record: turnRecord, evidence: evidence, prefix: &content, neverRan: neverRan.line)
                             try Task.checkCancellation()
-                            let final = Self.join(content, answer.text)
+                            let final = appending(answer.text)
                             if !companion {
                                 continuation.yield(try await closedReply(final, partial: answer.isPartial))
                                 if let failure = answer.failure { throw failure }

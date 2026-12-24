@@ -544,6 +544,17 @@ extension NativeCompanionRun {
             }
         }
         requested = try scopedResults(requested, assignment: assignment, prior: prior)
+        if origin.unattended {
+            requested.removeAll { request in
+                guard request.kind == .file else { return false }
+                return !records.contains { record in
+                    guard record.proposal.toolID == NativeFolderTools.toolID,
+                          [NativeFolderTools.writeName, NativeFolderTools.editName].contains(record.proposal.function) else { return false }
+                    guard case .string(let path)? = record.checkedArguments?["path"] else { return true }
+                    return path == request.target || path.hasSuffix("/" + request.target) || record.savedFile == request.target
+                }
+            }
+        }
         guard !requested.isEmpty else { return result }
         var body = try NativeTaskStore.object(saved)
         var checks = [NativeTaskVerification]()
