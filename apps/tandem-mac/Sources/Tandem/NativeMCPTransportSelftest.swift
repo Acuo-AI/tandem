@@ -40,6 +40,23 @@ enum NativeMCPTransportSelftest {
                 throw Failure.assertion("Unsafe endpoint accepted")
             } catch NativeMCPTransportError.invalidEndpoint {}
         }
+        for path in ["empty-ack", "json-ack"] {
+            let discovery = try connection(path)
+            try await discovery.connect()
+            let first = try await discovery.listTools(cursor: nil)
+            try require(first.tools.count == 1, "Discovery after an empty acknowledgment: \(path)")
+            let data = try Data(contentsOf: URL(fileURLWithPath: portFile.path + ".counts.json"))
+            let counts = try JSONDecoder().decode([String: Int].self, from: data)
+            for method in ["initialize", "notifications/initialized", "tools/list"] {
+                try require(counts["/\(path)|\(method)"] == 1, "Expected one \(method) for \(path)")
+            }
+            await discovery.disconnect()
+        }
+        let missing = try connection("empty-request")
+        do {
+            try await missing.connect()
+            throw Failure.assertion("An empty acknowledgment cannot answer an initialization request")
+        } catch NativeMCPTransportError.malformedResponse {}
         let client = try connection("ok")
         try await client.connect()
         let page = try await client.listTools(cursor: nil)
