@@ -605,7 +605,7 @@ enum NativeChatHistoryBuilder {
         messages: [Message], systemPrompt: String,
         imageLoader: ((MessageAttachment) -> String?)? = nil,
         capabilities: ModelCapabilityProfile? = nil,
-        contextCeiling: Int? = nil, trackingHistory: Bool = false
+        contextCeiling: Int? = nil, trackingHistory: Bool = false, documents: [UUID: String] = [:]
     ) -> [NativeChatMessage] {
         var history: [NativeChatMessage] = []
         let prompt = systemPrompt.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -656,6 +656,12 @@ enum NativeChatHistoryBuilder {
                         content: activity.result ?? "{\"error\":\"Tool result unavailable\"}",
                         toolCallID: activity.id))
                 }
+            }
+            if let document = documents[message.id] {
+                var supplied = NativeChatMessage(role: "assistant", content: document)
+                supplied.isSavedDocument = true
+                history.append(supplied)
+                continue
             }
             let spoken = TandemAsk.modelText(message.text, ask: message.ask)
             if !spoken.isEmpty {

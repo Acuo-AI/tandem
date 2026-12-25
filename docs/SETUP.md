@@ -122,6 +122,8 @@ For scheduled work, choose **Stop** on the current run. The next run stays on th
 
 In an ordinary chat, you can ask Tandem to change a document while it's still being written. Name the draft and say what to change. Once approved, the revision replaces the unfinished draft. Declining the change leaves the original running. To keep both, ask for a separate document.
 
+To ask about a saved document, open its task and return to the conversation. Tandem includes the current saved copy as read-only context for the model while the task result is in the conversation history. Asking a question leaves the document unchanged.
+
 If you change a request, say which task you mean and what to change. For example, “For the March report, keep the original totals and use Friday instead of Monday.” Tandem saves the wording with that task on this Mac. The latest correction takes precedence when work resumes. Completed actions carry over, and a change that still needs your approval will ask.
 
 For a long request, Tandem can read the request in parts and return to the original wording after a summary or restart. If you chose a separate planner, it receives the request and your corrections. When a request spans several parts and won't fit the planner, it receives the checklist from those parts. If an older task is missing the message it needs, restate the whole job in the companion conversation. A partial correction still needs the original instructions.

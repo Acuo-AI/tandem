@@ -75,6 +75,7 @@ enum NativeTaskVerificationSelftest {
         try binding()
         try reminder()
         try documents()
+        try await savedAnswers()
         print("Verified results OK (two results, changed output, account scope, readback and restart)")
     }
 
@@ -877,6 +878,104 @@ enum NativeTaskVerificationSelftest {
         definition.receiptScope = "work"
         try require(!nested.checks(request, definition: definition), "The same service on another account needs its own evidence")
         try require(!effect.checks(request, definition: definition), "A matching title under another account is insufficient")
+    }
+
+    static func savedAnswers() async throws {
+        let root = try NativeTaskDeliverySelftest.libraryScratch()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let url = root.appendingPathComponent("answers.sqlite")
+        let repository = try LocalChatRepository(url: url, artifactDirectory: root)
+        let work = try NativeTaskDeliverySelftest.work(repository, workerType: "document", title: "Trip checklist")
+        let conversation = work.reference.origin.conversationID
+        let snapshot = try NativeTaskDeliverySelftest.snapshot(work.reference, remote: work.remote, state: "completed",
+            result: ["kind": "document_report", "query": work.reference.request.objective, "report": "Departure at 08:45, platform 6.", "sources": []])
+        _ = try NativeTaskDeliverySelftest.save(repository, work, snapshot)
+        let posts = try repository.deliverTaskMessages(id: work.reference.id)
+        guard let delivered = posts.first?.message,
+              let original = try NativeTaskDeliverySelftest.libraryVersions(repository, work).first else {
+            throw NativeTaskFixture.Failure.assertion("A document is delivered")
+        }
+        let question = Message(role: .user, text: "Reply here only. What time does the train leave? Do not change the checklist.")
+        let messages = NativeTurnHistoryMessage.snapshot([delivered], current: question).map(\.message)
+        func evidence(_ db: LocalChatRepository, _ expected: String, excluding old: String) throws {
+            let documents = try db.savedDocuments(in: conversation, messages: messages, event: nil)
+            let history = NativeChatHistoryBuilder.build(messages: messages, systemPrompt: "", trackingHistory: true, documents: documents)
+            let supplied = NativeCompanionClaim.Supplied.from(history, current: question.id, description: nil, passages: nil)
+            let seen = history.first?.content ?? ""
+            try require(seen.contains(expected) && !seen.contains(old) && seen.contains(NativeTaskDelivery.modelTail),
+                        "The reply sees the current linked copy as read-only context")
+            try require(supplied.context.contains(seen) && !supplied.context.contains("11:30"),
+                        "The checker sees exactly the same document, without the other copy")
+            let trimmed = NativeCompanionClaim.Supplied.from(Array(history.suffix(1)), current: question.id, description: nil, passages: nil)
+            try require(trimmed.context.isEmpty, "A document dropped from the request cannot certify a reply")
+        }
+        try evidence(repository, "08:45, platform 6", excluding: "platform 9")
+        _ = try repository.saveDocumentEdit(artifactID: original.artifactID, text: "Departure at 08:45, platform 9.", from: original.id, force: false)
+        _ = try repository.recordArtifact(ArtifactDraft(kind: .document, title: "Trip checklist", conversationID: conversation,
+            sourceKey: "another-copy", data: Data("Departure at 11:30".utf8), mime: "text/markdown", fileExtension: "md"), revising: nil)
+        try repository.recheckSavedDocuments()
+        let reopened = try LocalChatRepository(url: url, artifactDirectory: root)
+        try evidence(reopened, "08:45, platform 9", excluding: "platform 6")
+        try require(try reopened.savedDocuments(in: "another", messages: messages, event: nil).isEmpty, "The document stays in its conversation")
+        let refinement = NativeCompanionEvent(kind: .refinement, key: "automatic")
+        try require(try reopened.savedDocuments(in: conversation, messages: messages, event: refinement).isEmpty,
+                    "An automatic companion turn never adds the saved document")
+        try await savedConversation(reopened, conversation, question.text)
+        let versions = try reopened.artifactVersions(original.artifactID)
+        guard let edited = versions.last, versions.count == 2 else { throw NativeTaskFixture.Failure.assertion("No new version on read") }
+        _ = try reopened.saveDocumentEdit(artifactID: original.artifactID, text: "Departure time unknown.", from: edited.id, force: false)
+        try evidence(reopened, "time unknown", excluding: "08:45")
+        if let latest = try reopened.artifactVersions(original.artifactID).last {
+            try Data("Departure at 10:10".utf8).write(to: root.appendingPathComponent(latest.fileName))
+        }
+        try require(try reopened.savedDocuments(in: conversation, messages: messages, event: nil).isEmpty, "Changed bytes cannot provide evidence")
+    }
+
+    static func savedConversation(_ repository: LocalChatRepository, _ conversation: String, _ question: String) async throws {
+        typealias Talk = CompanionAskedWorkTransport
+        let falseEdit = CompanionTalkBox(false)
+        let answer = "The train leaves at 08:45."
+        let transport = Talk { user, messages, _ in
+            if CompanionClaimSelftest.judged(messages) {
+                let supported = user.contains("08:45, platform 9") && CompanionClaimSelftest.reply(messages) == answer
+                return Talk.say(supported ? #"{"kind":"outcome"}"# : #"{"kind":"work"}"#)
+            }
+            if falseEdit.value { return Talk.say("I changed the departure time.") }
+            let seen = messages.contains { $0.role == "assistant" && $0.content.contains("08:45, platform 9") }
+            return Talk.say(seen ? answer : "I don't know.")
+        }
+        transport.scriptJudge()
+        let store = ChatStore(nativeConfig: NativeSessionFixture.config, nativeTransport: transport, repository: repository,
+                              nativeToolRegistry: NativeToolRegistry(definitions: []), artifactPersistenceEnabled: false)
+        store.conversations = try repository.listConversations()
+        store.select(conversation)
+        guard let index = store.conversations.firstIndex(where: { $0.id == conversation }) else {
+            throw NativeTaskFixture.Failure.assertion("The checklist conversation opens")
+        }
+        store.conversations[index].messages = try repository.messages(conversationID: conversation)
+        let harness = CompanionAskedWorkFixture.Harness(store: store, repository: repository, transport: transport,
+                                                        threadID: conversation, posts: NativeChatRulesCounter())
+        let first = try await CompanionAskedWorkFixture.send(harness, question, conversationID: conversation, typed: true)
+        try require(first.text == answer && first.toolActivities.isEmpty, "The supported answer survives validation on the first try")
+        falseEdit.value = true
+        try require(store.sendText(question, conversationID: conversation, fromComposer: true), "The follow-up is accepted")
+        try await NativeSessionFixture.eventually("A false edit is withdrawn even with a saved document") {
+            (try? repository.messages(conversationID: conversation).last?.failure) == ReplyStatus.nothingDone
+        }
+        guard let withdrawn = try repository.messages(conversationID: conversation).last else {
+            throw NativeTaskFixture.Failure.assertion("The interrupted reply is saved")
+        }
+        falseEdit.value = false
+        store.retryAnswer(withdrawn.id)
+        try await NativeSessionFixture.eventually("Retry answers from the saved version") {
+            guard let last = try? repository.messages(conversationID: conversation).last else { return false }
+            return last.id == withdrawn.id && last.state == .complete && last.text == answer && last.toolActivities.isEmpty
+        }
+        let reopened = try LocalChatRepository(url: repository.artifactDirectory.appendingPathComponent("answers.sqlite"),
+                                               artifactDirectory: repository.artifactDirectory)
+        let saved = try reopened.messages(conversationID: conversation).filter { $0.id == first.id || $0.id == withdrawn.id }
+        try require(saved.map(\.text) == [answer, answer] && (try reopened.taskReferences(conversationID: conversation)).count == 1,
+                    "Both answers persist and neither starts new work")
     }
 
     static func documents() throws {
