@@ -3555,16 +3555,17 @@ final class ChatStore: ObservableObject {
                     Task { @MainActor in self?.noteChatBudget(budget, conversationID: id) }
                 }
                 let contextCeiling = nativeConfig.options.contextCeiling
+                let documents = (try? (repository as? LocalChatRepository)?.savedDocuments(in: id, messages: turnMessages, event: turn.companionEvent)) ?? [:]
                 compactionContexts[turn.id] = NativeChatCompactionContext(messages: turnMessages) { messages in
                     NativeChatHistoryBuilder.build(messages: messages, systemPrompt: "", imageLoader: imageLoader,
-                                                   capabilities: capabilityProfile, contextCeiling: contextCeiling, trackingHistory: true)
+                                                   capabilities: capabilityProfile, contextCeiling: contextCeiling, trackingHistory: true, documents: documents)
                 }
                 defer { compactionContexts[turn.id] = nil }
                 let summarized = summarizedRequest(turnMessages, conversationID: id)
                 let built = NativeChatHistoryBuilder.build(
                     messages: summarized.messages, systemPrompt: systemPrompt,
                     imageLoader: imageLoader, capabilities: capabilityProfile,
-                    contextCeiling: nativeConfig.options.contextCeiling, trackingHistory: true)
+                    contextCeiling: nativeConfig.options.contextCeiling, trackingHistory: true, documents: documents)
                 var history = NativeInterruptedHistory.beside(
                     summarized.summary.map { NativeChatCompactor.inserting($0, into: built, anchor: summarized.summarySource) } ?? built, note: previousReply)
                 if turn.companionEvent?.isOpening == true && !history.contains(where: { $0.role == "user" }) {

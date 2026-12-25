@@ -64,6 +64,7 @@ struct NativeChatConfig: Sendable, Equatable {
 }
 
 struct NativeChatMessage: Sendable, Equatable {
+    var isSavedDocument = false
     var historyID: UUID?
     let role: String
     let content: String

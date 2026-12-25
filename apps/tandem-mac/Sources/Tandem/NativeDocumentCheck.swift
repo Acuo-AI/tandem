@@ -35,6 +35,38 @@ struct NativeDocumentCheck: Codable, Hashable, Sendable {
 }
 
 extension LocalChatRepository {
+    func savedDocuments(in conversationID: String, messages: [Message], event: NativeCompanionEvent?) throws -> [UUID: String] {
+        guard event == nil, messages.last?.role == .user else { return [:] }
+        let visible = Set(messages.filter { $0.role == .assistant && $0.text.hasPrefix(NativeTaskDelivery.modelLead) }.map(\.id))
+        guard !visible.isEmpty else { return [:] }
+        return try database.read { db in
+            let rows = try Row.fetchAll(db, sql: """
+                SELECT reference_id, message_id FROM native_task_deliveries
+                WHERE conversation_id = ? AND kind = ? AND message_id IS NOT NULL
+                """, arguments: [conversationID, NativeDeliveredMessage.result])
+            var documents: [UUID: String] = [:]
+            for row in rows {
+                guard let message = UUID(uuidString: row["message_id"]), visible.contains(message),
+                      let id = UUID(uuidString: row["reference_id"]), try !TasksMarksStore.orphaned(db, id: id),
+                      let reference = try Self.readTaskReference(db, id: id), reference.origin.conversationID == conversationID,
+                      reference.replacedBy == nil, reference.pendingChange == nil, let remote = reference.remoteTaskID,
+                      let snapshot = reference.snapshot, snapshot.state == .completed, snapshot.id == remote,
+                      let linked = try Self.artifactVersion(db, sourceKey: ChatStore.taskArtifactSourceKey(remote)),
+                      let latest = try Row.fetchOne(db, sql: """
+                        SELECT v.*, a.title FROM artifact_versions v JOIN artifacts a ON a.id = v.artifact_id
+                        WHERE a.id = ? AND a.conversation_id = ? AND a.kind = ? ORDER BY v.ordinal DESC LIMIT 1
+                        """, arguments: [linked.artifactID, conversationID, ArtifactKind.document.rawValue]),
+                      let version = Self.decodeArtifactVersion(latest), !version.details.unfinished,
+                      let body = Self.versionText(version, directory: artifactDirectory),
+                      Self.contentHash(Data(body.utf8)) == version.contentHash else { continue }
+                let title: String = latest["title"]
+                documents[message] = "Current saved document. Use this version for questions about its contents. If a detail is absent, say so. " +
+                    NativeTaskDelivery.modelText(title + "\n\n" + body)
+            }
+            return documents
+        }
+    }
+
     static func checkSavedDocument(_ db: Database, directory: URL, reference: NativeTaskReference,
                                    snapshot: NativeTaskSnapshot) throws -> NativeTaskDeliveredPost? {
         let conversationID = reference.origin.conversationID
