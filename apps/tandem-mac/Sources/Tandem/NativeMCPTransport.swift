@@ -91,6 +91,11 @@ actor NativeMCPSDKConnection: NativeMCPConnection {
         let transport = HTTPClientTransport(endpoint: endpoint, configuration: configuration, streaming: false, authorizer: authorization?.makeAuthorizer(), requestModifier: { request in
             var request = request
             request.setValue(identifier, forHTTPHeaderField: NativeMCPBoundedURLProtocol.marker)
+            if let data = request.httpBody,
+               let message = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+               message["method"] is String, message["id"] == nil {
+                request.setValue("1", forHTTPHeaderField: NativeMCPBoundedURLProtocol.notification)
+            }
             return request
         }, logger: Logger(label: "tandem.mcp.transport", factory: { _ in SwiftLogNoOpLogHandler() }))
         let candidate = Client(name: "Tandem", version: "1", configuration: .strict)
@@ -283,6 +288,7 @@ private final class NativeMCPNetworkBoundary: Sendable {
 
 private final class NativeMCPBoundedURLProtocol: URLProtocol, URLSessionDataDelegate, @unchecked Sendable {
     static let marker = "X-Tandem-MCP-Boundary"
+    static let notification = "X-Tandem-MCP-Notification"
     static let boundaries = Mutex<[String: NativeMCPNetworkBoundary]>([:])
     private var guardrail: NativeMCPNetworkBoundary?
     private var session: URLSession?
@@ -305,6 +311,7 @@ private final class NativeMCPBoundedURLProtocol: URLProtocol, URLSessionDataDele
         self.guardrail = guardrail
         var outgoing = request
         outgoing.setValue(nil, forHTTPHeaderField: Self.marker)
+        outgoing.setValue(nil, forHTTPHeaderField: Self.notification)
         outgoing.setValue(nil, forHTTPHeaderField: "Authorization")
         outgoing.setValue(nil, forHTTPHeaderField: "Proxy-Authorization")
         outgoing.setValue(nil, forHTTPHeaderField: "Cookie")
@@ -421,13 +428,21 @@ private final class NativeMCPBoundedURLProtocol: URLProtocol, URLSessionDataDele
                 return
             }
         }
-        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didReceive: sdkResponse(response), cacheStoragePolicy: .notAllowed)
         client?.urlProtocol(self, didLoad: body)
         terminal = true
         client?.urlProtocolDidFinishLoading(self)
         guardrail?.remove(session)
         session.finishTasksAndInvalidate()
         self.session = nil
+    }
+
+    private func sdkResponse(_ response: HTTPURLResponse) -> HTTPURLResponse {
+        guard response.statusCode == 202, body.isEmpty, response.mimeType == "application/json",
+              request.value(forHTTPHeaderField: Self.notification) == "1",
+              let url = response.url, let headers = response.allHeaderFields as? [String: String] else { return response }
+        let fields = headers.filter { $0.key.caseInsensitiveCompare("Content-Type") != .orderedSame }
+        return HTTPURLResponse(url: url, statusCode: response.statusCode, httpVersion: nil, headerFields: fields) ?? response
     }
 
     private func finish(_ error: Error) {
