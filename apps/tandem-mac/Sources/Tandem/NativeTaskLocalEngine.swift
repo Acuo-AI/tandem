@@ -230,10 +230,11 @@ final class NativeTaskLocalEngine: Sendable {
          pollSeconds: Double = 0.1, graceSeconds: Double = 1,
          queueSeconds: Double = NativeTaskTransportLimits.configured.request,
          presenceWaitSeconds: Double = NativeTaskGenerationExchange.presenceSeconds,
+         writing: NativeWritingComparison = .standard,
          workers: (NativeTaskGenerationExchange) -> [String: NativeTaskWorker] = { _ in [:] }) {
         let store = NativeTaskStore(database: database)
         let exchange = NativeTaskGenerationExchange(store: store, admission: admission, queueSeconds: queueSeconds,
-                                                    presenceWaitSeconds: presenceWaitSeconds)
+                                                    presenceWaitSeconds: presenceWaitSeconds, writing: writing)
         let lock = NativeTaskEngineLock(database: database)
         let ownership = NativeTaskEngineOwnership(lock: lock, store: store)
         let relay = NativeTaskRetirementRelay()
@@ -256,7 +257,7 @@ final class NativeTaskLocalEngine: Sendable {
     static func workers(database: DatabaseQueue, search: NativeResearchSearch,
                         identity: @escaping @Sendable (NativeTaskRecord) -> NativeWorkerIdentity,
                         companion: NativeCompanionWorkerRelay? = nil) -> NativeTaskLocalEngine {
-        NativeTaskLocalEngine(database: database, workers: { exchange in
+        NativeTaskLocalEngine(database: database, writing: .configured(), workers: { exchange in
             ["research": NativeResearchWorker.make(exchange: exchange, search: search, identity: identity),
              "document": NativeDocumentWorker.make(exchange: exchange, identity: identity),
              "companion": companion.map { NativeCompanionComparison().make(exchange: exchange, environment: $0.environment(database: database)) }

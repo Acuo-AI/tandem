@@ -447,6 +447,8 @@ enum NativeResearchWorker {
         let payload = try JSONDecoder().decode(NativeResearchTaskPayload.self, from: task.payload).reading(checkpoint.messageLeftOut == true ? nil : identity.typed)
         do {
             return try await run(task, payload: payload, checkpoint: &checkpoint, exchange: exchange, search: search, identity: try identity.withCurrentRules())
+        } catch is NativeWritingComparison.Interrupted {
+            return try pause(&checkpoint, NativeWritingComparison.interruption)
         } catch let unavailable as NativeTaskExecutorUnavailable {
             checkpoint.nativeUnavailable = payload.nativeBinding?.id
             checkpoint.nativeWait = unavailable.cause
@@ -464,7 +466,10 @@ enum NativeResearchWorker {
                 checkpoint.messageLeftOut = true
                 return try progress(checkpoint)
             }
-            if failure.code == NativeRulePrompt.changedCode { return try progress(checkpoint) }
+            if failure.code == NativeRulePrompt.changedCode {
+                checkpoint.attempt = UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
+                return try progress(checkpoint)
+            }
             if NativeTaskWorkerFailures.terminalCodes.contains(failure.code) {
                 checkpoint.failureReason = failure.code
                 return NativeTaskStepResult(state: .failed, checkpoint: try checkpoint.encoded(), event: "failed",
@@ -745,14 +750,23 @@ enum NativeResearchWorker {
                 return try pause(&checkpoint, "No usable sources were gathered.")
             }
             if !checkpoint.reviewed {
-                checkpoint.reviewed = true
                 let read = checkpoint.sources.map { "[\($0.n)] \($0.title)\n\(String($0.content.prefix(reviewCharacters)))" }.joined(separator: "\n\n")
-                if let response = try? await exchange.complete(task: task, binding: binding, phase: "review", attempt: attempt, ordinal: 0, messages: [
-                    NativeTaskGenerationMessage(role: "system", content: reviewPrompt(identity: identity)),
-                    NativeTaskGenerationMessage(role: "user", content: "Question: \(payload.query)\n\nPages read:\n" + read),
-                ]), let note = NativeTaskDelivery.note(in: response) {
-                    checkpoint.note = note
+                do {
+                    let response = try await exchange.complete(task: task, binding: binding, phase: "review", attempt: attempt, ordinal: 0, messages: [
+                        NativeTaskGenerationMessage(role: "system", content: reviewPrompt(identity: identity)),
+                        NativeTaskGenerationMessage(role: "user", content: "Question: \(payload.query)\n\nPages read:\n" + read),
+                    ])
+                    if let note = NativeTaskDelivery.note(in: response) { checkpoint.note = note }
+                } catch is CancellationError {
+                    throw CancellationError()
+                } catch let failure as NativeTaskGenerationFailure where failure.code == NativeRulePrompt.changedCode {
+                    throw failure
+                } catch let error as NativeWritingComparison.Interrupted {
+                    throw error
+                } catch {
+                    try Task.checkCancellation()
                 }
+                checkpoint.reviewed = true
                 return try progress(checkpoint)
             }
             let system = NativeTaskGenerationMessage(role: "system", content: synthesisPrompt(identity: identity))

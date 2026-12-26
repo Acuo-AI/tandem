@@ -31,11 +31,12 @@ struct NativeTaskEngineHarness {
 
     static func make(repository: LocalChatRepository, counter: NativeTaskEngineCounter,
                      search customSearch: NativeResearchSearch? = nil,
+                     writing: NativeWritingComparison = .standard,
                      onUpdate: @escaping @MainActor @Sendable ([NativeTaskMessageUpdate]) -> Void = { _ in },
                      identity customIdentity: (@Sendable (NativeTaskRecord) -> NativeWorkerIdentity)? = nil,
                      brokerRepository: (any NativeTaskGenerationRepository)? = nil,
                      generate: @escaping @Sendable (NativeTaskGenerationJob) async throws -> String) throws -> NativeTaskEngineHarness {
-        try makeTurns(repository: repository, counter: counter, search: customSearch, onUpdate: onUpdate, identity: customIdentity,
+        try makeTurns(repository: repository, counter: counter, search: customSearch, writing: writing, onUpdate: onUpdate, identity: customIdentity,
                       brokerRepository: brokerRepository) { job in
             .text(try await generate(job))
         }
@@ -43,6 +44,7 @@ struct NativeTaskEngineHarness {
 
     static func makeTurns(repository: LocalChatRepository, counter: NativeTaskEngineCounter,
                           search customSearch: NativeResearchSearch? = nil,
+                          writing: NativeWritingComparison = .standard,
                           profileID: String = "fixture-profile",
                           refreshWindow: @escaping @Sendable (NativeTaskProfileBinding) async -> Void = { _ in },
                           onUpdate: @escaping @MainActor @Sendable ([NativeTaskMessageUpdate]) -> Void = { _ in },
@@ -69,7 +71,7 @@ struct NativeTaskEngineHarness {
             NativeWorkerOrigin.identity(NativeWorkerIdentity(assistantName: "Nova", ownerName: "Jordan"), task: task, database: database)
         }
         let engine = NativeTaskLocalEngine(database: repository.database, admission: { .local(arbiter) }, pollSeconds: 0.05,
-            queueSeconds: queueSeconds, presenceWaitSeconds: presenceWaitSeconds, workers: { exchange in
+            queueSeconds: queueSeconds, presenceWaitSeconds: presenceWaitSeconds, writing: writing, workers: { exchange in
                 return ["research": NativeResearchWorker.make(exchange: exchange, search: search, identity: identity),
                         "document": NativeDocumentWorker.make(exchange: exchange, identity: identity),
                         "companion": NativeTaskLocalEngine.companionPlaceholder()].merging(extra(exchange)) { _, injected in injected }

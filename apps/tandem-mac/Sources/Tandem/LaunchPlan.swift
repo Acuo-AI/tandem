@@ -37,7 +37,7 @@ enum LaunchPlan {
             break
         }
         let options = arguments.filter { $0.hasPrefix("--") }
-        if let chat = options.first(where: { NativeCompanionComparison.flags.contains($0) || $0 == NativeChatComparison.compareFlag || $0 == NativeChatComparison.measureFlag }) {
+        if let chat = options.first(where: { $0 == NativeWritingComparison.flag || NativeCompanionComparison.flags.contains($0) || $0 == NativeChatComparison.compareFlag || $0 == NativeChatComparison.measureFlag }) {
             guard options.count == 1 else { return .refused(options.first { $0 != chat } ?? chat) }
             return .app
         }
