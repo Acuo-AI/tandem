@@ -21,11 +21,13 @@ struct NativeTaskRecord: Equatable, Sendable {
     let createdAt: Double
     let updatedAt: Double
     var pauseRequested = false
+    var unreadable = false
 
     func snapshotJSON() throws -> Data {
+        let progress = unreadable ? ["failure_reason": NativeTaskStore.unreadableReason] : try NativeTaskStore.object(checkpoint)
         var object: [String: Any] = [
             "id": id, "worker_type": workerType, "payload": try NativeTaskStore.object(payload),
-            "state": state.rawValue, "checkpoint": try NativeTaskStore.object(checkpoint),
+            "state": state.rawValue, "checkpoint": progress,
             "result": try result.map(NativeTaskStore.object) ?? NSNull(),
             "decision": try decision.map(NativeTaskStore.object) ?? NSNull(),
             "decision_reply": try decisionReply.map(NativeTaskStore.object) ?? NSNull(),
@@ -188,7 +190,8 @@ final class NativeTaskStore: Sendable {
             result: (row["result"] as String?).map { Data($0.utf8) }, decision: (row["decision"] as String?).map { Data($0.utf8) },
             decisionReply: (row["decision_reply"] as String?).map { Data($0.utf8) },
             cancelRequested: (row["cancel_requested"] as Int) != 0, generation: row["generation"],
-            createdAt: row["created_at"], updatedAt: row["updated_at"], pauseRequested: (row["pause_requested"] as Int) != 0)
+            createdAt: row["created_at"], updatedAt: row["updated_at"], pauseRequested: (row["pause_requested"] as Int) != 0,
+            unreadable: (row["paused_from"] as String?) == unreadableReason)
     }
 
     private static func row(_ db: Database, _ id: String) throws -> Row {
@@ -365,6 +368,24 @@ final class NativeTaskStore: Sendable {
                 }
             }
             return try Self.fetch(db, id)
+        }
+    }
+
+    static let unreadableReason = "unreadable_progress"
+
+    func holdUnreadable(_ task: NativeTaskRecord) throws {
+        try database.write { db in
+            let current = try Self.fetch(db, task.id)
+            guard current.state == .running, current.generation == task.generation else { return }
+            if current.cancelRequested {
+                _ = try Self.finishCancel(db, task.id)
+                return
+            }
+            try db.execute(sql: """
+                UPDATE native_engine_tasks SET state = 'paused', paused_from = ?, pause_requested = 0,
+                    generation = generation + 1, updated_at = ? WHERE id = ?
+                """, arguments: [Self.unreadableReason, Self.now(), task.id])
+            try Self.event(db, task.id, kind: Self.unreadableReason, state: .paused, data: Self.emptyObject)
         }
     }
 
@@ -599,6 +620,7 @@ final class NativeTaskStore: Sendable {
             for row in rows {
                 let task = Self.record(row)
                 let id = task.id
+                if task.unreadable { continue }
                 if task.state == .paused || task.pauseRequested, try Self.scheduled(task), try !Self.heldByProfile(db, id) {
                     _ = try Self.finishCancel(db, id)
                     recovered += 1

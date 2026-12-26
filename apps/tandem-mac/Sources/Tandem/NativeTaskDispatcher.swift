@@ -199,6 +199,11 @@ actor NativeTaskDispatcher {
             }
             switch result {
             case .success(let value): outcome = value
+            case .failure(let error) where error is NativeWorkerSnapshot.Unreadable:
+                active = nil
+                do { try store.holdUnreadable(task) }
+                catch { failure = "Work paused because the saved progress couldn’t be read." }
+                return
             case .failure(let error) where error is CancellationError:
                 if shuttingDown { return }
                 let held = (try? store.get(task.id))?.pauseRequested == true

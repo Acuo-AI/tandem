@@ -191,13 +191,13 @@ extension NativeDSHStateStore {
         guard let history = try? JSONDecoder().decode(NativeDSHHistory.self, from: bytes), history.version == NativeDSHHistory.format,
               let position = history.position, let active = history.active else { throw NativeDSHHistory.damaged }
         return try database.write { db in
-            try Self.requireRunning(db, task: task)
+            try NativeTaskBlobStore.requireRunning(db, task: task)
             let chain = try previous.map { try NativeDSHHistory.chain(db, taskID: task.id, revision: $0) } ?? []
             var events = history.events
             var before = chain.first?.1.position ?? 0
             var waiting = chain.first?.1.pending
             if let previous, chain.isEmpty {
-                let old = try Self.legacy(db, revision: previous, taskID: task.id)
+                let old = try NativeTaskBlobStore.read(db, revision: previous, taskID: task.id)
                 guard let legacy = try? JSONDecoder().decode(NativeDSHHistory.self, from: old),
                       legacy.version == 1, legacy.sessionId == history.sessionId, !legacy.events.isEmpty else {
                     throw NativeDSHHistory.damaged

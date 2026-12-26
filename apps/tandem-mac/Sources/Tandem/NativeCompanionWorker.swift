@@ -128,6 +128,7 @@ struct NativeCompanionCheckpoint: Codable, Equatable, Sendable {
     var dshAttempt: String?
     var dshRevision: String?
     var dsh: Bool?
+    var workerReader: NativeWorkerSnapshot.Reader?
     var dshOpening: String?
     var workPlan: String?
     var assignmentProgress: NativeAssignmentProgress?
@@ -142,7 +143,7 @@ struct NativeCompanionCheckpoint: Codable, Equatable, Sendable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case assignmentProgress, transcript, rounds, calls, attempt, pending, effects, keep, requestedResults, confirmedCounts, sources, aliases, note, finishing, carriedOn, needsReport, summaryOnly, repairs, dshRevision, dsh, dshAttempt, weatherResult, dshOpening, steps, workPlan, workingNotes
+        case workerReader, assignmentProgress, transcript, rounds, calls, attempt, pending, effects, keep, requestedResults, confirmedCounts, sources, aliases, note, finishing, carriedOn, needsReport, summaryOnly, repairs, dshRevision, dsh, dshAttempt, weatherResult, dshOpening, steps, workPlan, workingNotes
         case earlierUndone = "earlier_undone"
         case failureReason = "failure_reason"
         case refused = "instruction_refused"
@@ -476,7 +477,8 @@ enum NativeCompanionWorker {
     private static func unbound(_ task: NativeTaskRecord, environment: NativeCompanionWorkerEnvironment, model: @escaping Model) async throws -> NativeTaskStepResult {
         let payload = try JSONDecoder().decode(NativeResearchTaskPayload.self, from: task.payload)
         guard let dot = payload.dot else { return .failed(checkpoint: NativeTaskStore.emptyObject, reason: "worker_error") }
-        var checkpoint = (try? JSONDecoder().decode(NativeCompanionCheckpoint.self, from: task.checkpoint)) ?? NativeCompanionCheckpoint()
+        var checkpoint = try NativeWorkerSnapshot.companion(task.checkpoint)
+        checkpoint.workerReader = .companion
         _ = try environment.ledger.abandonAdmitted(taskID: task.id)
         if let held = try await held(dot, environment: environment, &checkpoint) { return held }
         guard let context = await environment.context(dot.mode) else {
@@ -1501,16 +1503,14 @@ struct NativeCompanionRun {
         trial.pending = pending
         trial.pending?.held = inline
         if try trial.whollyFits(NativeCompanionCheckpoint.checkpointCeiling) { return inline }
-        let store = NativeDSHStateStore(database: environment.tasks.database)
-        return NativeCompanionHeld(revision: try store.save(nativeTaskEncoded(inline), task: task))
+        let store = NativeHeldDocumentStore(database: environment.tasks.database)
+        return NativeCompanionHeld(revision: try store.save(inline, task: task))
     }
 
     func heldDocument(_ held: NativeCompanionHeld?) -> NativeCompanionHeld? {
         guard let revision = held?.revision else { return held }
-        let store = NativeDSHStateStore(database: environment.tasks.database)
-        guard let data = try? store.load(revision, taskID: task.id) else { return nil }
-        if let draft = try? JSONDecoder().decode(NativeCompanionHeld.self, from: data), draft.result != nil { return draft }
-        return NativeCompanionHeld(result: String(decoding: data, as: UTF8.self))
+        let store = NativeHeldDocumentStore(database: environment.tasks.database)
+        return try? store.load(revision, taskID: task.id)
     }
 
     func checkDocument(_ held: NativeCompanionHeld, resolver: NativeRuleResolver, summaryOnly: Bool, _ checkpoint: inout NativeCompanionCheckpoint) throws {
@@ -1571,9 +1571,7 @@ struct NativeCompanionRun {
 
     func documentAnswer(_ pending: NativeCompanionPending, action: String?, _ checkpoint: inout NativeCompanionCheckpoint) async throws -> NativeTaskStepResult {
         guard let held = heldDocument(pending.held), let saved = held.result?.data(using: .utf8),
-              let result = try? NativeTaskStore.object(saved) else {
-            return try NativeCompanionWorker.fail(&checkpoint, code: "request_conflict", message: "The saved approval no longer matches this work.")
-        }
+              let result = try? NativeTaskStore.object(saved) else { throw NativeWorkerSnapshot.Unreadable() }
         let standing = authority()
         var current = standing.resolver
         var outcome = current.decideUnderSpokenAsk(NativeCompanionWorker.documentQuery, honoringLimitedUse: false)
@@ -2500,7 +2498,7 @@ struct NativeCompanionRun {
                 return try recoveryDecision(checkpoint, record: unresolved)
             }
         case NativeCompanionWorker.documentKind:
-            let decision = try await documentAnswer(pending, action: action, &checkpoint)
+            let decision = try await documentAnswer(pending, action: action == "retry" ? nil : action, &checkpoint)
             return try await verified(decision, &checkpoint)
         default:
             return nil

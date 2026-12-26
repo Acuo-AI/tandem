@@ -1,9 +1,7 @@
 import Foundation
 import GRDB
-import CryptoKit
 
 struct NativeDSHStateStore: Sendable {
-    static let maximumBytes = 16 * 1024 * 1024
     let database: DatabaseQueue
 
     static func migrate(_ db: Database) throws {
@@ -17,48 +15,14 @@ struct NativeDSHStateStore: Sendable {
             """)
     }
 
-    static func requireRunning(_ db: Database, task: NativeTaskRecord) throws {
-        guard let row = try Row.fetchOne(db, sql: """
-            SELECT generation, state, cancel_requested, pause_requested FROM native_engine_tasks
-            WHERE id = ? AND NOT EXISTS (
-                SELECT 1 FROM native_task_outbox WHERE id = native_engine_tasks.creation_key AND orphaned = 1
-            )
-            """, arguments: [task.id]),
-              (row["generation"] as Int) == task.generation,
-              (row["state"] as String) == "running",
-              (row["cancel_requested"] as Int) == 0,
-              (row["pause_requested"] as Int) == 0 else { throw CancellationError() }
-    }
-
-    static func legacy(_ db: Database, revision: String, taskID: String) throws -> Data {
-        guard let data = try Data.fetchOne(db, sql: "SELECT snapshot FROM native_dsh_snapshots WHERE task_id = ? AND revision = ?", arguments: [taskID, revision]),
-              data.count <= Self.maximumBytes,
-              SHA256.hash(data: data).map({ String(format: "%02x", $0) }).joined() == revision else {
-            throw NativeTaskStoreError.invalid("The saved conversation could not be restored")
-        }
-        return data
-    }
-
     func save(_ snapshot: Data, task: NativeTaskRecord) throws -> String {
-        guard snapshot.count <= Self.maximumBytes,
-              (try? JSONSerialization.jsonObject(with: snapshot)) != nil else {
-            throw NativeTaskStoreError.invalid("The saved conversation exceeds its storage limit")
-        }
-        let revision = SHA256.hash(data: snapshot).map { String(format: "%02x", $0) }.joined()
-        try database.write { db in
-            try Self.requireRunning(db, task: task)
-            try db.execute(sql: "INSERT OR IGNORE INTO native_dsh_snapshots (task_id, revision, snapshot) VALUES (?, ?, ?)", arguments: [task.id, revision, snapshot])
-            let current = try Row.fetchOne(db, sql: "SELECT checkpoint FROM native_engine_tasks WHERE id = ?", arguments: [task.id])
-            let old = (current?["checkpoint"] as String?).flatMap { try? JSONDecoder().decode(NativeCompanionCheckpoint.self, from: Data($0.utf8)) }?.dshRevision
-            try db.execute(sql: "DELETE FROM native_dsh_snapshots WHERE task_id = ? AND revision != ? AND revision != ?", arguments: [task.id, revision, old ?? revision])
-        }
-        return revision
+        try NativeTaskBlobStore(database: database).save(snapshot, task: task)
     }
 
     func load(_ revision: String, taskID: String) throws -> Data {
         try database.read { db in
             let chain = try NativeDSHHistory.chain(db, taskID: taskID, revision: revision)
-            if chain.isEmpty { return try Self.legacy(db, revision: revision, taskID: taskID) }
+            if chain.isEmpty { return try NativeTaskBlobStore.read(db, revision: revision, taskID: taskID) }
             return try NativeDSHHistory.restore(db, chain: chain)
         }
     }

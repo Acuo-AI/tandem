@@ -94,6 +94,9 @@ enum NativeTaskProjection {
         if snapshot.held {
             card.status = .setAside
             card.milestone = scheduled ? "Paused with your companion." : NativeTaskCardPresentation.setAsideLine
+            if snapshot.checkpoint.failureReason == NativeTaskStore.unreadableReason {
+                card.milestone = "Saved progress couldn’t be read. Your work is still saved."
+            }
             card.canPickUp = !scheduled
             return (card, nil)
         }
