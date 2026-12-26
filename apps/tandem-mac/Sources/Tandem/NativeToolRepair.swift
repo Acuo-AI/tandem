@@ -8,7 +8,7 @@ enum NativeToolCallFault: String, Codable, Equatable, Sendable {
     case invalidResult = "invalid_result"
 }
 
-struct NativeToolCallProblem: Error, LocalizedError, Equatable, Sendable {
+struct NativeToolCallProblem: Codable, Error, LocalizedError, Equatable, Sendable {
     let message: String
     var fields: [String: NativeJSONValue] = [:]
 

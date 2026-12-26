@@ -1,6 +1,6 @@
 import Foundation
 
-struct NativeHostSource: Sendable, Equatable {
+struct NativeHostSource: Codable, Sendable, Equatable {
     let conversation: String
     let task: String
     let turn: String?
@@ -24,13 +24,13 @@ struct NativeHostObservation: Sendable {
     var displayed: NativeJSONValue?
 }
 
-struct NativeHostAction: Sendable {
+struct NativeHostAction: Codable, Sendable {
     let source: NativeHostSource
     let call: NativeHostRun.Call
     let schema: NativeToolSchema
     let toolID: String
     let changes: Bool
-    struct Target: Equatable, Sendable {
+    struct Target: Codable, Equatable, Sendable {
         let service: String?
         let connection: String?
         let action: NativeActionClass?
@@ -70,7 +70,7 @@ struct NativeHostAction: Sendable {
         return try reply.toolCalls.compactMap { raw in
             guard NativeTaskGenerationJob.validCall(raw), seen.insert(raw.id).inserted else { throw NativeHostRun.Failure.invalid }
             guard let schema = context.offered.first(where: { $0.name == raw.name }) else {
-                guard context.source.turn != nil else { throw NativeHostRun.Failure.invalid }
+                guard context.source.turn != nil || context.repairBatch else { throw NativeHostRun.Failure.invalid }
                 rejected[raw.id] = NativeToolRepair.unknown(NativeToolError.unavailable.localizedDescription, offered: context.offered.map(\.name))
                 return nil
             }
@@ -86,7 +86,7 @@ struct NativeHostAction: Sendable {
                 values = try definition.validatedArguments(raw.arguments)
                 try NativeMCPJSONSchema(schema.parameters).validate(.object(values))
             } catch {
-                guard context.source.turn != nil, !(error is CancellationError) else { throw error }
+                guard context.source.turn != nil || context.repairBatch, !(error is CancellationError) else { throw error }
                 rejected[raw.id] = NativeToolRepair.problem(definition, raw: raw.arguments, error: error)
                 return nil
             }

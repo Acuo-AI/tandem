@@ -220,7 +220,9 @@ actor NativeTaskGenerationExchange {
         let entry = Pending(job: job, deadline: .now.advanced(by: .seconds(seconds)))
         issued[task.id] = entry
         pending[task.id] = entry
+        NativeCompanionStream.attach(job)
         defer {
+            NativeCompanionStream.detach(job)
             if pending[task.id] === entry { pending[task.id] = nil }
             entry.canceled = true
         }

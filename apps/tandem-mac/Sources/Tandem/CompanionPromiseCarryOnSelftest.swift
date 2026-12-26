@@ -69,7 +69,7 @@ enum CompanionPromiseCarryOnFixture {
     }
 
     static func judgeCount(_ transport: CompanionAskedWorkTransport) -> Int {
-        transport.records.filter { judged($0.messages) }.count
+        transport.records.filter { judged($0.messages) && $0.messages.first?.content != NativeReplyMatch.claimPrompt }.count
     }
 
     static func turns(_ harness: Harness) -> [CompanionAskedWorkTransport.Record] {
@@ -102,6 +102,9 @@ enum CompanionPromiseCarryOnFixture {
         try require(answer.text == started && !answer.text.contains(promise),
                     "The reply shows the started work, not the earlier promise: \(answer.text)")
         try require(judgeCount(harness) == 1, "The promise is judged once: \(judgeCount(harness))")
+        let checks = harness.transport.records.filter { $0.messages.first?.content == NativeReplyMatch.claimPrompt }
+        try require(checks.count == 1 && checks[0].messages.last?.content.contains(started) == true,
+                    "Check the later acknowledgment once against the saved start")
         let carriedTurn = turns(harness).first { carried($0.messages) }
         try require(carriedTurn?.messages.contains { $0.role == "assistant" && $0.content == promise } == true,
                     "The second turn sees its own promise")

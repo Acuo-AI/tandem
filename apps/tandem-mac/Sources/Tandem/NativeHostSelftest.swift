@@ -123,7 +123,7 @@ enum NativeHostSelftest {
         let input = "Water the north and south beds"
         let reference = try NativeAssignmentSelftest.reference(harness, words: input, assignment: input)
         let id = try NativeAssignmentSelftest.start(harness, reference)
-        if let worker { harness.environment.host = NativeHostTask(id: id, run: NativeHostRun(worker)) }
+        harness.environment.portableWorker = worker
         func settle() async throws -> NativeTaskRecord {
             if worker == nil { return try await NativeDSHSelftest.settle(harness) }
             return try await harness.runUntilSettled()
@@ -207,6 +207,13 @@ enum NativeHostSelftest {
         let worker = NativeHostWorker(node: paths.executable, script: alternative ?? fixture,
                                       modules: alternative?.deletingLastPathComponent().appendingPathComponent("node_modules"),
                                       observe: { seen.add(String(decoding: $0, as: UTF8.self)) })
+        try await SelfTest.runNativeRequestShape()
+        try await CompanionPromiseCarryOnFixture.run()
+        try await handoffAnswers()
+        try await interruptedHandoff()
+        try await repairedCompanion(worker)
+        try await savedCompanion(worker)
+        try await restartedCompanion(worker)
         try await foreground(worker)
         try await protocolChecks(worker, fixture: fixture)
         try await currentAccess(worker)

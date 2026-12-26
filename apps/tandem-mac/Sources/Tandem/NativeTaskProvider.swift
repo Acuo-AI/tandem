@@ -113,10 +113,19 @@ struct NativeTaskProvider {
                     throw NativeTaskGenerationFailure(code: failureCode(status: response.statusCode))
                 }
                 var reader = NativeTaskReplyReader()
+                let receive = NativeCompanionStream.receiver(job)
+                var forwarded = 0
                 for try await byte in bytes {
                     try Task.checkCancellation()
                     observer.receivedBytes()
-                    if try reader.append(byte) { observer.replied() }
+                    if try reader.append(byte) {
+                        observer.replied()
+                        if let receive, reader.latest.content.utf8.count > forwarded {
+                            let content = reader.latest.content.utf8
+                            try await receive(String(decoding: content.dropFirst(forwarded), as: UTF8.self))
+                            forwarded = content.count
+                        }
+                    }
                     if reader.finished { break }
                 }
                 return try completed(reader.snapshot(), job: job)
@@ -214,7 +223,7 @@ struct NativeTaskReplyReader {
     private var pending = Data()
     private var decoder = ChatSSEDecoder()
     private var accumulator = NativeChatDeltaAccumulator()
-    private var latest = NativeChatStreamSnapshot(content: "", toolCalls: [], finishReason: nil)
+    private(set) var latest = NativeChatStreamSnapshot(content: "", toolCalls: [], finishReason: nil)
     private var finishReason: String?
     private(set) var finished = false
     private var done = false

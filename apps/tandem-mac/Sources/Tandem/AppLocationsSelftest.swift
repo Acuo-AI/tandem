@@ -502,6 +502,13 @@ enum AppLocationsSelftest {
         try require(LaunchPlan.mode([], isolatedModes: isolated) == .app, "A plain start opens the app")
         try require(LaunchPlan.mode(["-NSDocumentRevisionsDebugMode", "YES"], isolatedModes: isolated) == .app && LaunchPlan.mode(["-psn_0_12345"], isolatedModes: isolated) == .app,
                     "System arguments with one hyphen still open the app")
+        for (flag, route) in [("--compare-companion", NativeChatComparison.Route.portable), ("--measure-companion", .measured)] {
+            let arguments = [flag, "-ApplePersistenceIgnoreState", "YES"]
+            try require(LaunchPlan.mode(arguments, isolatedModes: isolated) == .app &&
+                        NativeCompanionComparison(arguments: ["Tandem"] + arguments).route == route &&
+                        NativeChatComparison(arguments: ["Tandem"] + arguments).route == .standard,
+                        "A companion comparison leaves foreground chat alone")
+        }
         for (flag, route) in [("--compare-chat", NativeChatComparison.Route.portable), ("--measure-chat", .measured)] {
             let arguments = [flag, "-ApplePersistenceIgnoreState", "YES"]
             try require(LaunchPlan.mode([flag], isolatedModes: isolated) == .app &&

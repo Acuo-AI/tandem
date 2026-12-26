@@ -28,7 +28,7 @@ struct NativeTaskBlobStore: Sendable {
         return data
     }
 
-    func save(_ snapshot: Data, task: NativeTaskRecord) throws -> String {
+    func save(_ snapshot: Data, task: NativeTaskRecord, keeping draft: String? = nil) throws -> String {
         guard snapshot.count <= Self.maximumBytes,
               (try? JSONSerialization.jsonObject(with: snapshot)) != nil else {
             throw NativeTaskStoreError.invalid("The saved conversation exceeds its storage limit")
@@ -39,8 +39,8 @@ struct NativeTaskBlobStore: Sendable {
             try db.execute(sql: "INSERT OR IGNORE INTO native_dsh_snapshots (task_id, revision, snapshot) VALUES (?, ?, ?)", arguments: [task.id, revision, snapshot])
             let held = try NativeWorkerSnapshot.companion(task.checkpoint)
             try db.execute(sql: """
-                DELETE FROM native_dsh_snapshots WHERE task_id = ? AND revision NOT IN (?, ?, ?)
-                """, arguments: [task.id, revision, held.dshRevision ?? revision, held.pending?.held?.revision ?? revision])
+                DELETE FROM native_dsh_snapshots WHERE task_id = ? AND revision NOT IN (?, ?, ?, ?, ?)
+                """, arguments: [task.id, revision, held.dshRevision ?? revision, held.portableRevision ?? revision, held.pending?.held?.revision ?? revision, draft ?? revision])
         }
         return revision
     }
