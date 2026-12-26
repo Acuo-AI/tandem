@@ -48,10 +48,10 @@ enum NativeServiceEvidenceSelftest {
         if updates { tools.append(Fixture.tool(NativeToolEvalBusyHome.appsName, "Installed add-ons", Fixture.schema([:]), read: true)) }
         let connection = NativeToolEvalHomeConnection(tools: tools) { name, fields in
             if updates && name == "find_entities" {
-                let state = fields["state_filter"]?.piString ?? "off"
+                let state = fields["state_filter"]?.stringValue ?? "off"
                 let id = state == "unavailable" ? "update.unknown" : "update.extension"
                 let title = state == "unavailable" ? "Other update" : "Example plug-in"
-                let subset = fields["query"]?.piString ?? ""
+                let subset = fields["query"]?.stringValue ?? ""
                 return Fixture.text("""
                     {"content":[],"structuredContent":{"success":true,"query":"\(subset)","entities":[
                     {"entity_id":"\(id)","friendly_name":"\(title)","domain":"update","state":"\(state)","score":1}],
@@ -62,7 +62,7 @@ enum NativeServiceEvidenceSelftest {
             if name == NativeToolEvalBusyHome.appsName { return Fixture.text(#"{"structuredContent":{"apps":[{"name":"Other add-on","update_available":false}]}}"#) }
             if name == "find_entities" { return Fixture.text(response, failed: failed) }
             if name == "get_time" { return Fixture.text(#"{"time":"12:00"}"#) }
-            guard fields["entity_id"]?.piArray?.compactMap(\.piString) == ["light.first", "light.second", "light.third", "light.fourth"] else {
+            guard fields["entity_id"]?.arrayValue?.compactMap(\.stringValue) == ["light.first", "light.second", "light.third", "light.fourth"] else {
                 return Fixture.text("Wrong members", failed: true)
             }
             return Fixture.text(bulkResponse)
@@ -123,7 +123,7 @@ enum NativeServiceEvidenceSelftest {
                     Calls.say(consistent), [lookup], Calls.say(detail), Calls.say(consistent)
                 ], history: prior) { messages in
                     guard let prompt = messages.first?.content, let data = messages.last?.content,
-                          let fields = try? NativeJSONValue.piRead(Data(data.utf8)), let draft = fields.pi("answer").piString,
+                          let fields = try? NativeJSONValue.readJSON(Data(data.utf8)), let draft = fields.field("answer").stringValue,
                           prompt.contains("heading"), prompt.contains("attribute"), !prompt.contains(reading),
                           data.contains(reading), draft.contains(lead), draft.contains(detail) else { return "no" }
                     return "yes"
@@ -252,8 +252,8 @@ enum NativeServiceEvidenceSelftest {
                 let (combined, requests) = try await runLoop(manager, question: ask, rounds: [
                     first, [reading], Calls.say(available), Calls.say(fresh)
                 ]) { messages in
-                    guard let raw = messages.last?.content, let json = try? NativeJSONValue.piRead(Data(raw.utf8)),
-                          let draft = json.pi("answer").piString, draft.contains(current), !draft.contains(snippet) else { return "no" }
+                    guard let raw = messages.last?.content, let json = try? NativeJSONValue.readJSON(Data(raw.utf8)),
+                          let draft = json.field("answer").stringValue, draft.contains(current), !draft.contains(snippet) else { return "no" }
                     return draft.contains("No pending updates.") || draft.components(separatedBy: available).count > 2 ? "yes" : "no"
                 }
                 let expected = code.isEmpty ? fresh : code + "\n\n" + fresh

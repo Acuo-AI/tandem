@@ -116,7 +116,7 @@ enum NativeDSHSelftest {
                         && card.offeredChoices.contains("it_happened") && record.result == nil,
                         "No answer or new request while the second action is uncertain")
             try RuntimeBehaviorSelftest.pair(RuntimeBehaviorFixture.actions(harness.service), recovery: recovery)
-            try RuntimeBehaviorSelftest.unresolved(firstResult: north?.receipt?.piObject?["watered"]?.piString, pending: open.pending?.callID,
+            try RuntimeBehaviorSelftest.unresolved(firstResult: north?.receipt?.objectValue?["watered"]?.stringValue, pending: open.pending?.callID,
                                                    answer: try RuntimeBehaviorFixture.results(harness.repository, reference).first?.text)
             try RuntimeBehaviorSelftest.confirmation(question: question, details: details)
             let expected = earlierQuestion ? "Did this happen: Water bed?" : "Did this happen: Water a bed?"

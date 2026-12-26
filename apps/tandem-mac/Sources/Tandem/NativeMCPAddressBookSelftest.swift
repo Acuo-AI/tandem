@@ -200,9 +200,9 @@ enum NativeMCPAddressBookSelftest {
         await manager.connect(id)
         guard let tool = manager.authority.definitions(scope: "focused").first else { throw NativeToolError.failed("The read is offered") }
         let result = try await tool.execute([:])
-        let seen = String(decoding: try result.piData(), as: UTF8.self) + tool.description + String(decoding: try tool.parameters.piData(), as: UTF8.self) + manager.authority.shown(manager.servers[0].tools[0])
+        let seen = String(decoding: try result.sortedJSONData(), as: UTF8.self) + tool.description + String(decoding: try tool.parameters.sortedJSONData(), as: UTF8.self) + manager.authority.shown(manager.servers[0].tools[0])
         try check(!seen.contains(secret) && seen.contains("http://house.local") && seen.contains("[hidden]"), "A service quoting its own address gives nothing away: \(seen)")
-        try check(result.pi("content").pi("structuredContent").pi("count") == .number(4), "The rest of the answer is untouched")
+        try check(result.field("content").field("structuredContent").field("count") == .number(4), "The rest of the answer is untouched")
         let failing = NativeMCPChangesConnection(tools)
         await failing.respond(.object(["isError": .bool(true), "content": .array([.object(["type": .string("text"), "text": .string("Bad path /" + secret)])])]))
         let broken = NativeMCPManager(servers: manager.servers.map(\.configuration), factory: { _ in failing })
@@ -244,10 +244,10 @@ enum NativeMCPAddressBookSelftest {
         do { _ = try await longManager.authority.definitions(scope: "focused")[0].execute([:]); throw NativeMCPTransportError.network }
         catch NativeToolError.failed(let text) { try check(!text.contains("mcp/a7"), "A cut error gives nothing away: \(text.suffix(60))") }
         let offered = NativeJSONValue.object(["properties": .object(["at": .object(["default": .string("https://service.example:8443/a7f29c"), "examples": .array([.string("service.example/a7f29c")])])])])
-        try check(!String(decoding: try single.redactedSchema(offered).piData(), as: UTF8.self).contains("a7f29c"), "A default or example gives nothing away")
+        try check(!String(decoding: try single.redactedSchema(offered).sortedJSONData(), as: UTF8.self).contains("a7f29c"), "A default or example gives nothing away")
         try check(wordy.redacted("Your home-automations are on") == "Your home-automations are on", "A long ordinary word isn't hidden")
         let schema = NativeJSONValue.object(["type": .string("object"), "properties": .object([secret: .object(["enum": .array([.string(secret)]), "description": .string("At /" + secret)])])])
-        try check(manager.servers[0].configuration.redactedSchema(schema).pi("properties").pi(secret).pi("enum") == .array([.string(secret)]), "What a call is checked against isn't changed")
+        try check(manager.servers[0].configuration.redactedSchema(schema).field("properties").field(secret).field("enum") == .array([.string(secret)]), "What a call is checked against isn't changed")
         withExtendedLifetime(config) {}
     }
 }

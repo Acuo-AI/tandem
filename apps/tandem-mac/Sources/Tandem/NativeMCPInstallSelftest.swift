@@ -450,7 +450,7 @@ enum NativeMCPInstallSelftest {
     }
 
     @MainActor
-    static func startRead(_ harness: Harness, scope: PiModelScope) async throws -> (Task<NativeJSONValue, Error>, HeldConnection) {
+    static func startRead(_ harness: Harness, scope: NativeModelScope) async throws -> (Task<NativeJSONValue, Error>, HeldConnection) {
         guard let connection = harness.log.connections(harness.id).last else { throw Failure(description: "no fixture connection") }
         await connection.hold()
         let authority = harness.manager.authority
@@ -472,7 +472,7 @@ enum NativeMCPInstallSelftest {
         await harness.config.settleNativeMCP()
         await connection.release()
         let result = try await read.value
-        try check(result.pi("content").pi("reading") == .number(7), "the read on the unchanged service should return normally")
+        try check(result.field("content").field("reading") == .number(7), "the read on the unchanged service should return normally")
         try check(harness.manager.servers.first(where: { $0.id == harness.id })?.connected == true, "the unchanged service should stay connected")
         try check(await connection.closeCount() == 0, "the unchanged service connection should not close")
     }
@@ -487,7 +487,7 @@ enum NativeMCPInstallSelftest {
         await harness.config.settleNativeMCP()
         await connection.release()
         let kept = try await read.value
-        try check(kept.pi("content").pi("reading") == .number(7), "a stored narrower scope list is ignored, so a read in progress finishes")
+        try check(kept.field("content").field("reading") == .number(7), "a stored narrower scope list is ignored, so a read in progress finishes")
         try check(harness.manager.servers.first(where: { $0.id == harness.id })?.connected == true, "narrowing should keep the service connected")
         try check(await connection.closeCount() == 0, "narrowing should not close the connection")
         let (focusedRead, _) = try await startRead(harness, scope: try NativeMCPAuthoritySelftest.scope(mode: "focused"))

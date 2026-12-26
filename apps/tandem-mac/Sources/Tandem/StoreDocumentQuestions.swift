@@ -99,7 +99,7 @@ extension ChatStore {
 
     nonisolated static func documentArguments(_ request: String) -> [String: NativeJSONValue]? {
         guard let data = request.data(using: .utf8) else { return nil }
-        return try? NativeJSONValue.piRead(data).piObject
+        return try? NativeJSONValue.readJSON(data).objectValue
     }
 
     nonisolated static func heldDocumentTitle(_ arguments: [String: NativeJSONValue]) -> String {
@@ -410,7 +410,7 @@ extension ChatStore {
             ?? (try? repository?.messages(conversationID: conversationID))?.first { $0.id == card.reply }
         if let canvas = card.canvas { return reply?.artifacts.contains(canvas) == true }
         guard let activity = reply?.toolActivities.first(where: { $0.id == card.request.id }), activity.state == .succeeded else { return false }
-        if let data = activity.result?.data(using: .utf8), let object = try? NativeJSONValue.piRead(data).piObject {
+        if let data = activity.result?.data(using: .utf8), let object = try? NativeJSONValue.readJSON(data).objectValue {
             if object["error"] != nil { return false }
             if case .bool(false)? = object["started"] { return false }
         }

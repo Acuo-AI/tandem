@@ -3,14 +3,14 @@ import GRDB
 
 @MainActor
 enum NativePiCandidateSelftest {
-    static func rejected(_ expected: PiBrokerError, _ operation: () async throws -> Void) async throws {
+    static func rejected(_ expected: NativeBrokerError, _ operation: () async throws -> Void) async throws {
         do { try await operation() }
         catch {
             let unwrapped = (error as? PiNoSpendRejection)?.error ?? error
-            guard let category = unwrapped as? PiBrokerError else { throw PiBrokerError.invalid }
-            try piCheck(category == expected); return
+            guard let category = unwrapped as? NativeBrokerError else { throw NativeBrokerError.invalid }
+            try nativeCheck(category == expected); return
         }
-        throw PiBrokerError.invalid
+        throw NativeBrokerError.invalid
     }
     static func config(_ credentials: PiCandidateCredentials, profileID: String, writer: @escaping ([String: Any]) throws -> Void = { _ in }) -> ConfigStore {
         var settings = NativeChatSettings.fresh
@@ -27,7 +27,7 @@ enum NativePiCandidateSelftest {
             let profileID = UUID().uuidString.lowercased()
             let credentials = PiCandidateCredentials(profile: profileID)
             var failWrite = false
-            let owner = config(credentials, profileID: profileID) { _ in if failWrite { throw PiBrokerError.storage } }
+            let owner = config(credentials, profileID: profileID) { _ in if failWrite { throw NativeBrokerError.storage } }
             let binding = try owner.piSelectedProfileBinding()
             let counter = PiCandidateProviderFixture()
             let accounting = try PiSharedAccounting(root: root.appendingPathComponent("accounting"), baselineNanos: 0)
@@ -42,21 +42,21 @@ enum NativePiCandidateSelftest {
             let first = try await broker.complete(wire)
             let replay = try await broker.complete(wire)
             let calls = await counter.calls()
-            try piCheck(first == replay && calls == 1 && credentials.reads == 2)
+            try nativeCheck(first == replay && calls == 1 && credentials.reads == 2)
             let worker = try await broker.authorize(NativePiModelBrokerFixture.binding(role: "worker"))
             let callID = UUID().uuidString.lowercased()
             let escaped = String(repeating: "\"", count: 3920)
-            let call: PiValue = .object(["type": .string("toolCall"), "id": .string(callID), "name": .string("write_file"), "arguments": .object(["path": .string("sum.py"), "content": .string(escaped)])])
-            let history: PiValue = .array([.object(["role": .string("user"), "content": .string("fixture")]), .object(["role": .string("assistant"), "content": .array([call])]), .object(["role": .string("toolResult"), "toolCallId": .string(callID), "toolName": .string("write_file"), "content": .array([.object(["type": .string("text"), "text": .string("ok")])])])])
+            let call: NativeJSONValue = .object(["type": .string("toolCall"), "id": .string(callID), "name": .string("write_file"), "arguments": .object(["path": .string("sum.py"), "content": .string(escaped)])])
+            let history: NativeJSONValue = .array([.object(["role": .string("user"), "content": .string("fixture")]), .object(["role": .string("assistant"), "content": .array([call])]), .object(["role": .string("toolResult"), "toolCallId": .string(callID), "toolName": .string("write_file"), "content": .array([.object(["type": .string("text"), "text": .string("ok")])])])])
             let inflated = NativePiModelBrokerFixture.changed(NativePiModelBrokerFixture.request(worker, channel: "selftest"), "messages", history)
-            try piCheck((try inflated.pi("messages").piData()).count <= 8192)
-            try piCheck((try PiProviderCodec.body(PiModelRequest(inflated, scope: worker, channel: "selftest"), model: binding.model).piData()).count > 16384)
+            try nativeCheck((try inflated.field("messages").sortedJSONData()).count <= 8192)
+            try nativeCheck((try PiProviderCodec.body(PiModelRequest(inflated, scope: worker, channel: "selftest"), model: binding.model).sortedJSONData()).count > 16384)
             try await rejected(.invalid) { _ = try await broker.complete(inflated) }
             _ = try await broker.complete(NativePiModelBrokerFixture.request(worker, channel: "selftest"))
-            let statuses = try brokerLedger.snapshot().piArray!.map { $0.pi("status").piString! }
-            try piCheck(statuses.contains("rejected") && !statuses.contains("uncertain"))
-            let sharedStatuses = try await accounting.snapshot().piArray!.map { $0.pi("status").piString! }
-            try piCheck(!sharedStatuses.contains("uncertain"))
+            let statuses = try brokerLedger.snapshot().arrayValue!.map { $0.field("status").stringValue! }
+            try nativeCheck(statuses.contains("rejected") && !statuses.contains("uncertain"))
+            let sharedStatuses = try await accounting.snapshot().arrayValue!.map { $0.field("status").stringValue! }
+            try nativeCheck(!sharedStatuses.contains("uncertain"))
             let baseline = await counter.calls()
             owner.nativeSettings.profiles[0].selectedModel = "unsaved"
             try await rejected(.unauthorized) { _ = try await operation.complete(request) }
@@ -72,17 +72,17 @@ enum NativePiCandidateSelftest {
             try await rejected(.unauthorized) { _ = try await operation.complete(request) }
             try await rejected(.unauthorized) { _ = try await broker.complete(wire) }
             let unchangedCalls = await counter.calls()
-            try piCheck(unchangedCalls == baseline)
+            try nativeCheck(unchangedCalls == baseline)
             try await rejected(.unauthorized) { _ = try owner.piSelectedProfileBinding() }
             failWrite = false
             try owner.save()
-            try piCheck(try owner.piSelectedProfileBinding().revision != binding.revision)
-            try await rejected(.unauthorized) { _ = try owner.piSelectedProfileOperation(binding: binding, admission: admission, accounting: accounting) { _, _ in throw PiBrokerError.invalid } }
+            try nativeCheck(try owner.piSelectedProfileBinding().revision != binding.revision)
+            try await rejected(.unauthorized) { _ = try owner.piSelectedProfileOperation(binding: binding, admission: admission, accounting: accounting) { _, _ in throw NativeBrokerError.invalid } }
             let exhausted = try PiSharedAccounting(root: root.appendingPathComponent("exhausted"), baselineNanos: 199_999_500_000)
             try await rejected(.budget) { _ = try await exhausted.reserve(request) }
-            let result: PiValue = .object(["content": .array([.object(["type": .string("text"), "text": .string("fixture")])]), "usage": .object(["input": .number(71), "output": .number(13), "cost_usd": .number(0.0000412)])])
+            let result: NativeJSONValue = .object(["content": .array([.object(["type": .string("text"), "text": .string("fixture")])]), "usage": .object(["input": .number(71), "output": .number(13), "cost_usd": .number(0.0000412)])])
             try PiModelReply.validate(result)
-            try piCheck(PiModelReply.costNanos(result) == 41200)
+            try nativeCheck(PiModelReply.costNanos(result) == 41200)
             let wrong = NativePiModelBrokerFixture.changed(result, "usage", .object(["input": .number(71), "output": .number(300), "cost_usd": .number(0.0000412)]))
             try await rejected(.invalid) { try PiModelReply.validate(wrong, request: request) }
             let oversized = NativePiModelBrokerFixture.changed(result, "usage", .object(["input": .number(71), "output": .number(1025), "cost_usd": .number(0.0000412)]))
@@ -107,17 +107,17 @@ enum NativePiCandidateSelftest {
             try FileManager.default.removeItem(at: path)
             removed = true
         }
-        try piCheck(removed && !FileManager.default.fileExists(atPath: file.path))
+        try nativeCheck(removed && !FileManager.default.fileExists(atPath: file.path))
         try Data(PiCandidateCredentials.key.utf8).write(to: file)
         try await rejected(.storage) { try NativePiCandidate.verifyNoCredentialFiles(root) }
         try Data("ordinary".utf8).write(to: file)
         for code in [NSFileReadNoSuchFileError, NSFileReadNoPermissionError] {
             do {
                 try NativePiCandidate.verifyNoCredentialFiles(root) { _ in throw NSError(domain: NSCocoaErrorDomain, code: code) }
-                throw PiBrokerError.invalid
+                throw NativeBrokerError.invalid
             } catch {
                 let detail = error as NSError
-                try piCheck(detail.domain == NSCocoaErrorDomain && detail.code == code)
+                try nativeCheck(detail.domain == NSCocoaErrorDomain && detail.code == code)
             }
         }
         try NativePiCandidate.verifyNoCredentialFiles(root)
@@ -129,12 +129,12 @@ enum NativePiCandidateSelftest {
             let port = try await candidate.owner.endpoint()
             var request = URLRequest(url: port.appendingPathComponent("assistant/messages"))
             request.httpMethod = "POST"
-            request.httpBody = try PiValue.object(["assistant_id": .string(candidate.workspace.assistantID.uuidString.lowercased()), "conversation_id": .string(UUID().uuidString.lowercased()), "message_id": .string(UUID().uuidString.lowercased()), "mode": .string("assistant"), "text": .string("scope timeout fixture")]).piData()
+            request.httpBody = try NativeJSONValue.object(["assistant_id": .string(candidate.workspace.assistantID.uuidString.lowercased()), "conversation_id": .string(UUID().uuidString.lowercased()), "message_id": .string(UUID().uuidString.lowercased()), "mode": .string("assistant"), "text": .string("scope timeout fixture")]).sortedJSONData()
             let started = ContinuousClock.now
             try await rejected(.unavailable) { _ = try await candidate.owner.http(request) }
-            try piCheck(started.duration(to: .now) < .seconds(5))
+            try nativeCheck(started.duration(to: .now) < .seconds(5))
             let calls = await candidate.provider.calls()
-            try piCheck(calls == 0)
+            try nativeCheck(calls == 0)
             await candidate.stop()
         } catch { await candidate.stop(); throw error }
     }
@@ -145,32 +145,32 @@ enum NativePiCandidateSelftest {
         })
         do {
             let ready = try await candidate.owner.session.ledger.snapshot()
-            try piCheck(ready.piArray?.isEmpty == true)
+            try nativeCheck(ready.arrayValue?.isEmpty == true)
             let port = try await candidate.owner.endpoint()
             var request = URLRequest(url: port.appendingPathComponent("assistant/messages"))
             request.httpMethod = "POST"
             let conversation = UUID().uuidString.lowercased()
-            request.httpBody = try PiValue.object(["assistant_id": .string(candidate.workspace.assistantID.uuidString.lowercased()), "conversation_id": .string(conversation), "message_id": .string(UUID().uuidString.lowercased()), "mode": .string("assistant"), "text": .string("/task approval refusal fixture")]).piData()
+            request.httpBody = try NativeJSONValue.object(["assistant_id": .string(candidate.workspace.assistantID.uuidString.lowercased()), "conversation_id": .string(conversation), "message_id": .string(UUID().uuidString.lowercased()), "mode": .string("assistant"), "text": .string("/task approval refusal fixture")]).sortedJSONData()
             let (accepted, status) = try await candidate.owner.http(request)
-            try piCheck(status == 200)
-            let taskID = try PiValue.piRead(accepted).pi("task_ids").piArray![0].piString!
-            var task: PiValue = .null
+            try nativeCheck(status == 200)
+            let taskID = try NativeJSONValue.readJSON(accepted).field("task_ids").arrayValue![0].stringValue!
+            var task: NativeJSONValue = .null
             for _ in 0..<100 {
                 let (data, _) = try await candidate.owner.http(URLRequest(url: port.appendingPathComponent("tasks")))
-                task = try PiValue.piRead(data).pi("tasks").piArray!.first { $0.pi("id").piString == taskID } ?? .null
-                if task.pi("state").piString == "needs_decision" { break }
+                task = try NativeJSONValue.readJSON(data).field("tasks").arrayValue!.first { $0.field("id").stringValue == taskID } ?? .null
+                if task.field("state").stringValue == "needs_decision" { break }
                 try await Task.sleep(for: .milliseconds(20))
             }
-            try piCheck(task.pi("state").piString == "needs_decision")
+            try nativeCheck(task.field("state").stringValue == "needs_decision")
             var decision = URLRequest(url: port.appendingPathComponent("tasks/\(taskID)/decision"))
             decision.httpMethod = "POST"
-            decision.httpBody = try PiValue.object(["decision_id": task.pi("decision").pi("id"), "idempotency_key": .string(UUID().uuidString.lowercased()), "reply": .object(["approved": .bool(true)])]).piData()
+            decision.httpBody = try NativeJSONValue.object(["decision_id": task.field("decision").field("id"), "idempotency_key": .string(UUID().uuidString.lowercased()), "reply": .object(["approved": .bool(true)])]).sortedJSONData()
             let (_, refused) = try await candidate.owner.http(decision)
-            try piCheck(refused == 409)
+            try nativeCheck(refused == 409)
             let bindings = try await candidate.owner.session.ledger.database.read { db in try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM bindings")! }
-            try piCheck(bindings == 1)
+            try nativeCheck(bindings == 1)
             let modelCalls = await candidate.provider.calls()
-            try piCheck(modelCalls == 2)
+            try nativeCheck(modelCalls == 2)
             await candidate.stop()
         } catch { await candidate.stop(); throw error }
     }

@@ -27,7 +27,7 @@ actor NativeHostRun {
         init(_ call: NativeChatToolCall) throws {
             let raw = Data(call.arguments.utf8)
             try NativeMCPWireJSON.validate(raw, maximumBytes: NativeHostProcess.limit)
-            let value = try NativeJSONValue.piRead(raw, maximumBytes: NativeHostProcess.limit)
+            let value = try NativeJSONValue.readJSON(raw, maximumBytes: NativeHostProcess.limit)
             guard case .object = value, NativeTaskGenerationJob.validCall(call),
                   !call.id.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw Failure.invalid }
             id = call.id
@@ -285,7 +285,7 @@ actor NativeHostRun {
                   last.attempt == context.source.attempt, last.round + 1 == context.source.round else { throw Failure.invalid }
             let results = try zip(batch, observations).map { action, observation in
                 let outcome = try action.verify(observation)
-                if action.changes, outcome.piObject?["kind"] == .string("failed"), observation.record?.state == .completed {
+                if action.changes, outcome.objectValue?["kind"] == .string("failed"), observation.record?.state == .completed {
                     failedActions.insert(action.call.id)
                 }
                 return Result(runId: id, call: action.call, outcome: .init(value: outcome))

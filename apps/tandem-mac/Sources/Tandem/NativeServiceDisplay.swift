@@ -47,7 +47,7 @@ struct NativeServiceDisplay {
         let fields = NativeToolActivityText.fields(arguments) ?? [:]
         for field in ["entity_id", "entity_ids"] {
             guard let value = fields[field] else { continue }
-            for id in (value.piArray ?? [value]).compactMap(\.piString) where Self.identifier(id) && names[id] == nil {
+            for id in (value.arrayValue ?? [value]).compactMap(\.stringValue) where Self.identifier(id) && names[id] == nil {
                 names[id] = Self.label(id)
             }
         }

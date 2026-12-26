@@ -6,7 +6,7 @@ actor PiCountingFixture: PiMockModelExecutor {
     var calls = 0
     let invalid: Bool
     init(invalid: Bool = false) { self.invalid = invalid }
-    func complete(_ request: PiModelRequest) async throws -> PiValue {
+    func complete(_ request: PiModelRequest) async throws -> NativeJSONValue {
         calls += 1
         if invalid { return .object(["credential": .string("fixture-only")]) }
         return try await PiFixtureModel().complete(request)
@@ -14,7 +14,7 @@ actor PiCountingFixture: PiMockModelExecutor {
 }
 
 struct PiUncooperativeFixture: PiMockModelExecutor {
-    func complete(_ request: PiModelRequest) async throws -> PiValue {
+    func complete(_ request: PiModelRequest) async throws -> NativeJSONValue {
         await withCheckedContinuation { continuation in
             DispatchQueue.global().asyncAfter(deadline: .now() + 0.5) { continuation.resume() }
         }
@@ -37,7 +37,7 @@ actor PiHeldValidationFixture: PiMockModelExecutor {
         if checksCancellation { try Task.checkCancellation() }
     }
     func release() { continuation?.resume(); continuation = nil }
-    func complete(_ request: PiModelRequest) async throws -> PiValue {
+    func complete(_ request: PiModelRequest) async throws -> NativeJSONValue {
         calls += 1
         return try await PiFixtureModel().complete(request)
     }
@@ -47,7 +47,7 @@ enum NativePiModelBrokerFixture {
     static func check(_ condition: Bool, file: StaticString = #fileID, line: UInt = #line) throws {
         guard condition else {
             print("FAIL: broker fixture assertion \(file):\(line)")
-            throw PiBrokerError.invalid
+            throw NativeBrokerError.invalid
         }
     }
     static func stage(_ name: String, _ operation: () async throws -> Void) async throws {
@@ -56,29 +56,29 @@ enum NativePiModelBrokerFixture {
             try await operation()
             print("PASS: broker fixture \(name) (\(start.duration(to: .now)))")
         } catch {
-            let category = (error as? PiBrokerError)?.rawValue ?? String(describing: type(of: error))
+            let category = (error as? NativeBrokerError)?.rawValue ?? String(describing: type(of: error))
             print("FAIL: broker fixture \(name): \(category) (\(start.duration(to: .now)))")
             throw error
         }
     }
-    static func binding(role: String = "foreground", mode: String = "assistant") -> PiValue {
+    static func binding(role: String = "foreground", mode: String = "assistant") -> NativeJSONValue {
         .object(["subject": .string(UUID().uuidString.lowercased()), "assistant": .string(UUID().uuidString.lowercased()), "conversation": .string(UUID().uuidString.lowercased()), "role": .string(role), "mode": .string(mode)])
     }
-    static func request(_ scope: PiModelScope, channel: String, id: String = UUID().uuidString.lowercased(), text: String = "fixture") -> PiValue {
+    static func request(_ scope: NativeModelScope, channel: String, id: String = UUID().uuidString.lowercased(), text: String = "fixture") -> NativeJSONValue {
         .object(["op": .string("complete"), "id": .string(id), "channel": .string(channel), "profile": .string(scope.profile), "scope": .string(scope.id), "subject": .string(scope.subject), "role": .string(scope.role), "mode": .string(scope.mode), "assistant": .string(scope.assistant), "conversation": .string(scope.conversation), "messages": .array([.object(["role": .string("user"), "content": .string(text)])])])
     }
-    static func changed(_ value: PiValue, _ key: String, _ replacement: PiValue) -> PiValue {
-        var object = value.piObject!; object[key] = replacement; return .object(object)
+    static func changed(_ value: NativeJSONValue, _ key: String, _ replacement: NativeJSONValue) -> NativeJSONValue {
+        var object = value.objectValue!; object[key] = replacement; return .object(object)
     }
-    static func rejected(_ expected: PiBrokerError? = nil, _ operation: () async throws -> Void) async throws {
+    static func rejected(_ expected: NativeBrokerError? = nil, _ operation: () async throws -> Void) async throws {
         do { try await operation() }
         catch {
             let unwrapped = (error as? PiNoSpendRejection)?.error ?? error
-            guard let category = unwrapped as? PiBrokerError else { throw PiBrokerError.invalid }
+            guard let category = unwrapped as? NativeBrokerError else { throw NativeBrokerError.invalid }
             if let expected, category != expected { print("Rejected category mismatch: expected \(expected.rawValue), received \(category.rawValue)") }
             try check(expected == nil || category == expected); return
         }
-        throw PiBrokerError.invalid
+        throw NativeBrokerError.invalid
     }
     static func exercise(_ root: URL) async throws {
         let ledger = try PiModelLedger(root: root.appendingPathComponent("main"), manifest: "fixture")
@@ -89,15 +89,15 @@ enum NativePiModelBrokerFixture {
         let value = request(scope, channel: "fixture-channel")
         for (role, mode) in [("foreground", "focused"), ("worker", "assistant"), ("document", "assistant")] {
             let denied = try await broker.authorize(self.binding(role: role, mode: mode))
-            var handoff = request(denied, channel: "fixture-channel").piObject!
+            var handoff = request(denied, channel: "fixture-channel").objectValue!
             handoff.removeValue(forKey: "messages")
             handoff["op"] = .string("document_handoff")
             handoff["task_id"] = .string(UUID().uuidString.lowercased())
-            let frame = PiValue.object(handoff)
+            let frame = NativeJSONValue.object(handoff)
             try await rejected(.unauthorized) { try await broker.validateDocumentHandoff(frame) }
             try await rejected(.unauthorized) { try PiModelRequest.arguments(.object(["title": .string("Draft")]), name: "create_document", scope: denied) }
         }
-        try check(try ledger.snapshot().piArray!.isEmpty)
+        try check(try ledger.snapshot().arrayValue!.isEmpty)
         for key in ["channel", "profile", "scope", "subject", "role", "mode", "assistant", "conversation"] {
             try await rejected(.unauthorized) { _ = try await broker.complete(changed(value, key, .string("wrong"))) }
         }
@@ -110,7 +110,7 @@ enum NativePiModelBrokerFixture {
         try await rejected(.duplicate) { _ = try await broker.complete(changed(value, "messages", .array([.object(["role": .string("user"), "content": .string("changed")])]))) }
         let focused = try await broker.authorize(self.binding(mode: "focused"))
         let reply = try await broker.complete(request(focused, channel: "fixture-channel", text: "/task not delegated"))
-        try check(reply.pi("content").piArray?.first?.pi("type").piString == "text")
+        try check(reply.field("content").arrayValue?.first?.field("type").stringValue == "text")
         try await rejected(.unauthorized) { try PiModelRequest.arguments(.object(["objective": .string("work")]), name: "delegate", scope: focused) }
         let worker = try await broker.authorize(self.binding(role: "worker"))
         try await rejected(.unauthorized) { try PiModelRequest.arguments(.object(["path": .string("../outside")]), name: "read_file", scope: worker) }
@@ -121,10 +121,10 @@ enum NativePiModelBrokerFixture {
         let start = ContinuousClock.now
         _ = try await broker.complete(request(scope, channel: "fixture-channel"))
         try check(start.duration(to: .now) < .milliseconds(450))
-        await broker.cancel(workerRequest.pi("id").piString!)
-        do { _ = try await running.value; throw PiBrokerError.invalid } catch is CancellationError {}
-        let rows = try ledger.snapshot().piArray!
-        try check(rows.count == 4 && rows.filter { $0.pi("status").piString == "uncertain" }.count == 1)
+        await broker.cancel(workerRequest.field("id").stringValue!)
+        do { _ = try await running.value; throw NativeBrokerError.invalid } catch is CancellationError {}
+        let rows = try ledger.snapshot().arrayValue!
+        try check(rows.count == 4 && rows.filter { $0.field("status").stringValue == "uncertain" }.count == 1)
         try await rejected(.uncertain) { _ = try await broker.complete(request(scope, channel: "fixture-channel")) }
         await broker.close()
         try await rejected(.unauthorized) { _ = try await broker.complete(value) }
@@ -134,19 +134,19 @@ enum NativePiModelBrokerFixture {
         let badBroker = NativePiModelBroker(ledger: badLedger, channel: "bad", executor: PiCountingFixture(invalid: true))
         let badScope = try await badBroker.authorize(self.binding())
         try await rejected(.invalid) { _ = try await badBroker.complete(request(badScope, channel: "bad")) }
-        try check(try badLedger.snapshot().piArray!.first!.pi("status").piString == "uncertain")
+        try check(try badLedger.snapshot().arrayValue!.first!.field("status").stringValue == "uncertain")
         let smallLedger = try PiModelLedger(root: root.appendingPathComponent("budget"), manifest: "fixture", budget: 1_000_000)
         let small = NativePiModelBroker(ledger: smallLedger, channel: "small")
         let smallScope = try await small.authorize(self.binding())
         _ = try await small.complete(request(smallScope, channel: "small"))
         try await rejected(.budget) { _ = try await small.complete(request(smallScope, channel: "small")) }
-        do { _ = try PiValue.piRead(Data("{\"op\":1,\"op\":2}".utf8)); throw PiBrokerError.invalid }
+        do { _ = try NativeJSONValue.readJSON(Data("{\"op\":1,\"op\":2}".utf8)); throw NativeBrokerError.invalid }
         catch is NativeTaskHTTPError {}
     }
     static func restart(_ root: URL) async throws {
         let bound = binding()
         let id = UUID().uuidString.lowercased()
-        var result: PiValue = .null
+        var result: NativeJSONValue = .null
         var profile = ""
         weak var previousOwner: PiExperimentRoot?
         do {
@@ -160,7 +160,7 @@ enum NativePiModelBrokerFixture {
             try withExtendedLifetime(ledger) {
                 var refused = false
                 do { _ = try PiModelLedger(root: root, manifest: "fixture") }
-                catch PiBrokerError.storage { refused = true }
+                catch NativeBrokerError.storage { refused = true }
                 try check(refused)
             }
         }
@@ -173,7 +173,7 @@ enum NativePiModelBrokerFixture {
         let replay = try await broker.complete(request(scope, channel: "after", id: id))
         let replayCount = await counter.calls
         try check(replay == result && replayCount == 0)
-        try check(try ledger.snapshot().piArray!.count == 1)
+        try check(try ledger.snapshot().arrayValue!.count == 1)
         let changedBroker = NativePiModelBroker(ledger: ledger, channel: "changed")
         try await rejected(.unauthorized) { _ = try await changedBroker.authorize(changed(bound, "conversation", .string(UUID().uuidString.lowercased()))) }
     }
@@ -183,9 +183,9 @@ enum NativePiModelBrokerFixture {
         let broker = NativePiModelBroker(ledger: ledger, channel: "test", executor: counter)
         let scope = try await broker.authorize(binding())
         let value = request(scope, channel: "test")
-        await broker.cancel(value.pi("id").piString!)
+        await broker.cancel(value.field("id").stringValue!)
         try await rejected(.canceled) { _ = try await broker.complete(value) }
-        try check(try ledger.snapshot().piArray!.isEmpty)
+        try check(try ledger.snapshot().arrayValue!.isEmpty)
         let clean = request(scope, channel: "test")
         _ = try await broker.complete(clean)
         try await ledger.database.write { db in try db.execute(sql: "UPDATE requests SET charged=-1") }
@@ -211,61 +211,61 @@ enum NativePiModelBrokerFixture {
         blockerConfiguration.allowsUnsafeTransactions = true
         let blocker = try DatabaseQueue(path: lockedLedger.owner.url.appendingPathComponent("broker.sqlite").path, configuration: blockerConfiguration)
         try await blocker.writeWithoutTransaction { db in try db.execute(sql: "BEGIN IMMEDIATE") }
-        await locked.cancel(lockedRequest.pi("id").piString!)
-        do { _ = try await running.value; throw PiBrokerError.invalid } catch is CancellationError {}
+        await locked.cancel(lockedRequest.field("id").stringValue!)
+        do { _ = try await running.value; throw NativeBrokerError.invalid } catch is CancellationError {}
         try await rejected(.uncertain) { _ = try await locked.complete(request(worker, channel: "locked")) }
         try await blocker.writeWithoutTransaction { db in try db.execute(sql: "ROLLBACK") }
-        try check(try lockedLedger.snapshot().piArray!.first!.pi("status").piString == "reserved")
+        try check(try lockedLedger.snapshot().arrayValue!.first!.field("status").stringValue == "reserved")
         let callID = UUID().uuidString.lowercased()
-        let block: PiValue = .object(["type": .string("toolCall"), "id": .string(callID), "name": .string("read_file"), "arguments": .object(["path": .string("sum.py")])])
-        let history: PiValue = .array([.object(["role": .string("user"), "content": .string("fixture")]), .object(["role": .string("assistant"), "content": .array([block])]), .object(["role": .string("toolResult"), "toolCallId": .string(callID), "toolName": .string("read_file"), "content": .array([.object(["type": .string("text"), "text": .string("fixture")])])])])
+        let block: NativeJSONValue = .object(["type": .string("toolCall"), "id": .string(callID), "name": .string("read_file"), "arguments": .object(["path": .string("sum.py")])])
+        let history: NativeJSONValue = .array([.object(["role": .string("user"), "content": .string("fixture")]), .object(["role": .string("assistant"), "content": .array([block])]), .object(["role": .string("toolResult"), "toolCallId": .string(callID), "toolName": .string("read_file"), "content": .array([.object(["type": .string("text"), "text": .string("fixture")])])])])
         let parsed = try PiModelRequest(changed(request(worker, channel: "locked"), "messages", history), scope: worker, channel: "locked")
-        let repeated: PiValue = .object(["content": .array([block]), "usage": .object(["input": .number(20), "output": .number(4), "cost_usd": .number(0.000028)])])
+        let repeated: NativeJSONValue = .object(["content": .array([block]), "usage": .object(["input": .number(20), "output": .number(4), "cost_usd": .number(0.000028)])])
         try await rejected(.invalid) { try PiModelReply.validate(repeated, request: parsed) }
     }
     static func rearming(_ root: URL) async throws {
-        let scope = try PiModelScope(binding(), profile: UUID().uuidString.lowercased())
+        let scope = try NativeModelScope(binding(), profile: UUID().uuidString.lowercased())
         func parsed(_ ledgerRoot: URL, id: String) throws -> PiModelRequest {
             try PiModelRequest(request(scope, channel: "rearm", id: id), scope: scope, channel: "rearm")
         }
         let uncertainLedger = try PiModelLedger(root: root.appendingPathComponent("uncertain"), manifest: "fixture")
         let first = try parsed(root, id: UUID().uuidString.lowercased())
         let second = try parsed(root, id: UUID().uuidString.lowercased())
-        try piCheck(try uncertainLedger.reserve(first) == nil)
+        try nativeCheck(try uncertainLedger.reserve(first) == nil)
         uncertainLedger.reject(first.id)
-        try piCheck(try uncertainLedger.reserve(second) == nil)
+        try nativeCheck(try uncertainLedger.reserve(second) == nil)
         uncertainLedger.uncertain(second.id)
         try await rejected(.uncertain) { _ = try uncertainLedger.reserve(first) }
-        try piCheck(try uncertainLedger.snapshot().piArray!.map { $0.pi("status").piString! } == ["rejected", "uncertain"])
+        try nativeCheck(try uncertainLedger.snapshot().arrayValue!.map { $0.field("status").stringValue! } == ["rejected", "uncertain"])
         let budgetLedger = try PiModelLedger(root: root.appendingPathComponent("budget"), manifest: "fixture", budget: 1_000_000)
         let third = try parsed(root, id: UUID().uuidString.lowercased())
         let fourth = try parsed(root, id: UUID().uuidString.lowercased())
-        try piCheck(try budgetLedger.reserve(third) == nil)
+        try nativeCheck(try budgetLedger.reserve(third) == nil)
         budgetLedger.reject(third.id)
-        try piCheck(try budgetLedger.reserve(fourth) == nil)
-        let spent: PiValue = .object(["content": .array([.object(["type": .string("text"), "text": .string("fixture")])]), "usage": .object(["input": .number(20), "output": .number(4), "cost_usd": .number(0.001)])])
+        try nativeCheck(try budgetLedger.reserve(fourth) == nil)
+        let spent: NativeJSONValue = .object(["content": .array([.object(["type": .string("text"), "text": .string("fixture")])]), "usage": .object(["input": .number(20), "output": .number(4), "cost_usd": .number(0.001)])])
         try budgetLedger.settle(fourth.id, reply: spent)
         try await rejected(.budget) { _ = try budgetLedger.reserve(third) }
-        try piCheck(try budgetLedger.snapshot().piArray!.map { $0.pi("status").piString! } == ["rejected", "completed"])
+        try nativeCheck(try budgetLedger.snapshot().arrayValue!.map { $0.field("status").stringValue! } == ["rejected", "completed"])
         let documentLedger = try PiModelLedger(root: root.appendingPathComponent("document"), manifest: "fixture", budget: 10_000_000, requestLimit: 13)
         let fifth = try parsed(root, id: UUID().uuidString.lowercased())
         let sixth = try parsed(root, id: UUID().uuidString.lowercased())
-        try piCheck(try documentLedger.reserve(fifth) == nil)
+        try nativeCheck(try documentLedger.reserve(fifth) == nil)
         documentLedger.reject(fifth.id)
-        try piCheck(try documentLedger.reserve(sixth) == nil)
-        let partial: PiValue = .object(["content": .array([.object(["type": .string("text"), "text": .string("fixture")])]), "usage": .object(["input": .number(20), "output": .number(4), "cost_usd": .number(0.006)])])
+        try nativeCheck(try documentLedger.reserve(sixth) == nil)
+        let partial: NativeJSONValue = .object(["content": .array([.object(["type": .string("text"), "text": .string("fixture")])]), "usage": .object(["input": .number(20), "output": .number(4), "cost_usd": .number(0.006)])])
         try documentLedger.settle(sixth.id, reply: partial)
         try await rejected(.budget) { _ = try documentLedger.reserve(fifth) }
-        try piCheck(try documentLedger.snapshot().piArray!.map { $0.pi("status").piString! } == ["rejected", "completed"])
+        try nativeCheck(try documentLedger.snapshot().arrayValue!.map { $0.field("status").stringValue! } == ["rejected", "completed"])
         let unsentLedger = try PiModelLedger(root: root.appendingPathComponent("unsent"), manifest: "fixture")
         let seventh = try parsed(root, id: UUID().uuidString.lowercased())
         let eighth = try parsed(root, id: UUID().uuidString.lowercased())
-        try piCheck(try unsentLedger.reserve(seventh) == nil)
+        try nativeCheck(try unsentLedger.reserve(seventh) == nil)
         unsentLedger.reject(seventh.id)
-        try piCheck(try unsentLedger.reserve(eighth) == nil)
+        try nativeCheck(try unsentLedger.reserve(eighth) == nil)
         try unsentLedger.notSent(eighth.id)
-        try piCheck(try unsentLedger.reserve(seventh) == nil)
-        try piCheck(try unsentLedger.snapshot().piArray!.map { $0.pi("status").piString! } == ["reserved", "not_sent"])
+        try nativeCheck(try unsentLedger.reserve(seventh) == nil)
+        try nativeCheck(try unsentLedger.snapshot().arrayValue!.map { $0.field("status").stringValue! } == ["reserved", "not_sent"])
     }
     static func cancellationDuringValidation(_ root: URL) async throws {
         for (name, checksCancellation) in [("throwing", true), ("silent", false)] {
@@ -277,11 +277,11 @@ enum NativePiModelBrokerFixture {
             let running = Task { try await broker.complete(value) }
             for _ in 0..<400 where !(await held.waiting) { try await Task.sleep(for: .milliseconds(5)) }
             let calls = await held.calls
-            try piCheck(await held.waiting && calls == 1)
+            try nativeCheck(await held.waiting && calls == 1)
             running.cancel()
             await held.release()
-            do { _ = try await running.value; throw PiBrokerError.invalid } catch is CancellationError {}
-            try piCheck(try ledger.snapshot().piArray!.map { $0.pi("status").piString! } == ["uncertain"])
+            do { _ = try await running.value; throw NativeBrokerError.invalid } catch is CancellationError {}
+            try nativeCheck(try ledger.snapshot().arrayValue!.map { $0.field("status").stringValue! } == ["uncertain"])
             try await rejected(.uncertain) { _ = try await broker.complete(request(scope, channel: "held")) }
         }
     }

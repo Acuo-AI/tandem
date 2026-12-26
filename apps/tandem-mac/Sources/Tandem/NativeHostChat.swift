@@ -25,7 +25,7 @@ struct NativeHostChat: Sendable {
                   activity.state == .succeeded || activity.state == .failed, let result = activity.result else { throw NativeHostRun.Failure.invalid }
             let record = try action.record(ledger)
             if activity.unconfirmed == true, record?.state != .uncertain { throw NativeHostRun.Failure.invalid }
-            let displayed = try NativeJSONValue.piRead(Data(result.utf8), maximumBytes: NativeHostProcess.limit)
+            let displayed = try NativeJSONValue.readJSON(Data(result.utf8), maximumBytes: NativeHostProcess.limit)
             let saved = values[activity.id]
             guard saved?.result == result || (saved == nil && activity.state == .failed) else { throw NativeHostRun.Failure.invalid }
             return NativeHostObservation(id: activity.id, value: action.changes ? saved?.value ?? displayed : displayed,
@@ -59,7 +59,7 @@ struct NativeHostChat: Sendable {
                 guard let row = observation.record, action.matches(row), action.changes else { throw NativeHostRun.Failure.invalid }
             } else {
                 let outcome = try action.verify(observation)
-                if observation.record?.state == .completed, outcome.piObject?["kind"] == .string("failed") {
+                if observation.record?.state == .completed, outcome.objectValue?["kind"] == .string("failed") {
                     failures.insert(observation.id)
                 }
             }
@@ -183,7 +183,7 @@ struct NativeHostChat: Sendable {
                     savedAllow = true
                     approved.withLock { $0[action.toolID] = (action.source, revision) }
                 } else if let (source, previous) = approved.withLock({ $0[action.toolID] }),
-                          source == action.source, previous == revision, let arguments = action.call.arguments.value.piObject,
+                          source == action.source, previous == revision, let arguments = action.call.arguments.value.objectValue,
                           case .act? = definition.chatDecision?(arguments).decision {
                     savedAllow = true
                 }

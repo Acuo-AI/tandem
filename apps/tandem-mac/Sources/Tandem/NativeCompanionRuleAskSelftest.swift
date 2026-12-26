@@ -161,8 +161,8 @@ enum NativeCompanionRuleAskFixture {
     }
 
     nonisolated static func arguments(_ call: NativeChatToolCall) -> [String: NativeJSONValue] {
-        let parsed: NativeJSONValue? = try? NativeJSONValue.piRead(Data(call.arguments.utf8))
-        return parsed?.piObject ?? [:]
+        let parsed: NativeJSONValue? = try? NativeJSONValue.readJSON(Data(call.arguments.utf8))
+        return parsed?.objectValue ?? [:]
     }
 
     static func activities(_ message: Message) -> [NativeToolActivity] {

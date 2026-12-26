@@ -10,7 +10,7 @@ enum NativeMCPJSONSchemaSelftest {
             guard condition else { throw TestFailure.assertion(checks) }
         }
         func json(_ raw: String) throws -> NativeJSONValue {
-            try NativeJSONValue.piDecode(JSONSerialization.jsonObject(with: Data(raw.utf8), options: [.fragmentsAllowed]))
+            try NativeJSONValue.decodeJSON(JSONSerialization.jsonObject(with: Data(raw.utf8), options: [.fragmentsAllowed]))
         }
         func accepts(_ schema: String, _ value: String) throws {
             let original = try json(schema)

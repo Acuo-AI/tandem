@@ -295,7 +295,7 @@ struct NativeToolDefinition: Sendable {
         }
         if let argumentValidator {
             try NativeMCPWireJSON.validate(data, maximumBytes: NativeMCPSDKConnection.responseBytes)
-            guard let values = try NativeJSONValue.piRead(data, maximumBytes: NativeMCPSDKConnection.responseBytes).piObject else { throw NativeToolError.invalidArguments("Expected a bounded JSON object") }
+            guard let values = try NativeJSONValue.readJSON(data, maximumBytes: NativeMCPSDKConnection.responseBytes).objectValue else { throw NativeToolError.invalidArguments("Expected a bounded JSON object") }
             do { try argumentValidator(values) } catch NativeToolError.invalidArguments(let detail) {
                 throw NativeToolError.invalidArguments(detail)
             } catch {

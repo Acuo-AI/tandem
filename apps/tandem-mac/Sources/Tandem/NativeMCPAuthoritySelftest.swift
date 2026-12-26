@@ -64,8 +64,8 @@ enum NativeMCPAuthoritySelftest {
         "required": .array([.string("tags"), .string("count")]), "additionalProperties": .bool(false)])]), "required": .array([.string("query")]), "additionalProperties": .bool(false)])
     static let args: NativeJSONValue = .object(["query": .object(["tags": .array([.string("safe")]), "count": .number(1)])])
     static func check(_ value: Bool, _ message: String) throws { if !value { throw NativeToolError.failed(message) } }
-    static func scope(_ role: String = "foreground", mode: String = "assistant") throws -> PiModelScope {
-        try PiModelScope(.object(["subject": .string(UUID().uuidString.lowercased()), "assistant": .string(UUID().uuidString.lowercased()), "conversation": .string(UUID().uuidString.lowercased()), "role": .string(role), "mode": .string(mode)]), profile: "fixture")
+    static func scope(_ role: String = "foreground", mode: String = "assistant") throws -> NativeModelScope {
+        try NativeModelScope(.object(["subject": .string(UUID().uuidString.lowercased()), "assistant": .string(UUID().uuidString.lowercased()), "conversation": .string(UUID().uuidString.lowercased()), "role": .string(role), "mode": .string(mode)]), profile: "fixture")
     }
     @MainActor static func reject(_ operation: () async throws -> Void) async throws {
         do { try await operation() } catch { return }
@@ -75,7 +75,34 @@ enum NativeMCPAuthoritySelftest {
         for _ in 0..<100 { if await connection.isWaiting() { return }; try await Task.sleep(for: .milliseconds(5)) }
         throw NativeToolError.failed("MCP fixture did not start")
     }
+    static func savedIdentifiers() throws {
+        let id = "ABCDEF01-2345-4678-9ABC-DEF012345678"
+        let endpoint = URL(string: "https://fixture.invalid/mcp")!
+        let server = try NativeMCPServerConfiguration(id: id, name: "Fixture", endpoint: endpoint, readTools: ["read"])
+        let toolBytes: [UInt8] = [
+            14, 5, 101, 31, 72, 82, 217, 206, 250, 49,
+            1, 75, 107, 154, 112, 170, 187, 135, 187, 0
+        ]
+        let bindingBytes: [UInt8] = [
+            149, 254, 45, 140, 27, 231, 217, 243, 51, 223,
+            34, 79, 237, 151, 98, 135, 17, 157, 11, 30,
+            2, 57, 2, 192, 224, 80, 134, 28, 69, 71,
+            221, 201
+        ]
+        let toolID = "mcp_" + toolBytes.map { String(format: "%02x", $0) }.joined()
+        let binding = bindingBytes.map { String(format: "%02x", $0) }.joined()
+        let saved: [String: Any] = ["binding": binding, "all": false, "tools": ["read"]]
+        try check(server.toolID("read") == toolID && server.toolID("write") != toolID, "Saved tool identifier changed")
+        try check(NativeMCPStandingPermission.binding(id: id, endpoint: endpoint) == binding, "Saved service binding changed")
+        let same = try NativeMCPStandingPermission.load(saved, id: server.id, endpoint: endpoint)
+        try check(same.allows("read") && !same.allows("write"), "Saved tool access changed")
+        let moved = try NativeMCPStandingPermission.load(saved, id: id, endpoint: endpoint.appendingPathComponent("other"))
+        let other = try NativeMCPStandingPermission.load(saved, id: UUID().uuidString, endpoint: endpoint)
+        try check(moved.isEmpty && other.isEmpty, "A different service retained access")
+        print("PASS: saved tool identifiers and scoped permissions")
+    }
     @MainActor static func run() async throws {
+        try savedIdentifiers()
         try NativeMCPJSONSchemaSelftest.run()
         try await NativeMCPAuthorityAuthSelftest.run()
         let oversizedInteger = String(repeating: "1234567890", count: 4)
@@ -100,7 +127,7 @@ enum NativeMCPAuthoritySelftest {
         try check(definitions.count == 1 && definitions[0].parameters == schema, "Host read policy or full schema failed")
         try check(definitions[0].confirmation == .none, "Pure read confirmation changed")
         let definition = definitions[0]
-        let valid = try definition.validatedArguments(String(decoding: args.piData(), as: UTF8.self))
+        let valid = try definition.validatedArguments(String(decoding: args.sortedJSONData(), as: UTF8.self))
         _ = try await definition.execute(valid)
         let assistant = try scope(), worker = try scope("worker"), focused = try scope(mode: "focused")
         for scope in [assistant, worker, focused] {
@@ -184,7 +211,7 @@ enum NativeMCPAuthoritySelftest {
         await fixture.configure(result: .string(String(repeating: "x", count: 5000)))
         await manager.connect(server.id)
         let long = try await authority.call(scope: assistant, id: UUID().uuidString, name: name, arguments: args)
-        try check(long.pi("content") == .string(String(repeating: "x", count: 5000)), "A long answer was refused or changed")
+        try check(long.field("content") == .string(String(repeating: "x", count: 5000)), "A long answer was refused or changed")
         await manager.disconnect(server.id)
         try check(authority.definitions(scope: "focused").isEmpty, "Disconnected catalog remained callable")
         let restarted = NativeMCPManager(servers: [server], enabled: [name], factory: { _ in fixture })

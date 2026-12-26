@@ -8,12 +8,12 @@ struct PiSelectedProfileBinding: Equatable, Sendable {
     let endpoint: URL
     let model: String
     init(profileID: String, revision: String, endpoint: String, model: String) throws {
-        try piCheck(!profileID.isEmpty && profileID.utf8.count <= 128, .unauthorized)
-        _ = try piUUID(.string(revision))
-        guard let url = URL(string: endpoint), url.absoluteString == "https://openrouter.ai/api/v1", model == "qwen/qwen3.8-flash" else { throw PiBrokerError.unauthorized }
+        try nativeCheck(!profileID.isEmpty && profileID.utf8.count <= 128, .unauthorized)
+        _ = try checkedUUID(.string(revision))
+        guard let url = URL(string: endpoint), url.absoluteString == "https://openrouter.ai/api/v1", model == "qwen/qwen3.8-flash" else { throw NativeBrokerError.unauthorized }
         self.profileID = profileID; self.revision = revision; self.endpoint = url; self.model = model
     }
-    var digest: String { piHash(Data([profileID, revision, endpoint.absoluteString, model].joined(separator: "\n").utf8)) }
+    var digest: String { nativeSHA256(Data([profileID, revision, endpoint.absoluteString, model].joined(separator: "\n").utf8)) }
 }
 
 actor PiSharedAccounting {
@@ -22,18 +22,18 @@ actor PiSharedAccounting {
     init(root: URL, baselineNanos: Int64, budgetNanos: Int64 = 200_000_000_000, ownerBinding: String = "fixture", transport: PiTransportKind = .mock, requestLimit: Int = 12) throws {
         ledger = try PiModelLedger(root: root, manifest: "app-shared-accounting-v1", budget: budgetNanos, baseline: baselineNanos, ownerBinding: ownerBinding, transport: transport, requestLimit: requestLimit)
     }
-    func reserve(_ request: PiModelRequest) throws -> PiValue? {
-        try piCheck(!blocked, .uncertain)
+    func reserve(_ request: PiModelRequest) throws -> NativeJSONValue? {
+        try nativeCheck(!blocked, .uncertain)
         try ledger.bind(request.scope)
         return try ledger.reserve(request)
     }
-    func settle(_ request: PiModelRequest, reply: PiValue) throws { try ledger.settle(request.id, reply: reply) }
+    func settle(_ request: PiModelRequest, reply: NativeJSONValue) throws { try ledger.settle(request.id, reply: reply) }
     func uncertain(_ request: PiModelRequest) {
         if request.scope.role != "document" { blocked = true }
         ledger.uncertain(request.id)
     }
     func reject(_ request: PiModelRequest) { ledger.reject(request.id) }
-    func snapshot() throws -> PiValue { try ledger.snapshot() }
+    func snapshot() throws -> NativeJSONValue { try ledger.snapshot() }
     func retryDocument(_ subject: String) throws {
         try ledger.retryDocument(subject)
         blocked = try ledger.hasUncertainty()
@@ -82,13 +82,13 @@ struct PiSelectedProfileOperation: PiMockModelExecutor {
         do { try await validateRequest(request) } catch where !(error is CancellationError) { throw PiNoSpendRejection(error: error) }
     }
     func retryDocument(_ subject: String) async throws { try await accounting.retryDocument(subject) }
-    func complete(_ request: PiModelRequest) async throws -> PiValue {
+    func complete(_ request: PiModelRequest) async throws -> NativeJSONValue {
         do { try await validate() } catch where !(error is CancellationError) { throw PiNoSpendRejection(error: error) }
         let request = try await prepareBeforeDispatch(request)
         let body: Data
         do {
-            body = try checkpointPricing?.body(request) ?? productionPricing?.body(request) ?? PiProviderCodec.body(request, model: binding.model).piData()
-            try piCheck(body.count <= (request.scope.role == "document" ? 49152 : 16384))
+            body = try checkpointPricing?.body(request) ?? productionPricing?.body(request) ?? PiProviderCodec.body(request, model: binding.model).sortedJSONData()
+            try nativeCheck(body.count <= (request.scope.role == "document" ? 49152 : 16384))
         } catch where !(error is CancellationError) { throw PiNoSpendRejection(error: error) }
         let reserved = PiDispatchFlag()
         let entered = PiAdmissionDispatch()
@@ -105,7 +105,7 @@ struct PiSelectedProfileOperation: PiMockModelExecutor {
             throw PiNoSpendRejection(error: error)
         }
     }
-    private func dispatch(_ request: PiModelRequest, body: Data, budget: NativeInferenceBudget, reserved: PiDispatchFlag) async throws -> PiValue {
+    private func dispatch(_ request: PiModelRequest, body: Data, budget: NativeInferenceBudget, reserved: PiDispatchFlag) async throws -> NativeJSONValue {
             try budget.check()
             try await validate()
             try await validateBeforeDispatch(request)
@@ -120,8 +120,8 @@ struct PiSelectedProfileOperation: PiMockModelExecutor {
                 try await validateBeforeDispatch(request)
                 let (data, status) = try await send(request, body)
                 try budget.check()
-                try piCheck(status == 200 && data.count <= 65536, .unavailable)
-                let reply = try PiProviderCodec.reply(PiValue.piRead(data), request: request, model: binding.model)
+                try nativeCheck(status == 200 && data.count <= 65536, .unavailable)
+                let reply = try PiProviderCodec.reply(NativeJSONValue.readJSON(data), request: request, model: binding.model)
                 try await accounting.settle(request, reply: reply)
                 return reply
             } catch let noSpend as PiNoSpendRejection {
@@ -129,7 +129,7 @@ struct PiSelectedProfileOperation: PiMockModelExecutor {
                 throw noSpend
             } catch {
                 await accounting.uncertain(request)
-                throw PiBrokerError.unavailable
+                throw NativeBrokerError.unavailable
             }
     }
 }
@@ -142,57 +142,57 @@ final class PiDispatchFlag: @unchecked Sendable {
 }
 
 enum PiProviderCodec {
-    static func tools(_ scope: PiModelScope) -> [PiValue] {
+    static func tools(_ scope: NativeModelScope) -> [NativeJSONValue] {
         if scope.role == "document" { return [] }
         let names = scope.role == "worker" ? ["read_file", "write_file", "check_python"] : (scope.mode == "assistant" ? ["delegate", "create_document"] : [])
         return names.map { name in
-            var properties: [String: PiValue] = name == "delegate" ? ["objective": .object(["type": .string("string"), "minLength": .number(1), "maxLength": .number(8000)])] : ["path": .object(["type": .string("string"), "enum": .array([.string("sum.py")])])]
+            var properties: [String: NativeJSONValue] = name == "delegate" ? ["objective": .object(["type": .string("string"), "minLength": .number(1), "maxLength": .number(8000)])] : ["path": .object(["type": .string("string"), "enum": .array([.string("sum.py")])])]
             if name == "create_document" { properties = ["title": .object(["type": .string("string"), "minLength": .number(1), "maxLength": .number(200), "pattern": .string("^[^\\r\\n]+$")])] }
             if name == "write_file" { properties["content"] = .object(["type": .string("string"), "maxLength": .number(8192)]) }
-            return .object(["type": .string("function"), "function": .object(["name": .string(name), "description": .string(name == "create_document" ? "Write a Markdown document, draft, plan or report requested in the current message (up to 2000 characters). Uses only that message, without memory or prior conversation. Choose a short title. Progress and results stay with the request." : name == "delegate" ? "Accept explicitly requested background work. Execution waits for the user's decision." : "Operate only on the approved disposable sum.py task fixture."), "parameters": .object(["type": .string("object"), "properties": .object(properties), "required": .array(properties.keys.sorted().map(PiValue.string)), "additionalProperties": .bool(false)])])])
+            return .object(["type": .string("function"), "function": .object(["name": .string(name), "description": .string(name == "create_document" ? "Write a Markdown document, draft, plan or report requested in the current message (up to 2000 characters). Uses only that message, without memory or prior conversation. Choose a short title. Progress and results stay with the request." : name == "delegate" ? "Accept explicitly requested background work. Execution waits for the user's decision." : "Operate only on the approved disposable sum.py task fixture."), "parameters": .object(["type": .string("object"), "properties": .object(properties), "required": .array(properties.keys.sorted().map(NativeJSONValue.string)), "additionalProperties": .bool(false)])])])
         }
     }
-    static func body(_ request: PiModelRequest, model: String) throws -> PiValue {
-        let messages: [PiValue] = try request.messages.map { entry in
-            let role = entry.pi("role").piString!
+    static func body(_ request: PiModelRequest, model: String) throws -> NativeJSONValue {
+        let messages: [NativeJSONValue] = try request.messages.map { entry in
+            let role = entry.field("role").stringValue!
             if role == "system" || role == "user" { return entry }
             if role == "toolResult" {
-                let text = entry.pi("content").piArray!.map { $0.pi("text").piString! }.joined()
-                return .object(["role": .string("tool"), "tool_call_id": entry.pi("toolCallId"), "content": .string((entry.pi("isError") == .bool(true) ? "Tool failed: " : "") + text)])
+                let text = entry.field("content").arrayValue!.map { $0.field("text").stringValue! }.joined()
+                return .object(["role": .string("tool"), "tool_call_id": entry.field("toolCallId"), "content": .string((entry.field("isError") == .bool(true) ? "Tool failed: " : "") + text)])
             }
-            let blocks = entry.pi("content").piArray!
-            let text = blocks.filter { $0.pi("type").piString == "text" }.map { $0.pi("text").piString! }.joined()
-            let calls: [PiValue] = try blocks.filter { $0.pi("type").piString == "toolCall" }.map { block in
-                .object(["id": block.pi("id"), "type": .string("function"), "function": .object(["name": block.pi("name"), "arguments": .string(String(decoding: try block.pi("arguments").piData(), as: UTF8.self))])])
+            let blocks = entry.field("content").arrayValue!
+            let text = blocks.filter { $0.field("type").stringValue == "text" }.map { $0.field("text").stringValue! }.joined()
+            let calls: [NativeJSONValue] = try blocks.filter { $0.field("type").stringValue == "toolCall" }.map { block in
+                .object(["id": block.field("id"), "type": .string("function"), "function": .object(["name": block.field("name"), "arguments": .string(String(decoding: try block.field("arguments").sortedJSONData(), as: UTF8.self))])])
             }
-            var converted: [String: PiValue] = ["role": .string("assistant"), "content": .string(text)]
+            var converted: [String: NativeJSONValue] = ["role": .string("assistant"), "content": .string(text)]
             if !calls.isEmpty { converted["tool_calls"] = .array(calls) }
             return .object(converted)
         }
-        return .object(["model": .string(model), "messages": .array(messages), "tools": .array(tools(request.scope) + (try request.hostTools.map { try PiValue.piDecode($0.requestObject) })), "stream": .bool(false), "max_tokens": .number(request.scope.role == "document" ? 1024 : 256), "reasoning": .object(["enabled": .bool(false)]), "provider": .object(["allow_fallbacks": .bool(false), "require_parameters": .bool(true), "max_price": .object(["prompt": .number(0.05), "completion": .number(0.1)])])])
+        return .object(["model": .string(model), "messages": .array(messages), "tools": .array(tools(request.scope) + (try request.hostTools.map { try NativeJSONValue.decodeJSON($0.requestObject) })), "stream": .bool(false), "max_tokens": .number(request.scope.role == "document" ? 1024 : 256), "reasoning": .object(["enabled": .bool(false)]), "provider": .object(["allow_fallbacks": .bool(false), "require_parameters": .bool(true), "max_price": .object(["prompt": .number(0.05), "completion": .number(0.1)])])])
     }
-    static func reply(_ value: PiValue, request: PiModelRequest, model: String) throws -> PiValue {
-        try piCheck(value.pi("model").piString == model, .invalid)
-        guard let choices = value.pi("choices").piArray, choices.count == 1 else { throw PiBrokerError.invalid }
-        let choice = choices[0], message = choice.pi("message")
-        try piCheck(message.pi("role").piString == "assistant" && ["stop", "tool_calls"].contains(choice.pi("finish_reason").piString ?? ""))
-        try piCheck(message.pi("content") == .null || message.pi("content").piString != nil)
-        try piCheck(message.pi("tool_calls") == .null || message.pi("tool_calls").piArray != nil)
-        var content: [PiValue] = []
-        if let text = message.pi("content").piString, !text.isEmpty { content.append(.object(["type": .string("text"), "text": .string(text)])) }
+    static func reply(_ value: NativeJSONValue, request: PiModelRequest, model: String) throws -> NativeJSONValue {
+        try nativeCheck(value.field("model").stringValue == model, .invalid)
+        guard let choices = value.field("choices").arrayValue, choices.count == 1 else { throw NativeBrokerError.invalid }
+        let choice = choices[0], message = choice.field("message")
+        try nativeCheck(message.field("role").stringValue == "assistant" && ["stop", "tool_calls"].contains(choice.field("finish_reason").stringValue ?? ""))
+        try nativeCheck(message.field("content") == .null || message.field("content").stringValue != nil)
+        try nativeCheck(message.field("tool_calls") == .null || message.field("tool_calls").arrayValue != nil)
+        var content: [NativeJSONValue] = []
+        if let text = message.field("content").stringValue, !text.isEmpty { content.append(.object(["type": .string("text"), "text": .string(text)])) }
         var returnedCalls = 0
-        if let calls = message.pi("tool_calls").piArray {
+        if let calls = message.field("tool_calls").arrayValue {
             returnedCalls = calls.count
             for call in calls {
-                try piCheck(call.pi("type").piString == "function")
-                guard let raw = call.pi("function").pi("arguments").piString else { throw PiBrokerError.invalid }
-                if call.pi("function").pi("name").piString?.hasPrefix("mcp_") == true { try NativeMCPWireJSON.validate(Data(raw.utf8), maximumBytes: 16384) }
-                content.append(.object(["type": .string("toolCall"), "id": call.pi("id"), "name": call.pi("function").pi("name"), "arguments": try PiValue.piRead(Data(raw.utf8))]))
+                try nativeCheck(call.field("type").stringValue == "function")
+                guard let raw = call.field("function").field("arguments").stringValue else { throw NativeBrokerError.invalid }
+                if call.field("function").field("name").stringValue?.hasPrefix("mcp_") == true { try NativeMCPWireJSON.validate(Data(raw.utf8), maximumBytes: 16384) }
+                content.append(.object(["type": .string("toolCall"), "id": call.field("id"), "name": call.field("function").field("name"), "arguments": try NativeJSONValue.readJSON(Data(raw.utf8))]))
             }
         }
-        try piCheck((choice.pi("finish_reason").piString == "tool_calls") == (returnedCalls > 0))
-        let usage = value.pi("usage")
-        let reply: PiValue = .object(["content": .array(content), "usage": .object(["input": usage.pi("prompt_tokens"), "output": usage.pi("completion_tokens"), "cost_usd": usage.pi("cost")])])
+        try nativeCheck((choice.field("finish_reason").stringValue == "tool_calls") == (returnedCalls > 0))
+        let usage = value.field("usage")
+        let reply: NativeJSONValue = .object(["content": .array(content), "usage": .object(["input": usage.field("prompt_tokens"), "output": usage.field("completion_tokens"), "cost_usd": usage.field("cost")])])
         try PiModelReply.validate(reply, request: request)
         return reply
     }

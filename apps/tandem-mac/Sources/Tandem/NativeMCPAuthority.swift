@@ -69,7 +69,7 @@ struct NativeMCPServerConfiguration: Identifiable, Equatable, Sendable {
 
     static func isServiceTool(_ id: String) -> Bool { id.hasPrefix(serviceToolPrefix) }
 
-    func toolID(_ name: String) -> String { Self.serviceToolPrefix + piHash(Data((id + "\n" + endpoint.absoluteString + "\n" + name).utf8)).prefix(40) }
+    func toolID(_ name: String) -> String { Self.serviceToolPrefix + nativeSHA256(Data((id + "\n" + endpoint.absoluteString + "\n" + name).utf8)).prefix(40) }
     var reportsTools: Bool { readTools.isEmpty && actTools.isEmpty }
     func isOff(_ name: String) -> Bool { offTools.contains { $0.utf8.elementsEqual(name.utf8) } }
     func startsOn(_ name: String) -> Bool { reportsTools && !isOff(name) }
@@ -325,7 +325,7 @@ final class NativeMCPAccess: @unchecked Sendable {
                 lines.append(parts.joined(separator: ":"))
                 lines.append(contentsOf: state.tools.map { $0.id + "=" + $0.state.rawValue })
             }
-            return piHash(Data(lines.joined(separator: "\n").utf8))
+            return nativeSHA256(Data(lines.joined(separator: "\n").utf8))
         }
     }
     func allowed(_ record: NativeMCPToolRecord, scope: String, revision expected: Int? = nil) -> Bool {
@@ -462,7 +462,7 @@ actor NativeMCPAuthority: NativeRuntimeToolServing {
     private static func records(_ offered: [NativeMCPDiscoveredTool], server: NativeMCPServerConfiguration, generation: UUID) -> [NativeMCPToolRecord] {
         offered.map { tool in
             let validator = try? NativeMCPJSONSchema(tool.inputSchema)
-            let reason = server.state(of: tool.name, hints: tool.hints) == .unapproved ? "This action has not been approved as a read tool." : validator == nil || tool.inputSchema.pi("type") != .string("object") ? "This tool uses an unsupported argument schema." : nil
+            let reason = server.state(of: tool.name, hints: tool.hints) == .unapproved ? "This action has not been approved as a read tool." : validator == nil || tool.inputSchema.field("type") != .string("object") ? "This tool uses an unsupported argument schema." : nil
             let title = tool.title.map { NativeToolRepair.plain(server.redacted($0)) }.flatMap { $0.isEmpty || $0.utf8.count > 256 ? nil : $0 }
             let output = tool.outputSchema
             let outputValidator = output.flatMap { try? NativeMCPJSONSchema($0) }
@@ -558,20 +558,20 @@ actor NativeMCPAuthority: NativeRuntimeToolServing {
             return definition
         }
     }
-    func revision(scope: PiModelScope) async throws -> String {
+    func revision(scope: NativeModelScope) async throws -> String {
         access.catalogRevision(scope: scope.role == "worker" ? "worker" : scope.mode)
     }
-    func catalog(scope: PiModelScope) async throws -> [NativeToolSchema] {
+    func catalog(scope: NativeModelScope) async throws -> [NativeToolSchema] {
         try Task.checkCancellation()
         return definitions(scope: scope.role == "worker" ? "worker" : scope.mode, readable: false).filter { $0.effect == .read }.map(\.schema)
     }
-    func call(scope: PiModelScope, id: String, name: String, arguments: NativeJSONValue, expectedRevision: String) async throws -> NativeJSONValue {
+    func call(scope: NativeModelScope, id: String, name: String, arguments: NativeJSONValue, expectedRevision: String) async throws -> NativeJSONValue {
         guard let record = access.snapshot().flatMap(\.tools).first(where: { $0.id == name }), record.state == .read else { throw NativeToolError.unavailable }
         let result = try await execute(record, arguments: arguments, scope: scope.role == "worker" ? "worker" : scope.mode, subject: scope.id, expectedCatalog: expectedRevision)
-        guard try result.piData().count > PiRuntimeTools.resultBytes else { return result }
-        return try NativeJSONValue.piRead(Data(NativeToolResultBudget.serialized(result, maximumBytes: PiRuntimeTools.resultBytes).utf8))
+        guard try result.sortedJSONData().count > NativeRuntimeTools.resultBytes else { return result }
+        return try NativeJSONValue.readJSON(Data(NativeToolResultBudget.serialized(result, maximumBytes: NativeRuntimeTools.resultBytes).utf8))
     }
-    func cancel(scope: PiModelScope) async { for (_, call) in active where call.subject == scope.id { call.task.cancel() } }
+    func cancel(scope: NativeModelScope) async { for (_, call) in active where call.subject == scope.id { call.task.cancel() } }
     private func execute(_ record: NativeMCPToolRecord, arguments: NativeJSONValue, scope: String, subject: String, expectedRevision: Int? = nil, expectedCatalog: String? = nil) async throws -> NativeJSONValue {
         try Task.checkCancellation()
         let revision = expectedRevision ?? access.permissionRevision()
@@ -595,9 +595,9 @@ actor NativeMCPAuthority: NativeRuntimeToolServing {
             let result = try await withTaskCancellationHandler { try await operation.value } onCancel: { operation.cancel() }
             try Task.checkCancellation()
             guard access.allowed(record, scope: scope, revision: revision) else { throw NativeMCPPermissionRevoked() }
-            if result.pi("isError") == .bool(true) { throw NativeMCPServiceFailure(text: Self.serviceText(record.server.redacted(result))) }
-            if let output = record.outputValidator, result.pi("structuredContent") != .null {
-                do { try output.validateResult(result.pi("structuredContent")) } catch { throw NativeMCPMismatchedReply() }
+            if result.field("isError") == .bool(true) { throw NativeMCPServiceFailure(text: Self.serviceText(record.server.redacted(result))) }
+            if let output = record.outputValidator, result.field("structuredContent") != .null {
+                do { try output.validateResult(result.field("structuredContent")) } catch { throw NativeMCPMismatchedReply() }
             }
             return NativeJSONValue.object(["source": .string(record.server.source), "content": record.server.redacted(result)])
         } catch {
@@ -629,9 +629,9 @@ actor NativeMCPAuthority: NativeRuntimeToolServing {
         return serviceFailureLead + " " + serviceTextLabel + text
     }
     static func serviceText(_ result: NativeJSONValue) -> String? {
-        guard case .array(let items) = result.pi("content") else { return nil }
+        guard case .array(let items) = result.field("content") else { return nil }
         let joined = items.compactMap { item -> String? in
-            guard item.pi("type") == .string("text"), case .string(let text) = item.pi("text") else { return nil }
+            guard item.field("type") == .string("text"), case .string(let text) = item.field("text") else { return nil }
             return text
         }.joined(separator: " ")
         let cleaned = String(String.UnicodeScalarView(joined.unicodeScalars.map { CharacterSet.controlCharacters.contains($0) ? " " : $0 }))

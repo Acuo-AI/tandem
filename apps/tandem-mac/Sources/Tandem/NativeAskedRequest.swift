@@ -82,7 +82,7 @@ extension NativeResearchTaskPayload {
     }
 
     func key(_ attempt: String) -> String {
-        words.map { piHash(Data((attempt + "\n" + $0).utf8)) } ?? attempt
+        words.map { nativeSHA256(Data((attempt + "\n" + $0).utf8)) } ?? attempt
     }
 }
 

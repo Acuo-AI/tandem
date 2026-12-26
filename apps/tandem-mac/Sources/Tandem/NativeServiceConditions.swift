@@ -57,7 +57,7 @@ enum NativeServiceConditions {
               let free = object["free"] as? [String] else { return nil }
         var pinned: [String: NativeJSONValue] = [:]
         for (name, raw) in pinnedRaw {
-            guard let decoded = try? NativeJSONValue.piDecode(raw) else { return nil }
+            guard let decoded = try? NativeJSONValue.decodeJSON(raw) else { return nil }
             pinned[name] = decoded
         }
         let made = Rule(binding: binding, pinned: pinned, free: free)
@@ -70,7 +70,7 @@ enum NativeServiceConditions {
               let raw = object["arguments"] as? [String: Any] else { return nil }
         var arguments: [String: NativeJSONValue] = [:]
         for (name, item) in raw {
-            guard let decoded = try? NativeJSONValue.piDecode(item) else { return nil }
+            guard let decoded = try? NativeJSONValue.decodeJSON(item) else { return nil }
             arguments[name] = decoded
         }
         return Call(binding: binding, arguments: arguments)

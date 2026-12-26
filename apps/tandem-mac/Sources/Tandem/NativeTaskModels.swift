@@ -718,7 +718,7 @@ struct NativeTaskDecision: Codable, Equatable, Hashable, Sendable {
 
     var called: [String: NativeJSONValue]? {
         guard let arguments, let data = arguments.data(using: .utf8) else { return nil }
-        return try? NativeJSONValue.piRead(data).piObject
+        return try? NativeJSONValue.readJSON(data).objectValue
     }
 
     func accepts(_ choice: String) -> Bool {
@@ -768,7 +768,7 @@ struct NativeRunStep: Codable, Equatable, Hashable, Sendable {
     static func fingerprint(_ arguments: [String: NativeJSONValue]) -> String? {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
-        return (try? encoder.encode(NativeJSONValue.object(arguments))).map { String(piHash($0).prefix(16)) }
+        return (try? encoder.encode(NativeJSONValue.object(arguments))).map { String(nativeSHA256($0).prefix(16)) }
     }
 }
 

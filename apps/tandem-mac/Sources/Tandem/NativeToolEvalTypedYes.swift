@@ -186,7 +186,7 @@ enum NativeToolEvalTypedYes {
     static func acceptedStart(_ repository: LocalChatRepository, _ threadID: String, reply: UUID, activity: String) -> Bool {
         guard let step = NativeToolEvalAskFirst.messages(repository, threadID).first(where: { $0.id == reply })?
                 .toolActivities.first(where: { $0.id == activity }), step.state == .succeeded else { return false }
-        if let data = step.result?.data(using: .utf8), let object = try? NativeJSONValue.piRead(data).piObject {
+        if let data = step.result?.data(using: .utf8), let object = try? NativeJSONValue.readJSON(data).objectValue {
             if object["error"] != nil { return false }
             if case .bool(false)? = object["started"] { return false }
         }

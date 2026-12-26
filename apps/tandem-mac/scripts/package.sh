@@ -47,10 +47,10 @@ SEAL="Sources/$NAME/TandemPackagedRuntimeSeal.swift"
 if [ -e "$SEAL" ]; then echo "A runtime package build is already staged" >&2; rmdir "$RUNTIME_STAGE"; exit 1; fi
 trap 'rm -rf "$RUNTIME_STAGE"; rm -f "$SEAL"' EXIT
 CACHE="$(tandem_setting TANDEM_RUNTIME_CACHE)"
-RUNTIME_ARGS=(--destination "$RUNTIME_STAGE/PiRuntime" --cache "${CACHE:-$APP_ROOT/build/runtime-cache}" --seal-source "$SEAL")
+RUNTIME_ARGS=(--destination "$RUNTIME_STAGE/TandemRuntime" --cache "${CACHE:-$APP_ROOT/build/runtime-cache}" --seal-source "$SEAL")
 if [ "$(tandem_setting TANDEM_RUNTIME_OFFLINE)" = "1" ]; then RUNTIME_ARGS+=(--offline); fi
 "$PYTHON" "$APP_ROOT/scripts/package_runtime.py" "${RUNTIME_ARGS[@]}"
-RUNTIME_SHA="$(shasum -a 256 "$RUNTIME_STAGE/PiRuntime/manifest.json" | cut -d ' ' -f 1)"
+RUNTIME_SHA="$(shasum -a 256 "$RUNTIME_STAGE/TandemRuntime/manifest.json" | cut -d ' ' -f 1)"
 
 # 2. Release build
 echo "==> swift build -c release"
@@ -67,7 +67,7 @@ cp "$BIN/$NAME" "$APP/Contents/MacOS/$NAME"
 cp "$BUILD_DIR/Tandem.icns" "$APP/Contents/Resources/Tandem.icns"
 for b in "$BIN"/*.bundle; do [ -e "$b" ] && cp -R "$b" "$APP/Contents/Resources/"; done
 
-cp -R "$RUNTIME_STAGE/PiRuntime" "$APP/Contents/Resources/PiRuntime"
+cp -R "$RUNTIME_STAGE/TandemRuntime" "$APP/Contents/Resources/TandemRuntime"
 
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -117,7 +117,7 @@ xcrun swiftc -swift-version 6 -target "$(uname -m)-apple-macosx26.0" \
   -o "$APP/Contents/Helpers/TandemAppReplacement"
 
 "$PYTHON" "$APP_ROOT/scripts/sign.py" "$APP"
-"$PYTHON" "$APP_ROOT/scripts/package_runtime.py" --verify --destination "$APP/Contents/Resources/PiRuntime" --manifest-sha256 "$RUNTIME_SHA"
+"$PYTHON" "$APP_ROOT/scripts/package_runtime.py" --verify --destination "$APP/Contents/Resources/TandemRuntime" --manifest-sha256 "$RUNTIME_SHA"
 
 rm -rf "$ICONSET"
 echo "==> Done: $APP_ROOT/$APP  (v$VERSION, build $BUILD_NUM)"

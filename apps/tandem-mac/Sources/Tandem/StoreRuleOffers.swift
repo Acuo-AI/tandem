@@ -19,7 +19,7 @@ extension ChatStore {
                                      typed: NativeTypedWords) -> NativeRuleWhy? {
         guard let definition = definitions.first(where: { $0.name == activity.name && $0.id == activity.toolID }),
               definition.governed, !definition.alwaysAsks,
-              let data = activity.request.data(using: .utf8), let arguments = try? NativeJSONValue.piRead(data).piObject,
+              let data = activity.request.data(using: .utf8), let arguments = try? NativeJSONValue.readJSON(data).objectValue,
               definition.proposesFor?(arguments) != true,
               let action = definition.actionClass(for: arguments) else { return nil }
         if definition.id == NativeCommandTools.toolID {

@@ -407,7 +407,7 @@ struct NativeTaskGenerationJob: Codable, Equatable, Sendable {
             for tool in tools {
                 append(tool.name)
                 append(tool.description)
-                append(String(decoding: (try? tool.parameters.piData()) ?? Data(), as: UTF8.self))
+                append(String(decoding: (try? tool.parameters.sortedJSONData()) ?? Data(), as: UTF8.self))
             }
         }
         if let toolChoice {

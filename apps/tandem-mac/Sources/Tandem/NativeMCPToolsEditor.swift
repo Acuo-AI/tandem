@@ -25,7 +25,7 @@ struct NativeMCPReadTestEditor: View {
                 Text("Enter a JSON object, up to 16 KB.").font(.caption).foregroundStyle(Theme.textSecondary)
                 DisclosureGroup("Argument format") {
                     ScrollView {
-                        Text(verbatim: String(decoding: (try? controller.record.schema.piData()) ?? Data(), as: UTF8.self))
+                        Text(verbatim: String(decoding: (try? controller.record.schema.sortedJSONData()) ?? Data(), as: UTF8.self))
                             .font(.system(.caption, design: .monospaced)).textSelection(.enabled)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }.frame(maxHeight: 110)

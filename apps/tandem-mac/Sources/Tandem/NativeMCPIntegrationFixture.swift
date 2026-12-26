@@ -4,14 +4,14 @@ actor NativeMCPCountedTools: NativeRuntimeToolServing {
     let authority: NativeMCPAuthority
     private var calls = 0
     init(_ authority: NativeMCPAuthority) { self.authority = authority }
-    func revision(scope: PiModelScope) async throws -> String { try await authority.revision(scope: scope) }
-    func catalog(scope: PiModelScope) async throws -> [NativeToolSchema] { try await authority.catalog(scope: scope) }
-    func call(scope: PiModelScope, id: String, name: String, arguments: NativeJSONValue, expectedRevision: String) async throws -> NativeJSONValue {
+    func revision(scope: NativeModelScope) async throws -> String { try await authority.revision(scope: scope) }
+    func catalog(scope: NativeModelScope) async throws -> [NativeToolSchema] { try await authority.catalog(scope: scope) }
+    func call(scope: NativeModelScope, id: String, name: String, arguments: NativeJSONValue, expectedRevision: String) async throws -> NativeJSONValue {
         let result = try await authority.call(scope: scope, id: id, name: name, arguments: arguments, expectedRevision: expectedRevision)
         calls += 1
         return result
     }
-    func cancel(scope: PiModelScope) async { await authority.cancel(scope: scope) }
+    func cancel(scope: NativeModelScope) async { await authority.cancel(scope: scope) }
     func count() -> Int { calls }
 }
 
@@ -32,7 +32,7 @@ enum NativeMCPIntegrationFixture {
         let port = try String(contentsOf: file, encoding: .utf8)
         for authenticated in [false, true] {
             var scoped = arguments
-            guard let index = scoped.firstIndex(of: "--root") else { throw PiBrokerError.invalid }
+            guard let index = scoped.firstIndex(of: "--root") else { throw NativeBrokerError.invalid }
             scoped[index + 1] += authenticated ? "/authenticated" : "/anonymous"
             let endpoint = URL(string: "http://127.0.0.1:\(port)/" + (authenticated ? "bearer" : "ok"))!
             try await sharedContract(scoped, endpoint: endpoint, authenticated: authenticated)
@@ -62,20 +62,20 @@ enum NativeMCPIntegrationFixture {
         if authenticated {
             let marker = Data("tandem-synthetic-bearer-proof-7GkN4".utf8)
             for catalog in transport.seen() {
-                for tool in catalog { try piCheck(try tool.parameters.piData().range(of: marker) == nil) }
+                for tool in catalog { try nativeCheck(try tool.parameters.sortedJSONData().range(of: marker) == nil) }
             }
             for message in store.conversations.flatMap(\.messages) {
-                try piCheck(!message.text.contains("tandem-synthetic-bearer-proof-7GkN4"))
+                try nativeCheck(!message.text.contains("tandem-synthetic-bearer-proof-7GkN4"))
             }
-            guard let index = arguments.firstIndex(of: "--root") else { throw PiBrokerError.storage }
+            guard let index = arguments.firstIndex(of: "--root") else { throw NativeBrokerError.storage }
             try assertNoPersistedCredential(URL(fileURLWithPath: arguments[index + 1]), marker: marker)
         }
     }
     static func assertNoPersistedCredential(_ root: URL, marker: Data) throws {
-        guard let files = FileManager.default.enumerator(at: root, includingPropertiesForKeys: [.isRegularFileKey]) else { throw PiBrokerError.storage }
+        guard let files = FileManager.default.enumerator(at: root, includingPropertiesForKeys: [.isRegularFileKey]) else { throw NativeBrokerError.storage }
         for case let file as URL in files where ["sqlite", "sqlite-wal", "json", "jsonl"].contains(file.pathExtension) {
             guard try file.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true else { continue }
-            try piCheck(try Data(contentsOf: file).range(of: marker) == nil)
+            try nativeCheck(try Data(contentsOf: file).range(of: marker) == nil)
         }
     }
     static func errorContract(_ arguments: [String], endpoint: URL) async throws {
@@ -84,7 +84,7 @@ enum NativeMCPIntegrationFixture {
         let manager = NativeMCPManager(servers: [configuration], enabled: [name])
         await manager.connect(configuration.id)
         var arguments = arguments
-        guard let index = arguments.firstIndex(of: "--root") else { throw PiBrokerError.invalid }
+        guard let index = arguments.firstIndex(of: "--root") else { throw NativeBrokerError.invalid }
         arguments[index + 1] += "/error-contract"
         let owner = try NativePiAppOwner(arguments: arguments, executor: NativeMCPErrorModel(name: name), ownerBinding: "mcp-error-fixture", tools: manager.authority)
         do {
@@ -94,9 +94,9 @@ enum NativeMCPIntegrationFixture {
             let endpoint = try await owner.endpoint()
             var request = URLRequest(url: endpoint.appendingPathComponent("assistant/messages"))
             request.httpMethod = "POST"
-            request.httpBody = try PiValue.object(["assistant_id": .string(assistant.uuidString.lowercased()), "conversation_id": .string(UUID().uuidString.lowercased()), "message_id": .string(UUID().uuidString.lowercased()), "mode": .string("focused"), "text": .string("Read the error fixture")]).piData()
+            request.httpBody = try NativeJSONValue.object(["assistant_id": .string(assistant.uuidString.lowercased()), "conversation_id": .string(UUID().uuidString.lowercased()), "message_id": .string(UUID().uuidString.lowercased()), "mode": .string("focused"), "text": .string("Read the error fixture")]).sortedJSONData()
             let (data, status) = try await owner.http(request)
-            try piCheck(status == 200 && (try PiValue.piRead(data)).pi("text") == .string("Service error observed"))
+            try nativeCheck(status == 200 && (try NativeJSONValue.readJSON(data)).field("text") == .string("Service error observed"))
             await owner.stop(); await manager.disconnect(configuration.id)
         } catch { await owner.stop(); await manager.disconnect(configuration.id); throw error }
     }
@@ -105,12 +105,12 @@ enum NativeMCPIntegrationFixture {
 
 struct NativeMCPErrorModel: PiMockModelExecutor {
     let name: String
-    func complete(_ request: PiModelRequest) async throws -> PiValue {
-        let content: PiValue
+    func complete(_ request: PiModelRequest) async throws -> NativeJSONValue {
+        let content: NativeJSONValue
         if request.toolCount == 0 {
             content = .object(["type": .string("toolCall"), "id": .string(UUID().uuidString.lowercased()), "name": .string(name), "arguments": .object(["rows": .array([.object(["n": .number(1)])])])])
         } else {
-            try piCheck(request.messages.last?.pi("isError") == .bool(true))
+            try nativeCheck(request.messages.last?.field("isError") == .bool(true))
             content = .object(["type": .string("text"), "text": .string("Service error observed")])
         }
         return .object(["content": .array([content]), "usage": .object(["input": .number(20), "output": .number(4), "cost_usd": .number(0)])])

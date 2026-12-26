@@ -15,7 +15,7 @@ private actor NativePiTranscriptFixture {
     }
 
     func send(_ request: URLRequest) throws -> (Data, Int) {
-        guard request.httpMethod == nil || request.httpMethod == "GET" else { throw PiBrokerError.unauthorized }
+        guard request.httpMethod == nil || request.httpMethod == "GET" else { throw NativeBrokerError.unauthorized }
         let object: [String: Any]
         switch request.url?.path {
         case "/assistant/capabilities":
@@ -29,7 +29,7 @@ private actor NativePiTranscriptFixture {
         case "/tasks":
             object = ["tasks": [task(completed, origin: user, state: "completed"),
                 task(waiting, origin: interrupted, state: "needs_decision"), task(orphan, origin: orphanOrigin, state: "running")]]
-        default: throw PiBrokerError.invalid
+        default: throw NativeBrokerError.invalid
         }
         return (try JSONSerialization.data(withJSONObject: object), 200)
     }
@@ -63,40 +63,40 @@ enum NativePiTranscriptSelftest {
         await fixtures.configure(assistant: workspace.assistantID, conversation: workspace.session.id)
         let presentation = NativePiPresentation(factory: { NativePiConnection(workspace: workspace, stop: {}) })
         await presentation.connect()
-        guard let conversation = presentation.conversation else { throw PiBrokerError.invalid }
+        guard let conversation = presentation.conversation else { throw NativeBrokerError.invalid }
         let replyID = NativePiPresentation.messageID(conversation: workspace.session.id, source: fixtures.reply.uuidString)
         let interruptedID = NativePiPresentation.messageID(conversation: workspace.session.id, source: fixtures.interrupted.uuidString)
         let resultID = NativePiPresentation.messageID(conversation: workspace.session.id, source: "task:" + fixtures.completed.uuidString.lowercased())
-        try piCheck(presentation.tasks(for: replyID).map(\.id) == [fixtures.completed.uuidString.lowercased()])
-        try piCheck(presentation.tasks(for: interruptedID).map(\.id) == [fixtures.waiting.uuidString.lowercased()])
-        try piCheck(presentation.tasks(for: resultID).isEmpty && presentation.tasks(for: nil).map(\.id) == [fixtures.orphan.uuidString.lowercased()])
-        guard let reply = conversation.messages.first(where: { $0.id == replyID }) else { throw PiBrokerError.invalid }
-        try piCheck(reply.displayBlocks.count == 2 && !reply.nativeEnvelope.speechInput.contains("https")
+        try nativeCheck(presentation.tasks(for: replyID).map(\.id) == [fixtures.completed.uuidString.lowercased()])
+        try nativeCheck(presentation.tasks(for: interruptedID).map(\.id) == [fixtures.waiting.uuidString.lowercased()])
+        try nativeCheck(presentation.tasks(for: resultID).isEmpty && presentation.tasks(for: nil).map(\.id) == [fixtures.orphan.uuidString.lowercased()])
+        guard let reply = conversation.messages.first(where: { $0.id == replyID }) else { throw NativeBrokerError.invalid }
+        try nativeCheck(reply.displayBlocks.count == 2 && !reply.nativeEnvelope.speechInput.contains("https")
             && !reply.nativeEnvelope.speechInput.contains("sum.py"))
-        guard case .artifact(let artifact) = reply.displayBlocks[1], let reference = artifact.taskOutput else { throw PiBrokerError.invalid }
-        try piCheck(reference.taskID == fixtures.completed.uuidString.lowercased() && reference.index == 0)
-        try piCheck(workspace.session.output(taskID: reference.taskID, index: reference.index) == files.appendingPathComponent("sum.py").resolvingSymlinksInPath())
+        guard case .artifact(let artifact) = reply.displayBlocks[1], let reference = artifact.taskOutput else { throw NativeBrokerError.invalid }
+        try nativeCheck(reference.taskID == fixtures.completed.uuidString.lowercased() && reference.index == 0)
+        try nativeCheck(workspace.session.output(taskID: reference.taskID, index: reference.index) == files.appendingPathComponent("sum.py").resolvingSymlinksInPath())
         let reopened = try JSONDecoder().decode(NativeMessageEnvelope.self, from: JSONEncoder().encode(reply.nativeEnvelope))
-        try piCheck(reopened == reply.nativeEnvelope)
+        try nativeCheck(reopened == reply.nativeEnvelope)
         let legacy = Data(#"{"id":"legacy","title":"Saved report","report":"Saved content","sources":[]}"#.utf8)
         let legacyDecoded = try JSONDecoder().decode(NativeResearchArtifact.self, from: legacy)
-        try piCheck(legacyDecoded.taskOutput == nil)
+        try nativeCheck(legacyDecoded.taskOutput == nil)
         let originalIDs = conversation.messages.map(\.id)
         await workspace.session.refresh()
-        try piCheck(presentation.conversation?.messages.map(\.id) == originalIDs)
-        try piCheck(presentation.tasks(for: replyID).count == 1)
+        try nativeCheck(presentation.conversation?.messages.map(\.id) == originalIDs)
+        try nativeCheck(presentation.tasks(for: replyID).count == 1)
         let arguments = CommandLine.arguments
         if let flag = arguments.firstIndex(of: "--task-card-shot"), flag + 1 < arguments.count {
             try render(presentation, to: AppLocations.checkedOutput(arguments[flag + 1]))
         }
         await presentation.stop()
-        try piCheck(presentation.conversation == nil && !presentation.canSend)
+        try nativeCheck(presentation.conversation == nil && !presentation.canSend)
         print("PASS: transcript handoff placement, interrupted origin, single result card, typed safe output and speech separation")
     }
 
     private static func render(_ presentation: NativePiPresentation, to url: URL) throws {
         _ = NSApplication.shared
-        guard let conversation = presentation.conversation else { throw PiBrokerError.invalid }
+        guard let conversation = presentation.conversation else { throw NativeBrokerError.invalid }
         let content = VStack(alignment: .leading, spacing: 20) {
             Text("Task transcript fixture").font(.headline)
             ForEach(conversation.messages) { message in
@@ -113,9 +113,9 @@ enum NativePiTranscriptSelftest {
         window.contentView = hosting
         hosting.layoutSubtreeIfNeeded()
         window.displayIfNeeded()
-        guard let bitmap = hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds) else { throw PiBrokerError.invalid }
+        guard let bitmap = hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds) else { throw NativeBrokerError.invalid }
         hosting.cacheDisplay(in: hosting.bounds, to: bitmap)
-        guard let png = bitmap.representation(using: .png, properties: [:]) else { throw PiBrokerError.invalid }
+        guard let png = bitmap.representation(using: .png, properties: [:]) else { throw NativeBrokerError.invalid }
         try png.write(to: url)
     }
 }

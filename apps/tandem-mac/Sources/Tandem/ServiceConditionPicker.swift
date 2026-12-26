@@ -29,7 +29,7 @@ struct ServiceConditionPicker: Equatable, Hashable, Sendable {
 
     static func task(_ service: NativeServiceTool, arguments: String?) -> ServiceConditionPicker? {
         guard let arguments, let data = arguments.data(using: .utf8),
-              let object = try? NativeJSONValue.piRead(data).piObject else { return nil }
+              let object = try? NativeJSONValue.readJSON(data).objectValue else { return nil }
         return ServiceConditionPicker(service: service, arguments: object)
     }
 

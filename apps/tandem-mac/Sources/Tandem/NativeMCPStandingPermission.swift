@@ -55,7 +55,7 @@ struct NativeMCPStandingPermission: Equatable, Sendable {
     }
 
     static func binding(id: String, endpoint: URL) -> String {
-        piHash(Data((id.lowercased() + "\n" + endpoint.absoluteString).utf8))
+        nativeSHA256(Data((id.lowercased() + "\n" + endpoint.absoluteString).utf8))
     }
 
     static func load(_ raw: Any?, id: String, endpoint: URL) throws -> Self {

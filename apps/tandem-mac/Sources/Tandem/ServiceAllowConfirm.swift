@@ -23,7 +23,7 @@ struct ServiceAllowConfirm: Equatable, Hashable, Identifiable, Sendable {
     let quotes: [Quote]
 
     var id: String { question }
-    var digest: String { piHash(Data(([question] + quotes.flatMap { [$0.title, $0.text] }).map { "\($0.utf8.count):\($0)" }.joined().utf8)) }
+    var digest: String { nativeSHA256(Data(([question] + quotes.flatMap { [$0.title, $0.text] }).map { "\($0.utf8.count):\($0)" }.joined().utf8)) }
     var confirmed: ServiceAllowConfirmed { ServiceAllowConfirmed(digest: digest) }
 
     func accepts(_ given: ServiceAllowConfirmed?) -> Bool { given?.digest == digest }

@@ -4,9 +4,9 @@ import Darwin
 @MainActor
 enum NativePiCheckpointSelftest {
     static func seed(_ path: URL, id: String) throws {
-        let auth: PiValue = .object(["state": .string("ready"), "model": .string(PiCheckpointPricing.model), "prompt_digest": .string(PiCheckpointPricing.promptDigest), "exclusive_owner": .bool(true), "maximum_usd": .number(1), "uncertainty_holds_usd": .string("4"), "expires": .number(Date().addingTimeInterval(300).timeIntervalSince1970)])
-        let value: PiValue = .object(["total_authorized_usd": .number(200), "prior_plus_cli_and_uncertainty_holds_usd": .string("5.676254486"), "last_known_prior_account_usage_usd": .string("0.008876486"), "code_review_cli": .object(["total_reported_cost_usd": .string("1.667378")]), "checkpoint_authorizations": .object([id: auth])])
-        try value.piData().write(to: path)
+        let auth: NativeJSONValue = .object(["state": .string("ready"), "model": .string(PiCheckpointPricing.model), "prompt_digest": .string(PiCheckpointPricing.promptDigest), "exclusive_owner": .bool(true), "maximum_usd": .number(1), "uncertainty_holds_usd": .string("4"), "expires": .number(Date().addingTimeInterval(300).timeIntervalSince1970)])
+        let value: NativeJSONValue = .object(["total_authorized_usd": .number(200), "prior_plus_cli_and_uncertainty_holds_usd": .string("5.676254486"), "last_known_prior_account_usage_usd": .string("0.008876486"), "code_review_cli": .object(["total_reported_cost_usd": .string("1.667378")]), "checkpoint_authorizations": .object([id: auth])])
+        try value.sortedJSONData().write(to: path)
     }
     static func run(_ arguments: [String]) async {
         if arguments == ["--watchdog"] {
@@ -47,14 +47,14 @@ enum NativePiCheckpointSelftest {
                 try seed(rollbackPath, id: rollbackID)
                 let journal = try PiCheckpointLedger(path: rollbackPath, id: rollbackID)
                 try journal.consume(); try journal.metadata("models"); try journal.metadata("usage")
-                try piCheck(chmod(rollbackRoot.path, 0o500) == 0)
+                try nativeCheck(chmod(rollbackRoot.path, 0o500) == 0)
                 try await NativePiProviderSelftest.reject { try journal.reserve(baseline: 5_676_254_486, body: Data("synthetic".utf8)) }
-                try piCheck(chmod(rollbackRoot.path, 0o700) == 0)
-                try piCheck(journal.report().pi("inference_requests") == .number(0) && journal.report().pi("stage") == .string("usage_pending"))
-                let persisted = try PiValue.piRead(Data(contentsOf: rollbackPath)).pi("checkpoint_authorizations").pi(rollbackID)
-                try piCheck(persisted.pi("inference_requests") == .number(0) && persisted.pi("stage") == .string("usage_pending"))
+                try nativeCheck(chmod(rollbackRoot.path, 0o700) == 0)
+                try nativeCheck(journal.report().field("inference_requests") == .number(0) && journal.report().field("stage") == .string("usage_pending"))
+                let persisted = try NativeJSONValue.readJSON(Data(contentsOf: rollbackPath)).field("checkpoint_authorizations").field(rollbackID)
+                try nativeCheck(persisted.field("inference_requests") == .number(0) && persisted.field("stage") == .string("usage_pending"))
                 try journal.reserve(baseline: 5_676_254_486, body: Data("synthetic".utf8))
-                try piCheck(journal.report().pi("stage") == .string("inference_pending"))
+                try nativeCheck(journal.report().field("stage") == .string("inference_pending"))
             }
             var selectedReads: [String] = []
             let selected = UUID().uuidString.lowercased()
@@ -63,26 +63,26 @@ enum NativePiCheckpointSelftest {
             _ = try credentials.read(for: "other")
             _ = try credentials.read(for: selected)
             try await NativePiProviderSelftest.reject { _ = try credentials.read(for: selected) }
-            try piCheck(selectedReads == [selected])
-            let catalog = try PiProviderFixtureState.checkpointCatalog.piData()
+            try nativeCheck(selectedReads == [selected])
+            let catalog = try PiProviderFixtureState.checkpointCatalog.sortedJSONData()
             let pricing = try PiCheckpointPricing(catalog: catalog)
-            try piCheck(pricing.forecastNanos == 829440 && pricing.prompt == Decimal(string: "0.17")! && pricing.completion == Decimal(string: "0.52")!)
-            try piCheck(pricing.ceilings.pi("prompt") == .number(0.17) && pricing.ceilings.pi("completion") == .number(0.52))
-            let scope = try PiModelScope(NativePiModelBrokerFixture.binding(mode: "focused"), profile: UUID().uuidString.lowercased())
+            try nativeCheck(pricing.forecastNanos == 829440 && pricing.prompt == Decimal(string: "0.17")! && pricing.completion == Decimal(string: "0.52")!)
+            try nativeCheck(pricing.ceilings.field("prompt") == .number(0.17) && pricing.ceilings.field("completion") == .number(0.52))
+            let scope = try NativeModelScope(NativePiModelBrokerFixture.binding(mode: "focused"), profile: UUID().uuidString.lowercased())
             let wire = NativePiModelBrokerFixture.changed(NativePiModelBrokerFixture.request(scope, channel: "fixture"), "messages", .array(PiCheckpointPricing.messages))
             let request = try PiModelRequest(wire, scope: scope, channel: "fixture")
-            try piCheck(try pricing.body(request).count < 4096)
+            try nativeCheck(try pricing.body(request).count < 4096)
             let production = try PiProductionPricing(catalog: catalog)
-            let documentScope = try PiModelScope(NativePiModelBrokerFixture.binding(role: "document", mode: "assistant"), profile: UUID().uuidString.lowercased())
+            let documentScope = try NativeModelScope(NativePiModelBrokerFixture.binding(role: "document", mode: "assistant"), profile: UUID().uuidString.lowercased())
             let fitting = try PiModelRequest(NativePiModelBrokerFixture.request(documentScope, channel: "fixture", text: String(repeating: "x", count: 11776)), scope: documentScope, channel: "fixture")
-            try piCheck(try production.body(fitting).count + 4096 <= 16384)
+            try nativeCheck(try production.body(fitting).count + 4096 <= 16384)
             let oversized = try PiModelRequest(NativePiModelBrokerFixture.request(documentScope, channel: "fixture", text: String(repeating: "x", count: 13000)), scope: documentScope, channel: "fixture")
             try await NativePiProviderSelftest.reject { _ = try production.body(oversized) }
             let changed = NativePiModelBrokerFixture.changed(wire, "messages", .array([.object(["role": .string("user"), "content": .string("different")])]))
             try await NativePiProviderSelftest.reject { _ = try pricing.body(PiModelRequest(changed, scope: scope, channel: "fixture")) }
-            var expensive = PiProviderFixtureState.checkpointCatalog.pi("data").piArray![0].piObject!
+            var expensive = PiProviderFixtureState.checkpointCatalog.field("data").arrayValue![0].objectValue!
             expensive["pricing"] = .object(["prompt": .string("0.0001"), "completion": .string("0.0001")])
-            try await NativePiProviderSelftest.reject { _ = try PiCheckpointPricing(catalog: PiValue.object(["data": .array([.object(expensive)])]).piData()) }
+            try await NativePiProviderSelftest.reject { _ = try PiCheckpointPricing(catalog: NativeJSONValue.object(["data": .array([.object(expensive)])]).sortedJSONData()) }
             if !arguments.isEmpty {
                 let workflowPath = URL(fileURLWithPath: arguments[1]).deletingLastPathComponent().appendingPathComponent("workflow-ledger.json"), workflowID = UUID().uuidString.lowercased()
                 try seed(workflowPath, id: workflowID)
@@ -94,15 +94,15 @@ enum NativePiCheckpointSelftest {
                 settings.profiles = [NativeEndpointProfile(id: selected, name: "Fixture", baseURL: "https://openrouter.ai/api/v1", discoveredModels: [], selectedModel: PiCheckpointPricing.model, selectionBasis: .user, lastDiscoveryAt: nil)]
                 settings.activeProfileID = selected
                 let raw = settings.merging(into: [:])
-                let config = ConfigStore(credentialStore: store, readConfiguration: { raw }, writeConfiguration: { _ in throw PiBrokerError.unauthorized })
+                let config = ConfigStore(credentialStore: store, readConfiguration: { raw }, writeConfiguration: { _ in throw NativeBrokerError.unauthorized })
                 PiProviderFixtureProtocol.state.configure(terminateAfterSend ? "checkpoint-held" : "checkpoint")
                 let admission = PiAdmissionFixtureProtocol.admission()
                 defer { admission.session.invalidateAndCancel() }
                 let runRoot = URL(fileURLWithPath: arguments[1])
                 let result = try await NativePiCheckpoint.run(arguments: arguments, root: runRoot, config: config, ledger: journal, admission: admission, http: PiProviderFixtureProtocol.http(), transport: .providerFixture)
-                try piCheck(result.pi("reply") == .string("OK") && configReads == 1)
-                try piCheck(PiProviderFixtureProtocol.state.calls() == ["models", "key", "completions"])
-                try piCheck(result.pi("checkpoint").pi("state") == .string("completed") && result.pi("checkpoint").pi("charged_nanos") == .number(28000))
+                try nativeCheck(result.field("reply") == .string("OK") && configReads == 1)
+                try nativeCheck(PiProviderFixtureProtocol.state.calls() == ["models", "key", "completions"])
+                try nativeCheck(result.field("checkpoint").field("state") == .string("completed") && result.field("checkpoint").field("charged_nanos") == .number(28000))
                 try await NativePiProviderSelftest.reject { try journal.reserve(baseline: 5_676_254_486, body: Data()) }
                 try NativePiCandidate.verifyNoCredentialFiles(runRoot)
                 print("PASS: exact one-inference SDK checkpoint, selected credential only, three intercepted provider requests, durable charge and no replay")

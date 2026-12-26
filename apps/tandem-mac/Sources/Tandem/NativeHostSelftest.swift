@@ -165,7 +165,7 @@ enum NativeHostSelftest {
             }
             let north = try harness.effects(id).first { $0.state == .completed }
             let delivered = try RuntimeBehaviorFixture.results(harness.repository, reference)
-            try Behavior.unresolved(firstResult: north?.receipt?.piObject?["watered"]?.piString, pending: open.pending?.callID, answer: delivered.first?.text)
+            try Behavior.unresolved(firstResult: north?.receipt?.objectValue?["watered"]?.stringValue, pending: open.pending?.callID, answer: delivered.first?.text)
             let question = card.milestoneLine.plain(name: "Ada")
             if worker != nil {
                 try Behavior.confirmation(question: question, details: card.details)

@@ -14,9 +14,9 @@ enum NativePiProductionSelftest {
         let policy = try NativePiSpendingPolicy(root: root)
         try policy.observe(500_000_000)
         try policy.observe(250_000_000)
-        try piCheck(policy.state.observedUsageNanos == 500_000_000)
+        try nativeCheck(policy.state.observedUsageNanos == 500_000_000)
         try await NativePiProviderSelftest.reject { try policy.observe(199_000_000_000) }
-        try piCheck(policy.state.observedUsageNanos == 500_000_000)
+        try nativeCheck(policy.state.observedUsageNanos == 500_000_000)
         try await unsentRecovery(config: config, http: http, admission: admission, policy: policy, root: root)
         var runtime: [String] = []
         for index in stride(from: 0, to: arguments.count, by: 2) where arguments[index] != "--root" {
@@ -26,7 +26,7 @@ enum NativePiProductionSelftest {
         let taskID = try await phase(root: root, config: config, http: http, admission: admission, arguments: runtime, reopen: nil)
         _ = try await phase(root: root, config: config, http: http, admission: admission, arguments: runtime, reopen: taskID)
         let saved = try NativePiSpendingPolicy(root: root)
-        try piCheck(saved.binding == policy.binding && saved.state.observedUsageNanos == 500_000_000)
+        try nativeCheck(saved.binding == policy.binding && saved.state.observedUsageNanos == 500_000_000)
         print("PASS: ordinary production factory, persistent allowance, thirteen replies, document and restart without new inference; injected HTTP only")
     }
     static func unsentRecovery(config: ConfigStore, http: PiProviderHTTP, admission: NativeInferenceAdmission, policy: NativePiSpendingPolicy, root: URL) async throws {
@@ -40,25 +40,25 @@ enum NativePiProductionSelftest {
         let request = NativePiModelBrokerFixture.request(scope, channel: "test")
         PiProviderFixtureProtocol.state.configure("status")
         try await NativePiProviderSelftest.reject { _ = try await broker.complete(request) }
-        try piCheck(try ledger.snapshot().piArray!.isEmpty)
-        try piCheck(try await provider.accounting.snapshot().piArray!.isEmpty)
+        try nativeCheck(try ledger.snapshot().arrayValue!.isEmpty)
+        try nativeCheck(try await provider.accounting.snapshot().arrayValue!.isEmpty)
         PiProviderFixtureProtocol.state.configure("production")
         _ = try await broker.complete(request)
-        try piCheck(try ledger.snapshot().piArray!.count == 1)
+        try nativeCheck(try ledger.snapshot().arrayValue!.count == 1)
         let refused = try await broker.authorize(NativePiModelBrokerFixture.binding())
         PiAdmissionFixtureProtocol.state.setUnavailable(true)
         defer { PiAdmissionFixtureProtocol.state.setUnavailable(false) }
         try await NativePiProviderSelftest.reject { _ = try await broker.complete(NativePiModelBrokerFixture.request(refused, channel: "test")) }
-        let refusedRows = try ledger.snapshot().piArray!
-        try piCheck(refusedRows.count == 2 && refusedRows.last?.pi("status") == .string("not_sent") && refusedRows.last?.pi("charged") == .number(0))
-        try piCheck(try await provider.accounting.snapshot().piArray!.count == 1)
+        let refusedRows = try ledger.snapshot().arrayValue!
+        try nativeCheck(refusedRows.count == 2 && refusedRows.last?.field("status") == .string("not_sent") && refusedRows.last?.field("charged") == .number(0))
+        try nativeCheck(try await provider.accounting.snapshot().arrayValue!.count == 1)
         PiAdmissionFixtureProtocol.state.setUnavailable(false)
         let resumed = try await broker.authorize(NativePiModelBrokerFixture.binding())
         _ = try await broker.complete(NativePiModelBrokerFixture.request(resumed, channel: "test"))
         let changed = try await broker.authorize(NativePiModelBrokerFixture.binding())
         PiProviderFixtureProtocol.state.configure("checkpoint")
         try await NativePiProviderSelftest.reject { _ = try await broker.complete(NativePiModelBrokerFixture.request(changed, channel: "test")) }
-        try piCheck(try ledger.snapshot().piArray!.count == 3)
+        try nativeCheck(try ledger.snapshot().arrayValue!.count == 3)
         await broker.close()
     }
     static func phase(root: URL, config: ConfigStore, http: PiProviderHTTP, admission: NativeInferenceAdmission,
@@ -69,17 +69,17 @@ enum NativePiProductionSelftest {
         memory.enabled = false
         let store = ChatStore(nativeConfig: nil, nativeTransport: nil, repository: repository, nativeMemorySettings: memory)
         let presentation = NativePiProduction.presentation(config: config, store: store, root: root, http: http, admission: admission, arguments: arguments)
-        try piCheck(presentation.canConnect)
+        try nativeCheck(presentation.canConnect)
         await presentation.connect()
         do {
             guard let session = presentation.session else {
                 print("Production fixture startup: \(presentation.failure ?? "unknown")")
-                throw PiBrokerError.unavailable
+                throw NativeBrokerError.unavailable
             }
             if let reopen {
-                try piCheck(session.tasks.count == 1 && session.tasks[0].id == reopen && session.tasks[0].state == "completed")
-                try piCheck(session.output(taskID: reopen, index: 0) != nil)
-                try piCheck(PiProviderFixtureProtocol.state.calls().filter { $0 == "completions" }.isEmpty)
+                try nativeCheck(session.tasks.count == 1 && session.tasks[0].id == reopen && session.tasks[0].state == "completed")
+                try nativeCheck(session.output(taskID: reopen, index: 0) != nil)
+                try nativeCheck(PiProviderFixtureProtocol.state.calls().filter { $0 == "completions" }.isEmpty)
                 await presentation.stop()
                 return reopen
             }
@@ -88,15 +88,15 @@ enum NativePiProductionSelftest {
                 session.setDraft("Short reply \(number)")
                 await session.send()
                 if session.pendingID != nil || !session.canCreateDocument { print("Production fixture reply \(number): \(session.error ?? "unknown")") }
-                try piCheck(session.pendingID == nil && session.canCreateDocument)
+                try nativeCheck(session.pendingID == nil && session.canCreateDocument)
             }
             print("Production fixture: document")
             session.setDraft("Write a workshop plan. Prepare and discuss the supplied notes.")
             await session.send()
             let task = try await NativePiTaskStreamFixture.task(session, state: "completed")
             print("Production fixture: completed")
-            try piCheck(task.outputs.count == 1 && session.output(taskID: task.id, index: 0) != nil)
-            try piCheck(PiProviderFixtureProtocol.state.calls().filter { $0 == "completions" }.count == 18)
+            try nativeCheck(task.outputs.count == 1 && session.output(taskID: task.id, index: 0) != nil)
+            try nativeCheck(PiProviderFixtureProtocol.state.calls().filter { $0 == "completions" }.count == 18)
             await presentation.stop()
             return task.id
         } catch { print("Production fixture: calls \(PiProviderFixtureProtocol.state.calls())"); await presentation.stop(); throw error }

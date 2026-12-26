@@ -345,7 +345,7 @@ enum NativeMCPSavedTokenSelftest {
         manager.setEnabled([name])
         guard let tool = manager.authority.definitions(scope: "focused").first else { throw NativeToolError.failed("The service is offered") }
         let answer = try await tool.execute([:])
-        try check(answer.pi("source") == .string("http://\(home).1.4"), "A result names only the scheme and host")
+        try check(answer.field("source") == .string("http://\(home).1.4"), "A result names only the scheme and host")
         let scope = try NativeMCPAuthoritySelftest.scope(mode: "assistant")
         let shared = try await manager.authority.call(scope: scope, id: UUID().uuidString, name: name, arguments: .object([:]), expectedRevision: manager.authority.revision(scope: scope))
         let transport = NativeMCPChatFixture(name: manager.authority.offeredName(name), arguments: "{}")
@@ -359,7 +359,7 @@ enum NativeMCPSavedTokenSelftest {
         try await wait("The chat uses the service") { !store.generating && store.conversations.flatMap(\.messages).flatMap(\.toolActivities).contains { $0.toolID == name && $0.state == .succeeded } }
         let record = String(reflecting: store.conversations)
         try check(record.contains("\(home).1.4"), "The chat record holds the result")
-        for (label, text) in [("result", String(decoding: try answer.piData(), as: UTF8.self)), ("shared result", String(decoding: try shared.piData(), as: UTF8.self)),
+        for (label, text) in [("result", String(decoding: try answer.sortedJSONData(), as: UTF8.self)), ("shared result", String(decoding: try shared.sortedJSONData(), as: UTF8.self)),
                               ("tool", tool.description + tool.title), ("chat record", record), ("status", manager.servers[0].status)] {
             try check(!text.contains(secret) && !text.contains(token), "The \(label) holds part of the address or token")
         }

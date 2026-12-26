@@ -17,67 +17,67 @@ struct PiCumulativeBudget: Sendable {
     let runAllowance: Int64
     let expires: Date
     init(id: String, ownerBinding: String, otherTestSpend: Int64, priorProviderUsage: Int64, uncertaintyHolds: Int64, externalReservations: Int64, runAllowance: Int64, expires: Date, exclusiveOwner: Bool, now: Date = Date()) throws {
-        _ = try piUUID(.string(id))
-        try piCheck(exclusiveOwner && ownerBinding.count == 64 && ownerBinding.allSatisfy { "0123456789abcdef".contains($0) } && expires > now && expires.timeIntervalSince(now) <= 600, .unauthorized)
-        try piCheck([otherTestSpend, priorProviderUsage, uncertaintyHolds, externalReservations].allSatisfy { (0...200_000_000_000).contains($0) } && (1_000_000...1_000_000_000).contains(runAllowance), .budget)
+        _ = try checkedUUID(.string(id))
+        try nativeCheck(exclusiveOwner && ownerBinding.count == 64 && ownerBinding.allSatisfy { "0123456789abcdef".contains($0) } && expires > now && expires.timeIntervalSince(now) <= 600, .unauthorized)
+        try nativeCheck([otherTestSpend, priorProviderUsage, uncertaintyHolds, externalReservations].allSatisfy { (0...200_000_000_000).contains($0) } && (1_000_000...1_000_000_000).contains(runAllowance), .budget)
         self.id = id; self.ownerBinding = ownerBinding; self.otherTestSpend = otherTestSpend
         self.priorProviderUsage = priorProviderUsage; self.uncertaintyHolds = uncertaintyHolds
         self.externalReservations = externalReservations; self.runAllowance = runAllowance; self.expires = expires
         _ = try baseline(observedProviderUsage: priorProviderUsage)
     }
     func validate(_ binding: PiSelectedProfileBinding, now: Date = Date()) throws {
-        try piCheck(binding.digest == ownerBinding && now < expires, .unauthorized)
+        try nativeCheck(binding.digest == ownerBinding && now < expires, .unauthorized)
     }
     func baseline(observedProviderUsage: Int64) throws -> Int64 {
-        try piCheck(observedProviderUsage >= priorProviderUsage && observedProviderUsage <= 200_000_000_000, .budget)
+        try nativeCheck(observedProviderUsage >= priorProviderUsage && observedProviderUsage <= 200_000_000_000, .budget)
         let baseline = otherTestSpend + observedProviderUsage + uncertaintyHolds + externalReservations
-        try piCheck(baseline <= 200_000_000_000 - runAllowance, .budget)
+        try nativeCheck(baseline <= 200_000_000_000 - runAllowance, .budget)
         return baseline
     }
     var digest: String {
-        piHash(Data([id, ownerBinding, String(otherTestSpend), String(priorProviderUsage), String(uncertaintyHolds), String(externalReservations), String(runAllowance), String(expires.timeIntervalSince1970)].joined(separator: ":").utf8))
+        nativeSHA256(Data([id, ownerBinding, String(otherTestSpend), String(priorProviderUsage), String(uncertaintyHolds), String(externalReservations), String(runAllowance), String(expires.timeIntervalSince1970)].joined(separator: ":").utf8))
     }
 }
 
 enum PiProviderPreflight {
-    static func amount(_ value: PiValue) throws -> Decimal {
+    static func amount(_ value: NativeJSONValue) throws -> Decimal {
         let text: String
-        if let string = value.piString { text = string }
+        if let string = value.stringValue { text = string }
         else if case .number(let number) = value, number.isFinite { text = String(number) }
-        else { throw PiBrokerError.invalid }
-        guard text.count <= 80, text.range(of: #"^[0-9]+(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?\z"#, options: .regularExpression) != nil, let decimal = Decimal(string: text, locale: Locale(identifier: "en_US_POSIX")), !decimal.isNaN, decimal >= 0, decimal <= 200 else { throw PiBrokerError.invalid }
+        else { throw NativeBrokerError.invalid }
+        guard text.count <= 80, text.range(of: #"^[0-9]+(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?\z"#, options: .regularExpression) != nil, let decimal = Decimal(string: text, locale: Locale(identifier: "en_US_POSIX")), !decimal.isNaN, decimal >= 0, decimal <= 200 else { throw NativeBrokerError.invalid }
         return decimal
     }
-    static func nanos(_ value: PiValue) throws -> Int64 {
+    static func nanos(_ value: NativeJSONValue) throws -> Int64 {
         var amount = try amount(value) * 1_000_000_000
         var rounded = Decimal()
         NSDecimalRound(&rounded, &amount, 0, .up)
         return NSDecimalNumber(decimal: rounded).int64Value
     }
-    static func parse(_ data: Data, limit: Int) throws -> PiValue {
-        try piCheck(data.count <= limit)
+    static func parse(_ data: Data, limit: Int) throws -> NativeJSONValue {
+        try nativeCheck(data.count <= limit)
         try NativeTaskJSON.validate(data, maximumBytes: limit)
-        return try PiValue.piDecode(JSONSerialization.jsonObject(with: data))
+        return try NativeJSONValue.decodeJSON(JSONSerialization.jsonObject(with: data))
     }
     static func catalog(_ data: Data, model: String) throws {
         let value = try parse(data, limit: 8_000_000)
-        guard let entries = value.pi("data").piArray else { throw PiBrokerError.invalid }
-        let matching = entries.filter { $0.pi("id").piString == model }
-        try piCheck(matching.count == 1)
+        guard let entries = value.field("data").arrayValue else { throw NativeBrokerError.invalid }
+        let matching = entries.filter { $0.field("id").stringValue == model }
+        try nativeCheck(matching.count == 1)
         let selected = matching[0]
-        try piCheck(selected.pi("alias_target") == .null && selected.pi("reasoning").pi("mandatory") == .bool(false))
-        let supported = Set(selected.pi("supported_parameters").piArray?.compactMap(\.piString) ?? [])
-        try piCheck(Set(["tools", "max_tokens", "reasoning"]).isSubset(of: supported))
-        guard let fields = selected.pi("pricing").piObject else { throw PiBrokerError.invalid }
+        try nativeCheck(selected.field("alias_target") == .null && selected.field("reasoning").field("mandatory") == .bool(false))
+        let supported = Set(selected.field("supported_parameters").arrayValue?.compactMap(\.stringValue) ?? [])
+        try nativeCheck(Set(["tools", "max_tokens", "reasoning"]).isSubset(of: supported))
+        guard let fields = selected.field("pricing").objectValue else { throw NativeBrokerError.invalid }
         let input = try amount(fields["prompt"] ?? .null), output = try amount(fields["completion"] ?? .null)
-        try piCheck(input <= Decimal(string: "0.00000005")! && output <= Decimal(string: "0.0000001")!)
+        try nativeCheck(input <= Decimal(string: "0.00000005")! && output <= Decimal(string: "0.0000001")!)
         for (name, value) in fields where !["prompt", "completion"].contains(name) {
-            try piCheck(try amount(value) <= (["input_cache_read", "input_cache_write"].contains(name) ? input : 0))
+            try nativeCheck(try amount(value) <= (["input_cache_read", "input_cache_write"].contains(name) ? input : 0))
         }
-        try piCheck(input * 16384 + output * 1024 <= Decimal(string: "0.001")!)
+        try nativeCheck(input * 16384 + output * 1024 <= Decimal(string: "0.001")!)
     }
     static func usage(_ data: Data) throws -> Int64 {
-        try nanos(parse(data, limit: 65536).pi("data").pi("usage"))
+        try nanos(parse(data, limit: 65536).field("data").field("usage"))
     }
 }
 
@@ -98,12 +98,12 @@ struct PiPreparedExecutor: PiMockModelExecutor {
         operation.memoryBridge = bridge
         return PiPreparedExecutor(operation: operation, permit: permit, journal: journal)
     }
-    func complete(_ request: PiModelRequest) async throws -> PiValue {
+    func complete(_ request: PiModelRequest) async throws -> NativeJSONValue {
         do { try await validateOwner() } catch where !(error is CancellationError) { throw PiNoSpendRejection(error: error) }
         let reply = try await operation.complete(request)
         try await validateOwner()
         if let journal {
-            try piCheck({ if case .number(let input) = reply.pi("usage").pi("input") { return input <= 4096 }; return false }())
+            try nativeCheck({ if case .number(let input) = reply.field("usage").field("input") { return input <= 4096 }; return false }())
             try journal.settle(reply)
         }
         return reply
@@ -133,13 +133,13 @@ final class PiPreparedProvider {
         operation.preflight = {
             try await policy.observe(PiProviderPreflight.usage(await owner.piProviderMetadata(binding: binding, path: "key", http: http)))
             let current = try await PiProductionPricing(catalog: owner.piProviderMetadata(binding: binding, path: "models", http: http))
-            try piCheck(current.signature == pricing.signature, .budget)
+            try nativeCheck(current.signature == pricing.signature, .budget)
         }
         return PiPreparedProvider(owner: owner, binding: binding, accounting: accounting,
             executor: PiPreparedExecutor(operation: operation, permit: nil), transport: .openRouter)
     }
     static func checkpoint(owner: ConfigStore, admission: NativeInferenceAdmission, journal: PiCheckpointLedger, accountingRoot: URL, http: PiProviderHTTP, transport: PiTransportKind) async throws -> PiPreparedProvider {
-        try piCheck(transport != .mock, .unauthorized)
+        try nativeCheck(transport != .mock, .unauthorized)
         let binding = try owner.piSelectedProfileBinding(), permit = try journal.permit(binding: owner.piSelectedProfileBinding())
         try permit.validate(binding)
         try journal.metadata("models")
@@ -156,7 +156,7 @@ final class PiPreparedProvider {
             do {
                 try permit.validate(binding)
                 let expected = try pricing.body(request)
-                try piCheck(outgoing.httpBody == expected, .unauthorized)
+                try nativeCheck(outgoing.httpBody == expected, .unauthorized)
                 try journal.reserve(baseline: baseline, body: expected)
             } catch { throw PiNoSpendRejection(error: error) }
             let result = try await http.send(outgoing)
@@ -171,7 +171,7 @@ final class PiPreparedProvider {
         return PiPreparedProvider(owner: owner, binding: binding, accounting: accounting, executor: PiPreparedExecutor(operation: operation, permit: permit, journal: journal), transport: transport)
     }
     static func prepare(owner: ConfigStore, admission: NativeInferenceAdmission?, permit: PiCumulativeBudget, accountingRoot: URL, http: PiProviderHTTP, transport: PiTransportKind) async throws -> PiPreparedProvider {
-        guard let admission, transport != .mock else { throw PiBrokerError.unauthorized }
+        guard let admission, transport != .mock else { throw NativeBrokerError.unauthorized }
         let binding = try owner.piSelectedProfileBinding()
         try permit.validate(binding)
         let catalog = try await owner.piProviderMetadata(binding: binding, path: "models", http: http)

@@ -122,7 +122,7 @@ final class NativeMCPAuthorization: Sendable, CustomStringConvertible, CustomDeb
         }
         if includingDecodedJSON {
             guard let object = try? JSONSerialization.jsonObject(with: data, options: .fragmentsAllowed), !Self.contains(token, in: object),
-                  let native = try? NativeJSONValue.piDecode(object), let emitted = try? native.piData(),
+                  let native = try? NativeJSONValue.decodeJSON(object), let emitted = try? native.sortedJSONData(),
                   String(decoding: emitted, as: UTF8.self).contains(token) == false else {
                 throw NativeMCPTransportError.malformedResponse
             }

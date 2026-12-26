@@ -224,8 +224,8 @@ def assemble(destination: Path, cache: Path, offline: bool) -> dict:
     lock_path = APP / 'runtime/runtime-lock.json'
     lock = json.loads(lock_path.read_text())
     destination.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix='.pi-runtime-', dir=destination.parent) as temporary:
-        stage = Path(temporary) / 'PiRuntime'
+    with tempfile.TemporaryDirectory(prefix='.tandem-runtime-', dir=destination.parent) as temporary:
+        stage = Path(temporary) / 'TandemRuntime'
         stage.mkdir()
         for name, prefix in [('python', 'python'), ('node', 'node-v' + lock['node']['version'] + '-darwin-arm64')]:
             asset = lock[name]

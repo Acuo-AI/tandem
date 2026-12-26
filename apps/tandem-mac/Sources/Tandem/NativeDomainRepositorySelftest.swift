@@ -317,7 +317,7 @@ enum NativeDomainRepositorySelftest {
             let binding = NativeRuntimeMemorySelftest.binding(assistant, role: role, mode: mode)
             try bridge.authorize(binding, query: "Current livestock and care?")
             let request = try await bridge.prepare(NativeRuntimeMemorySelftest.request(binding))
-            let prompt = request.messages.first!.pi("content").piString!
+            let prompt = request.messages.first!.field("content").stringValue!
             try require(prompt.contains("Current count: 10") && prompt.contains("planned, not completed"), "Pi entry point missed shared domain state")
             try require(request.memoryContext?.selected.map(\.id) == recalled.map(\.id), "Pi selected a different domain identity")
         }

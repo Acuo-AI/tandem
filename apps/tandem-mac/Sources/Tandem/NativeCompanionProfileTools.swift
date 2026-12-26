@@ -132,7 +132,7 @@ enum NativeCompanionProfileTools {
     static func prompt(_ request: NativeToolConfirmationRequest) -> String? {
         guard request.toolID == toolID,
               let data = request.request.data(using: .utf8),
-              let arguments = try? NativeJSONValue.piRead(data).piObject,
+              let arguments = try? NativeJSONValue.readJSON(data).objectValue,
               let change = try? change(arguments) else { return nil }
         if change.action == "rule", let category = change.category.flatMap(NativeActionClass.init(rawValue:)),
            let choice = NativeRuleChoice(rawValue: change.value) {
@@ -220,7 +220,7 @@ extension ChatStore {
 
     func spokenLoosening(_ activity: NativeToolActivity) -> NativeSpokenAskLoosening? {
         guard activity.toolID == NativeCompanionProfileTools.toolID, activity.name == NativeCompanionProfileTools.name,
-              let data = activity.request.data(using: .utf8), let arguments = try? NativeJSONValue.piRead(data).piObject,
+              let data = activity.request.data(using: .utf8), let arguments = try? NativeJSONValue.readJSON(data).objectValue,
               let ruleStore = nativeRuleRecordStore else { return nil }
         return NativeCompanionProfileTools.loosening(arguments, store: ruleStore)
     }

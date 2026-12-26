@@ -110,8 +110,8 @@ struct NativeHostAction: Sendable {
     }
 
     static func receipt(_ value: NativeJSONValue) throws -> NativeJSONValue {
-        guard value.piObject?["observed"] == .string("applied") else { return value }
-        guard let receipt = value.piObject?["receipt"] else { throw NativeHostRun.Failure.invalid }
+        guard value.objectValue?["observed"] == .string("applied") else { return value }
+        guard let receipt = value.objectValue?["receipt"] else { throw NativeHostRun.Failure.invalid }
         return receipt
     }
 
@@ -121,7 +121,7 @@ struct NativeHostAction: Sendable {
     func result(_ text: String, record: NativeEffectRecord?) throws -> NativeJSONValue {
         let marker = " [result truncated]"
         guard text.hasSuffix(marker) else {
-            return try NativeJSONValue.piRead(Data(text.utf8), maximumBytes: NativeTaskStore.maximumCheckpointBytes)
+            return try NativeJSONValue.readJSON(Data(text.utf8), maximumBytes: NativeTaskStore.maximumCheckpointBytes)
         }
         if !changes { return .string(text) }
         guard let record, matches(record), record.state == .completed, let saved = record.receipt else { throw NativeHostRun.Failure.invalid }
@@ -150,11 +150,11 @@ struct NativeHostAction: Sendable {
         if let record = observation.record {
             guard changes, matches(record) else { throw NativeHostRun.Failure.invalid }
             if observation.failed && [.declined, .proposed, .expired].contains(record.state) { return denied }
-            if record.state == .uncertain && record.receipt?.piObject?["observed"] == .string("absent") && observation.failed { return failed }
+            if record.state == .uncertain && record.receipt?.objectValue?["observed"] == .string("absent") && observation.failed { return failed }
             guard record.state == .completed, let stored = record.receipt else { throw NativeHostRun.Failure.invalid }
             let receipt = try Self.receipt(stored)
             if receipt == Self.person {
-                guard observation.value.piObject?["error"] == .string(Self.confirmation) else {
+                guard observation.value.objectValue?["error"] == .string(Self.confirmation) else {
                     throw NativeHostRun.Failure.invalid
                 }
                 return .object(["kind": .string("value"), "value": receipt])
