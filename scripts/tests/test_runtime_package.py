@@ -112,6 +112,14 @@ class RuntimePackageTests(unittest.TestCase):
         (cache / digest.hex()).write_bytes(archive.read_bytes())
         return source, cache, lock, digest
 
+    def test_packaged_host_comparison_has_both_workers(self):
+        source = ROOT / 'services/dsh-runtime'
+        destination = self.root / 'runtime'
+        MODULE.copy_application(source, destination)
+        for name in ('host-run.mjs', 'invalid-host-run.mjs'):
+            with self.subTest(name=name):
+                self.assertEqual((destination / 'tests' / name).read_bytes(), (source / 'tests' / name).read_bytes())
+
     def test_locked_application_includes_only_declared_sources_and_exact_dependencies(self):
         source, cache, lock, digest = self.application()
         destination = self.root / 'runtime'

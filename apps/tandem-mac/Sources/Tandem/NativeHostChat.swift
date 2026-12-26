@@ -18,7 +18,8 @@ struct NativeHostChat: Sendable {
     func observations(round: Int, activities: [NativeToolActivity]) async throws -> [NativeHostObservation] {
         let previous = try await run.pending()
         let values = try await run.observed()
-        let completed = activities.filter { $0.round == round - 1 }
+        let rejected = await run.repairs
+        let completed = activities.filter { $0.round == round - 1 && !(rejected[$0.id] != nil && $0.state == .failed) }
         guard completed.count == previous.count else { throw NativeHostRun.Failure.invalid }
         return try zip(previous, completed).map { action, activity in
             guard action.source == source(round - 1), activity.id == action.call.id, activity.toolID == action.toolID,
@@ -69,6 +70,35 @@ struct NativeHostChat: Sendable {
         return NativeHostAction.report(actions, skipped: record.notRun, uncertain: record.unconfirmed.count < titles.count ? titles : record.unconfirmed)
     }
 
+    private static func compatible(_ previous: String, _ corrected: String) -> Bool {
+        guard let first = try? NativeJSONValue.readJSON(Data(previous.utf8), maximumBytes: NativeHostProcess.limit),
+              let final = try? NativeJSONValue.readJSON(Data(corrected.utf8), maximumBytes: NativeHostProcess.limit).objectValue else {
+            return false
+        }
+        guard case .object(let fields) = first else { return first.arrayValue?.isEmpty == true }
+        return fields.allSatisfy { key, value in
+            guard let updated = final[key], let expected = try? value.sortedJSONData() else { return false }
+            return (try? updated.sortedJSONData()) == expected
+        }
+    }
+
+    static func unresolvedChanges(_ invalid: Set<String>, activities: [NativeToolActivity], record: NativeToolTurnRecord) -> [String] {
+        var remaining = Set(record.changed.map(\.id))
+        var unresolved: [String] = []
+        for item in activities where invalid.contains(item.id) {
+            let repair = activities.first { later in
+                later.round > item.round && later.name == item.name && later.toolID == item.toolID &&
+                later.state == .succeeded && remaining.contains(later.id) && compatible(item.request, later.request)
+            }
+            if let repair {
+                remaining.remove(repair.id)
+            } else {
+                unresolved.append(item.title)
+            }
+        }
+        return unresolved
+    }
+
     func stream(round: Int, messages: [NativeChatMessage], budget: NativeChatBudget, window: NativeModelWindow?, offered: [NativeToolDefinition],
                 activities: [NativeToolActivity], record: NativeToolTurnRecord, promise: NativeCompanionPromiseCheck?,
                 validate: @escaping @Sendable () async throws -> Void,
@@ -89,7 +119,12 @@ struct NativeHostChat: Sendable {
                     let context = NativeHostRun.Context(source: source(round), input: input,
                         instructions: messages.first(where: { $0.role == "system" })?.content ?? "",
                         offered: offered.map(NativeToolAdapter.schema), definitions: offered, window: budget.windowTokens,
-                        output: budget.replyTokens, validate: validate)
+                        output: budget.replyTokens, validate: validate, canSynthesize: !activities.isEmpty)
+                    let canStream = activities.allSatisfy { item in
+                        item.state == .succeeded && (item.reads == true || offered.contains {
+                            $0.id == item.toolID && $0.name == item.name && $0.effect == .read
+                        })
+                    }
                     let usage = OSAllocatedUnfairLock<NativeChatUsage?>(initialState: nil)
                     let reply = try await run.infer(context, observations: results, model: { progress in
                         var last: NativeChatStreamSnapshot?
@@ -102,7 +137,7 @@ struct NativeHostChat: Sendable {
                                 }
                             }
                             if snapshot.finishReason == nil, snapshot.toolCalls.isEmpty, !snapshot.content.isEmpty,
-                               snapshot.content != last?.content, activities.isEmpty {
+                               snapshot.content != last?.content, canStream {
                                 try await progress(snapshot.content)
                             }
                             last = snapshot
@@ -116,17 +151,40 @@ struct NativeHostChat: Sendable {
                     }, progress: { text in
                         continuation.yield(NativeChatStreamSnapshot(content: text, toolCalls: [], finishReason: nil))
                     })
-                    var text = reply.toolCalls.isEmpty ? reply.content : ""
+                    var text = reply.content
                     let failures = await run.failedActions
-                    let skipped = activities.filter { $0.state == .failed && $0.reads != true && !failures.contains($0.id) }.map(\.title)
-                    if reply.toolCalls.isEmpty, !failures.isEmpty || !skipped.isEmpty || !record.notDone.isEmpty {
+                    let rejected = await run.repairs
+                    let invalid = await run.rejectedChanges
+                    let uncorrected = Self.unresolvedChanges(invalid, activities: activities, record: record)
+                    let skipped = activities.filter {
+                        $0.state == .failed && $0.reads != true && !failures.contains($0.id) && rejected[$0.id] == nil
+                    }.map(\.title)
+                    if !reply.toolCalls.isEmpty, !text.isEmpty {
+                        let proposed = reply.toolCalls.compactMap { call -> String? in
+                            guard let tool = offered.first(where: { $0.name == call.name }) else { return call.name }
+                            guard tool.effect != .read else { return nil }
+                            return NativeReplyMatch.named(tool.title, argumentsJSON: call.arguments)
+                        }
+                        let unsuccessful = activities.filter { failures.contains($0.id) }.map { $0.title + " failed" }
+                        let unverified = record.notDone + proposed + unsuccessful + uncorrected
+                        if !unverified.isEmpty || !skipped.isEmpty {
+                            if let promise, skipped.count <= record.notDone.count {
+                                let check = NativeReplyMatch(asked: promise.assignment, done: record.did, notDone: unverified,
+                                                             line: "", ask: { try await promise.asked($0) }, requiresVerifiedOutcome: true)
+                                text = try await check.reconciled(text, rejected: nil).trimmingCharacters(in: .whitespacesAndNewlines)
+                            } else {
+                                text = NativeServiceDisplay.review(text, keepingInlineCode: true).kept
+                            }
+                        }
+                    }
+                    if reply.toolCalls.isEmpty, !failures.isEmpty || !uncorrected.isEmpty || skipped.count > record.notDone.count || (promise == nil && !record.notDone.isEmpty) {
                         let bare = text.trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters)).lowercased() == "done"
                         let known = skipped.count <= record.notDone.count
                         let actions = attempts(activities, record: record, failures: failures)
-                        let outcome = NativeHostAction.report(actions, skipped: known ? record.notRun : skipped, uncertain: record.unconfirmed)
+                        let outcome = NativeHostAction.report(actions, skipped: (known ? record.notRun : skipped) + uncorrected, uncertain: record.unconfirmed)
                         let unsuccessful = actions.filter { $0.1 }.map { $0.0 + " failed" }
                         let match = promise.map { judge in
-                            NativeReplyMatch(asked: judge.assignment, done: record.did, notDone: record.notDone + unsuccessful,
+                            NativeReplyMatch(asked: judge.assignment, done: record.did, notDone: record.notDone + unsuccessful + uncorrected,
                                              line: outcome, ask: { try await judge.asked($0) })
                         }
                         if !bare, known, let match {
@@ -142,6 +200,10 @@ struct NativeHostChat: Sendable {
                     try Task.checkCancellation()
                     continuation.yield(NativeChatStreamSnapshot(content: text, toolCalls: reply.toolCalls, finishReason: reply.finishReason, usage: usage.withLock { $0 }))
                     continuation.finish()
+                } catch let error as NativeChatClient.ClientError {
+                    continuation.finish(throwing: error)
+                } catch let error as NativeChatLimitError {
+                    continuation.finish(throwing: error)
                 } catch let changed as NativeRulePromptChanged {
                     continuation.finish(throwing: changed)
                 } catch {
@@ -195,16 +257,18 @@ struct NativeHostChat: Sendable {
 }
 
 extension NativeToolLoop {
-    func comparing(_ adapter: NativeHostChat?) -> Self {
+    func comparing(_ adapter: NativeHostChat?, timing: NativeChatTiming? = nil) -> Self {
         var loop = self
         loop.host = adapter
+        loop.timing = timing
         return loop
     }
 }
 
 extension ChatStore {
-    func hostChat(_ turn: NativeConversationTurn, input: String) -> NativeHostChat? {
-        guard let hostWorker, let local = repository as? LocalChatRepository, let attempt = turn.attempt else { return nil }
+    func hostChat(_ turn: NativeConversationTurn, input: String, portable: Bool) throws -> NativeHostChat? {
+        guard let hostWorker = try portable ? chatComparison.worker() : hostWorker else { return nil }
+        guard let local = repository as? LocalChatRepository, let attempt = turn.attempt else { throw NativeChatComparison.Failure.unavailable }
         return NativeHostChat(run: NativeHostRun(hostWorker), conversation: turn.conversationID, turn: turn.id.uuidString,
                               attempt: attempt.uuidString, input: input, ledger: NativeEffectLedgerStore(database: local.database, now: chatEffectClock),
                               messageID: turn.assistantMessageID.uuidString.lowercased())

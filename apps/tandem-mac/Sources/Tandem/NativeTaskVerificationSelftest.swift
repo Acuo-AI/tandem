@@ -880,7 +880,7 @@ enum NativeTaskVerificationSelftest {
         try require(!effect.checks(request, definition: definition), "A matching title under another account is insufficient")
     }
 
-    static func savedAnswers() async throws {
+    static func savedAnswers(comparison: NativeChatComparison = .init()) async throws {
         let root = try NativeTaskDeliverySelftest.libraryScratch()
         defer { try? FileManager.default.removeItem(at: root) }
         let url = root.appendingPathComponent("answers.sqlite")
@@ -920,18 +920,57 @@ enum NativeTaskVerificationSelftest {
         let refinement = NativeCompanionEvent(kind: .refinement, key: "automatic")
         try require(try reopened.savedDocuments(in: conversation, messages: messages, event: refinement).isEmpty,
                     "An automatic companion turn never adds the saved document")
-        try await savedConversation(reopened, conversation, question.text)
+        try await savedConversation(reopened, conversation, question.text, comparison)
         let versions = try reopened.artifactVersions(original.artifactID)
         guard let edited = versions.last, versions.count == 2 else { throw NativeTaskFixture.Failure.assertion("No new version on read") }
         _ = try reopened.saveDocumentEdit(artifactID: original.artifactID, text: "Departure time unknown.", from: edited.id, force: false)
         try evidence(reopened, "time unknown", excluding: "08:45")
+        try await missingTime(reopened, conversation, comparison)
         if let latest = try reopened.artifactVersions(original.artifactID).last {
             try Data("Departure at 10:10".utf8).write(to: root.appendingPathComponent(latest.fileName))
         }
         try require(try reopened.savedDocuments(in: conversation, messages: messages, event: nil).isEmpty, "Changed bytes cannot provide evidence")
     }
 
-    static func savedConversation(_ repository: LocalChatRepository, _ conversation: String, _ question: String) async throws {
+    static func documentChat(_ repository: LocalChatRepository, _ conversation: String, _ comparison: NativeChatComparison,
+                             _ transport: CompanionAskedWorkTransport) throws -> CompanionAskedWorkFixture.Harness {
+        let store = ChatStore(nativeConfig: NativeSessionFixture.config, nativeTransport: transport, repository: repository,
+                              nativeToolRegistry: NativeToolRegistry(definitions: []), artifactPersistenceEnabled: false)
+        store.chatComparison = comparison
+        store.conversations = try repository.listConversations()
+        store.select(conversation)
+        guard let index = store.conversations.firstIndex(where: { $0.id == conversation }) else {
+            throw NativeTaskFixture.Failure.assertion("The checklist conversation opens")
+        }
+        store.conversations[index].messages = try repository.messages(conversationID: conversation)
+        return CompanionAskedWorkFixture.Harness(store: store, repository: repository, transport: transport,
+                                                        threadID: conversation, posts: NativeChatRulesCounter())
+    }
+
+    static func missingTime(_ repository: LocalChatRepository, _ conversation: String, _ comparison: NativeChatComparison) async throws {
+        typealias Talk = CompanionAskedWorkTransport
+        let answer = "The checklist doesn't give a departure time."
+        let checked = CompanionTalkBox(false)
+        let transport = Talk { user, messages, _ in
+            if CompanionClaimSelftest.judged(messages) {
+                checked.value = user.contains("Departure time unknown.") && CompanionClaimSelftest.reply(messages) == answer
+                return Talk.say(#"{"kind":"outcome"}"#)
+            }
+            let latest = messages.contains { $0.role == "assistant" && $0.content.contains("Departure time unknown.") }
+            return Talk.say(latest ? answer : "The train leaves at 08:45.")
+        }
+        transport.scriptJudge()
+        let harness = try documentChat(repository, conversation, comparison, transport)
+        defer { harness.store.conversationTurnLoop?.cancel() }
+        let reply = try await CompanionAskedWorkFixture.send(harness, "Check the latest checklist. Is the departure time listed?",
+                                                           conversationID: conversation, typed: true)
+        let saved = try repository.messages(conversationID: conversation).last
+        try require(checked.value && reply.text == answer && saved?.id == reply.id && saved?.text == answer,
+                    "Both the answer and the check use the current document when an old answer has a time")
+    }
+
+    static func savedConversation(_ repository: LocalChatRepository, _ conversation: String, _ question: String,
+                                  _ comparison: NativeChatComparison) async throws {
         typealias Talk = CompanionAskedWorkTransport
         let falseEdit = CompanionTalkBox(false)
         let answer = "The train leaves at 08:45."
@@ -945,16 +984,9 @@ enum NativeTaskVerificationSelftest {
             return Talk.say(seen ? answer : "I don't know.")
         }
         transport.scriptJudge()
-        let store = ChatStore(nativeConfig: NativeSessionFixture.config, nativeTransport: transport, repository: repository,
-                              nativeToolRegistry: NativeToolRegistry(definitions: []), artifactPersistenceEnabled: false)
-        store.conversations = try repository.listConversations()
-        store.select(conversation)
-        guard let index = store.conversations.firstIndex(where: { $0.id == conversation }) else {
-            throw NativeTaskFixture.Failure.assertion("The checklist conversation opens")
-        }
-        store.conversations[index].messages = try repository.messages(conversationID: conversation)
-        let harness = CompanionAskedWorkFixture.Harness(store: store, repository: repository, transport: transport,
-                                                        threadID: conversation, posts: NativeChatRulesCounter())
+        let harness = try documentChat(repository, conversation, comparison, transport)
+        let store = harness.store
+        defer { store.conversationTurnLoop?.cancel() }
         let first = try await CompanionAskedWorkFixture.send(harness, question, conversationID: conversation, typed: true)
         try require(first.text == answer && first.toolActivities.isEmpty, "The supported answer survives validation on the first try")
         falseEdit.value = true

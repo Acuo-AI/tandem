@@ -792,6 +792,7 @@ struct NativeToolLoop: Sendable {
 
     var askFirst: NativeAskFirstMark?
     var host: NativeHostChat?
+    var timing: NativeChatTiming?
 
     func askingFirst(_ mark: NativeAskFirstMark) -> NativeToolLoop {
         var loop = self
@@ -987,6 +988,7 @@ struct NativeToolLoop: Sendable {
                         let result = partial ? text : try await matched(text)
                         return NativeToolTurnSnapshot(content: evidence.shown(result, activities: activities), activities: activities, isPartial: partial)
                     }
+                    var correctingAnswer = false
                     for round in 1...(Self.maximumRounds + 1) {
                         guard round <= roundLimit else { break }
                         try await checkAuthorization()
@@ -1035,6 +1037,9 @@ struct NativeToolLoop: Sendable {
                                     try await unchanged(used)
                                 }
                                 if group != nil { try await validate() }
+                                let recovering = refreshes > 0 || activities.last?.state == .failed
+                                let reason: NativeChatTiming.Event = correctingAnswer ? .correction : recovering ? .recovery :
+                                    (activities.isEmpty ? .answer : .grounding)
                                 let requestStream: @Sendable () -> AsyncThrowingStream<NativeChatStreamSnapshot, Error> = {
                                     if let group {
                                         return AsyncThrowingStream {
@@ -1042,6 +1047,7 @@ struct NativeToolLoop: Sendable {
                                             $0.finish()
                                         }
                                     }
+                                    timing?.mark(reason)
                                     return transport.askingUsage().stream(messages: request.history, model: model, tools: schemas, validateRequest: validate)
                                 }
                                 let stream = host?.stream(round: round, messages: request.history, budget: request.budget, window: served,
@@ -1077,6 +1083,7 @@ struct NativeToolLoop: Sendable {
                                             activities.append(activity)
                                         }
                                     }
+                                    if !turnRecord.notDone.isEmpty && snapshot.toolCalls.isEmpty { continue }
                                     let arrived = appending(Self.arrived("", snapshot, turn: NativeCallTranscript.Turn(offered: offered.map(\.name), activities: activities)))
                                     await release(arrived)
                                     continuation.yield(working(arrived, activities))
@@ -1105,6 +1112,12 @@ struct NativeToolLoop: Sendable {
                             }
                         }
                         try Task.checkCancellation()
+                        if let host, await host.run.cancelled {
+                            try Task.checkCancellation()
+                            continuation.yield(working(appending(last.content), activities))
+                            continuation.finish()
+                            return
+                        }
                         let whole = !last.toolCalls.isEmpty || last.finishReason == nil || last.finishReason == "stop"
                         let written = NativeCallTranscript.Turn(offered: offered.map(\.name), activities: activities)
                         last = NativeChatStreamSnapshot(content: NativeCallTranscript.removed(NativeStrayCall.removed(last.content, arriving: !whole), arriving: !whole, turn: written),
@@ -1112,6 +1125,7 @@ struct NativeToolLoop: Sendable {
                         let earlier = content
                         let incoming = whole ? Artifact.closed(last.content) : Artifact.arriving(last.content)
                         content = appending(incoming)
+                        correctingAnswer = last.toolCalls.isEmpty
                         if last.toolCalls.isEmpty {
                             var promise = self.promise
                             if activities.isEmpty, let supply = promise?.supply {
@@ -1193,7 +1207,7 @@ struct NativeToolLoop: Sendable {
                                     }
                                     continue
                                 }
-                                if (host == nil || turnRecord.notDone.isEmpty), !claimRetried, !empty, !unfinished, round < Self.maximumRounds, let promise,
+                                if !claimRetried, !empty, !unfinished, round < Self.maximumRounds, let promise,
                                    let correction = try await Self.correction(promise, reply: last.content, content: content, record: turnRecord,
                                                                               toolsRan: !activities.isEmpty, kept: kept) {
                                     try Task.checkCancellation()
@@ -1384,6 +1398,12 @@ struct NativeToolLoop: Sendable {
                                 guard !repairs.isClosed(repairKey) else {
                                     repairsSpent = true
                                     throw NativeToolRepair.closed(key: repairKey, unknown: NativeToolError.unavailable.localizedDescription)
+                                }
+                                if let problem = await host?.run.repairs[call.id] {
+                                    usesStart = false
+                                    let answer = repairs.answer(NativeToolRepair.named(problem, definitions[call.name], raw: call.arguments), key: repairKey)
+                                    repairsSpent = repairsSpent || repairs.isClosed(repairKey)
+                                    throw answer
                                 }
                                 guard let definition = definitions[call.name], definition.isAvailable() else {
                                     usesStart = false
@@ -1701,6 +1721,7 @@ struct NativeToolLoop: Sendable {
                                 result = try NativeToolResultBudget.serializedError(error.localizedDescription, maximumBytes: resultBudget)
                                 state = .failed
                             }
+                            timing?.mark(.tool)
                             if let index = activities.firstIndex(where: { $0.id == call.id }) {
                                 activities[index].result = result
                                 activities[index].state = state
@@ -1955,9 +1976,11 @@ struct NativeToolLoop: Sendable {
                 let round = try await host.run.followingRound()
                 stream = host.stream(round: round, messages: finalHistory, budget: fit.budget, window: served, offered: [],
                                      activities: activities, record: record, promise: promise, validate: validate) {
-                    transport.askingUsage().stream(messages: finalHistory, model: model, tools: [], validateRequest: validate)
+                    timing?.mark(.recovery)
+                    return transport.askingUsage().stream(messages: finalHistory, model: model, tools: [], validateRequest: validate)
                 }
             } else {
+                timing?.mark(.recovery)
                 stream = transport.stream(messages: finalHistory, model: model, tools: [], validateRequest: validate)
             }
             for try await snapshot in stream {
@@ -1980,6 +2003,7 @@ struct NativeToolLoop: Sendable {
                   final.finishReason == "stop" else {
                 throw NativeToolError.failed(Self.incompleteAnswerMessage)
             }
+            if let host, await host.run.cancelled { return (final.content, false, nil) }
             let answer = Artifact.closed(final.content)
             if let promise, !NativeCompanionPromiseCheck.holdsDocument(answer), try await promise.verdict(answer) == .promise {
                 throw NativeToolError.failed(Self.incompleteAnswerMessage)

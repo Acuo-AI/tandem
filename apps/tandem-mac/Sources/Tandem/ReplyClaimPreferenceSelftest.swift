@@ -101,9 +101,10 @@ enum ReplyClaimPreferenceSelftest {
         return fields["done"] == words && fields["reply"] == remembered
     }
 
-    static func savedStands(_ place: Place) async throws {
+    static func savedStands(_ place: Place, comparison: NativeChatComparison = .init()) async throws {
         let seen = Seen()
         let (harness, id) = try open(place, capture: save, seen: seen)
+        harness.store.chatComparison = comparison
         defer { harness.store.conversationTurnLoop?.cancel() }
         let answer = try await CompanionAskedWorkFixture.send(harness, said, conversationID: id, typed: true)
         try require(try receipt(harness, id) == .preferenceSaved(statement) && answer.text == remembered,

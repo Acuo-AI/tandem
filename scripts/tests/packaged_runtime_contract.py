@@ -63,8 +63,8 @@ def main() -> None:
     module.App = PackagedApp
     checks = []
     dsh = subprocess.run(prefix + [str(binary), '--selftest'], cwd=output,
-        env={'PATH': '/usr/bin:/bin', 'LANG': 'C.UTF-8', 'TANDEM_NO_UPDATE': '1', 'TANDEM_DSH_SELFTEST': '1'},
-        capture_output=True, text=True, timeout=180)
+        env={'PATH': '/usr/bin:/bin', 'LANG': 'C.UTF-8', 'TANDEM_NO_UPDATE': '1', 'TANDEM_DSH_SELFTEST': '1', 'TANDEM_PACKAGED_SUITE': 'offline'},
+        capture_output=True, text=True, timeout=600)
     (output / 'dsh-selftest.log').write_text(dsh.stdout + dsh.stderr)
     if dsh.returncode != 0 or 'DSH SELFTEST OK' not in dsh.stdout:
         raise AssertionError('Packaged execution checks failed without checkout or global runtime access')
@@ -120,7 +120,7 @@ def main() -> None:
             refused('ordinary development executable refuses implicit bundled runtime')
         finally:
             binary.write_bytes(original_binary)
-    result = {'transport': 'app-owned-mock', 'checkout_denial_verified': True, 'runtime_paths_supplied': False, 'real_keychain_reads': 0, 'real_provider_calls': 0, 'installed_changes': 0, 'checks': checks}
+    result = {'transport': 'app-owned-mock', 'host_comparison': 'separate', 'checkout_denial_verified': True, 'runtime_paths_supplied': False, 'real_keychain_reads': 0, 'real_provider_calls': 0, 'installed_changes': 0, 'checks': checks}
     (output / 'result.json').write_text(json.dumps(result, indent=2) + '\n')
     print(json.dumps(result))
 

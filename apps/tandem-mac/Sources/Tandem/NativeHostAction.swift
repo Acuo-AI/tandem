@@ -55,9 +55,9 @@ struct NativeHostAction: Sendable {
     let target: Target
 
     static func batch(_ reply: NativeTaskGenerationCompletion, context: NativeHostRun.Context,
-                      previous: NativeHostRun.State) throws -> [Self] {
+                      previous: NativeHostRun.State, rejected: inout [String: NativeToolCallProblem]) throws -> [Self] {
         if reply.toolCalls.isEmpty {
-            guard reply.finishReason == "stop", !reply.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+            guard reply.finishReason == "stop", context.canSynthesize || !reply.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
                   !NativeDSHWorker.containsUnexecutedCall(reply.content) else { throw NativeHostRun.Failure.invalid }
             return []
         }
@@ -66,17 +66,30 @@ struct NativeHostAction: Sendable {
             throw NativeHostRun.Failure.invalid
         }
         var seen = Set(previous.results.map(\.call.id))
-        return try reply.toolCalls.map { raw in
-            let call = try NativeHostRun.Call(raw)
-            guard seen.insert(call.id).inserted,
-                  let schema = context.offered.first(where: { $0.name == call.name }),
-                  let original = previous.tools.first(where: { $0.name == call.name }),
+        seen.formUnion(rejected.keys)
+        return try reply.toolCalls.compactMap { raw in
+            guard NativeTaskGenerationJob.validCall(raw), seen.insert(raw.id).inserted else { throw NativeHostRun.Failure.invalid }
+            guard let schema = context.offered.first(where: { $0.name == raw.name }) else {
+                guard context.source.turn != nil else { throw NativeHostRun.Failure.invalid }
+                rejected[raw.id] = NativeToolRepair.unknown(NativeToolError.unavailable.localizedDescription, offered: context.offered.map(\.name))
+                return nil
+            }
+            guard let original = previous.tools.first(where: { $0.name == raw.name }),
                   try nativeTaskEncoded(original) == nativeTaskEncoded(NativeHostRun.Tool(schema)),
-                  let definition = context.definitions.first(where: { $0.name == call.name }), definition.isAvailable() else {
+                  let definition = context.definitions.first(where: { $0.name == raw.name }), definition.isAvailable() else {
                 throw NativeHostRun.Failure.invalid
             }
-            let values = try definition.validatedArguments(raw.arguments)
-            try NativeMCPJSONSchema(schema.parameters).validate(.object(values))
+            let call: NativeHostRun.Call
+            let values: [String: NativeJSONValue]
+            do {
+                call = try NativeHostRun.Call(raw)
+                values = try definition.validatedArguments(raw.arguments)
+                try NativeMCPJSONSchema(schema.parameters).validate(.object(values))
+            } catch {
+                guard context.source.turn != nil, !(error is CancellationError) else { throw error }
+                rejected[raw.id] = NativeToolRepair.problem(definition, raw: raw.arguments, error: error)
+                return nil
+            }
             guard try nativeTaskEncoded(call.arguments) == nativeTaskEncoded(NativeTaskPlainJSON(value: .object(values))) else {
                 throw NativeHostRun.Failure.invalid
             }

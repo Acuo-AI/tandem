@@ -273,7 +273,12 @@ enum SelfTest {
     static func run() async {
         SelfTestGroup.prepare()
         if ProcessInfo.processInfo.environment["TANDEM_DSH_SELFTEST"] == "1" {
-            do { try await NativeDSHSelftest.run() }
+            do {
+                let suite = ProcessInfo.processInfo.environment["TANDEM_PACKAGED_SUITE"]
+                if suite != "offline" { try await NativeHostSelftest.run() }
+                if suite == "host" { exit(0) }
+                try await NativeDSHSelftest.run()
+            }
             catch { print("DSH SELFTEST FAILED: \(error)"); exit(1) }
             do { try await HandedOffRefusalSelftest.runDSH() }
             catch { print("DSH SELFTEST FAILED: handed-off refusals \(error)"); exit(1) }

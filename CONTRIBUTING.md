@@ -57,6 +57,26 @@ Run `TANDEM_MODEL_ROLES_SELFTEST=1 .build/debug/Tandem --selftest` after buildin
 
 `mise run dsh-test` tests the pinned DSH plugins, compaction, incremental checkpoints, receipt recovery and protocol failures. The Mac self-tests compare the tools offered to the model with the calls the app allows. `mise run native-dsh-test` builds the Mac app and verifies the runtime through Tandem permission decisions, effect recovery and cancellation. Both are part of `mise run check`. Runtime changes should extend the supported plugin composition and keep tool authority in the app. See [the runtime contract](services/dsh-runtime/README.md).
 
+### Compare foreground chat
+
+Run `mise run native-dsh-test` to check ordinary and project chat with a scripted worker. To compare with Theseus, copy `scripts/compare-chat.mjs` into a separate, verified Theseus consumer directory alongside its installed `node_modules`. Use the same model, tools, permissions and starting conversation for each run. The worker receives the request, instructions, tool descriptions, answers and results. Use a trusted local installation and a disposable conversation.
+
+```sh
+export TANDEM_COMPARISON_SCRIPT="$PWD/compare-chat.mjs"
+```
+
+Set that variable in the consumer directory. Then from the Tandem repository, run the following commands one at a time. Quit the app between launches.
+
+```sh
+mise run native-dsh-test
+apps/tandem-mac/.build/debug/Tandem --measure-chat
+apps/tandem-mac/.build/debug/Tandem --compare-chat
+```
+
+The first launch measures the usual chat path. The second sends ordinary and project chat through Theseus. An unavailable worker fails the comparison. Launch normally to return to the usual path. Neither launch changes the saved model, permissions or background worker.
+
+Standard error groups timings by a random turn identifier. Compare the first visible text (`firstText`), the last tool result (`tool`) and the saved answer (`stable`). Request markers distinguish model answers, permissions, grounding checks, recovery and corrections. A stopped turn has no stable answer.
+
 To check what people see against what actually ran, use these commands from the repository root on a Mac. The cases use scripted replies, disposable stores and simulated services. They need no model server or connected account.
 
 ```sh
@@ -124,7 +144,15 @@ From `apps/tandem-mac`, run `TANDEM_TASK_SELFTEST_CONFIG=actions .build/debug/Ta
 
 `mise run signing-test` validates local signing configuration, exact certificate selection, and failure behavior with mocked signing commands. It does not access Keychain identities or change trust settings.
 
-For a packaged build, copy the app outside your checkout. From the repo root, run `scripts/runtime-python.sh scripts/tests/packaged_runtime_contract.py --app /path/to/Tandem.app --output-dir /path/to/results`. Give the test a disposable copy. It checks startup, recovery and how the app handles missing or changed files in `Contents/Resources/TandemRuntime`. The app verifies this directory against the manifest sealed into the executable. The execution loop uses the bundled Node executable. The local assistant bridge also uses the bundled Python interpreter. If verification fails, rebuild or reinstall the whole app.
+The packaged comparison worker starts its own macOS sandbox. Run it separately from the offline check below because macOS rejects a second sandbox inside the first. Use a signed build you trust, outside the checkout. The comparison uses scripted model replies. Check for `Host comparison OK (scripted child)` and a successful exit.
+
+```sh
+app=/path/to/Tandem.app
+codesign --verify --deep --strict "$app" &&
+  env -i PATH=/usr/bin:/bin LANG=C.UTF-8 TANDEM_NO_UPDATE=1 TANDEM_DSH_SELFTEST=1 TANDEM_PACKAGED_SUITE=host "$app/Contents/MacOS/Tandem" --selftest
+```
+
+For the offline check, copy the app outside your checkout. From the repo root, run `scripts/runtime-python.sh scripts/tests/packaged_runtime_contract.py --app /path/to/Tandem.app --output-dir /path/to/results`. Give the test a disposable copy. It checks startup, recovery and how the app handles missing or changed files in `Contents/Resources/TandemRuntime`. The app verifies this directory against the manifest sealed into the executable. The execution loop uses the bundled Node executable. The local assistant bridge also uses the bundled Python interpreter. If verification fails, rebuild or reinstall the whole app.
 
 The native app broker tests also exercise the persistent conversation against a disposable runtime over authenticated loopback SSE. They check event-driven updates without polling, task placement in the original turn, cursor replay, owner shutdown and restart, and task control boundaries. UI library selftests cover stale event callbacks, refresh failures and cursor persistence. For an offscreen transcript fixture, run the built app with `--pi-native-selftest --task-card-shot /tmp/task-transcript.png`; this renders synthetic task cards without launching the ordinary app or accessing saved configuration.
 

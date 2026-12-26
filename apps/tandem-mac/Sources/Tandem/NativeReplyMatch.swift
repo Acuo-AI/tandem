@@ -15,11 +15,18 @@ struct NativeReplyMatch: Sendable {
     let line: String
     let ask: @Sendable ([NativeChatMessage]) async throws -> String?
 
+    var requiresVerifiedOutcome = false
+
     enum Verdict { case matches, claims, unknown }
 
     func verdict(_ reply: String) async throws -> Verdict {
         guard !notDone.isEmpty, !reply.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return .matches }
-        guard let claims = try await ask(messages(reply)).flatMap(Self.parseClaims) else { return .unknown }
+        if requiresVerifiedOutcome, reply.trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters)).lowercased() == "done" {
+            return .claims
+        }
+        guard let claims = try await ask(messages(reply)).flatMap(Self.parseClaims) else {
+            return requiresVerifiedOutcome ? .claims : .unknown
+        }
         return claims ? .claims : .matches
     }
 
@@ -167,7 +174,8 @@ extension NativeCompanionPromiseCheck {
     func match(_ record: NativeToolTurnRecord) -> NativeReplyMatch {
         let uncertain = record.unconfirmed.map { "Not confirmed: " + NativeToolLoop.escapedEvidence($0) + "." }
         let outcome = ([NativeReplyMatch.line(record.notRun)] + uncertain).filter { !$0.isEmpty }.joined(separator: "\n\n")
-        return NativeReplyMatch(asked: assignment, done: record.did, notDone: record.notDone, line: outcome, ask: { try await asked($0) })
+        return NativeReplyMatch(asked: assignment, done: record.did, notDone: record.notDone, line: outcome, ask: { try await asked($0) },
+                                requiresVerifiedOutcome: requiresVerifiedOutcome)
     }
 }
 
