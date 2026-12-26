@@ -40,7 +40,7 @@ struct NativeTaskBlobStore: Sendable {
             let held = try NativeWorkerSnapshot.companion(task.checkpoint)
             try db.execute(sql: """
                 DELETE FROM native_dsh_snapshots WHERE task_id = ? AND revision NOT IN (?, ?, ?, ?, ?)
-                """, arguments: [task.id, revision, held.dshRevision ?? revision, held.portableRevision ?? revision, held.pending?.held?.revision ?? revision, draft ?? revision])
+                """, arguments: [task.id, revision, held.historyRevision ?? revision, held.portableRevision ?? revision, held.pending?.held?.revision ?? revision, draft ?? revision])
         }
         return revision
     }

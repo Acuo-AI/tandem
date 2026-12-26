@@ -1055,11 +1055,12 @@ struct NativeToolLoop: Sendable {
                             let used = systemBase
                             last = NativeChatStreamSnapshot(content: "", toolCalls: [], finishReason: nil)
                             do {
-                                let validate: @Sendable () async throws -> Void = {
-                                    try await validateModelRequest()
+                                let check: @Sendable (Bool) async throws -> Void = { streaming in
+                                    try await validateModelRequest(streaming: streaming)
                                     guard active.allSatisfy({ $0.isAvailable() }) else { throw NativeToolError.unavailable }
                                     try await unchanged(used)
                                 }
+                                let validate: @Sendable () async throws -> Void = { try await check(false) }
                                 if group != nil { try await validate() }
                                 let recovering = refreshes > 0 || activities.last?.state == .failed
                                 let reason: NativeChatTiming.Event = correctingAnswer ? .correction : recovering ? .recovery :
@@ -1076,7 +1077,7 @@ struct NativeToolLoop: Sendable {
                                 }
                                 let stream = host?.stream(round: round, messages: request.history, budget: request.budget, window: served,
                                                           offered: offered, activities: activities, record: turnRecord, promise: promise,
-                                                          validate: validate, model: requestStream) ?? requestStream()
+                                                          validate: validate, validateProgress: { try await check(true) }, model: requestStream) ?? requestStream()
                                 var recorded = false
                                 for try await snapshot in stream {
                                     try Task.checkCancellation()
@@ -1138,7 +1139,7 @@ struct NativeToolLoop: Sendable {
                         try Task.checkCancellation()
                         if let host, await host.run.cancelled {
                             try Task.checkCancellation()
-                            continuation.yield(working(appending(last.content), activities))
+                            continuation.yield(NativeToolTurnSnapshot(content: last.content, activities: activities))
                             continuation.finish()
                             return
                         }
@@ -1693,10 +1694,16 @@ struct NativeToolLoop: Sendable {
                                 repairs.settled(repairKey)
                                 let displayed = try NativeToolResultBudget.serialized(value, maximumBytes: resultBudget)
                                 try await host?.run.observe(call.id, result: displayed, value: value)
-                                result = displayed
                                 unsuccessful = host != nil && NativeCompanionWorker.ranWithFailure(value)
                                 let interrupted = host != nil && NativeCompanionWorker.interrupted(value)
-                                state = unsuccessful || interrupted || Self.resultFailed(value, toolName: call.name) ? .failed : .succeeded
+                                let failed = unsuccessful || interrupted || Self.resultFailed(value, toolName: call.name)
+                                if !failed, !companion, repeats.reused, let host {
+                                    for earlier in repeats.confirmed where activities.contains(where: { $0.round == round && $0.id == earlier }) {
+                                        try await host.run.confirmRepeatedStart(earlier, by: call.id)
+                                    }
+                                }
+                                result = displayed
+                                state = failed ? .failed : .succeeded
                                 if state == .succeeded { evidence.observe(definition, value: value, arguments: arguments, result: result) }
                                 if state == .failed, CompanionTalkTools.names.contains(call.name), !CompanionTalkTools.already(value) { refused = true }
                                 if let askedKey, unconfirmedWrites.contains(askedKey) {
@@ -1844,9 +1851,10 @@ struct NativeToolLoop: Sendable {
         } } }
     }
 
-    private func validateModelRequest() async throws {
+    private func validateModelRequest(streaming: Bool = false) async throws {
         try Task.checkCancellation()
-        guard await authorize() else {
+        let check = streaming ? host?.authorizeProgress ?? authorize : authorize
+        guard await check() else {
             throw NativeChatClient.ClientError.server(Self.contextChangedMessage)
         }
         try Task.checkCancellation()

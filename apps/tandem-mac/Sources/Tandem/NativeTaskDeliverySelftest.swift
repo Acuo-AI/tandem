@@ -965,7 +965,7 @@ enum NativeTaskDeliverySelftest {
             let result: [String: Any] = ["kind": "companion_report", "query": work.reference.request.objective, "title": "Compare quiet reading spaces",
                                          "report": "", "summary": "", "sources": saved]
             _ = try save(repository, work, try snapshot(work.reference, remote: work.remote, state: "failed", result: result,
-                                                        checkpoint: ["failure_reason": NativeDSHWorker.notFinishedReason, "sources": saved]))
+                                                        checkpoint: ["failure_reason": NativeTheseusWorker.notFinishedReason, "sources": saved]))
             let posted = try repository.deliverTaskMessages(id: work.reference.id)
             try require(posted.count == 1, "The failed work delivers once into the companion's conversation")
             return (try replyMessage(repository, work), posted.first?.message)
@@ -979,7 +979,7 @@ enum NativeTaskDeliverySelftest {
                     "That card is drawn in the companion's conversation")
         let words = [shown?.milestone ?? "", shown?.statusTitle ?? ""]
         try require(shown?.milestone == NativeTaskProjection.couldNotFinish && shown?.statusTitle == "Couldn't finish"
-                    && words.allSatisfy { line in [NativeDSHWorker.notFinishedReason, NativeTaskState.failed.rawValue].allSatisfy { !line.lowercased().contains($0) } }
+                    && words.allSatisfy { line in [NativeTheseusWorker.notFinishedReason, NativeTaskState.failed.rawValue].allSatisfy { !line.lowercased().contains($0) } }
                     && words.allSatisfy { !$0.contains("I ") && !$0.contains("I'") },
                     "The card says only that the work couldn't finish, in the app's own words: \(words)")
         let bare = try failedInThread(saved: [])

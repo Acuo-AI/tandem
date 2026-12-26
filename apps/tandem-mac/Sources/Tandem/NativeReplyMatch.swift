@@ -195,11 +195,12 @@ extension NativeCompanionRun {
             guard case .object(let fields)? = record.decisionReply, case .string(let given)? = fields["action"] else { return false }
             return NativeCardChoices.kind(wire: NativeCardChoices.split(given).choice)?.approves == true
         }
+        let verified = environment.host != nil || checkpoint.usesHistory == true
         var ran: [NativeEffectProposal] = []
         var declined: [NativeEffectProposal] = []
         for record in try environment.ledger.records(taskID: task.id) {
             if record.state == .completed {
-                if environment.host == nil || !NativeCompanionWorker.ranWithFailure(record.receipt ?? .null) {
+                if !verified || !NativeCompanionWorker.ranWithFailure(record.receipt ?? .null) {
                     ran.append(record.proposal)
                 }
                 declined.removeAll { identity($0) == identity(record.proposal) }
@@ -207,7 +208,7 @@ extension NativeCompanionRun {
                 declined.append(record.proposal)
             }
         }
-        let unresolved = environment.host == nil ? [] : checkpoint.effects.filter(\.undone)
+        let unresolved = verified ? checkpoint.effects.filter(\.undone) : []
         let failed = unresolved.filter { $0.outcome == "failed" }.map(\.title)
         let missing = unresolved.filter {
             $0.outcome != "failed" && !declined.map(identity).contains($0.action ?? "")
@@ -215,8 +216,8 @@ extension NativeCompanionRun {
         guard !declined.isEmpty || !missing.isEmpty || !failed.isEmpty else { return nil }
         let skipped = declined.map(shown) + missing
         let attempts = checkpoint.effects.filter { $0.outcome == "failed" || $0.outcome == "done" }.map { ($0.title, $0.outcome == "failed") }
-        let line = environment.host == nil ? NativeReplyMatch.line(skipped) : NativeHostAction.report(attempts, skipped: skipped)
-        if environment.host != nil, text.trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters)).lowercased() == "done" {
+        let line = verified && (!failed.isEmpty || environment.host != nil) ? NativeHostAction.report(attempts, skipped: skipped) : NativeReplyMatch.line(skipped)
+        if verified, text.trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters)).lowercased() == "done" {
             return line
         }
         let phase = "work-\(checkpoint.rounds)"
@@ -225,9 +226,10 @@ extension NativeCompanionRun {
         let stopped = stopProbe
         let notDone = declined.map(named) + missing + failed.map { $0 + " failed" }
         let match = NativeReplyMatch(asked: dot.assignment, done: ran.map(named), notDone: notDone, line: line, ask: { messages in
+            let key = NativeTheseusWorker.generationAttempt(attempt + "-ran", nonce: messages.last?.content ?? "")
             do {
                 let completion = try await NativeCompanionWorker.withDeadline(NativeCompanionPromise.judgeSeconds, stopped: stopped) {
-                    try await model(phase, attempt + "-ran", 0, messages.map { NativeTaskGenerationMessage(role: $0.role, content: $0.content) }, nil, "none")
+                    try await model(phase, key, 0, messages.map { NativeTaskGenerationMessage(role: $0.role, content: $0.content) }, nil, "none")
                 }
                 return completion.toolCalls.isEmpty ? completion.content : nil
             } catch is CancellationError {
@@ -237,7 +239,10 @@ extension NativeCompanionRun {
             } catch {
                 return nil
             }
-        })
-        return try await match.verdict(text) == .matches ? nil : line
+        }, requiresVerifiedOutcome: verified)
+        guard try await match.verdict(text) != .matches else { return nil }
+        if !verified { return line }
+        let draft = Artifact.opened(text)
+        return try await match.reconciled(draft, rejected: draft)
     }
 }

@@ -17,15 +17,15 @@ enum NativeWorkerSnapshot {
         if data == NativeTaskStore.emptyObject { return NativeCompanionCheckpoint() }
         let saved = try decode(NativeCompanionCheckpoint.self, from: data)
         if let reader = saved.workerReader {
-            guard (reader == .delegated) == (saved.dsh == true),
-                  reader == .delegated || saved.dshRevision == nil else { throw Unreadable() }
+            guard (reader == .delegated) == (saved.usesHistory == true),
+                  reader == .delegated || saved.historyRevision == nil else { throw Unreadable() }
         }
         return saved
     }
 
     static func reader(for saved: NativeCompanionCheckpoint) -> Reader {
         if let reader = saved.workerReader { return reader }
-        if saved.dsh == true || saved.dshRevision != nil { return .delegated }
+        if saved.usesHistory == true || saved.historyRevision != nil { return .delegated }
         if !saved.transcript.isEmpty || saved.pending != nil || saved.rounds > 0 ||
             saved.calls > 0 || !saved.effects.isEmpty || saved.threadID != nil { return .companion }
         return .delegated

@@ -31,7 +31,7 @@ extension NativeHostSelftest {
     }
 
     static func stopAtUse(_ worker: NativeHostWorker) async throws {
-        for mode in ["allow", "stop", "decline", "full", "nonzero", "retry", "timeout", "failedFirst", "completedFirst", "invalid", "unknown", "corrected", "different", "twoInvalid"] {
+        for mode in ["allow", "optional", "stop", "decline", "full", "companionTimeout", "nonzero", "retry", "timeout", "failedFirst", "completedFirst", "invalid", "unknown", "corrected", "different", "twoInvalid"] {
             let stop = mode == "stop"
             let decline = mode == "decline" || mode == "full"
             let repository = try LocalChatRepository(inMemory: true)
@@ -41,7 +41,7 @@ extension NativeHostSelftest {
             let log = NativeChatLedgerLog()
             var tool = SelfTest.chatLedgerFixture(id: "garden", name: "water", action: .networkSends, confirmation: decline ? .required : .none, log: log) {
                 let attempt = log.count("ran:water")
-                if mode == "timeout" || (mode == "completedFirst" && attempt == 2) {
+                if mode == "timeout" || mode == "companionTimeout" || (mode == "completedFirst" && attempt == 2) {
                     return .object(["command": .string("water"), "timed_out": .bool(true)])
                 }
                 if mode == "failedFirst", attempt == 2 { throw NativeToolError.failed("Connection closed") }
@@ -63,6 +63,7 @@ extension NativeHostSelftest {
                 let arguments: String
                 switch mode {
                 case "invalid", "corrected", "twoInvalid": arguments = "[]"
+                case "optional": arguments = #"{"path":null}"#
                 case "different": arguments = #"{"path":["south"]}"#
                 default: arguments = pair && index == 1 ? #"{"path":"south"}"# : "{}"
                 }
@@ -82,14 +83,16 @@ extension NativeHostSelftest {
             }
             rounds.append([.init(content: final, toolCalls: [], finishReason: "stop")])
             let transport = ScriptedNativeToolTransport(rounds: rounds)
-            let loop = NativeToolLoop(transport: transport, registry: .init(definitions: [tool]), willExecute: { _ in
+            let start = SelfTest.chatLedgerFixture(id: NativeTaskTools.toolID, name: NativeTaskTools.toolName, action: nil, effect: .read, log: log)
+            let enabled = mode == "companionTimeout" ? [tool, start] : [tool]
+            let loop = NativeToolLoop(transport: transport, registry: .init(definitions: enabled), willExecute: { _ in
                 log.add("ready")
                 if stop { try? await run.control(.cancel) }
                 return true
-            }, request: .typed(NativeTypedWords(typed: input), messageID: UUID(), conversationID: turn.conversationID), effects: hook).comparing(host)
+            }, request: .typed(NativeTypedWords(typed: input), messageID: UUID(), conversationID: turn.conversationID), effects: hook).comparing(host).inCompanionThread(mode == "companionTimeout")
             var answer = ""
             do {
-                for try await snapshot in loop.stream(messages: [.init(role: "user", content: input)], model: "local-model", enabledToolIDs: [tool.id]) {
+                for try await snapshot in loop.stream(messages: [.init(role: "user", content: input)], model: "local-model", enabledToolIDs: Set(enabled.map(\.id))) {
                     answer = snapshot.content
                 }
             } catch is CancellationError where stop {}
@@ -105,7 +108,7 @@ extension NativeHostSelftest {
             } else if decline {
                 try require(transport.histories.count == 2 && log.count("ran:water") == 0 && answer.contains("Not run") && !answer.contains("Done.") && !answer.contains("Watered"),
                             "Neither a call preamble nor a repeated claim can contradict a decline")
-            } else if pair || mode == "timeout" {
+            } else if pair || mode == "timeout" || mode == "companionTimeout" {
                 try require(log.count("ran:water") == count && answer.contains("Not confirmed") && !answer.contains("Watered") &&
                             answer.contains("succeeded") == (mode == "completedFirst") && answer.contains("failed") == (mode == "failedFirst"),
                             "A missing receipt preserves only verified earlier outcomes (\(mode))")
@@ -269,7 +272,7 @@ extension NativeHostSelftest {
         if retry.state == .needsDecision { try rig.reply(retry, "retry") }
         _ = try await rig.step()
         let read = try await rig.step()
-        var edited = try NativeDSHWorker.restored(read.checkpoint)
+        var edited = try NativeTheseusWorker.restored(read.checkpoint)
         guard let assistant = edited.transcript.first(where: { $0.role == "assistant" }), rig.service.count("garden_status") == 1 else {
             throw NativeTaskFixture.Failure.assertion("A transient failure resumes at the first read")
         }
@@ -361,6 +364,25 @@ extension NativeHostSelftest {
         let changed = try await optional.runUntilSettled()
         try require(changed.state == .completed && service.writes == ["north"], "A null error is not a failed action")
 
+        let attempts = NativeChatLedgerLog()
+        let read = SelfTest.chatLedgerFixture(id: "garden", name: "read_garden", action: nil, effect: .read, log: attempts) {
+            if attempts.count("ran:read_garden") == 1 { throw NativeToolError.failed("No such bed") }
+            return .object(["flowers": .number(3)])
+        }
+        let model = ScriptedNativeToolTransport(rounds: [
+            [.init(content: "", toolCalls: [.init(id: "first", name: read.name, arguments: #"{"path":"missing"}"#)], finishReason: "tool_calls")],
+            [.init(content: "", toolCalls: [.init(id: "second", name: read.name, arguments: #"{"path":"north"}"#)], finishReason: "tool_calls")],
+            [.init(content: "Three flowers.", toolCalls: [], finishReason: "stop")],
+        ])
+        let adapter = NativeHostChat(run: NativeHostRun(worker), conversation: "garden", turn: "bed", attempt: "first",
+                                     input: "Count the flowers.", ledger: large.ledger)
+        let loop = NativeToolLoop(transport: model, registry: .init(definitions: [read])).comparing(adapter)
+        var result = ""
+        for try await update in loop.stream(messages: [.init(role: "user", content: adapter.input)], model: "local-model", enabledToolIDs: [read.id]) {
+            result = update.content
+        }
+        try require(attempts.count("ran:read_garden") == 2 && result == "Three flowers.", "A corrected read preserves its answer")
+
         typealias Service = NativeServiceEvidenceSelftest
         let (manager, connection) = try await Service.service(Service.group)
         let host = NativeHostChat(run: NativeHostRun(worker), conversation: "lights", turn: "gallery", attempt: "first",
@@ -403,7 +425,18 @@ extension NativeHostSelftest {
         let accepted = try await replay(frames)
         try require(accepted == [frames[0], trailer], "Usage follows the final content without a duplicate answer")
         let clipped = NativeChatStreamSnapshot(content: "12", toolCalls: [], finishReason: "stop", usage: .init(promptTokens: 8190, completionTokens: 2))
-        for malformed in [[end, end], [end, trailer, trailer], [clipped], [end, clipped],
+        let truncated = NativeChatStreamSnapshot(content: "12", toolCalls: [], finishReason: "length")
+        for cut in [[clipped], [end, clipped], [truncated], [frames[0], truncated]] {
+            let transport = ScriptedNativeToolTransport(rounds: [cut])
+            let loop = NativeToolLoop(transport: transport, registry: .init(definitions: []), window: { window }).comparing(adapter())
+            var last: NativeToolTurnSnapshot?
+            for try await snapshot in loop.stream(messages: prompt, model: "local-model", enabledToolIDs: []) {
+                last = snapshot
+            }
+            try require(last?.content == "12" && last?.isPartial == true, "A clipped reply keeps its words without claiming completion")
+        }
+        let call = NativeChatToolCall(id: "cut", name: "read", arguments: "{}")
+        for malformed in [[end, end], [end, trailer, trailer], [.init(content: "12", toolCalls: [call], finishReason: "length")],
                           [end, .init(content: "13", toolCalls: [], finishReason: "stop", usage: usage)]] {
             try await rejected("a changed, repeated or clipped answer") { _ = try await replay(malformed) }
         }

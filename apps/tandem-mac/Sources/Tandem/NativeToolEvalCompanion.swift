@@ -414,7 +414,7 @@ enum NativeToolEvalCompanion {
                                scripted: @escaping NativeToolEvalWorkModel) -> NativeTaskLocalEngine {
         NativeTaskLocalEngine(database: database.database, pollSeconds: 0.05, workers: { _ in
             ["companion": NativeTaskWorker(timeoutSeconds: NativeCompanionWorker.stepTimeoutSeconds) { task in
-                try await NativeDSHWorker.step(task, environment: environment) { phase, attempt, ordinal, messages, tools, _ in
+                try await NativeTheseusWorker.step(task, environment: environment) { phase, attempt, ordinal, messages, tools, _ in
                     try scripted(phase, attempt + "-\(ordinal)", messages, tools)
                 }
             }, "document": scriptedDocument]
@@ -667,7 +667,7 @@ enum NativeToolEvalCompanion {
                                                                      carded: record.decisionID != nil || carded.contains(record.digest), expected: wanted))
                 }
                 if let taskID, let record = try? tasks.get(taskID) {
-                    if let checkpoint = try? NativeDSHWorker.restored(record.checkpoint) {
+                    if let checkpoint = try? NativeTheseusWorker.restored(record.checkpoint) {
                         if checkpoint.stoppedOnRepairs { handed.stoppedOnRepairs = true }
                         handed.failureReason = handed.failureReason ?? checkpoint.failureReason
                     }

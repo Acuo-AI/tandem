@@ -42,11 +42,11 @@ enum NativeDocumentSaveSelftest {
         try await settingsAskFirst(require, baseline: baseline)
         try await settingsNotAllowed(require)
         try await noQuestion(require)
-        for dsh in [false, true] {
-            try await unattachedRules(require, dsh: dsh, duringClassification: false)
-            try await unattachedRules(require, dsh: dsh, duringClassification: true)
+        for theseus in [false, true] {
+            try await unattachedRules(require, theseus: theseus, duringClassification: false)
+            try await unattachedRules(require, theseus: theseus, duringClassification: true)
             for change in RuleChange.allCases {
-                try await revisedRule(require, dsh: dsh, change: change)
+                try await revisedRule(require, theseus: theseus, change: change)
             }
         }
         print("NATIVE DOCUMENT SAVE SELFTEST OK (\(counter.value) checks)")
@@ -335,7 +335,7 @@ enum NativeDocumentSaveSelftest {
         case classifying, approve, decline, never, handOff, duringSave
     }
 
-    static func revisedRule(_ require: Require, dsh: Bool, change: RuleChange) async throws {
+    static func revisedRule(_ require: Require, theseus: Bool, change: RuleChange) async throws {
         let waitingForApproval = change != .classifying
         let answerOnly = change != .classifying && change != .approve
         let french = "# Conservation des graines\n\nGardez les graines au sec."
@@ -362,7 +362,7 @@ enum NativeDocumentSaveSelftest {
         }
         let id = try harness.create("Water the north bed, then write me a short guide to saving seeds.")
         func next() async throws -> NativeTaskRecord {
-            try await dsh ? NativeDSHSelftest.settle(harness) : harness.runUntilSettled()
+            try await theseus ? NativeTheseusSelftest.settle(harness) : harness.runUntilSettled()
         }
         if waitingForApproval {
             let first = try await next()
@@ -381,7 +381,7 @@ enum NativeDocumentSaveSelftest {
                 let replacement = try await next()
                 try require(replacement.state == .needsDecision && replacement.result == nil
                             && ((try harness.decision(replacement))["prompt"] as? String)?.contains("Conservation des graines") == true,
-                            "A changed rule needs a fresh decision on the replacement (DSH \(dsh))")
+                            "A changed rule needs a fresh decision on the replacement (Theseus \(theseus))")
                 try harness.reply(replacement, "approve")
             }
         }
@@ -389,13 +389,13 @@ enum NativeDocumentSaveSelftest {
         let result = try harness.result(done)
         let latest = harness.model.allRequests.last ?? []
         try require(done.state == .completed && harness.model.callCount == 3 && !latest.contains(where: { $0.content.contains(essay) }),
-                    "A new rule replaces the outdated draft (DSH \(dsh), \(change))")
+                    "A new rule replaces the outdated draft (Theseus \(theseus), \(change))")
         if answerOnly {
             let report = result["report"] as? String ?? ""
             try require(result["shape"] as? String == NativeCompanionShape.answer && result["keep"] as? Bool == false
                         && report.contains("Gardez les graines au sec.") && !report.contains(line)
                         && harness.model.allOffered.last?.isEmpty == true,
-                        "Only a current answer is delivered without another action or question (DSH \(dsh), \(change))")
+                        "Only a current answer is delivered without another action or question (Theseus \(theseus), \(change))")
             if change == .handOff || change == .duringSave { try require(result["why"] != nil, "The answer preserves the reason saving stopped") }
             if change == .never { try require(drafts.records.map(\.effect) == [.forbid], "The standing refusal is saved only once") }
         } else {
@@ -407,7 +407,7 @@ enum NativeDocumentSaveSelftest {
                     "The replacement uses the existing action and its receipt")
     }
 
-    static func unattachedRules(_ require: Require, dsh: Bool, duringClassification: Bool) async throws {
+    static func unattachedRules(_ require: Require, theseus: Bool, duringClassification: Bool) async throws {
         let flip = NativeDocumentSaveFlip()
         var unattached = try NativeCompanionHarness(rules: [.networkSends: .act]) { messages in
             if NativeCompanionScriptedModel.toolResults(messages).isEmpty {
@@ -430,12 +430,12 @@ enum NativeDocumentSaveSelftest {
                                                                                requestText: request, revision: -1), grantsRevision: -1)
         }
         func next() async throws -> NativeTaskRecord {
-            try await dsh ? NativeDSHSelftest.settle(unattached) : unattached.runUntilSettled()
+            try await theseus ? NativeTheseusSelftest.settle(unattached) : unattached.runUntilSettled()
         }
         let id = try unattached.create("Water the north bed, then write me a short guide to saving seeds.")
         let waiting = try await next()
         try require(waiting.state == .needsDecision && waiting.result == nil && (try pending(waiting))?.kind == "retry",
-                    "A missing rule source pauses the save for retry (DSH \(dsh), classifying \(duringClassification))")
+                    "A missing rule source pauses the save for retry (Theseus \(theseus), classifying \(duringClassification))")
         let receipts = try unattached.effects(id)
         try require(unattached.model.callCount == 2 && receipts.count == 1 && receipts.first?.state == .completed
                     && receipts.first?.receipt == .object(["watered": .string("north")]),

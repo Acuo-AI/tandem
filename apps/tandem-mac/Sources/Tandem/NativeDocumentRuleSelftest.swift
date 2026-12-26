@@ -464,6 +464,25 @@ enum NativeDocumentRuleSelftest {
         try require(try references(harness).isEmpty, "Decline starts nothing")
     }
 
+    static func savedDocumentChoice() async throws {
+        for choice in [NativeCardChoiceKind.allowHere, .allowAlways] {
+            let fixture = try harness()
+            defer { fixture.store.conversationTurnLoop?.cancel() }
+            let id = try ReplyClaimEveryChatSelftest.chat(fixture, .ordinary)
+            var rules = NativeRules.defaults
+            rules.set(.ask, for: .documents)
+            fixture.store.updateNativeRules(rules)
+            let (reply, request) = try await cardUp(fixture, asked, in: id)
+            try NativeTaskFixture.require(request.choices.contains { $0.kind == choice }, "The document card offers the saved choice")
+            fixture.store.resolveTurnConfirmation(reply, decision: choice, requestID: request.id)
+            try await settled(fixture)
+            try NativeTaskFixture.require(try references(fixture).count == 1, "The saved choice starts the approved document once")
+            _ = try await CompanionAskedWorkFixture.send(fixture, direct, conversationID: id, typed: true)
+            try NativeTaskFixture.require(try references(fixture).count == 2 && fixture.store.turnConfirmations.isEmpty,
+                                          "The next document uses the saved choice in the same chat")
+        }
+    }
+
     static func settingsNotAllowed(_ require: Require) async throws {
         let harness = try harness()
         defer { harness.store.conversationTurnLoop?.cancel() }

@@ -65,7 +65,7 @@ enum NativeKeptAssignmentSelftest {
         let started = NativeTypedText()
         let first = NativeTypedText()
         let summary = "Summary of earlier steps: the shed was checked and two packets were found."
-        let driver: NativeDSHWorker.Driver = { start, call in
+        let driver: NativeTheseusWorker.Driver = { start, call in
             let system = try NativeRulePromptSelftest.capture(start)
             started.value = system
             if let object = try JSONSerialization.jsonObject(with: start) as? [String: Any] { first.value = object["prompt"] as? String }
@@ -76,7 +76,7 @@ enum NativeKeptAssignmentSelftest {
             _ = try await call(try request(system, user: "The totals are ready.", id: "resumed"))
             return try JSONSerialization.data(withJSONObject: ["type": "final", "snapshot": ["log": [:]], "content": "Done."])
         }
-        let stepped = try await NativeDSHWorker.step(task, environment: harness.environment, driver: driver) { phase, attempt, ordinal, messages, tools, _ in
+        let stepped = try await NativeTheseusWorker.step(task, environment: harness.environment, driver: driver) { phase, attempt, ordinal, messages, tools, _ in
             seen.note(messages)
             return try model.complete(phase, attempt + "-\(ordinal)", messages, tools)
         }

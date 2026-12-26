@@ -96,8 +96,8 @@ extension NativeCompanionRun {
         let ruledOut = NativeAskedRequest.ruledOut(dot.refusals).map { "\n\n" + $0 } ?? ""
         guard let words = NativeAskedRequest.words(typedRequest, beside: dot.assignment), let system = instructions ?? (try? systemPrompt(finishing: false)) else { return ruledOut }
         let binding = instructions == nil ? currentBudget : currentBudget?.forPhase("plan")
-        let contextTokens = binding?.contextTokens ?? NativeDSHWorker.assumedContextTokens
-        let room = NativeToolResultBudget.promptRoom(contextTokens, binding?.outputTokens ?? NativeDSHWorker.defaultOutputTokens(contextTokens: contextTokens))
+        let contextTokens = binding?.contextTokens ?? NativeTheseusWorker.assumedContextTokens
+        let room = NativeToolResultBudget.promptRoom(contextTokens, binding?.outputTokens ?? NativeTheseusWorker.defaultOutputTokens(contextTokens: contextTokens))
         let carried = instructions == nil ? carriedSection : ""
         let toolBytes = instructions == nil ? ((try? JSONEncoder().encode(offered).count) ?? room) : 0
         let beside = NativeRulePrompt.requestBytes([

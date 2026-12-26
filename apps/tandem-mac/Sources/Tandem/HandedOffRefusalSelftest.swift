@@ -123,21 +123,21 @@ enum HandedOffRefusalSelftest {
         return harness
     }
 
-    static func settle(_ harness: NativeCompanionHarness, dsh: Bool) async throws -> (record: NativeTaskRecord, asked: Bool) {
+    static func settle(_ harness: NativeCompanionHarness, theseus: Bool) async throws -> (record: NativeTaskRecord, asked: Bool) {
         var asked = false
         for _ in 0..<20 {
-            let record = dsh ? try await NativeDSHSelftest.step(harness) : try await harness.step()
+            let record = theseus ? try await NativeTheseusSelftest.step(harness) : try await harness.step()
             if asksWhetherItHappened(record) { asked = true }
             if record.state != .queued { return (record, asked) }
         }
         throw NativeTaskFixture.Failure.assertion("The handed-off work settles")
     }
 
-    static func runDSH() async throws {
+    static func runTheseus() async throws {
         _ = try await outsideThenInside(runners: [true])
-        try await repeatAfterCard(dsh: true)
-        try await repeatUnresolved(dsh: true)
-        print("  handed-off refusals in the DSH runner OK (outside write refused, work goes on, chat's words)")
+        try await repeatAfterCard(theseus: true)
+        try await repeatUnresolved(theseus: true)
+        print("  handed-off refusals in the Theseus runner OK (outside write refused, work goes on, chat's words)")
     }
 
     static func run() async throws {
@@ -145,8 +145,8 @@ enum HandedOffRefusalSelftest {
         try await outcomeWalk()
         try await uncertainKeepsOneRun()
         try await resumeAfterCrash()
-        try await repeatAfterCard(dsh: false)
-        try await repeatUnresolved(dsh: false)
+        try await repeatAfterCard(theseus: false)
+        try await repeatUnresolved(theseus: false)
         try await refusedRetry()
         try await errorFieldResult()
         try await assignmentNamesFolders()
@@ -170,8 +170,8 @@ enum HandedOffRefusalSelftest {
         try require(chatError == RefusalCopy.forModel(why) && final?.activities.first?.why == why,
                     "Chat answers an outside write with the folder reason: \(chatError ?? "none")")
 
-        for dsh in runners {
-            let inside = fixture.grant.path + (dsh ? "/dsh.txt" : "/plain.txt")
+        for theseus in runners {
+            let inside = fixture.grant.path + (theseus ? "/theseus.txt" : "/plain.txt")
             let outside = fixture.outside
             let grants = HandedOffGrantBox([fixture.grant])
             let harness = try folderHarness(grants) { messages in
@@ -185,8 +185,8 @@ enum HandedOffRefusalSelftest {
                 return NativeCompanionScriptedModel.text("Saved the note inside the shared folder.")
             }
             let id = try harness.create("Save the note")
-            let (done, asked) = try await settle(harness, dsh: dsh)
-            let runner = dsh ? "DSH" : "plain"
+            let (done, asked) = try await settle(harness, theseus: theseus)
+            let runner = theseus ? "Theseus" : "plain"
             let effects = try harness.effects(id)
             try require(done.state == .completed && !asked, "\(runner): the work finishes without asking whether the refused write happened")
             try require(FileManager.default.fileExists(atPath: inside) && !FileManager.default.fileExists(atPath: outside),
@@ -311,7 +311,7 @@ enum HandedOffRefusalSelftest {
             let thread = harness.thread
             harness.environment.context = { _ in NativeCompanionWorkerContext(assistantName: "Ada", threadID: thread.current, tools: tools) }
             let id = try harness.create("Send the probe")
-            let (done, asked) = try await settle(harness, dsh: false)
+            let (done, asked) = try await settle(harness, theseus: false)
             let effect = try harness.effects(id).first { $0.proposal.function == "probe_send" }
             switch row.work {
             case .absent:
@@ -357,7 +357,7 @@ enum HandedOffRefusalSelftest {
             let thread = harness.thread
             harness.environment.context = { _ in NativeCompanionWorkerContext(assistantName: "Ada", threadID: thread.current, tools: tools) }
             let id = try harness.create("Send the probe")
-            let (done, asked) = try await settle(harness, dsh: false)
+            let (done, asked) = try await settle(harness, theseus: false)
             let effect = try harness.effects(id).first { $0.proposal.function == "probe_send" }
             if let reason {
                 try require(asksWhetherItHappened(done) && effect?.receipt == .object(["reason": .string(reason)]),
@@ -408,11 +408,11 @@ enum HandedOffRefusalSelftest {
             let id = try harness.create("Send the probe")
             try await crashAfterRun(harness, probe)
             try require(try harness.effects(id).first { $0.proposal.function == "probe_send" }?.state == .uncertain, "The ledger kept the unknown outcome through the crash")
-            let (paused, _) = try await settle(harness, dsh: false)
+            let (paused, _) = try await settle(harness, theseus: false)
             try require(asksWhetherItHappened(paused) && probe.runs == 1,
                         "Resuming after a crash asks whether the step happened and never runs it again: runs \(probe.runs)")
             try harness.reply(paused, "it_did_not")
-            let (done, _) = try await settle(harness, dsh: false)
+            let (done, _) = try await settle(harness, theseus: false)
             try require(done.state == .completed && probe.runs == 1, "Answering the card finishes without running the step again")
         }
     }
@@ -429,7 +429,7 @@ enum HandedOffRefusalSelftest {
             return .text("That folder isn't shared.")
         }
         let id = try harness.create("Save the note")
-        let (done, _) = try await settle(harness, dsh: false)
+        let (done, _) = try await settle(harness, theseus: false)
         let why = NativeRuleWhy.folder(.fileEdits, path: outside)
         let effects = try harness.effects(id)
         try require(done.state == .completed && !FileManager.default.fileExists(atPath: outside) && effects.count == 2
@@ -438,20 +438,20 @@ enum HandedOffRefusalSelftest {
                     "An outside write the app refused, sent again unchanged, is refused again the same way with no card")
     }
 
-    static func repeatAfterCard(dsh: Bool) async throws {
-        let runner = dsh ? "DSH" : "plain"
+    static func repeatAfterCard(theseus: Bool) async throws {
+        let runner = theseus ? "Theseus" : "plain"
         for restart in [false, true] {
             for choice in ["it_happened", "it_did_not"] {
                 let probe = HandedOffProbe()
                 probe.set(.fail(markFirst: true, error: { NativeToolError.invalidArguments("Bed is required") }))
                 let harness = try probeHarness(probe, repeats: true)
                 let id = try harness.create("Send the probe")
-                let (paused, _) = try await settle(harness, dsh: dsh)
+                let (paused, _) = try await settle(harness, theseus: theseus)
                 try require(asksWhetherItHappened(paused) && probe.runs == 1, "\(runner): the unsure step waits on the card")
                 probe.set(.value(.object(["sent": .bool(true)])))
                 try harness.reply(paused, choice)
                 if restart { _ = try harness.store.recover() }
-                let (done, asked) = try await settle(harness, dsh: dsh)
+                let (done, asked) = try await settle(harness, theseus: theseus)
                 let label = "\(runner), \(choice)\(restart ? ", after a restart" : "")"
                 if choice == "it_happened" {
                     try require(done.state == .completed && !asked && probe.runs == 1
@@ -470,8 +470,8 @@ enum HandedOffRefusalSelftest {
         checkpoint(record)?.pending?.callID
     }
 
-    static func repeatUnresolved(dsh: Bool) async throws {
-        let runner = dsh ? "DSH" : "plain"
+    static func repeatUnresolved(theseus: Bool) async throws {
+        let runner = theseus ? "Theseus" : "plain"
         for choice in [NativeRuleChoice.ask, .act] {
             for answerGiven in ["it_happened", "it_did_not"] {
                 for restart in [false, true] {
@@ -480,22 +480,22 @@ enum HandedOffRefusalSelftest {
                     probe.set(.fail(markFirst: true, error: { CancellationError() }))
                     let harness = try probeHarness(probe, repeats: true, choice: choice)
                     let id = try harness.create("Send the probe")
-                    var (paused, _) = try await settle(harness, dsh: dsh)
+                    var (paused, _) = try await settle(harness, theseus: theseus)
                     if choice == .ask, (try? harness.decision(paused))?["digest"] != nil, checkpoint(paused)?.pending?.kind == "approval" {
                         try harness.reply(paused, "approve", digest: try harness.decision(paused)["digest"] as? String)
-                        (paused, _) = try await settle(harness, dsh: dsh)
+                        (paused, _) = try await settle(harness, theseus: theseus)
                     }
                     try require(asksWhetherItHappened(paused) && pendingCall(paused) == "probe" && probe.runs == 1,
                                 "\(label): a tool that starts and then cancels on its own, while the work goes on, gets the did this happen card for that call right away")
                     if restart {
                         _ = try harness.store.recover()
-                        _ = try? await (dsh ? NativeDSHSelftest.step(harness) : harness.step())
+                        _ = try? await (theseus ? NativeTheseusSelftest.step(harness) : harness.step())
                         paused = try harness.store.get(paused.id)
                         try require(asksWhetherItHappened(paused) && probe.runs == 1, "\(label): the card is still waiting after a restart")
                     }
                     probe.set(.value(.object(["sent": .bool(true)])))
                     try harness.reply(paused, answerGiven)
-                    var (done, _) = try await settle(harness, dsh: dsh)
+                    var (done, _) = try await settle(harness, theseus: theseus)
                     if answerGiven == "it_happened" {
                         try require(done.state == .completed && probe.runs == 1
                                     && answer(harness.model, call: "probe-again") == NativeCompanionWorker.message(NativeCompanionWorker.alreadyHappenedAnswer),
@@ -505,7 +505,7 @@ enum HandedOffRefusalSelftest {
                             try require(done.state == .needsDecision && checkpoint(done)?.pending?.kind == "approval" && pendingCall(done) == "probe-again" && probe.runs == 1,
                                         "\(label): after it didn't happen, the same call again goes through the usual checks, here a card")
                             try harness.reply(done, "approve", digest: try harness.decision(done)["digest"] as? String)
-                            (done, _) = try await settle(harness, dsh: dsh)
+                            (done, _) = try await settle(harness, theseus: theseus)
                         }
                         try require(done.state == .completed && probe.runs == 2 && (try harness.effects(id)).filter { $0.state == .completed }.count == 1,
                                     "\(label): after it didn't happen, the same call runs once through the usual checks: runs \(probe.runs)")
@@ -519,16 +519,16 @@ enum HandedOffRefusalSelftest {
         let id = try harness.create("Send the probe")
         let store = harness.store
         probe.set(.hold({ _ = try? store.pause(id) }))
-        var record = try await settle(harness, dsh: dsh).record
+        var record = try await settle(harness, theseus: theseus).record
         try require(record.state == .paused && probe.runs == 1 && (try harness.effects(id)).first { $0.proposal.function == "probe_send" }?.state == .uncertain,
                     "\(runner): work set aside while a change was running keeps that change unsure, with no card yet: \(record.state)")
         probe.set(.value(.object(["sent": .bool(true)])))
         _ = try store.unpause(id)
-        record = try await settle(harness, dsh: dsh).record
+        record = try await settle(harness, theseus: theseus).record
         try require(asksWhetherItHappened(record) && pendingCall(record) == "probe-again" && probe.runs == 1,
                     "\(runner): the same call sent again after picking the work back up asks whether the earlier change happened, never for approval to run it")
         try harness.reply(record, "it_happened")
-        record = try await settle(harness, dsh: dsh).record
+        record = try await settle(harness, theseus: theseus).record
         try require(record.state == .completed && probe.runs == 1
                     && answer(harness.model, call: "probe-again") == NativeCompanionWorker.message("The person checked and confirmed this happened. Do not repeat it."),
                     "\(runner): once the person says it happened, the repeat is answered from that and nothing runs again")
@@ -539,7 +539,7 @@ enum HandedOffRefusalSelftest {
         probe.set(.value(.object(["ok": .bool(false), "error": .string("unknown verb water")])))
         let harness = try probeHarness(probe)
         let id = try harness.create("Send the probe")
-        let (paused, _) = try await settle(harness, dsh: false)
+        let (paused, _) = try await settle(harness, theseus: false)
         let effect = try harness.effects(id).first { $0.proposal.function == "probe_send" }
         try require(asksWhetherItHappened(paused) && effect?.state == .uncertain && effect?.receipt == .object(["reason": .string("failed_result")]),
                     "A write whose result carries an error pauses on the card and is never recorded as done: \(String(describing: effect?.state))")
@@ -548,7 +548,7 @@ enum HandedOffRefusalSelftest {
         let waiting = try harness.store.get(paused.id)
         try require(asksWhetherItHappened(waiting) && probe.runs == 1, "Resuming keeps the card and never runs it again")
         try harness.reply(waiting, "it_happened")
-        let (done, _) = try await settle(harness, dsh: false)
+        let (done, _) = try await settle(harness, theseus: false)
         try require(done.state == .completed && probe.runs == 1, "Answering the card finishes with one run")
     }
 
@@ -564,14 +564,14 @@ enum HandedOffRefusalSelftest {
             let thread = harness.thread
             harness.environment.context = { _ in NativeCompanionWorkerContext(assistantName: "Ada", threadID: thread.current, tools: tools) }
             _ = try harness.create("Send the probe")
-            let (paused, _) = try await settle(harness, dsh: false)
+            let (paused, _) = try await settle(harness, theseus: false)
             try require(asksWhetherItHappened(paused) && probe.runs == 1, "An error after the step started waits on the card")
             _ = try harness.store.recover()
             _ = try? await harness.step()
             let waiting = try harness.store.get(paused.id)
             try require(asksWhetherItHappened(waiting) && probe.runs == 1, "Recovering while the card waits keeps the card and never runs the step again")
             try harness.reply(waiting, choice)
-            let (done, _) = try await settle(harness, dsh: false)
+            let (done, _) = try await settle(harness, theseus: false)
             try require(done.state == .completed && probe.runs == 1, "Answering \(choice) finishes without running the step again")
         }
     }
@@ -582,7 +582,7 @@ enum HandedOffRefusalSelftest {
 
         let none = try folderHarness(HandedOffGrantBox([])) { _ in .text("Nothing to do.") }
         _ = try none.create("Look around")
-        _ = try await settle(none, dsh: false)
+        _ = try await settle(none, theseus: false)
         let noneSystem = none.model.allRequests.first?.first?.content ?? ""
         try require(noneSystem.contains(NativeFolderTools.workNoFolders), "With no folders the assignment says file paths can't be used")
 
@@ -597,7 +597,7 @@ enum HandedOffRefusalSelftest {
             return .text("The folder was no longer shared.")
         }
         let id = try harness.create("Save a note in the second folder")
-        let (done, asked) = try await settle(harness, dsh: false)
+        let (done, asked) = try await settle(harness, theseus: false)
         let system = harness.model.allRequests.first?.first?.content ?? ""
         try require(system.contains(NativeFolderTools.workFolderNote([fixture.grant, fixture.second])) && system.contains(fixture.second.path)
                     && !system.contains(NativeFolderTools.workNoFolders),
@@ -621,7 +621,7 @@ enum HandedOffRefusalSelftest {
             return .text("No folder was shared any more.")
         }
         let emptiedID = try emptied.create("Save a note")
-        let (emptiedDone, emptiedAsked) = try await settle(emptied, dsh: false)
+        let (emptiedDone, emptiedAsked) = try await settle(emptied, theseus: false)
         try require(emptiedDone.state == .completed && !emptiedAsked && !FileManager.default.fileExists(atPath: lost)
                     && (try emptied.effects(emptiedID)).first { $0.proposal.argumentsJSON.contains(lost) }?.receipt == .object(["observed": .string("absent")])
                     && errorText(answer(emptied.model, call: "gone")) == "Not done: " + (NativeFolderAccessError.noGrants.errorDescription ?? ""),

@@ -3,9 +3,9 @@ import Foundation
 extension ChatStore {
     func chatEffectHook(for turn: NativeConversationTurn, definitions: [NativeToolDefinition], typed: NativeTypedWords,
                         askFirst: NativeAskFirstMark? = nil, portable: Bool = false) -> NativeChatEffectHook? {
-        guard let local = repository as? LocalChatRepository, let attempt = turn.attempt else { return nil }
+        guard let turns = repository as? any NativeConversationTurnRepository, let attempt = turn.attempt else { return nil }
         let ledger = NativeChatEffectLedger(
-            ledger: NativeEffectLedgerStore(database: local.database, now: chatEffectClock), rules: nativeRuleSource,
+            ledger: turns.turnLedger(now: chatEffectClock), rules: nativeRuleSource,
             grants: nativeGrantSource, records: nativeRuleRecordStore, conversationID: turn.conversationID,
             turnID: turn.id.uuidString, attempt: attempt.uuidString, userMessageID: turn.userMessageID)
         let spokenRules = nativeRuleSource

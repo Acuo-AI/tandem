@@ -21,7 +21,7 @@ struct NativeDelegatedHistory: Sendable {
             let replies = original.filter { $0.role == "tool" }
             if sent != waiting.flatMap({ $0.toolCalls ?? [] }) || replies != waiting.filter({ $0.role == "tool" }) ||
                 original.first?.role != "assistant" {
-                guard sent.allSatisfy({ pending.contains($0.id) }) else { throw NativeDSHFailure(code: "result_mismatch") }
+                guard sent.allSatisfy({ pending.contains($0.id) }) else { throw NativeTheseusFailure(code: "result_mismatch") }
                 result.removeAll { original.contains($0) }
                 result.append(contentsOf: waiting)
             }
@@ -30,14 +30,14 @@ struct NativeDelegatedHistory: Sendable {
         for item in result {
             if item.role == "tool" {
                 guard let id = item.toolCallID, outstanding.remove(id) != nil else {
-                    throw NativeDSHFailure(code: "result_mismatch")
+                    throw NativeTheseusFailure(code: "result_mismatch")
                 }
             } else {
-                guard outstanding.isEmpty else { throw NativeDSHFailure(code: "result_mismatch") }
+                guard outstanding.isEmpty else { throw NativeTheseusFailure(code: "result_mismatch") }
                 outstanding = Set(item.toolCalls?.map(\.id) ?? [])
             }
         }
-        guard outstanding.isEmpty else { throw NativeDSHFailure(code: "result_mismatch") }
+        guard outstanding.isEmpty else { throw NativeTheseusFailure(code: "result_mismatch") }
         return result
     }
 }

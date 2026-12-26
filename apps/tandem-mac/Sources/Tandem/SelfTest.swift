@@ -270,20 +270,26 @@ final class SelfTestMemoryService: NativeMemoryServing, @unchecked Sendable {
 
 @MainActor
 enum SelfTest {
+    nonisolated static var inheritsOfflineSandbox: Bool {
+        let info = ProcessInfo.processInfo
+        return AppLocations.isHeadless && info.arguments.dropFirst().elementsEqual(["--selftest"]) &&
+            info.environment["TANDEM_THESEUS_SELFTEST"] == "1" && info.environment["TANDEM_PACKAGED_SUITE"] == "offline"
+    }
+
     static func run() async {
         SelfTestGroup.prepare()
-        if ProcessInfo.processInfo.environment["TANDEM_DSH_SELFTEST"] == "1" {
+        if ProcessInfo.processInfo.environment["TANDEM_THESEUS_SELFTEST"] == "1" {
             do {
                 let suite = ProcessInfo.processInfo.environment["TANDEM_PACKAGED_SUITE"]
-                if suite != "offline" { try await NativeHostSelftest.run() }
+                try await NativeHostSelftest.run()
                 if suite == "host" { exit(0) }
-                try await NativeDSHSelftest.run()
+                try await NativeTheseusSelftest.run()
             }
-            catch { print("DSH SELFTEST FAILED: \(error)"); exit(1) }
-            do { try await HandedOffRefusalSelftest.runDSH() }
-            catch { print("DSH SELFTEST FAILED: handed-off refusals \(error)"); exit(1) }
-            do { try await HandedOffDeclineSelftest.runDSH(); try await ReplyMatchesWhatRanSelftest.handedOff(dsh: true) }
-            catch { print("DSH SELFTEST FAILED: handed-off declines \(error)"); exit(1) }
+            catch { print("THESEUS SELFTEST FAILED: \(error)"); exit(1) }
+            do { try await HandedOffRefusalSelftest.runTheseus() }
+            catch { print("THESEUS SELFTEST FAILED: handed-off refusals \(error)"); exit(1) }
+            do { try await HandedOffDeclineSelftest.runTheseus(); try await ReplyMatchesWhatRanSelftest.handedOff(theseus: true) }
+            catch { print("THESEUS SELFTEST FAILED: handed-off declines \(error)"); exit(1) }
             exit(0)
         }
         if let probe = ProcessInfo.processInfo.environment[OwnSettingsSelftest.probeSetting] {
@@ -4673,7 +4679,7 @@ enum SelfTestGroup {
     }
 
     static let dispatchKeys: Set<String> = [
-        "\"TANDEM_DSH_SELFTEST\"", "\"TANDEM_ASKED_REQUEST_SELFTEST\"", "\"TANDEM_TOOL_NAMES_SELFTEST\"","OwnSettingsSelftest.probeSetting", "\"TANDEM_OWN_SETTINGS_SELFTEST\"",
+        "\"TANDEM_THESEUS_SELFTEST\"", "\"TANDEM_ASKED_REQUEST_SELFTEST\"", "\"TANDEM_TOOL_NAMES_SELFTEST\"","OwnSettingsSelftest.probeSetting", "\"TANDEM_OWN_SETTINGS_SELFTEST\"",
         "\"TANDEM_ATTENTION_SELFTEST\"", "\"TANDEM_ASKED_WORK_SELFTEST\"", "\"TANDEM_TALK_CONTROL_SELFTEST\"",
         "\"TANDEM_RULES_WORDING_SELFTEST\"", "\"TANDEM_OUTPUT_CHECK_SELFTEST\"", "\"TANDEM_COMPANION_CLAIMS_SELFTEST\"", "\"TANDEM_WORKING_NOTES_SELFTEST\"", "\"TANDEM_HUNG_GENERATION_SELFTEST\"", "\"TANDEM_RULE_ASK_SELFTEST\"", "\"TANDEM_COMPANION_WORK_ASIDE_SELFTEST\"",
         "\"TANDEM_PROJECT_CONTEXT_SELFTEST\"", "\"TANDEM_TASK_TRANSPORT_FIXTURE\"", "\"TANDEM_MEMORY_LIVE_BASE\"",

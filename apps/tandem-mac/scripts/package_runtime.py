@@ -187,6 +187,14 @@ def assemble_npm(source: Path, destination: Path, cache: Path, offline: bool) ->
         digest = base64.b64decode(encoded, validate=True)
         if len(digest) != 64:
             raise ValueError('Invalid SHA-512 npm integrity')
+        if dependency.get('optional') and ('darwin' not in dependency.get('os', ['darwin']) or
+                                           'arm64' not in dependency.get('cpu', ['arm64'])):
+            continue
+        if name == 'node_modules/@acuo/theseus':
+            version = dependency['version']
+            expected = f'https://github.com/Acuo-AI/theseus/releases/download/v{version}/acuo-theseus-{version}.tgz'
+            if dependency['resolved'] != expected or package['dependencies'].get('@acuo/theseus') != expected:
+                raise ValueError('Unexpected Theseus release')
         archive = download(dependency['resolved'], digest.hex(), cache, offline, algorithm)
         target = destination / name
         if target.exists():
@@ -196,6 +204,14 @@ def assemble_npm(source: Path, destination: Path, cache: Path, offline: bool) ->
         with tarfile.open(archive) as bundle:
             prefix = relative(bundle.getmembers()[0].name).parts[0]
         extract_tar(archive, target, prefix)
+        if name == 'node_modules/@acuo/theseus':
+            installed = json.loads((target / 'package.json').read_text())
+            if (installed.get('name') != '@acuo/theseus' or installed.get('version') != dependency['version'] or
+                    installed.get('license') != 'Apache-2.0' or dependency['license'] != 'Apache-2.0' or
+                    installed.get('exports', {}).get('.', {}).get('import') != './.build/index.js' or
+                    installed.get('exports', {}).get('./engine', {}).get('import') != './.build/engine.js' or
+                    not all((target / file).is_file() for file in ('.build/index.js', '.build/engine.js', 'LICENSE', 'THIRD-PARTY-NOTICES.md'))):
+                raise ValueError('Incomplete or unexpected Theseus package')
         audit.append({'path': name, 'version': dependency['version'], 'license': dependency['license'],
                       'integrity': dependency['integrity'], 'scripts_executed': False})
     return audit
@@ -260,14 +276,14 @@ def assemble(destination: Path, cache: Path, offline: bool) -> dict:
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(REPO / name, target)
         npm_audit = assemble_npm(REPO / 'prototypes/pi_assistant', stage / 'repo/prototypes/pi_assistant', cache, offline)
-        dsh_source = REPO / 'services/dsh-runtime'
-        dsh_target = stage / 'repo/services/dsh-runtime'
-        copy_application(dsh_source, dsh_target)
-        dsh_audit = assemble_npm(dsh_source, dsh_target, cache, offline)
+        theseus_source = REPO / 'services/theseus-runtime'
+        theseus_target = stage / 'repo/services/theseus-runtime'
+        copy_application(theseus_source, theseus_target)
+        theseus_audit = assemble_npm(theseus_source, theseus_target, cache, offline)
         shutil.copyfile(lock_path, stage / 'runtime-lock.json')
         shutil.copyfile(APP / 'runtime/NOTICE.md', stage / 'NOTICE.md')
         materialize_links(stage)
-        manifest = {'schema': 1, 'platform': lock['platform'], 'python': 'python/bin/python3', 'node': 'node/bin/node', 'repo': 'repo', 'npm': npm_audit, 'dsh_npm': dsh_audit, 'files': validate_tree(stage)}
+        manifest = {'schema': 1, 'platform': lock['platform'], 'python': 'python/bin/python3', 'node': 'node/bin/node', 'repo': 'repo', 'npm': npm_audit, 'theseus_npm': theseus_audit, 'files': validate_tree(stage)}
         (stage / 'manifest.json').write_text(json.dumps(manifest, sort_keys=True, separators=(',', ':')) + '\n')
         stage.rename(destination)
     return manifest

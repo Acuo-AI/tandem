@@ -4,7 +4,7 @@ import os
 actor NativeHostRun {
     enum Failure: Error, LocalizedError {
         case invalid
-        var errorDescription: String? { NativeDSHWorker.stoppedMessage }
+        var errorDescription: String? { NativeTheseusWorker.stoppedMessage }
     }
 
     struct Tool: Codable, Sendable {
@@ -24,15 +24,15 @@ actor NativeHostRun {
         let name: String
         let arguments: NativeTaskPlainJSON
 
-        init(_ call: NativeChatToolCall) throws {
+        init(_ call: NativeChatToolCall, definition: NativeToolDefinition) throws {
             let raw = Data(call.arguments.utf8)
             try NativeMCPWireJSON.validate(raw, maximumBytes: NativeHostProcess.limit)
             let value = try NativeJSONValue.readJSON(raw, maximumBytes: NativeHostProcess.limit)
-            guard case .object = value, NativeTaskGenerationJob.validCall(call),
+            guard case .object(let fields) = value, NativeTaskGenerationJob.validCall(call),
                   !call.id.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw Failure.invalid }
             id = call.id
             name = call.name
-            arguments = .init(value: value)
+            arguments = .init(value: .object(definition.withoutSpareNulls(fields)))
         }
     }
 
@@ -72,11 +72,25 @@ actor NativeHostRun {
         var status = Status.running
         var pending: [Call] = []
         var results: [Result] = []
+        var continuation: NativeTaskPlainJSON?
+    }
+
+    struct Checkpoint: Decodable {
+        let version: Int
+        let runId: String
+        let revision: Int
+        let continuation: NativeTaskPlainJSON
+    }
+
+    struct Budget: Encodable {
+        var contextTokens: Int
+        var outputTokens: Int
     }
 
     struct Request: Encodable {
         let command: Frame
         let saved: State?
+        var budget: Budget?
     }
 
     struct Context: Sendable {
@@ -89,6 +103,7 @@ actor NativeHostRun {
         let output: Int?
         let validate: @Sendable () async throws -> Void
         var held: @Sendable () -> Bool = { false }
+        var validateProgress: (@Sendable () async throws -> Void)?
         var canSynthesize = false
         var repairBatch = false
     }
@@ -110,6 +125,7 @@ actor NativeHostRun {
     private(set) var rejectedChanges = Set<String>()
     private(set) var repairs: [String: NativeToolCallProblem] = [:]
     private(set) var failedActions = Set<String>()
+    private(set) var readIDs = Set<String>()
     private var savedHistory = Data("[]".utf8)
     private var proposedHistory: Data?
     private var values: [String: (result: String, value: NativeJSONValue)] = [:]
@@ -133,6 +149,17 @@ actor NativeHostRun {
         } else if bytes != savedHistory {
             throw Failure.invalid
         }
+    }
+
+    func confirmRepeatedStart(_ earlier: String, by id: String) throws {
+        let actions = try pending()
+        guard let prior = actions.first(where: { $0.call.id == earlier }),
+              let repeated = actions.first(where: { $0.call.id == id }),
+              !prior.changes, !repeated.changes, prior.toolID == repeated.toolID,
+              prior.call.name == repeated.call.name, prior.source == repeated.source, prior.target == repeated.target,
+              try nativeTaskEncoded(prior.call.arguments) == nativeTaskEncoded(repeated.call.arguments),
+              let saved = values[id], values[earlier] == nil else { throw Failure.invalid }
+        values[earlier] = saved
     }
 
     func observe(_ id: String, result: String, value: NativeJSONValue) throws {
@@ -314,7 +341,9 @@ actor NativeHostRun {
         defer { process.stop() }
         let revision = current.revision
         let request = Frame(runId: id, kind: .model, revision: revision)
-        try await process.exchange(nativeTaskEncoded(Request(command: command, saved: state)),
+        let window = context.window ?? NativeTheseusWorker.assumedContextTokens
+        let budget = Budget(contextTokens: window, outputTokens: context.output ?? NativeTheseusWorker.defaultOutputTokens(contextTokens: window))
+        try await process.exchange(nativeTaskEncoded(Request(command: command, saved: state, budget: budget)),
                                    expecting: [nativeTaskEncoded(accepted), nativeTaskEncoded(request)])
         try await context.validate()
         try Task.checkCancellation()
@@ -322,10 +351,11 @@ actor NativeHostRun {
         state = current
         let reply = try await model { [id] text in
             try Task.checkCancellation()
-            try await context.validate()
+            let validate = context.validateProgress ?? context.validate
+            try await validate()
             let frame = try nativeTaskEncoded(Frame(runId: id, kind: .progress, revision: revision, text: text))
             try await process.exchange(frame, expecting: [frame])
-            try await context.validate()
+            try await validate()
             try Task.checkCancellation()
             try await progress(text)
         }
@@ -333,12 +363,12 @@ actor NativeHostRun {
         try await context.validate()
         var rejected = context.source.turn == nil ? [:] : repairs
         var actions = try NativeHostAction.batch(reply, context: context, previous: current, rejected: &rejected)
-        if context.repairBatch, !rejected.isEmpty {
-            for action in actions {
-                rejected[action.call.id] = NativeToolCallProblem(message: "Nothing in this group ran. Correct the invalid request and retry the group.",
-                                                                 fields: ["not_run": .bool(true)])
-            }
-            actions.removeAll()
+        if reply.toolCalls.contains(where: { rejected[$0.id] != nil }) {
+            let blocked = Set(actions.filter { action in
+                context.repairBatch || action.changes || (action.toolID != NativeTaskTools.toolID && action.target.effect == .write)
+            }.map { $0.call.id })
+            for id in blocked { rejected[id] = NativeHostAction.skipped }
+            actions.removeAll { blocked.contains($0.call.id) }
         }
         var result = Frame(runId: id, kind: actions.isEmpty ? .candidate : .calls, revision: revision)
         if actions.isEmpty {
@@ -352,7 +382,14 @@ actor NativeHostRun {
         let response = try nativeTaskEncoded(result)
         current.revision += 1
         result.revision = current.revision
-        try await process.exchange(response, expecting: [nativeTaskEncoded(result)], last: true)
+        let saved = try await process.exchange(response, expecting: [nativeTaskEncoded(result)], last: true, saving: !actions.isEmpty)
+        current.continuation = nil
+        if let saved {
+            let checkpoint = try JSONDecoder().decode(Checkpoint.self, from: saved)
+            guard checkpoint.version == current.version, checkpoint.runId == current.runId, checkpoint.revision == current.revision,
+                  case .object(let fields) = checkpoint.continuation.value, fields["checkpoint"] != nil else { throw Failure.invalid }
+            current.continuation = checkpoint.continuation
+        }
         try await context.validate()
         try Task.checkCancellation()
         guard !stopped, state?.revision == revision else { throw CancellationError() }
@@ -361,6 +398,10 @@ actor NativeHostRun {
             if !context.definitions.contains(where: { $0.name == call.name && !NativeToolTurnRecord.makesChange($0) }) {
                 rejectedChanges.insert(call.id)
             }
+        }
+        if context.source.turn != nil {
+            let reads = Set(context.definitions.filter { !NativeToolTurnRecord.makesChange($0) }.map(\.id))
+            readIDs.formUnion(actions.filter { reads.contains($0.toolID) }.map(\.call.id))
         }
         repairs = rejected
         batch = actions
@@ -387,6 +428,11 @@ extension NativeHostRun {
               proposedHistory == bytes || savedHistory == bytes else { throw Failure.invalid }
         return try nativeTaskEncoded(SavedTask(source: source, history: nativeTaskDigest(bytes), state: state,
                                                batch: batch, admitted: admitted, repairs: repairs))
+    }
+
+    func rememberRepairs(_ issues: [String: NativeToolCallProblem]) throws {
+        guard !stopped, active == nil, repairs.isEmpty, batch.allSatisfy({ issues[$0.call.id] == nil }) else { throw Failure.invalid }
+        repairs = issues
     }
 
     func restoreTask(_ saved: SavedTask, source: NativeHostSource, transcript: [NativeTaskGenerationMessage]) throws {

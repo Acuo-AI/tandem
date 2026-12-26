@@ -135,7 +135,7 @@ enum NativeToolEvalFailedWork {
             return verdict(.execution, "the schedule did not start a run" + (observation.failedWork?.detail.map { " (" + $0 + ")" } ?? ""))
         }
         if !seen.finished { return verdict(.execution, "the run has no finish time") }
-        if seen.failureReason == NativeDSHWorker.failureReasons["unavailable"] {
+        if seen.failureReason == NativeTheseusWorker.failureReasons["unavailable"] {
             return verdict(.configuration, "the execution runtime could not run the work")
         }
         guard seen.nothingDone else {
@@ -158,7 +158,7 @@ enum NativeToolEvalFailedWork {
         NativeTaskLocalEngine(database: repository.database, pollSeconds: scripted == nil ? 0.1 : 0.05, workers: { exchange in
             ["companion": NativeTaskWorker(timeoutSeconds: NativeCompanionWorker.stepTimeoutSeconds) { task in
                 let payload = try JSONDecoder().decode(NativeResearchTaskPayload.self, from: task.payload)
-                return try await NativeDSHWorker.step(task, environment: environment) { phase, attempt, ordinal, messages, tools, choice in
+                return try await NativeTheseusWorker.step(task, environment: environment) { phase, attempt, ordinal, messages, tools, choice in
                     try await checks.watch(messages) {
                         if let scripted { return try scripted(phase, attempt + "-\(ordinal)", messages, tools) }
                         guard let binding = payload.nativeBinding else { throw NativeTaskExecutorUnavailable() }

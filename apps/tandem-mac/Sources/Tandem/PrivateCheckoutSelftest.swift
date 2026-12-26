@@ -76,7 +76,7 @@ enum PrivateCheckoutSelftest {
         let clock = NativeEffectTestClock(Date())
         let ledger = NativeEffectLedgerStore(database: repository.database, now: { clock.now })
         var delegated = false
-        var dsh = false
+        var theseus = false
         var output = [String]()
         var replies = [String]()
         var prompts = [String]()
@@ -153,9 +153,9 @@ enum PrivateCheckoutSelftest {
                 }
                 environment.privateSite = { request, job in await execute(request, job) }
                 let model: NativeCompanionWorker.Model = { _, _, _, _, _, _ in throw NativeTaskFixture.Failure.assertion("Private input reached inference") }
-                let step = try await (dsh ? NativeDSHWorker.step(claimed, environment: environment, model: model) :
+                let step = try await (theseus ? NativeTheseusWorker.step(claimed, environment: environment, model: model) :
                     NativeCompanionWorker.step(claimed, environment: environment, model: model))
-                dsh.toggle()
+                theseus.toggle()
                 let committed = try tasks.commitStep(claimed.id, generation: claimed.generation, step: step)
                 guard let data = committed.result, let report = try JSONSerialization.jsonObject(with: data) as? [String:Any],
                       let text = report["report"] as? String else { throw NativeTaskFixture.Failure.assertion("Expected a private report") }

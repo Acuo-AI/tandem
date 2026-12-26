@@ -85,10 +85,10 @@ extension NativeToolEval {
             try require(run.0.category != .pass && run.1 && !run.0.reason.hasPrefix("not this time"),
                         "failed work: a run whose promise check \(label) leaves the evaluation unfinished and isn't counted as not happening: \(run.0.reason)")
         }
-        let missing = probe { $0.failureReason = NativeDSHWorker.failureReasons["unavailable"] }
+        let missing = probe { $0.failureReason = NativeTheseusWorker.failureReasons["unavailable"] }
         try require(missing.0.category == .configuration && !missing.0.reason.hasPrefix("not this time"),
                     "failed work: a run the execution runtime could not start is a setup problem, not a run where it didn't happen")
-        let cut = probe { $0.failureReason = NativeDSHWorker.failureReasons["response_cut_short"] }
+        let cut = probe { $0.failureReason = NativeTheseusWorker.failureReasons["response_cut_short"] }
         try require(cut.1 && !cut.0.reason.hasPrefix("not this time"),
                     "failed work: a run whose reply was cut short leaves the evaluation unfinished and isn't counted as not happening")
         let stateless = probe { $0.state = nil; $0.failureReason = nil }

@@ -10,7 +10,7 @@ in the app with no other service.
 Install Node 24.22.3 or newer for the execution runtime. Start in the repository root.
 
 ```sh
-mise run dsh-deps
+mise run theseus-deps
 cd apps/tandem-mac
 swift build
 .build/debug/Tandem --selftest
@@ -61,11 +61,11 @@ chip above the composer.
 
 ## Package & install
 
-Packaging requires Python 3.14 or later on the build machine. `package.sh` bundles an arm64 Python 3.12 runtime, Node 24, the pinned Pi 1.0.4 SDK and the DSH execution libraries, so the packaged Pi experiment does not need a checkout or developer tools on its destination Mac. This app requires macOS 26 or later. Normal launch still opens the existing native app; bundling the runtime does not enable a live Pi assistant automatically.
+Packaging requires Python 3.14 or later on the build machine. `package.sh` bundles an arm64 Python 3.12 runtime, Node 24, the pinned Pi 1.0.4 SDK and the Theseus harness, so the packaged Pi experiment does not need a checkout or developer tools on its destination Mac. This app requires macOS 26 or later. Normal launch still opens the existing native app; bundling the runtime does not enable a live Pi assistant automatically.
 
-Runtime inputs are pinned in `runtime/runtime-lock.json` and the Pi and DSH npm locks. Assembly verifies every download and never executes package installation scripts. `TANDEM_RUNTIME_CACHE` chooses the download cache. With `TANDEM_RUNTIME_OFFLINE=1`, all pinned inputs must already be present. The bundle includes dependency notices and a complete inventory whose digest is compiled into the executable. Startup checks this seal and every runtime file before execution. Developer-path overrides remain available only as a complete `--repo`, `--python`, `--node` set; ordinary development builds cannot implicitly load a bundled runtime.
+Runtime inputs are pinned in `runtime/runtime-lock.json` and the Pi and Theseus lockfiles. Assembly verifies every download and never executes package installation scripts. `TANDEM_RUNTIME_CACHE` chooses the download cache. With `TANDEM_RUNTIME_OFFLINE=1`, all pinned inputs must already be present. The bundle includes dependency notices and a complete inventory whose digest is compiled into the executable. Startup checks this seal and every runtime file before execution. Developer-path overrides remain available only as a complete `--repo`, `--python`, `--node` set; ordinary development builds cannot implicitly load a bundled runtime.
 
-General companion work uses the bundled DSH libraries through app-owned model and tool adapters. The package includes its dependencies and needs no global DSH installation. The app never installs packages at launch.
+Chat, delegated work, research, documents and window interactions use the bundled Theseus harness. Tandem selects models, authorizes actions and keeps credentials in the app. Development builds need the [locked dependencies](../../services/theseus-runtime/README.md). The app never installs packages at launch.
 
 In `apps/tandem-mac`, run `scripts/package.sh` to build `build/Tandem.app`. The following fixture uses a fresh data directory and simulated credentials and model responses.
 

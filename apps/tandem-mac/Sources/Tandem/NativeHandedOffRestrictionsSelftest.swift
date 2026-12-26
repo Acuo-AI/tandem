@@ -138,8 +138,8 @@ enum NativeHandedOffFixture {
         try pendingChanges()
         try await changeCarriesList()
         try await longChangeCarriesList()
-        try await NativeDSHSelftest.handedOffRestrictions()
-        print("  handed-off restrictions OK (payload, hand-off carries the list, ruled out lookup, ruled out and unclear changes, unclear lookup, check retries, empty and legacy and scheduled unchanged, restart, list read once, list failure retries, untrusted results, saved message text, too large for the model to read, long messages carried whole, changed work keeps its list, DSH boundaries and spend)")
+        try await NativeTheseusSelftest.handedOffRestrictions()
+        print("  handed-off restrictions OK (payload, hand-off carries the list, ruled out lookup, ruled out and unclear changes, unclear lookup, check retries, empty and legacy and scheduled unchanged, restart, list read once, list failure retries, untrusted results, saved message text, too large for the model to read, long messages carried whole, changed work keeps its list, Theseus boundaries and spend)")
     }
 
     nonisolated static func completion(_ batch: [Call]) -> NativeTaskGenerationCompletion {

@@ -370,7 +370,7 @@ enum CompanionTalkCopy {
     static let reasons = ["input_limit": "what it was given was too large",
                           "request_conflict": "it couldn't be picked up again safely",
                           NativeCompanionPromise.nothingDoneReason: "it ended before anything was looked up or changed",
-                          NativeDSHWorker.unavailableStepReason: "the model kept asking for something that isn't available"]
+                          NativeTheseusWorker.unavailableStepReason: "the model kept asking for something that isn't available"]
 
     static let modelSentences: [String] = [couldNotStart, lead, tail, guide, approvalNote, otherWork, stopDescription, answerDescription, stopTitle, answerTitle,
                                            notTyped, notFirst, notCurrent, unknownItem, invalid, notGoing, alreadyStopping, unclear, startedAfter, alreadyFinished, alreadyEnded, stopped,

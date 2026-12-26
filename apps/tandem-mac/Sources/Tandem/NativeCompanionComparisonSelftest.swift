@@ -1,4 +1,5 @@
 import Foundation
+import GRDB
 
 extension NativeHostSelftest {
     static func handoffAnswers() async throws {
@@ -243,7 +244,7 @@ extension NativeHostSelftest {
         _ = try await rig.step()
         try require(trace.all == ["automaticRetry", "userRetry"], "Only one retry needed the person's decision")
         let proposal = try await rig.step()
-        var altered = try NativeDSHWorker.restored(proposal.checkpoint)
+        var altered = try NativeTheseusWorker.restored(proposal.checkpoint)
         try require(altered.portableRevision != nil, "The proposal has a saved revision")
         altered.portableRevision = String(repeating: "0", count: 64)
         let edited = String(decoding: try altered.encoded(), as: UTF8.self)
@@ -259,28 +260,113 @@ extension NativeHostSelftest {
         }
         rig.environment.portableWorker = nil
         let resumed = try await rig.step()
-        let restored = try NativeDSHWorker.restored(resumed.checkpoint)
-        try require(!NativeCompanionComparison.accepts(restored) && restored.portableRevision == nil &&
+        let restored = try NativeTheseusWorker.restored(resumed.checkpoint)
+        try require(restored.portableRevision == nil &&
                     rig.service.count("garden_status") == 1, "Rollback advances once and retires the earlier revision")
         print("  saved companion OK (large draft, retry, missing revision and rollback)")
     }
 
-    static func restartedCompanion(_ worker: NativeHostWorker) async throws {
+    static func restartedCompanion(_ worker: NativeHostWorker, importing: Bool = false) async throws {
+        if importing {
+            for pending in [false, true] {
+                var repair = try NativeCompanionHarness(rules: [.networkSends: .ask]) { messages in
+                    if messages.contains(where: { $0.role == "tool" }) { return .text("Done.") }
+                    var calls = [NativeChatToolCall(id: "bad", name: "water_bed", arguments: #"{"bed":12}"#)]
+                    if pending { calls.append(.init(id: "north", name: "water_bed", arguments: #"{"bed":"north"}"#)) }
+                    return .init(content: "", toolCalls: calls, finishReason: "tool_calls")
+                }
+                _ = try repair.create()
+                let before = try await repair.step()
+                try require(before.state == (pending ? .needsDecision : .queued) && repair.service.writes.isEmpty,
+                            "The repair was saved before the upgrade")
+                _ = try repair.store.recover()
+                repair.environment.portableWorker = worker
+                if pending { try repair.reply(before, "approve", digest: try repair.decision(before)["digest"] as? String) }
+                let result = try await repair.runUntilSettled()
+                let report = try repair.result(result)["report"] as? String ?? ""
+                try require(result.state == .completed && repair.service.writes == (pending ? ["north"] : []) && repair.model.callCount == 2 &&
+                            report.contains("Not run:") && !report.contains("Done."),
+                            "Upgrade preserves answered repairs and only runs an outstanding approved change: \(report)")
+            }
+            for approve in [false, true] {
+                var first = try NativeCompanionHarness(rules: [.networkSends: .ask]) { messages in
+                    if messages.contains(where: { $0.role == "tool" }) { return .text("Done.") }
+                    let calls = [NativeChatToolCall(id: "north", name: "water_bed", arguments: #"{"bed":"north"}"#),
+                                 .init(id: "bad", name: "water_bed", arguments: #"{"bed":12}"#),
+                                 .init(id: "south", name: "water_bed", arguments: #"{"bed":"south"}"#)]
+                    return .init(content: "", toolCalls: calls, finishReason: "tool_calls")
+                }
+                _ = try first.create()
+                let offered = try await first.runUntilSettled()
+                let digest = try first.decision(offered)["digest"] as? String
+                _ = try first.store.recover()
+                first.environment.portableWorker = worker
+                try first.reply(offered, approve ? "approve" : "decline", digest: digest)
+                let result = try await first.runUntilSettled()
+                let report = try first.result(result)["report"] as? String ?? ""
+                try require(result.state == .completed && first.service.writes == (approve ? ["north"] : []) &&
+                            first.model.callCount == 2 && !report.contains("Done.") && report.contains("Not run:"),
+                            "The saved choice applies to the exact first change before the invalid request: \(report)")
+            }
+            var many = try NativeCompanionHarness(rules: [.networkSends: .ask]) { messages in
+                if messages.contains(where: { $0.role == "tool" }) { return .text("I watered the north bed and checked the garden.") }
+                let first = NativeChatToolCall(id: "north", name: "water_bed", arguments: #"{"bed":"north"}"#)
+                let reads = (0..<64).map { NativeChatToolCall(id: "read-\($0)", name: "garden_status", arguments: "{}") }
+                return .init(content: "", toolCalls: [first] + reads, finishReason: "tool_calls")
+            }
+            _ = try many.create()
+            let before = try await many.runUntilSettled()
+            let recorded = try NativeTheseusWorker.restored(before.checkpoint)
+            try require(recorded.outstandingCalls.count == 65 && many.service.writes.isEmpty, "The earlier app saved all calls before approval")
+            _ = try many.store.recover()
+            many.environment.portableWorker = worker
+            try many.reply(before, "approve", digest: try many.decision(before)["digest"] as? String)
+            let after = try await many.runUntilSettled()
+            try require(after.state == .completed && many.service.writes == ["north"] && many.service.count("garden_status") == 64 &&
+                        many.model.callCount == 2, "Every saved call is answered once after the upgrade")
+            for mode in ["approval", "interrupted", "reconcile"] {
+                let uncertain = mode != "approval"
+                let checking = mode == "reconcile"
+                var held = try NativeCompanionHarness(rules: [.networkSends: checking ? .act : .ask], withReconcile: !checking) { messages in
+                    if messages.contains(where: { $0.role == "tool" }) { return .text("Nothing was watered.") }
+                    return NativeCompanionScriptedModel.call("water_bed", #"{"bed":"north"}"#)
+                }
+                held.service.transportFailWrites = checking
+                let id = try held.create()
+                let offered = try await held.runUntilSettled()
+                if checking {
+                    try require((try held.decision(offered)["choices"] as? [String])?.contains("it_happened") == true,
+                                "The person was asked what happened before the upgrade")
+                }
+                let digest = try held.decision(offered)["digest"] as? String
+                try await held.repository.database.write { db in
+                    try db.execute(sql: "UPDATE native_engine_tasks SET payload = replace(payload, '\"mode\":\"manual\"', '\"mode\":\"scheduled\"') WHERE id = ?", arguments: [id])
+                    if mode == "interrupted" { try db.execute(sql: "UPDATE native_effect_ledger SET state = 'uncertain' WHERE task_id = ?", arguments: [id]) }
+                }
+                held.environment.portableWorker = worker
+                try held.reply(offered, checking ? "it_did_not" : "approve", digest: digest)
+                let result = try await held.runUntilSettled()
+                let outcomes = (try held.result(result)["effects"] as? [[String: String]] ?? []).compactMap { $0["outcome"] }
+                try require(result.state == .completed && held.service.count("water_bed") == (checking ? 1 : 0) && held.service.count("reconcile") == 0 &&
+                            outcomes == [uncertain ? "unconfirmed" : NativeReadOnlyRun.outcome], "An earlier approval cannot change read-only work")
+            }
+        }
         var rig = try NativeCompanionHarness(rules: [.networkSends: .ask]) { messages in
             if messages.contains(where: { $0.role == "tool" }) { return .text("I watered the north bed.") }
             return NativeCompanionScriptedModel.call("water_bed", #"{"bed":"north"}"#)
         }
         _ = try rig.create()
-        rig.environment.portableWorker = worker
+        if !importing { rig.environment.portableWorker = worker }
         let waiting = try await rig.runUntilSettled()
         let digest = try rig.decision(waiting)["digest"] as? String
         try require(digest != nil && rig.service.writes.isEmpty, "Persist a decision before making a change")
         _ = try rig.store.recover()
+        rig.environment.portableWorker = worker
         try rig.reply(waiting, "approve", digest: digest)
         let answer = try await rig.runUntilSettled()
         let delivered = try NativeCompanionPromiseFixture.delivered(rig, answer)
         try require(answer.state == .completed && delivered == 1 && rig.service.appliedCount == 1 && rig.model.callCount == 2,
                     "Restart resumes the exact approval and delivers once without another turn")
-        print("  companion approval after restart OK")
+        print(importing ? "  earlier companion approval after upgrade OK" : "  companion approval after restart OK")
     }
 }

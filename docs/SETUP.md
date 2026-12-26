@@ -555,7 +555,7 @@ For explicit facts, stock changes, and care records, use **Record from evidence*
 
 ### Companion work
 
-General delegated work uses DSH. It has no fixed task-wide round or call allowance. Resuming a task restores its own history and results. The earlier companion worker still handles its existing assignments with its own limits. A run you start by asking in the companion conversation is offered the tools turned on in Settings and Plugins. A scheduled run, or one Tandem starts on its own, is offered read tools only, and a call that would change something is refused in code whatever the rules say. It keeps going with what it can read, and its report ends with what it left undone.
+Tandem runs chat, delegated work, research, documents and window interactions through Theseus. Delegated work has no fixed task-wide round or call allowance. Resuming a task restores its history and results. A run you start by asking in the companion conversation is offered the tools turned on in Settings and Plugins. A scheduled run, or one Tandem starts on its own, is offered read tools only, and a call that would change something is refused in code whatever the rules say. It keeps going with what it can read, and its report ends with what it left undone.
 
 Companion work that left something undone, handed a step back to you or was cut short says Partly done, Needs you or Work stopped on its card and in the work lists, never with a checkmark. Ask the companion about it and it knows the work is only partly finished. Work you hand to your companion is listed under a short title, or under its document's first heading or your own message if it has none. A step that failed and then worked when it was tried again counts as done. Work you handed off from a conversation that only answered, without looking anything up or changing anything, says Replied. Tandem checks the requested files and actions against saved results and tells you which parts it couldn’t confirm.
 
@@ -766,13 +766,13 @@ If Tandem asks for a valid token, check that the address and token belong to the
 
 ## Delegated companion execution
 
-Packaged Mac builds include the pinned DSH runtime and Node executable. No global `dsh` installation is needed. A source checkout needs Node 24.22.3 or newer and `mise run dsh-deps` before starting general delegated work. `mise run native-dsh-test` checks the real DSH loop against scripted model replies and Tandem permissions without contacting a model.
+The Mac app includes [Theseus](https://github.com/Acuo-AI/theseus/releases) and Node. For a development build from source, install Node 24.22.3 or newer and run `mise run theseus-deps` at the repository root before launching. `mise run native-theseus-test` checks the installed engine with scripted model replies, saved work, permissions and cancellation.
 
 The runtime uses the model profile selected in Tandem. Delegated generations send an output limit only when the profile sets Max output tokens. Without one, the runtime still plans its context around a reserve of 65,536 tokens, or half the context window for smaller models, and that number is never sent to the model. The endpoint must support the configured context size and any output limit you set. Reasoning settings are passed through without adding a separate thinking-token limit. Credentials and tool execution stay in the app. Missing or damaged runtime files stop the work with a recoverable installation error.
 
 When you reopen Tandem, delegated work resumes from the last saved step. Earlier results stay with the task even after its conversation has been summarized. If a step was interrupted, confirm what happened when asked. If Tandem can't verify saved progress, retry after restoring access to the saved data or freeing disk space. Retry doesn't approve an action.
 
-For the host protocol, plugin composition and current text-only boundary, see [DSH integration](../services/dsh-runtime/README.md).
+See [how Tandem uses Theseus](../services/theseus-runtime/README.md) for the host protocol and the GitHub release pin.
 
 ### Local files and commands
 

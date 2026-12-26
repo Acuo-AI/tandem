@@ -41,7 +41,7 @@ struct WindowGuidance: Codable, Equatable, Sendable {
             }
         }
         let text = lines.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty, !NativeDSHWorker.containsUnexecutedCall(text) else { throw failure }
+        guard !text.isEmpty, !NativeTheseusWorker.containsUnexecutedCall(text) else { throw failure }
         return Self(observation: observation, text: text, target: target)
     }
 

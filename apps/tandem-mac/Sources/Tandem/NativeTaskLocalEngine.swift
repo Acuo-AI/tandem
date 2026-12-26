@@ -230,7 +230,7 @@ final class NativeTaskLocalEngine: Sendable {
          pollSeconds: Double = 0.1, graceSeconds: Double = 1,
          queueSeconds: Double = NativeTaskTransportLimits.configured.request,
          presenceWaitSeconds: Double = NativeTaskGenerationExchange.presenceSeconds,
-         writing: NativeWritingComparison = .standard,
+         writing: NativeWritingComparison = .configured(),
          workers: (NativeTaskGenerationExchange) -> [String: NativeTaskWorker] = { _ in [:] }) {
         let store = NativeTaskStore(database: database)
         let exchange = NativeTaskGenerationExchange(store: store, admission: admission, queueSeconds: queueSeconds,
@@ -256,25 +256,12 @@ final class NativeTaskLocalEngine: Sendable {
 
     static func workers(database: DatabaseQueue, search: NativeResearchSearch,
                         identity: @escaping @Sendable (NativeTaskRecord) -> NativeWorkerIdentity,
-                        companion: NativeCompanionWorkerRelay? = nil) -> NativeTaskLocalEngine {
+                        companion: NativeCompanionWorkerRelay) -> NativeTaskLocalEngine {
         NativeTaskLocalEngine(database: database, writing: .configured(), workers: { exchange in
             ["research": NativeResearchWorker.make(exchange: exchange, search: search, identity: identity),
              "document": NativeDocumentWorker.make(exchange: exchange, identity: identity),
-             "companion": companion.map { NativeCompanionComparison().make(exchange: exchange, environment: $0.environment(database: database)) }
-                ?? companionPlaceholder()]
+             "companion": NativeCompanionComparison().make(exchange: exchange, environment: companion.environment(database: database))]
         })
-    }
-
-    static func companionPlaceholder() -> NativeTaskWorker {
-        NativeTaskWorker(timeoutSeconds: 30) { task in
-            let payload = try JSONDecoder().decode(NativeResearchTaskPayload.self, from: task.payload)
-            guard payload.dot != nil else { return .failed(checkpoint: NativeTaskStore.emptyObject, reason: "worker_error") }
-            let title = payload.query.split(whereSeparator: \.isNewline).first.map { String($0.prefix(200)) } ?? ""
-            return NativeTaskStepResult(state: .completed, checkpoint: NativeTaskStore.emptyObject,
-                result: try NativeTaskStore.canonical(["kind": "companion_report", "query": payload.query, "title": title,
-                                                       "report": "", "summary": "", "sources": [Any]()]),
-                event: "completed")
-        }
     }
 
     var client: NativeTaskClient {

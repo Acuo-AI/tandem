@@ -7,42 +7,26 @@ struct NativeCompanionComparison: Sendable {
     static let flags = [compare, measure]
 
     let route: NativeChatComparison.Route
-    let configuration: NativeChatComparison
 
     init(arguments: [String] = ProcessInfo.processInfo.arguments, environment: [String: String] = ProcessInfo.processInfo.environment) {
         route = arguments.contains(Self.compare) ? .portable : arguments.contains(Self.measure) ? .measured : .standard
-        configuration = NativeChatComparison(arguments: arguments, environment: environment)
     }
 
     func make(exchange: NativeTaskGenerationExchange, environment: NativeCompanionWorkerEnvironment) -> NativeTaskWorker {
-        let original = NativeDSHWorker.make(exchange: exchange, environment: environment)
-        guard route != .standard else { return original }
+        let worker = NativeTheseusWorker.make(exchange: exchange, environment: environment)
+        guard route != .standard else { return worker }
         return NativeTaskWorker(timeoutSeconds: NativeCompanionWorker.stepTimeoutSeconds) { task in
-            let saved = try NativeWorkerSnapshot.companion(task.checkpoint)
-            let selected = route == .portable && Self.accepts(saved)
             let started = task.createdAt
             var current = environment
             current.comparisonTrace = { event in
-                let line = "companion \(selected ? "portable" : "standard") \(task.id) \(task.generation) \(event) \(Date().timeIntervalSince1970 - started)s\n"
+                let line = "companion \(event) \(Date().timeIntervalSince1970 - started)s\n"
                 FileHandle.standardError.write(Data(line.utf8))
             }
             current.comparisonTrace?("step")
-            if selected {
-                do { current.portableWorker = try configuration.worker() }
-                catch { throw NativeTaskExecutorUnavailable() }
-            }
-            let worker = selected ? NativeCompanionWorker.make(exchange: exchange, environment: current)
-                                  : NativeDSHWorker.make(exchange: exchange, environment: current)
-            let result = try await worker.step(task)
+            let result = try await NativeTheseusWorker.make(exchange: exchange, environment: current).step(task)
             current.comparisonTrace?(result.state == .completed ? "completed" : result.event)
             return result
         }
-    }
-
-    static func accepts(_ checkpoint: NativeCompanionCheckpoint) -> Bool {
-        checkpoint.portableRevision != nil || (checkpoint.workerReader == nil && checkpoint.dsh != true &&
-            checkpoint.dshRevision == nil && checkpoint.rounds == 0 && checkpoint.calls == 0 &&
-            checkpoint.threadID == nil && checkpoint.transcript.isEmpty && checkpoint.pending == nil && checkpoint.effects.isEmpty)
     }
 }
 
@@ -71,8 +55,9 @@ extension NativeHostTask {
 
     static func step(_ task: NativeTaskRecord, worker: NativeHostWorker, environment: NativeCompanionWorkerEnvironment,
                      model: @escaping NativeCompanionWorker.Model) async throws -> NativeTaskStepResult {
-        let host = NativeHostTask(id: task.id, run: NativeHostRun(worker))
         let snapshot = try NativeWorkerSnapshot.companion(task.checkpoint)
+        let imported = snapshot.portableRevision == nil && NativeWorkerSnapshot.reader(for: snapshot) == .companion
+        let host = NativeHostTask(id: task.id, run: NativeHostRun(worker), importing: imported)
         let blobs = NativeTaskBlobStore(database: environment.tasks.database)
         if let revision = snapshot.portableRevision {
             do {
@@ -86,7 +71,7 @@ extension NativeHostTask {
                 throw CancellationError()
             } catch {
                 environment.comparisonTrace?("restoreFailed")
-                return try NativeDSHWorker.recover(snapshot)
+                return try NativeTheseusWorker.recover(snapshot)
             }
         }
         var current = environment

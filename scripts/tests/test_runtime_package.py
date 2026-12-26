@@ -112,13 +112,39 @@ class RuntimePackageTests(unittest.TestCase):
         (cache / digest.hex()).write_bytes(archive.read_bytes())
         return source, cache, lock, digest
 
-    def test_packaged_host_comparison_has_both_workers(self):
-        source = ROOT / 'services/dsh-runtime'
+    def test_packaged_host_runs_the_locked_worker(self):
+        source = ROOT / 'services/theseus-runtime'
         destination = self.root / 'runtime'
         MODULE.copy_application(source, destination)
-        for name in ('host-run.mjs', 'invalid-host-run.mjs'):
+        for name in ('host.mjs', 'sidecar.mjs', 'runtime.mjs', 'tests/invalid-host-run.mjs'):
             with self.subTest(name=name):
-                self.assertEqual((destination / 'tests' / name).read_bytes(), (source / 'tests' / name).read_bytes())
+                self.assertEqual((destination / name).read_bytes(), (source / name).read_bytes())
+        lock = json.loads((destination / 'package-lock.json').read_text())['packages']
+        dependency = lock['node_modules/@acuo/theseus']
+        self.assertEqual(dependency['resolved'], lock['']['dependencies']['@acuo/theseus'])
+        self.assertEqual(dependency['license'], 'Apache-2.0')
+        self.assertNotIn('@deepseek-ai/', json.dumps(lock))
+
+    def test_release_pin_rejects_a_different_origin_version_or_payload(self):
+        source, cache, lock, digest = self.application()
+        package = lock['packages']['']
+        dependency = lock['packages'].pop('node_modules/fixture')
+        lock['packages']['node_modules/@acuo/theseus'] = dependency
+        dependency['license'] = 'Apache-2.0'
+        expected = 'https://github.com/Acuo-AI/theseus/releases/download/v1.0.0/acuo-theseus-1.0.0.tgz'
+        for url, error in [(expected.replace('Acuo-AI', 'other'), 'Unexpected Theseus release'),
+                           (expected.replace('v1.0.0', 'v2.0.0'), 'Unexpected Theseus release'),
+                           (expected, 'Incomplete or unexpected Theseus package')]:
+            with self.subTest(url=url):
+                dependency['resolved'] = url
+                package['dependencies'] = {'@acuo/theseus': url}
+                (source / 'package.json').write_text(json.dumps(package))
+                (source / 'package-lock.json').write_text(json.dumps(lock))
+                with self.assertRaisesRegex(ValueError, error):
+                    MODULE.assemble_npm(source, self.root / 'runtime', cache, True)
+        (cache / digest.hex()).write_bytes(b'changed')
+        with self.assertRaisesRegex(ValueError, 'checksum'):
+            MODULE.assemble_npm(source, self.root / 'runtime', cache, True)
 
     def test_locked_application_includes_only_declared_sources_and_exact_dependencies(self):
         source, cache, lock, digest = self.application()

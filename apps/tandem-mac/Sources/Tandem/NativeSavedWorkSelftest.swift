@@ -47,37 +47,37 @@ enum NativeSavedWorkSelftest {
         let revision = try blobs.save(NativeCompanionHeld(result: body), task: active)
         var pending = NativeCompanionCheckpoint()
         let events = [
-            NativeDSHHistorySelftest.event(0, type: "message", data: ["text": .string("Original notes")]),
-            NativeDSHHistorySelftest.event(1, type: "message", data: ["text": .string("Short summary")])
+            NativeTheseusHistorySelftest.event(0, type: "message", data: ["text": .string("Original notes")]),
+            NativeTheseusHistorySelftest.event(1, type: "message", data: ["text": .string("Short summary")])
         ]
-        let history = NativeDSHHistory(version: 2, sessionId: UUID().uuidString, position: 2, active: [1],
+        let history = NativeTheseusHistory(version: 2, sessionId: UUID().uuidString, position: 2, active: [1],
                                        pending: nil, events: events)
         let snapshot = try JSONDecoder().decode(NativeTaskPlainJSON.self, from: nativeTaskEncoded(history))
-        pending.dsh = true
-        pending.dshRevision = try NativeDSHStateStore(database: store.database)
+        pending.usesHistory = true
+        pending.historyRevision = try NativeTheseusStateStore(database: store.database)
             .append(snapshot, task: active, previous: nil, calls: [], results: [])
         pending.pending = .init(kind: NativeCompanionWorker.documentKind, held: .init(revision: revision))
         _ = try store.commitStep(document, generation: active.generation,
             step: NativeCompanionWorker.decide(pending, "Save this guide?", ["approve", "decline"]))
 
         let asks = try NativeCompanionHarness(rules: [.networkSends: .ask], saved: harness.repository,
-                                              script: NativeDSHSelftest.garden)
+                                              script: NativeTheseusSelftest.garden)
         let approval = try asks.create("Check the garden and water the north bed")
-        let question = try await NativeDSHSelftest.settle(asks)
+        let question = try await NativeTheseusSelftest.settle(asks)
         guard let scope = question.decision, question.state == .needsDecision,
               try asks.decision(question)["digest"] != nil else { throw NativeTaskStoreError.notFound }
 
         let words = "Water the north and south beds"
         let request = try NativeAssignmentSelftest.reference(harness, words: words, assignment: words)
         let id = try NativeAssignmentSelftest.start(harness, request)
-        let first = try await NativeDSHSelftest.step(harness)
-        var untagged = try NativeDSHWorker.restored(first.checkpoint)
+        let first = try await NativeTheseusSelftest.step(harness)
+        var untagged = try NativeTheseusWorker.restored(first.checkpoint)
         untagged.workerReader = nil
         let legacy = String(decoding: try untagged.encoded(), as: UTF8.self)
         try await store.database.write { db in
             try db.execute(sql: "UPDATE native_engine_tasks SET checkpoint = ? WHERE id = ?", arguments: [legacy, id])
         }
-        _ = try await NativeDSHSelftest.step(harness, commit: false)
+        _ = try await NativeTheseusSelftest.step(harness, commit: false)
         guard let south = try harness.effects(id).first(where: { $0.proposal.argumentsJSON.contains("south") }) else {
             throw NativeTaskStoreError.notFound
         }
@@ -94,23 +94,23 @@ enum NativeSavedWorkSelftest {
         let store = harness.store
         _ = try store.recover()
         _ = try harness.ledger.recoverAtBringUp()
-        try NativeDSHSelftest.require(try store.get(fixture.queued).state == .queued &&
+        try NativeTheseusSelftest.require(try store.get(fixture.queued).state == .queued &&
             store.get(fixture.canceled).state == .canceled && store.get(fixture.done).state == .completed &&
             store.get(fixture.approval).decision == fixture.scope, "Existing jobs and approval scope survive reopening")
-        let draft = try NativeDSHWorker.restored(store.get(fixture.document).checkpoint)
+        let draft = try NativeTheseusWorker.restored(store.get(fixture.document).checkpoint)
         let saved = try NativeHeldDocumentStore(database: store.database).load(fixture.revision, taskID: fixture.document)
-        try NativeDSHSelftest.require(draft.pending?.held?.revision == fixture.revision &&
+        try NativeTheseusSelftest.require(draft.pending?.held?.revision == fixture.revision &&
             saved.result == body, "The same guide remains linked")
-        guard let revision = draft.dshRevision else { throw NativeTaskStoreError.notFound }
-        let history = NativeDSHStateStore(database: store.database)
-        let restored = try JSONDecoder().decode(NativeDSHHistory.self, from: history.load(revision, taskID: fixture.document))
+        guard let revision = draft.historyRevision else { throw NativeTaskStoreError.notFound }
+        let history = NativeTheseusStateStore(database: store.database)
+        let restored = try JSONDecoder().decode(NativeTheseusHistory.self, from: history.load(revision, taskID: fixture.document))
         let earlier = try history.evidence(taskID: fixture.document, revision: revision, range: 0..<1)
         try NativeTaskFixture.require(restored.events.count == 1 && earlier.count == 1 &&
             earlier.first?.value != restored.events.first?.value, "Compaction keeps the original evidence outside the active summary")
         var record = try store.get(fixture.running)
-        if record.state == .queued { record = try await NativeDSHSelftest.settle(harness) }
+        if record.state == .queued { record = try await NativeTheseusSelftest.settle(harness) }
         if record.state == .needsDecision {
-            let checkpoint = try NativeDSHWorker.restored(record.checkpoint)
+            let checkpoint = try NativeTheseusWorker.restored(record.checkpoint)
             try NativeTaskFixture.require(checkpoint.workerReader == .delegated, "Untagged work keeps its original reader")
             let receipts = try harness.effects(record.id)
             try RuntimeBehaviorFixture.project(harness.repository, fixture.request, record)
@@ -119,16 +119,16 @@ enum NativeSavedWorkSelftest {
             }
             try RuntimeBehaviorSelftest.confirmation(question: card.milestoneLine.plain(name: "Ada"),
                 details: card.details.map { CompanionPermissionText.savedDetails($0, service: card.service?.service) })
-            try NativeDSHSelftest.require(receipts.count == 2 &&
+            try NativeTheseusSelftest.require(receipts.count == 2 &&
                 receipts.contains { $0.state == .completed && $0.proposal.argumentsJSON.contains("north") } &&
                 receipts.contains { $0.state == .uncertain && $0.digest == checkpoint.pending?.digest } &&
                 checkpoint.pending?.callID == "south", "Only south needs a decision")
             if finish {
                 try harness.reply(record, "it_happened")
-                let resumed = try await NativeDSHSelftest.step(harness)
-                let responses = try NativeDSHWorker.restored(resumed.checkpoint).transcript.compactMap(\.toolCallID)
+                let resumed = try await NativeTheseusSelftest.step(harness)
+                let responses = try NativeTheseusWorker.restored(resumed.checkpoint).transcript.compactMap(\.toolCallID)
                 try NativeTaskFixture.require(responses == ["north", "south"], "Restored replies keep call order")
-                record = try await NativeDSHSelftest.settle(harness)
+                record = try await NativeTheseusSelftest.settle(harness)
             }
         }
         if finish {
@@ -166,7 +166,7 @@ enum NativeSavedWorkSelftest {
         await dispatcher.runStep(claimed)
         _ = try harness.store.recover()
         let held = try harness.store.get(id)
-        let card = try NativeDSHSelftest.shown(harness, held).card
+        let card = try NativeTheseusSelftest.shown(harness, held).card
         try NativeTaskFixture.require(held.state == .paused && held.checkpoint == data && claimed.decisionReply != nil &&
             held.decisionReply == claimed.decisionReply && card.milestone.contains("couldn’t be read"),
             "An unknown reader leaves the saved decision and bytes intact and explains the pause")
@@ -175,9 +175,9 @@ enum NativeSavedWorkSelftest {
     static func damagedDocument() async throws {
         let harness = try NativeDocumentSaveSelftest.harness(spoken: true)
         let id = try harness.create(NativeDocumentSaveSelftest.assignment)
-        let question = try await NativeDSHSelftest.settle(harness)
-        let saved = try NativeDSHWorker.restored(question.checkpoint)
-        guard let key = saved.dshRevision, let original = saved.pending?.held?.result else {
+        let question = try await NativeTheseusSelftest.settle(harness)
+        let saved = try NativeTheseusWorker.restored(question.checkpoint)
+        guard let key = saved.historyRevision, let original = saved.pending?.held?.result else {
             throw NativeTaskFixture.Failure.assertion("The completed guide awaits approval")
         }
         let db = harness.store.database
@@ -188,20 +188,20 @@ enum NativeSavedWorkSelftest {
             return bytes
         }
         try harness.reply(question, "approve")
-        let retry = try await NativeDSHSelftest.step(harness)
+        let retry = try await NativeTheseusSelftest.step(harness)
         try NativeTaskFixture.require(retry.state == .needsDecision && retry.result == nil, "Unreadable history pauses delivery")
         try await db.write { db in
             try db.execute(sql: "UPDATE native_dsh_segments SET manifest = ? WHERE task_id = ? AND revision = ?", arguments: [manifest, id, key])
         }
         try harness.reply(retry, "retry")
-        let restored = try await NativeDSHSelftest.settle(harness)
-        try NativeDSHSelftest.require(restored.state == .needsDecision && restored.result == nil &&
-            (try NativeDSHWorker.restored(restored.checkpoint)).pending == saved.pending &&
+        let restored = try await NativeTheseusSelftest.settle(harness)
+        try NativeTheseusSelftest.require(restored.state == .needsDecision && restored.result == nil &&
+            (try NativeTheseusWorker.restored(restored.checkpoint)).pending == saved.pending &&
             (try harness.decision(restored))["choices"] as? [String] == ["decline", "approve"],
             "Retry restores the original document decision without approving or declining it")
         try harness.reply(restored, "approve")
-        let delivered = try await NativeDSHSelftest.settle(harness)
-        try NativeDSHSelftest.require(delivered.state == .completed && delivered.result == Data(original.utf8) &&
+        let delivered = try await NativeTheseusSelftest.settle(harness)
+        try NativeTheseusSelftest.require(delivered.state == .completed && delivered.result == Data(original.utf8) &&
             (try NativeDocumentSaveSelftest.shown(harness.result(delivered))).artifact != nil &&
             harness.model.callCount == 1, "Approval delivers the same full guide without regenerating it")
     }
@@ -220,7 +220,7 @@ enum NativeSavedWorkSelftest {
         let before = try NativeTaskFixture.repository(rollback)
         let task = try NativeTaskStore(database: before.database).get(fixture.running)
         let legacy = try JSONDecoder().decode(NativeCompanionCheckpoint.self, from: task.checkpoint)
-        try NativeTaskFixture.require(legacy.dsh == true && legacy.pending?.callID == "south",
+        try NativeTaskFixture.require(legacy.usesHistory == true && legacy.pending?.callID == "south",
                                       "The earlier reader can find the unresolved write")
         try await verify(rollback, fixture, finish: true)
         try await verify(rollback, fixture, finish: true)

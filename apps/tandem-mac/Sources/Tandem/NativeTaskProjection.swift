@@ -161,8 +161,8 @@ enum NativeTaskProjection {
             case WorkflowProblem.changedReason:
                 let action = card.canRetry ? "The skill changed or is unavailable. Retry to choose the current version." : WorkflowProblem.changed.localizedDescription
                 card.milestone = saved.map { $0 + " " + action } ?? action
-            case let reason? where dot && NativeDSHWorker.failureMessages[reason] != nil:
-                card.milestone = NativeDSHWorker.failureMessages[reason] ?? NativeDSHWorker.stoppedMessage
+            case let reason? where dot && NativeTheseusWorker.failureMessages[reason] != nil:
+                card.milestone = NativeTheseusWorker.failureMessages[reason] ?? NativeTheseusWorker.stoppedMessage
             case "input_limit" where dot: card.milestone = "The assignment and its notes are too large. Start the work again with less."
             case "input_limit" where scheduled: card.milestone = "What the schedule asks for is too large. Edit the schedule to ask for less."
             case "input_limit": card.milestone = document ? "The brief, inputs or outline are too large. Start a new document with a shorter brief." : "The research input is too large. Start a smaller research request."

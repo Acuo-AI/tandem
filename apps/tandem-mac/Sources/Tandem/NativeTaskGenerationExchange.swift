@@ -46,7 +46,7 @@ actor NativeTaskGenerationExchange {
     init(store: NativeTaskStore, admission: @escaping @Sendable () -> NativeInferenceAdmission?,
          queueSeconds: Double = NativeTaskTransportLimits.configured.request,
          presenceWaitSeconds: Double = NativeTaskGenerationExchange.presenceSeconds,
-         writing: NativeWritingComparison = .standard) {
+         writing: NativeWritingComparison = .configured()) {
         self.writing = writing
         self.store = store
         self.admission = admission
@@ -207,7 +207,8 @@ actor NativeTaskGenerationExchange {
                     try await self.operation(task: task, binding: binding, phase: phase, attempt: "\(attempt)-\(ordinal)",
                                              messages: request, tools: tools, toolChoice: toolChoice, seconds: min(budget.seconds, ceiling))
                 }
-                guard case .portable(let resolve) = self.writing, task.workerType == "research" || task.workerType == "document" else {
+                guard case .portable(let resolve) = self.writing, task.workerType == "research" || task.workerType == "document" ||
+                        (task.workerType == "companion" && !phase.hasPrefix("work-")) else {
                     return try await generate()
                 }
                 return try await NativeWritingComparison.infer(task, phase: phase, attempt: attempt, ordinal: ordinal,

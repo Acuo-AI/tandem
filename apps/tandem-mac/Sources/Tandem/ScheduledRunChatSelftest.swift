@@ -374,7 +374,7 @@ enum ScheduledRunChatSelftest {
         let require = NativeTaskFixture.require
         let title = "Water the north bed"
         let done = "I watered the south bed and the herb pots."
-        let checkpoint: [String: Any] = ["failure_reason": NativeDSHWorker.notFinishedReason]
+        let checkpoint: [String: Any] = ["failure_reason": NativeTheseusWorker.notFinishedReason]
         let result: [String: Any] = ["kind": "companion_report", "query": title, "title": title, "report": done, "summary": done, "sources": []]
         let reference = try OngoingWorkFixture.reference(conversationID: "scheduled-run-chat", title: title, workerType: "companion", state: "failed",
                                                          result: result, checkpoint: checkpoint)

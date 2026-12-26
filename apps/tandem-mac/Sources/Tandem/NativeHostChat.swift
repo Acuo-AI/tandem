@@ -2,6 +2,10 @@ import Foundation
 import os
 
 struct NativeHostChat: Sendable {
+    private struct Clipped: Error {
+        let snapshot: NativeChatStreamSnapshot
+    }
+
     let run: NativeHostRun
     let conversation: String
     let turn: String
@@ -9,6 +13,7 @@ struct NativeHostChat: Sendable {
     let input: String
     let ledger: NativeEffectLedgerStore
     var messageID: String?
+    var authorizeProgress: (@Sendable () async -> Bool)?
     let approved = OSAllocatedUnfairLock<[String: (NativeHostSource, NativeChatEffectRevisions)]>(initialState: [:])
 
     func source(_ round: Int) -> NativeHostSource {
@@ -25,7 +30,7 @@ struct NativeHostChat: Sendable {
             guard action.source == source(round - 1), activity.id == action.call.id, activity.toolID == action.toolID,
                   activity.state == .succeeded || activity.state == .failed, let result = activity.result else { throw NativeHostRun.Failure.invalid }
             let record = try action.record(ledger)
-            if activity.unconfirmed == true, record?.state != .uncertain { throw NativeHostRun.Failure.invalid }
+            if action.changes, activity.unconfirmed == true, record?.state != .uncertain { throw NativeHostRun.Failure.invalid }
             let displayed = try NativeJSONValue.readJSON(Data(result.utf8), maximumBytes: NativeHostProcess.limit)
             let saved = values[activity.id]
             guard saved?.result == result || (saved == nil && activity.state == .failed) else { throw NativeHostRun.Failure.invalid }
@@ -65,7 +70,8 @@ struct NativeHostChat: Sendable {
                 }
             }
         }
-        let titles = activities.filter { ids.contains($0.id) }.map(\.title)
+        let uncertain = Set(missing.filter { !$0.refused || record.notRun.isEmpty }.map(\.id))
+        let titles = activities.filter { uncertain.contains($0.id) }.map(\.title)
         let actions = attempts(activities, record: record, failures: failures, missing: ids)
         return NativeHostAction.report(actions, skipped: record.notRun, uncertain: record.unconfirmed.count < titles.count ? titles : record.unconfirmed)
     }
@@ -102,6 +108,7 @@ struct NativeHostChat: Sendable {
     func stream(round: Int, messages: [NativeChatMessage], budget: NativeChatBudget, window: NativeModelWindow?, offered: [NativeToolDefinition],
                 activities: [NativeToolActivity], record: NativeToolTurnRecord, promise: NativeCompanionPromiseCheck?,
                 validate: @escaping @Sendable () async throws -> Void,
+                validateProgress: (@Sendable () async throws -> Void)? = nil,
                 model: @escaping @Sendable () -> AsyncThrowingStream<NativeChatStreamSnapshot, Error>) -> AsyncThrowingStream<NativeChatStreamSnapshot, Error> {
         AsyncThrowingStream { continuation in
             let task = Task {
@@ -119,35 +126,54 @@ struct NativeHostChat: Sendable {
                     let context = NativeHostRun.Context(source: source(round), input: input,
                         instructions: messages.first(where: { $0.role == "system" })?.content ?? "",
                         offered: offered.map(NativeToolAdapter.schema), definitions: offered, window: budget.windowTokens,
-                        output: budget.replyTokens, validate: validate, canSynthesize: !activities.isEmpty)
+                        output: budget.replyTokens, validate: validate, validateProgress: validateProgress, canSynthesize: true)
+                    let reads = await run.readIDs
                     let canStream = activities.allSatisfy { item in
-                        item.state == .succeeded && (item.reads == true || offered.contains {
-                            $0.id == item.toolID && $0.name == item.name && $0.effect == .read
-                        })
+                        item.state == .succeeded && (item.reads == true || reads.contains(item.id))
                     }
                     let usage = OSAllocatedUnfairLock<NativeChatUsage?>(initialState: nil)
                     let reply = try await run.infer(context, observations: results, model: { progress in
                         var last: NativeChatStreamSnapshot?
-                        for try await snapshot in model() {
-                            try Task.checkCancellation()
-                            if let last, last.finishReason != nil {
-                                guard last.usage == nil, snapshot.usage != nil, snapshot.finishReason == last.finishReason,
-                                      snapshot.content.utf8.elementsEqual(last.content.utf8), snapshot.toolCalls == last.toolCalls else {
-                                    throw NativeHostRun.Failure.invalid
+                        var shown: String?
+                        do {
+                            for try await snapshot in model() {
+                                try Task.checkCancellation()
+                                if let last, last.finishReason != nil {
+                                    guard last.usage == nil, snapshot.usage != nil, snapshot.finishReason == last.finishReason,
+                                          snapshot.content.utf8.elementsEqual(last.content.utf8), snapshot.toolCalls == last.toolCalls else {
+                                        throw NativeHostRun.Failure.invalid
+                                    }
                                 }
+                                if snapshot.finishReason == nil, snapshot.toolCalls.isEmpty, !snapshot.content.isEmpty,
+                                   snapshot.content != last?.content, canStream {
+                                    try await progress(snapshot.content)
+                                    shown = snapshot.content
+                                }
+                                last = snapshot
                             }
-                            if snapshot.finishReason == nil, snapshot.toolCalls.isEmpty, !snapshot.content.isEmpty,
-                               snapshot.content != last?.content, canStream {
-                                try await progress(snapshot.content)
+                        } catch where error is URLError || error is NativeChatClient.ClientError {
+                            if canStream, let last, last.finishReason == "stop", last.toolCalls.isEmpty,
+                               !last.content.isEmpty, last.content != shown, !NativeTheseusWorker.containsUnexecutedCall(last.content) {
+                                try await progress(last.content)
                             }
-                            last = snapshot
+                            throw error
                         }
-                        guard let last, let finish = NativeChatWindowReach.marked(last, window: window).finishReason else {
+                        guard let last else { throw NativeHostRun.Failure.invalid }
+                        let marked = NativeChatWindowReach.marked(last, window: window)
+                        guard marked.finishReason != nil || (marked.toolCalls.isEmpty && !marked.content.isEmpty) else {
                             throw NativeHostRun.Failure.invalid
+                        }
+                        let finish = marked.finishReason ?? "stop"
+                        if finish == NativeChatWindowReach.reachedFinish, canStream, marked.toolCalls.isEmpty,
+                           !marked.content.isEmpty, !NativeTheseusWorker.containsUnexecutedCall(marked.content) {
+                            if shown != marked.content { try await progress(marked.content) }
+                            throw Clipped(snapshot: marked)
                         }
                         usage.withLock { $0 = last.usage }
                         let resolved = NativeToolNames.resolved(last, among: context.offered.map(\.name))
-                        return NativeTaskGenerationCompletion(content: last.content, toolCalls: resolved.toolCalls, finishReason: finish)
+                        let content = resolved.toolCalls.isEmpty && NativeTheseusWorker.containsUnexecutedCall(last.content)
+                            ? NativeStrayCall.removed(last.content) : last.content
+                        return NativeTaskGenerationCompletion(content: content, toolCalls: resolved.toolCalls, finishReason: finish)
                     }, progress: { text in
                         continuation.yield(NativeChatStreamSnapshot(content: text, toolCalls: [], finishReason: nil))
                     })
@@ -157,7 +183,7 @@ struct NativeHostChat: Sendable {
                     let invalid = await run.rejectedChanges
                     let uncorrected = Self.unresolvedChanges(invalid, activities: activities, record: record)
                     let skipped = activities.filter {
-                        $0.state == .failed && $0.reads != true && !failures.contains($0.id) && rejected[$0.id] == nil
+                        $0.state == .failed && $0.reads != true && !reads.contains($0.id) && !failures.contains($0.id) && rejected[$0.id] == nil
                     }.map(\.title)
                     if !reply.toolCalls.isEmpty, !text.isEmpty {
                         let proposed = reply.toolCalls.compactMap { call -> String? in
@@ -168,6 +194,7 @@ struct NativeHostChat: Sendable {
                         let unsuccessful = activities.filter { failures.contains($0.id) }.map { $0.title + " failed" }
                         let unverified = record.notDone + proposed + unsuccessful + uncorrected
                         if !unverified.isEmpty || !skipped.isEmpty {
+                            text = Artifact.opened(text)
                             if let promise, skipped.count <= record.notDone.count {
                                 let check = NativeReplyMatch(asked: promise.assignment, done: record.did, notDone: unverified,
                                                              line: "", ask: { try await promise.asked($0) }, requiresVerifiedOutcome: true)
@@ -177,8 +204,10 @@ struct NativeHostChat: Sendable {
                             }
                         }
                     }
-                    if reply.toolCalls.isEmpty, !failures.isEmpty || !uncorrected.isEmpty || skipped.count > record.notDone.count || (promise == nil && !record.notDone.isEmpty) {
-                        let bare = text.trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters)).lowercased() == "done"
+                    let bare = text.trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters)).lowercased() == "done"
+                    let refusedRead = !record.notDone.isEmpty && activities.allSatisfy { $0.reads == true || reads.contains($0.id) }
+                    if reply.toolCalls.isEmpty, !failures.isEmpty || !uncorrected.isEmpty || skipped.count > record.notDone.count ||
+                        (promise == nil && !record.notDone.isEmpty) || (bare && refusedRead) {
                         let known = skipped.count <= record.notDone.count
                         let actions = attempts(activities, record: record, failures: failures)
                         let outcome = NativeHostAction.report(actions, skipped: (known ? record.notRun : skipped) + uncorrected, uncertain: record.unconfirmed)
@@ -200,7 +229,18 @@ struct NativeHostChat: Sendable {
                     try Task.checkCancellation()
                     continuation.yield(NativeChatStreamSnapshot(content: text, toolCalls: reply.toolCalls, finishReason: reply.finishReason, usage: usage.withLock { $0 }))
                     continuation.finish()
+                } catch let partial as Clipped {
+                    do {
+                        try await validate()
+                        try Task.checkCancellation()
+                        continuation.yield(partial.snapshot)
+                        continuation.finish()
+                    } catch {
+                        continuation.finish(throwing: error)
+                    }
                 } catch let error as NativeChatClient.ClientError {
+                    continuation.finish(throwing: error)
+                } catch let error as URLError {
                     continuation.finish(throwing: error)
                 } catch let error as NativeChatLimitError {
                     continuation.finish(throwing: error)
@@ -221,17 +261,19 @@ struct NativeHostChat: Sendable {
         return {
             try Task.checkCancellation()
             var savedAllow = false
+            var confirmed = false
             if action.changes {
                 if NativeRuleAdmission.expectsHandOff, ticket == nil {
                     try action.check(raw, definition: definition)
                     try current()
                     let values = try definition.validatedArguments(raw.arguments)
                     guard let decision = definition.chatDecision?(values) else { throw CancellationError() }
-                    try NativeRuleResolver.gate(live: decision.decision, planned: .handOff, action: decision.action, approved: false)
+                    try NativeRuleResolver.gate(live: decision.decision, planned: .handOff, action: decision.action, approved: false, why: decision.why)
                     throw CancellationError()
                 }
                 guard let ticket, let recording, let saved = try action.record(ledger), action.matches(saved),
                       saved.state == .admitted, saved.digest == ticket.digest else { throw CancellationError() }
+                confirmed = saved.decisionID == raw.id && NativeToolCallContext.confirmed == true
                 let revision = recording.revisions()
                 guard revision.grants == saved.proposal.grantsRevision else { throw CancellationError() }
                 if revision.rules != saved.proposal.rulesRevision {
@@ -250,7 +292,14 @@ struct NativeHostChat: Sendable {
                     savedAllow = true
                 }
             }
-            try action.check(raw, definition: definition, savedAllow: savedAllow)
+            if !action.changes, let messageID, NativeToolCallContext.confirmed == true, action.target.asks == true,
+               let arguments = action.call.arguments.value.objectValue, NativeTaskTools.startsDocument(definition, arguments) {
+                savedAllow = try NativeRuleRecordStore(database: ledger.database).active().contains {
+                    $0.action == .documents && $0.origin == .confirmCard && $0.effect == .allow &&
+                    $0.originConversationID == conversation && $0.originMessageID == messageID && $0.originToolCallID == raw.id
+                }
+            }
+            try action.check(raw, definition: definition, savedAllow: savedAllow, approved: confirmed)
             try current()
         }
     }
@@ -266,11 +315,16 @@ extension NativeToolLoop {
 }
 
 extension ChatStore {
-    func hostChat(_ turn: NativeConversationTurn, input: String, portable: Bool) throws -> NativeHostChat? {
-        guard let hostWorker = try portable ? chatComparison.worker() : hostWorker else { return nil }
-        guard let local = repository as? LocalChatRepository, let attempt = turn.attempt else { throw NativeChatComparison.Failure.unavailable }
+    func hostChat(_ turn: NativeConversationTurn, input: String) async throws -> NativeHostChat {
+        let hostWorker = try await NativeTheseusRuntimePaths.loadWorker { [hostWorker, chatComparison] in
+            try hostWorker ?? chatComparison.worker()
+        }
+        guard let turns = repository as? any NativeConversationTurnRepository, let attempt = turn.attempt else { throw NativeChatComparison.Failure.unavailable }
         return NativeHostChat(run: NativeHostRun(hostWorker), conversation: turn.conversationID, turn: turn.id.uuidString,
-                              attempt: attempt.uuidString, input: input, ledger: NativeEffectLedgerStore(database: local.database, now: chatEffectClock),
-                              messageID: turn.assistantMessageID.uuidString.lowercased())
+                              attempt: attempt.uuidString, input: input, ledger: turns.turnLedger(now: chatEffectClock),
+                              messageID: turn.assistantMessageID.uuidString.lowercased(), authorizeProgress: { [weak self] in
+                                  guard let self else { return false }
+                                  return await self.turnMemoryIsCurrent(turn, streaming: true)
+                              })
     }
 }

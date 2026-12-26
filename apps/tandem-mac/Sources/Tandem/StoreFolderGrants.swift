@@ -282,7 +282,7 @@ extension ChatStore {
         }
         wrapped.chatDecision = { arguments in
             let (action, verdict) = decide(arguments)
-            return NativeChatDecision(action: action, decision: verdict.decision)
+            return NativeChatDecision(action: action, decision: verdict.decision, why: verdict.why)
         }
         wrapped.instructionFor = { arguments in
             guard original.proposesFor?(arguments) != true, !ownConfirmation(arguments) else { return nil }

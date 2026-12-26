@@ -4,57 +4,6 @@ import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { createInterface } from 'node:readline'
 import { advance } from '../runtime.mjs'
-import { randomUUID } from 'node:crypto'
-
-test('window steps are tied to the current observation and never carry authority', async () => {
-  const observation = randomUUID()
-  const input = { type: 'window_control', observation }
-  const target = { x: 0.15, y: 0.2, width: 0.3, height: 0.08 }
-  const steps = [
-    { kind: 'click', target },
-    { kind: 'type', target, value: 'Basil' },
-    { kind: 'key', target, value: 'tab' },
-    { kind: 'scroll', target, value: 'down' },
-    { kind: 'done' },
-    { kind: 'ask', value: 'Which row?' }
-  ]
-  for (const step of steps) {
-    const result = await advance(input, async request => {
-      assert.deepEqual(request, { type: 'model', id: request.id, purpose: 'window_control', observation, tools: [], toolChoice: 'none' })
-      return { type: 'model_result', id: request.id, observation, step }
-    })
-    assert.deepEqual(result, { type: 'window_step', observation, step })
-  }
-  for (const step of [{ ...steps[0], approved: true }, { kind: 'click' }, { kind: 'type', target, value: '' },
-    { ...steps[0], target: { ...target, x: 0.99 } }, { kind: 'scroll', target, value: 'run' },
-    { kind: 'key', target, value: 'script' }, { ...steps[4], receipt: 'saved' }]) {
-    await assert.rejects(advance(input, async ({ id }) => ({ type: 'model_result', id, observation, step })))
-  }
-  await assert.rejects(advance(input, async ({ id }) => ({ type: 'model_result', id, observation: randomUUID(), step: steps[0] })))
-  await assert.rejects(advance({ ...input, approved: true }, async () => assert.fail()))
-})
-
-test('window guidance passes a host reference and a checked direction without an action or snapshot', async () => {
-  const observation = randomUUID()
-  const input = { type: 'window_guidance', observation }
-  const text = 'Choose Freeze First Row.'
-  const target = { x: 0.2, y: 0.3, width: 0.1, height: 0.06 }
-  const respond = request => {
-    assert.deepEqual(request, { type: 'model', id: request.id, observation, purpose: 'window_guidance', tools: [], toolChoice: 'none' })
-    return { type: 'model_result', id: request.id, observation, text, target }
-  }
-  assert.deepEqual(await advance(input, respond), { type: 'guidance', observation, text, target })
-  for (const bad of [{ observation: randomUUID() }, { target: { ...target, width: 1 } }, { text: ' ' }, { tool_calls: [{}] }]) {
-    await assert.rejects(advance(input, request => ({ ...respond(request), ...bad })))
-  }
-  await assert.rejects(advance({ ...input, image: 'pixels' }, respond))
-  const stopped = new AbortController()
-  await assert.rejects(advance(input, request => {
-    stopped.abort()
-    return respond(request)
-  }, stopped.signal))
-})
-
 const tools = [
   { name: 'read', description: 'Read a host approved file.', parameters: { type: 'object', properties: { path: { type: 'string' } }, required: ['path'], additionalProperties: false } },
   { name: 'write', description: 'Write a host approved file.', parameters: { type: 'object', properties: { path: { type: 'string' }, content: { type: 'string' } }, required: ['path', 'content'], additionalProperties: false } }
@@ -140,7 +89,7 @@ test('upgrade keeps the original snapshot, matches pending calls and rejects rea
   assert.equal(completed.type, 'final')
 })
 
-test('real DSH loop restores verified results through read, correction, write and final verification', async () => {
+test('real Theseus loop restores verified results through read, correction, write and final verification', async () => {
   const base = start()
   const first = await boundary(base)
   assert.equal(first.type, 'boundary')
@@ -160,6 +109,31 @@ test('real DSH loop restores verified results through read, correction, write an
   assert.equal(final.type, 'final')
   assert.equal(final.content, 'The correction passed verification.')
   assert.deepEqual(final.snapshot.events.filter(event => event.type === 'tool/result').map(event => event.data.message.toolCallId), ['read-1', 'write-1', 'verify-1'])
+})
+
+test('saved messages preserve the previous reader format across a handoff', async () => {
+  const first = await boundary(start())
+  const next = await advance(restore(start(), first, [receipt('read-1', 'ready')]), async () => calls(call('next')))
+  const ids = new Set()
+  for (const event of next.snapshot.events) {
+    assert.ok(Number.isSafeInteger(event.time))
+    if (!event.surfaceOp) continue
+    const message = event.data.message ?? event.data
+    assert.ok(message.id && !ids.has(message.id))
+    ids.add(message.id)
+    if (message.role === 'assistant') {
+      assert.ok(Array.isArray(event.data.stream))
+      assert.deepEqual(message.source, { kind: 'model', provider: 'tandem', model: 'selected' })
+    } else if (message.role === 'tool') {
+      assert.deepEqual(message.source, { kind: 'tool', callId: message.toolCallId })
+    } else if (message.role === 'system') {
+      assert.equal(event.seq, 0)
+      assert.equal(message.source.kind, 'system-prompt')
+    } else {
+      assert.equal(message.source.kind, 'user')
+    }
+  }
+  assert.equal(ids.size, 5)
 })
 
 test('batch checkpoint contains every call in order and only supplied tools are advertised', async () => {
@@ -207,7 +181,7 @@ test('provider failure and malformed duplicate call IDs do not yield executable 
   await assert.rejects(advance(start(), async () => calls(call('a'), call('a'))))
 })
 
-test('DSH compaction summarizes old tool results and resumes with preserved host schemas', async () => {
+test('Theseus compaction summarizes old tool results and resumes with preserved host schemas', async () => {
   const base = { ...start(), contextTokens: 8192, outputTokens: 1024 }
   let current = await boundary(base)
   const purposes = []
@@ -350,4 +324,65 @@ test('nonalphabetical host tool inventory preserves exact order and nested schem
     assert.deepEqual(request.tools, base.tools)
     return done('Ordered inventory verified.')
   })
+})
+
+test('a single summary keeps call identities and never repeats a provider request', async () => {
+  const base = { ...start(), contextTokens: 8192, outputTokens: 1024 }
+  let previous = await boundary(base)
+  let summaries = 0
+  for (let n = 0; n < 5; n++) {
+    let asked = 0
+    let compacted = 0
+    const id = previous.toolCalls[0].id
+    previous = await advance(restore(base, previous, [receipt(id, 'complete '.repeat(1800))]), async request => {
+      if (request.purpose === 'compaction') {
+        compacted++
+        summaries++
+        const seen = request.messages.flatMap(row => row.tool_calls ?? []).map(call => call.id)
+        assert.ok(seen.length)
+        assert.deepEqual(request.messages.filter(row => row.role === 'tool').map(row => row.tool_call_id), seen)
+        return done('Read and recorded.')
+      }
+      asked++
+      return calls(call('later-' + n))
+    })
+    assert.equal(asked, 1)
+    assert.ok(compacted <= 1)
+    assert.equal(previous.snapshot.pending.log.run.checkpoint.engine, 'theseus')
+  }
+  assert.ok(summaries > 1)
+})
+
+test('old pending batches without an engine checkpoint never repeat the request', async () => {
+  const base = start()
+  const first = await boundary(base)
+  delete first.snapshot.pending.log.run
+  let turns = 0
+  const next = await advance(restore({ ...base, checkpointVersion: 2 }, first, [receipt('read-1', 'saved')]), async request => {
+    turns++
+    assert.deepEqual(request.messages.filter(row => row.role === 'tool').map(row => row.content), ['saved'])
+    return calls(call('next'))
+  })
+  assert.equal(turns, 1)
+  assert.equal(next.snapshot.pending.log.run.checkpoint.engine, 'theseus')
+  const invalid = structuredClone(first)
+  invalid.snapshot.pending.log.run = next.snapshot.pending.log.run
+  await assert.rejects(advance(restore(base, invalid, [receipt('read-1', 'saved')]), async () => assert.fail()), { code: 'invalid_snapshot' })
+})
+
+test('a large result is stored once in the event segment and the pending handoff fits in a frame', async () => {
+  const base = { ...start(), checkpointVersion: 2, contextTokens: 2400000, outputTokens: 1024 }
+  const first = await boundary(base)
+  const transcript = []
+  const value = 'x'.repeat(6 * 1024 * 1024)
+  const step = restoreDelta(base, first, transcript, [receipt('read-1', value)])
+  const second = await advance(step, async () => calls(call('read-2')))
+  assert.ok(Buffer.byteLength(JSON.stringify(second)) < 16 * 1024 * 1024)
+  assert.equal(second.snapshot.pending.log.run.checkpoint.engine, 'theseus')
+  const next = restoreDelta(base, second, transcript, [receipt('read-2', 'verified')])
+  const last = await advance(next, async request => {
+    assert.deepEqual(request.messages.filter(item => item.role === 'tool').map(item => item.content.length), [value.length, 8])
+    return done('All read.')
+  })
+  assert.equal(last.type, 'final')
 })

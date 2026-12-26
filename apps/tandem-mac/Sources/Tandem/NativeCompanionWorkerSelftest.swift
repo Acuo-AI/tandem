@@ -92,6 +92,7 @@ final class NativeCompanionScriptedModel: @unchecked Sendable {
             }
             return try reply()
         }
+        if messages.first?.content == NativeReplyMatch.sentencesPrompt { return .text("{}") }
         if messages.first?.content == NativeReplyMatch.claimPrompt {
             let answer = lock.withLock { () -> @Sendable (String) -> String in
                 matched.append(messages.last?.content ?? "")
@@ -531,7 +532,7 @@ extension SelfTest {
         let insistingID = try insisting.create(mode: "scheduled", scheduleID: schedule)
         let gaveUp = try await insisting.runUntilSettled(400)
         let gaveUpReport = try insisting.result(gaveUp)["report"] as? String ?? ""
-        let gaveUpCheckpoint = try NativeDSHWorker.restored(gaveUp.checkpoint)
+        let gaveUpCheckpoint = try NativeTheseusWorker.restored(gaveUp.checkpoint)
         try require(gaveUp.state == .failed && insisting.service.count("water_bed") == 0 && (try insisting.effects(insistingID)).isEmpty,
                     "A scheduled run that keeps asking to write ends unfinished when it runs out of room and never waits to be told to keep going")
         try require(gaveUpReport == "" && gaveUpCheckpoint.effects.contains { $0.outcome == NativeReadOnlyRun.outcome },
@@ -971,7 +972,7 @@ extension SelfTest {
                     && effects[0].modelClaim == nil, "The ledger keeps the destination receipt apart from any model claim")
         let reported = try harness.result(done)["effects"] as? [[String: Any]]
         try require(reported?.first?["outcome"] as? String == "done", "The report lists the effect with its observed outcome")
-        let stepped = try NativeDSHWorker.restored(done.checkpoint).steps ?? []
+        let stepped = try NativeTheseusWorker.restored(done.checkpoint).steps ?? []
         try require(stepped.count == 1 && stepped[0].line.isEmpty == false,
                     "A change that ran is kept as one of the run's steps: \(stepped)")
 

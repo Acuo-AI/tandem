@@ -228,7 +228,7 @@ enum NativeTaskWaitingSelftest {
                 try parkedStep(kind, store: store, taskID: task.id, generation: task.generation, step: step, cause: cause, marker: modelBinding.id,
                                otherwise: kind == "research" ? researchNote : "Open Tandem with the saved model profile to continue writing this document.")
             }
-            for dsh in [false, true] {
+            for theseus in [false, true] {
                 let harness = try NativeCompanionHarness(rules: [:]) { _ in .text("Done.") }
                 let dot = try NativeCompanionTaskPayload(assignment: "Check the garden", mode: "manual")
                 let payload = NativeResearchTaskPayload(request: try NativeResearchTaskRequest(dot: dot), nativeBinding: modelBinding)
@@ -238,8 +238,8 @@ enum NativeTaskWaitingSelftest {
                                              idempotencyKey: "companion" + cause.rawValue)
                 guard let task = try harness.store.claim(workerTypes: ["companion"]) else { throw NativeTaskFixture.Failure.assertion("The companion work is claimed") }
                 let step: NativeTaskStepResult
-                if dsh {
-                    step = try await NativeDSHWorker.step(task, environment: harness.environment,
+                if theseus {
+                    step = try await NativeTheseusWorker.step(task, environment: harness.environment,
                         driver: { _, _ in throw NativeTaskExecutorUnavailable(cause: cause) },
                         model: { _, _, _, _, _, _ in throw NativeTaskExecutorUnavailable(cause: cause) })
                 } else {
@@ -247,7 +247,7 @@ enum NativeTaskWaitingSelftest {
                         throw NativeTaskExecutorUnavailable(cause: cause)
                     }
                 }
-                try parkedStep(dsh ? "The fourth kind of work" : "Companion work", store: harness.store, taskID: task.id, generation: task.generation,
+                try parkedStep(theseus ? "The fourth kind of work" : "Companion work", store: harness.store, taskID: task.id, generation: task.generation,
                                step: step, cause: cause, marker: modelBinding.id, otherwise: "Open Tandem with the saved model profile to continue this work.")
             }
         }

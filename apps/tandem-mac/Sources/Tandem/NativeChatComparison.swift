@@ -8,25 +8,17 @@ struct NativeChatComparison: Sendable {
     static let measureFlag = "--measure-chat"
 
     let route: Route
-    let script: String?
-
     init(arguments: [String] = ProcessInfo.processInfo.arguments, environment: [String: String] = ProcessInfo.processInfo.environment) {
         route = arguments.contains(Self.compareFlag) ? .portable : arguments.contains(Self.measureFlag) ? .measured : .standard
-        script = environment["TANDEM_COMPARISON_SCRIPT"]
     }
 
     func worker() throws -> NativeHostWorker {
-        guard let script, script.hasPrefix("/"), FileManager.default.isReadableFile(atPath: script) else {
-            throw Failure.unavailable
-        }
-        let url = URL(fileURLWithPath: script).resolvingSymlinksInPath()
-        return NativeHostWorker(node: try NativeRuntimePaths.resolve().node, script: url,
-                                modules: url.deletingLastPathComponent().appendingPathComponent("node_modules"))
+        try NativeTheseusRuntimePaths.worker()
     }
 
     enum Failure: LocalizedError {
         case unavailable
-        var errorDescription: String? { "Chat comparison isn’t available. Check your comparison setup and try again." }
+        var errorDescription: String? { "The conversation couldn’t be opened. Reopen Tandem and try again." }
     }
 }
 

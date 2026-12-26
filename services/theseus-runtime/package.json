@@ -1,0 +1,22 @@
+{
+  "name": "tandem-theseus-runtime",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24.9.0"
+  },
+  "scripts": {
+    "test": "node --test tests/*.test.mjs"
+  },
+  "dependencies": {
+    "@acuo/theseus": "https://github.com/Acuo-AI/theseus/releases/download/v0.1.0-preview.4/acuo-theseus-0.1.0-preview.4.tgz"
+  },
+  "files": [
+    "sidecar.mjs",
+    "runtime.mjs",
+    "host.mjs",
+    "tests/invalid-host-run.mjs",
+    "README.md"
+  ]
+}

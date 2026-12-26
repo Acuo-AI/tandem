@@ -1557,3 +1557,17 @@ extension SelfTest {
         await research.stop()
     }
 }
+
+extension NativeTaskLocalEngine {
+    static func companionPlaceholder() -> NativeTaskWorker {
+        NativeTaskWorker(timeoutSeconds: 30) { task in
+            let payload = try JSONDecoder().decode(NativeResearchTaskPayload.self, from: task.payload)
+            guard payload.dot != nil else { return .failed(checkpoint: NativeTaskStore.emptyObject, reason: "worker_error") }
+            let title = payload.query.split(whereSeparator: \.isNewline).first.map { String($0.prefix(200)) } ?? ""
+            return NativeTaskStepResult(state: .completed, checkpoint: NativeTaskStore.emptyObject,
+                result: try NativeTaskStore.canonical(["kind": "companion_report", "query": payload.query, "title": title,
+                                                       "report": "", "summary": "", "sources": [Any]()]),
+                event: "completed")
+        }
+    }
+}

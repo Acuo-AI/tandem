@@ -5,68 +5,68 @@ enum NativeTaskVerificationSelftest {
     static let require = NativeTaskFixture.require
 
     static func run() async throws {
-        for dsh in [false, true] {
-            for flow in OrderReport.allCases { try await orderReport(dsh: dsh, flow: flow) }
-            try await amendedFiles(dsh: dsh, skipSecond: false, replacement: "Tuesday")
-            try await amendedFiles(dsh: dsh, skipSecond: false, replacement: "Tuesday morning")
+        for theseus in [false, true] {
+            for flow in OrderReport.allCases { try await orderReport(theseus: theseus, flow: flow) }
+            try await amendedFiles(theseus: theseus, skipSecond: false, replacement: "Tuesday")
+            try await amendedFiles(theseus: theseus, skipSecond: false, replacement: "Tuesday morning")
             for editFirst in [false, true] {
-                try await amendedFiles(dsh: dsh, skipSecond: false, replacement: "Tuesday morning",
+                try await amendedFiles(theseus: theseus, skipSecond: false, replacement: "Tuesday morning",
                                        correction: "Update first.txt so it contains only ‘Tuesday morning’.", editFirst: editFirst)
             }
-            try await savedFile(dsh: dsh, request: "Write “Check the seed tray count” to first.txt.",
+            try await savedFile(theseus: theseus, request: "Write “Check the seed tray count” to first.txt.",
                                 written: "Check the seed tray count", statuses: [.verified])
-            try await savedFile(dsh: dsh, request: "Look up the seed tray count and report it. Write “Check the plant label count” to first.txt.",
+            try await savedFile(theseus: theseus, request: "Look up the seed tray count and report it. Write “Check the plant label count” to first.txt.",
                                 written: "Check the plant label count", report: "There are 81 seed trays.", statuses: [.verified, .uncertain])
             let separate = "Look up the seed tray count and report it. Save Friday to first.txt."
-            try await savedFile(dsh: dsh, request: separate, written: "Friday", report: "There are 81 seed trays.",
+            try await savedFile(theseus: theseus, request: separate, written: "Friday", report: "There are 81 seed trays.",
                                 statuses: [.verified, .uncertain])
             for report in ["There are 14 seed trays.", "There are 81 seed trays."] {
-                try await savedFile(dsh: dsh, request: separate, written: "Friday", lookups: ["seed-trays"], report: report,
+                try await savedFile(theseus: theseus, request: separate, written: "Friday", lookups: ["seed-trays"], report: report,
                                     statuses: [.verified, report.contains("14") ? .verified : .changed])
             }
-            try await amendedFiles(dsh: dsh, skipSecond: false)
-            try await amendedFiles(dsh: dsh, skipSecond: true)
+            try await amendedFiles(theseus: theseus, skipSecond: false)
+            try await amendedFiles(theseus: theseus, skipSecond: true)
             for written in ["Monday", "Friday"] {
-                try await savedFile(dsh: dsh, request: "Save Friday to first.txt.", handoff: "Save Monday to first.txt.",
+                try await savedFile(theseus: theseus, request: "Save Friday to first.txt.", handoff: "Save Monday to first.txt.",
                                     written: written, statuses: [written == "Friday" ? .verified : .changed])
             }
-            try await savedFile(dsh: dsh, request: "Save Friday to first.txt.", handoff: "Change Monday to Thursday in first.txt.",
+            try await savedFile(theseus: theseus, request: "Save Friday to first.txt.", handoff: "Change Monday to Thursday in first.txt.",
                                 written: "Friday", statuses: [.verified])
             for answer in ["approve", "decline"] {
-                try await savedFile(dsh: dsh, request: "Save first.txt and second.txt and write a short guide to saving seeds.",
+                try await savedFile(theseus: theseus, request: "Save first.txt and second.txt and write a short guide to saving seeds.",
                                     written: "Friday", guide: answer, statuses: [.verified, .unavailable])
             }
             for written in ["81 seed trays", "14 seed trays", "14", "Seed tray count: 14", "Count: 14"] {
-                try await savedFile(dsh: dsh, request: "Look up the seed tray count and save it to stock.txt.",
+                try await savedFile(theseus: theseus, request: "Look up the seed tray count and save it to stock.txt.",
                                     written: written, lookups: ["seed-trays"], statuses: [written.hasPrefix("81") ? .changed : .verified])
             }
             let both = "Look up the seed tray count and plant label count and save it to stock.txt."
-            try await savedFile(dsh: dsh, request: both, written: "14 seed trays", lookups: ["seed-trays"],
+            try await savedFile(theseus: theseus, request: both, written: "14 seed trays", lookups: ["seed-trays"],
                                 statuses: [.uncertain], missing: ["plant label"])
-            try await savedFile(dsh: dsh, request: both, written: "81 seed trays", lookups: [],
+            try await savedFile(theseus: theseus, request: both, written: "81 seed trays", lookups: [],
                                 statuses: [.uncertain], missing: ["seed tray", "plant label"])
-            try await savedFile(dsh: dsh, request: "Look up the seed tray count and save it to stock.txt.", written: "14 seed trays",
+            try await savedFile(theseus: theseus, request: "Look up the seed tray count and save it to stock.txt.", written: "14 seed trays",
                                 lookups: [], statuses: [.uncertain], missing: ["seed tray"])
-            try await savedFile(dsh: dsh, request: both, written: "14 seed trays, 220 plant labels",
+            try await savedFile(theseus: theseus, request: both, written: "14 seed trays, 220 plant labels",
                                 lookups: ["seed-trays", "plant-labels"], statuses: [.verified])
-            try await savedFile(dsh: dsh, request: "Check the counts for seed trays and hand trowels and save them in stock.txt.",
+            try await savedFile(theseus: theseus, request: "Check the counts for seed trays and hand trowels and save them in stock.txt.",
                                 written: "6 hand trowels", lookups: ["hand-trowels"], statuses: [.uncertain], missing: ["seed tray"])
-            for attempt in EditAttempt.allCases { try await twoEdits(dsh: dsh, attempt: attempt) }
-            try await files(dsh: dsh, classifier: "unavailable", wrongWrite: true)
-            try await files(dsh: dsh, classifier: "unavailable", twoFiles: true)
-            try await files(dsh: dsh, edit: true, wrongEdit: true)
-            try await files(dsh: dsh, classifier: #"{"keep":false}"#)
-            try await files(dsh: dsh, classifier: "unavailable", inReply: true)
-            try await files(dsh: dsh, classifier: "unavailable", mixed: true)
-            try await files(dsh: dsh)
-            try await files(dsh: dsh, altered: true)
-            try await files(dsh: dsh, classifier: "not a result")
-            try await files(dsh: dsh, edit: true)
-            try await missingOutput(dsh: dsh)
-            try await lookupOnly(dsh: dsh)
-            try await count(dsh: dsh, connected: true, saving: false)
-            try await count(dsh: dsh, connected: false, saving: true)
-            try await count(dsh: dsh, connected: true, saving: true)
+            for attempt in EditAttempt.allCases { try await twoEdits(theseus: theseus, attempt: attempt) }
+            try await files(theseus: theseus, classifier: "unavailable", wrongWrite: true)
+            try await files(theseus: theseus, classifier: "unavailable", twoFiles: true)
+            try await files(theseus: theseus, edit: true, wrongEdit: true)
+            try await files(theseus: theseus, classifier: #"{"keep":false}"#)
+            try await files(theseus: theseus, classifier: "unavailable", inReply: true)
+            try await files(theseus: theseus, classifier: "unavailable", mixed: true)
+            try await files(theseus: theseus)
+            try await files(theseus: theseus, altered: true)
+            try await files(theseus: theseus, classifier: "not a result")
+            try await files(theseus: theseus, edit: true)
+            try await missingOutput(theseus: theseus)
+            try await lookupOnly(theseus: theseus)
+            try await count(theseus: theseus, connected: true, saving: false)
+            try await count(theseus: theseus, connected: false, saving: true)
+            try await count(theseus: theseus, connected: true, saving: true)
         }
         try targets()
         try service()
@@ -81,7 +81,7 @@ enum NativeTaskVerificationSelftest {
 
     enum OrderReport: CaseIterable { case skipped, wrongCount, complete, separate, missingSecond, swapped, amendedSplit }
 
-    static func orderReport(dsh: Bool, flow: OrderReport) async throws {
+    static func orderReport(theseus: Bool, flow: OrderReport) async throws {
         let service = NativeToolEvalService()
         let repository = try LocalChatRepository(inMemory: true)
         let original = flow == .missingSecond ?
@@ -130,10 +130,10 @@ enum NativeTaskVerificationSelftest {
                 ref = try NativeAssignmentSelftest.change(harness, ref, "For the lookup, report the seed tray count and plant label count.")
                 try NativeAssignmentSelftest.start(harness, ref)
             }
-            var record = dsh ? try await NativeDSHSelftest.settle(harness) : try await harness.runUntilSettled()
+            var record = theseus ? try await NativeTheseusSelftest.settle(harness) : try await harness.runUntilSettled()
             if record.state == .needsDecision {
                 try harness.reply(record, "approve", digest: try harness.decision(record)["digest"] as? String)
-                record = dsh ? try await NativeDSHSelftest.settle(harness) : try await harness.runUntilSettled()
+                record = theseus ? try await NativeTheseusSelftest.settle(harness) : try await harness.runUntilSettled()
             }
             let snapshot = try JSONDecoder().decode(NativeTaskSnapshot.self, from: record.snapshotJSON())
             let note = snapshot.result?.verificationNote ?? ""
@@ -158,7 +158,7 @@ enum NativeTaskVerificationSelftest {
                             "Check only the requested part of the message. Got \(snapshot.state) \(answer) \(service.appliedCounts.values)")
             }
             guard let dot = snapshot.payload.dot, let checks = snapshot.result?.verification,
-                  let requests = try NativeDSHWorker.restored(record.checkpoint).requestedResults else {
+                  let requests = try NativeTheseusWorker.restored(record.checkpoint).requestedResults else {
                 throw NativeTaskFixture.Failure.assertion("The order and lookup each need evidence")
             }
             if amended {
@@ -175,7 +175,7 @@ enum NativeTaskVerificationSelftest {
                     "Checking an order and stock must not send or read again")
     }
 
-    static func amendedFiles(dsh: Bool, skipSecond: Bool, replacement: String? = nil,
+    static func amendedFiles(theseus: Bool, skipSecond: Bool, replacement: String? = nil,
                              correction: String? = nil, editFirst: Bool = false) async throws {
         let changedFirst = replacement != nil
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -213,10 +213,10 @@ enum NativeTaskVerificationSelftest {
         }
         let next = try NativeAssignmentSelftest.change(harness, first, change)
         try NativeAssignmentSelftest.start(harness, next)
-        let finished = try await dsh ? NativeDSHSelftest.settle(harness) : harness.runUntilSettled()
+        let finished = try await theseus ? NativeTheseusSelftest.settle(harness) : harness.runUntilSettled()
         let snapshot = try JSONDecoder().decode(NativeTaskSnapshot.self, from: finished.snapshotJSON())
         guard let checks = snapshot.result?.verification, let dot = snapshot.payload.dot,
-              let requests = try NativeDSHWorker.restored(finished.checkpoint).requestedResults else {
+              let requests = try NativeTheseusWorker.restored(finished.checkpoint).requestedResults else {
             throw NativeTaskFixture.Failure.assertion("A follow-up keeps the requested files")
         }
         let expected: [NativeTaskVerification.Status] = changedFirst ? [editFirst ? .verified : .changed, .verified] : skipSecond ? [.verified] : [.verified, .unavailable]
@@ -245,7 +245,7 @@ enum NativeTaskVerificationSelftest {
                     "Changing the original file invalidates the carried check")
     }
 
-    static func files(dsh: Bool, altered: Bool = false, edit: Bool = false,
+    static func files(theseus: Bool, altered: Bool = false, edit: Bool = false,
                       wrongEdit: Bool = false, classifier: String? = nil, inReply: Bool = false, mixed: Bool = false,
                       wrongWrite: Bool = false, twoFiles: Bool = false) async throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -285,10 +285,10 @@ enum NativeTaskVerificationSelftest {
         }
         let question = twoFiles ? "Save first.txt and change Thursday to Friday in second.txt." : edit ? "Change Thursday to Friday in first.txt and create second.txt." : "Save Friday to first.txt and create second.txt."
         _ = try harness.create(mixed ? "Save Friday to first.txt and add a reminder called “Water basil”." : question, inReply: inReply)
-        var record = dsh ? try await NativeDSHSelftest.settle(harness) : try await harness.runUntilSettled()
+        var record = theseus ? try await NativeTheseusSelftest.settle(harness) : try await harness.runUntilSettled()
         if record.state == .needsDecision {
             try harness.reply(record, "approve", digest: try harness.decision(record)["digest"] as? String)
-            record = dsh ? try await NativeDSHSelftest.settle(harness) : try await harness.runUntilSettled()
+            record = theseus ? try await NativeTheseusSelftest.settle(harness) : try await harness.runUntilSettled()
         }
         guard let data = record.result else { throw NativeTaskFixture.Failure.assertion("Expected a result after file work") }
         let result = try JSONDecoder().decode(NativeResearchTaskResult.self, from: data)
@@ -315,7 +315,7 @@ enum NativeTaskVerificationSelftest {
         try require(detail.summary?.plain(name: nil) == result.verificationNote && detail.result?.text.contains("Both files") != true,
                     "The detail uses the same checked result as chat")
         guard !altered && !wrongEdit && !wrongWrite else { return }
-        let progress = try NativeDSHWorker.restored(record.checkpoint)
+        let progress = try NativeTheseusWorker.restored(record.checkpoint)
         guard let requests = progress.requestedResults, let checks = result.verification, let dot = snapshot.payload.dot,
               let live = await harness.environment.context(dot.mode) else { throw NativeTaskFixture.Failure.assertion("Saved evidence") }
         let run = NativeCompanionRun(task: record, dot: dot, context: live, environment: harness.environment,
@@ -369,7 +369,7 @@ enum NativeTaskVerificationSelftest {
         try require(try lost.restoredChecks(checks, requests: requests).first?.status == .unavailable, "An old result cannot grant file access")
     }
 
-    static func savedFile(dsh: Bool, request: String, handoff: String? = nil, written: String, guide: String? = nil,
+    static func savedFile(theseus: Bool, request: String, handoff: String? = nil, written: String, guide: String? = nil,
                           lookups: [String]? = nil, report: String? = nil, statuses: [NativeTaskVerification.Status], missing: [String] = []) async throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -403,15 +403,15 @@ enum NativeTaskVerificationSelftest {
             return .text(#"{"keep":false,"results":[{"kind":"file","target":"first.txt","value":"Friday"}]}"#)
         }
         _ = try harness.create(handoff ?? request, said: request)
-        var record = dsh ? try await NativeDSHSelftest.settle(harness) : try await harness.runUntilSettled()
+        var record = theseus ? try await NativeTheseusSelftest.settle(harness) : try await harness.runUntilSettled()
         if let guide {
-            try require(try NativeDSHWorker.restored(record.checkpoint).pending?.kind == NativeCompanionWorker.documentKind,
+            try require(try NativeTheseusWorker.restored(record.checkpoint).pending?.kind == NativeCompanionWorker.documentKind,
                         "Only the guide needs a decision")
             try harness.reply(record, guide)
-            record = dsh ? try await NativeDSHSelftest.settle(harness) : try await harness.runUntilSettled()
+            record = theseus ? try await NativeTheseusSelftest.settle(harness) : try await harness.runUntilSettled()
         }
         let snapshot = try JSONDecoder().decode(NativeTaskSnapshot.self, from: record.snapshotJSON())
-        let progress = try NativeDSHWorker.restored(record.checkpoint)
+        let progress = try NativeTheseusWorker.restored(record.checkpoint)
         guard let dot = snapshot.payload.dot, let result = snapshot.result, let checks = result.verification,
               let requests = progress.requestedResults else { throw NativeTaskFixture.Failure.assertion("Missing checks for \(request)") }
         let partial = statuses.contains(where: { $0 != .verified })
@@ -443,7 +443,7 @@ enum NativeTaskVerificationSelftest {
 
     enum EditAttempt: CaseIterable { case lastOnly, separate, reversed, together, undone }
 
-    static func twoEdits(dsh: Bool, attempt: EditAttempt) async throws {
+    static func twoEdits(theseus: Bool, attempt: EditAttempt) async throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }
@@ -470,14 +470,14 @@ enum NativeTaskVerificationSelftest {
             return NativeCompanionScriptedModel.call(NativeFolderTools.editName, edits[index], id: "edit-\(index)")
         }
         harness.environment.context = { _ in NativeCompanionWorkerContext(assistantName: nil, threadID: "garden", tools: definitions, sharedFolders: [grant]) }
-        harness.model.classifier { .text(dsh ? #"{"keep":false,"results":[{"kind":"file","target":"first.txt","previous":"Monday","value":"Tuesday"},{"kind":"file","target":"first.txt","previous":"Thursday","value":"Friday"}]}"# : "unavailable") }
+        harness.model.classifier { .text(theseus ? #"{"keep":false,"results":[{"kind":"file","target":"first.txt","previous":"Monday","value":"Tuesday"},{"kind":"file","target":"first.txt","previous":"Thursday","value":"Friday"}]}"# : "unavailable") }
         _ = try harness.create("Change Monday to Tuesday and change Thursday to Friday in first.txt.")
-        let record = dsh ? try await NativeDSHSelftest.settle(harness) : try await harness.runUntilSettled()
+        let record = theseus ? try await NativeTheseusSelftest.settle(harness) : try await harness.runUntilSettled()
         let snapshot = try JSONDecoder().decode(NativeTaskSnapshot.self, from: record.snapshotJSON())
         let complete = attempt != .lastOnly && attempt != .undone
         let expected = complete ? "Tuesday and Friday. Also Tuesday." : "Monday and Friday. Also Tuesday."
         let actual = try String(contentsOf: first, encoding: .utf8)
-        let progress = try NativeDSHWorker.restored(record.checkpoint)
+        let progress = try NativeTheseusWorker.restored(record.checkpoint)
         guard let requests = progress.requestedResults, let checks = snapshot.result?.verification,
               let dot = snapshot.payload.dot, let live = await harness.environment.context(dot.mode) else {
             throw NativeTaskFixture.Failure.assertion("Expected checked edits")
@@ -498,7 +498,7 @@ enum NativeTaskVerificationSelftest {
                     "A superseded file cannot certify either edit or repeat a write")
     }
 
-    static func missingOutput(dsh: Bool) async throws {
+    static func missingOutput(theseus: Bool) async throws {
         var rig = try NativeCompanionHarness(rules: [.commands: .act]) { messages in
             if NativeCompanionScriptedModel.toolResults(messages).isEmpty {
                 return NativeCompanionScriptedModel.call("build_plan", "{}", id: "compile")
@@ -515,17 +515,17 @@ enum NativeTaskVerificationSelftest {
         rig.environment.context = { _ in NativeCompanionWorkerContext(assistantName: nil, threadID: "garden", tools: [command]) }
         rig.model.classifier { .text(#"{"keep":false,"results":[{"kind":"file","target":"plan.txt"}]}"#) }
         _ = try rig.create("Build plan.txt in the garden folder.")
-        var record = dsh ? try await NativeDSHSelftest.settle(rig) : try await rig.runUntilSettled()
+        var record = theseus ? try await NativeTheseusSelftest.settle(rig) : try await rig.runUntilSettled()
         if record.state == .needsDecision {
             try rig.reply(record, "approve", digest: try rig.decision(record)["digest"] as? String)
-            record = dsh ? try await NativeDSHSelftest.settle(rig) : try await rig.runUntilSettled()
+            record = theseus ? try await NativeTheseusSelftest.settle(rig) : try await rig.runUntilSettled()
         }
         let snapshot = try JSONDecoder().decode(NativeTaskSnapshot.self, from: record.snapshotJSON())
         try require(count.count("command") == 1 && NativeTaskOutcome.shown(snapshot) == .partial,
                     "A zero exit and a success message cannot verify a missing file")
     }
 
-    static func lookupOnly(dsh: Bool) async throws {
+    static func lookupOnly(theseus: Bool) async throws {
         let harness = try NativeCompanionHarness(rules: [:]) { messages in
             if NativeCompanionScriptedModel.toolResults(messages).isEmpty {
                 return NativeCompanionScriptedModel.call("garden_status", "{}")
@@ -534,7 +534,7 @@ enum NativeTaskVerificationSelftest {
         }
         harness.model.classifier { .text("unavailable") }
         _ = try harness.create("Check the garden and send an order for 40 seed trays to orders@example.org.")
-        let finished = dsh ? try await NativeDSHSelftest.settle(harness) : try await harness.runUntilSettled()
+        let finished = theseus ? try await NativeTheseusSelftest.settle(harness) : try await harness.runUntilSettled()
         let snapshot = try JSONDecoder().decode(NativeTaskSnapshot.self, from: finished.snapshotJSON())
         try require(NativeTaskOutcome.shown(snapshot) == .partial && snapshot.result?.verification?.first?.status == .uncertain
                     && harness.service.count("garden_status") == 1 && harness.service.appliedCount == 0,
@@ -631,7 +631,7 @@ enum NativeTaskVerificationSelftest {
         let record = try await rig.runUntilSettled()
         let saved = try JSONDecoder().decode(NativeTaskSnapshot.self, from: record.snapshotJSON())
         guard let checks = saved.result?.verification, checks.first?.status == .verified,
-              let requests = try NativeDSHWorker.restored(record.checkpoint).requestedResults, let dot = saved.payload.dot else {
+              let requests = try NativeTheseusWorker.restored(record.checkpoint).requestedResults, let dot = saved.payload.dot else {
             throw NativeTaskFixture.Failure.assertion("An action with a confirmed service receipt")
         }
         func restore(_ context: NativeCompanionWorkerContext, _ old: [NativeTaskVerification]) throws -> [NativeTaskVerification] {
@@ -789,7 +789,7 @@ enum NativeTaskVerificationSelftest {
         try require(quoted.count == 1 && quoted[0].value == value.value, "Keep the requested message beside the address")
     }
 
-    static func count(dsh: Bool, connected: Bool, saving: Bool) async throws {
+    static func count(theseus: Bool, connected: Bool, saving: Bool) async throws {
         var harness = try NativeCompanionHarness(rules: [:]) { messages in
             let seen = NativeCompanionScriptedModel.toolResults(messages).count
             if seen == 0 {
@@ -815,7 +815,7 @@ enum NativeTaskVerificationSelftest {
         let counts = connected ? "the seed tray count and plant label count" : "the seed tray count"
         _ = try harness.create(saving ? "Look up \(counts) and save it to stock.txt." :
             "Send an order for 40 seed trays to orders@example.org, then look up the seed tray count and report it.")
-        let finished = dsh ? try await NativeDSHSelftest.settle(harness) : try await harness.runUntilSettled()
+        let finished = theseus ? try await NativeTheseusSelftest.settle(harness) : try await harness.runUntilSettled()
         let snapshot = try JSONDecoder().decode(NativeTaskSnapshot.self, from: finished.snapshotJSON())
         let note = snapshot.result?.verificationNote ?? ""
         try require(NativeTaskOutcome.shown(snapshot) == .partial && note.contains("14 seed trays") &&

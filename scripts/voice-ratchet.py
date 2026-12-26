@@ -25,7 +25,7 @@ FILES = (
     "StorePreferences.swift",
     "NativeTaskDelivery.swift",
     "NativeCompanionWorker.swift",
-    "NativeDSHWorker.swift",
+    "NativeTheseusWorker.swift",
     "StoreScheduling.swift",
     "StoreCompanionIntroduction.swift",
     "Models.swift",

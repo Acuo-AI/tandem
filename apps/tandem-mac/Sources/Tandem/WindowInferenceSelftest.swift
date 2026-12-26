@@ -9,13 +9,8 @@ extension WindowGuidanceSelftest {
         let step = WindowStep(kind: .type, target: box, value: " Private draft ")
         let frames = OSAllocatedUnfairLock(initialState: [Data]())
         let paths = try NativeRuntimePaths.resolve()
-        let worker: NativeHostWorker
-        switch WindowInference.configured() {
-        case .standard:
-            worker = NativeHostWorker(node: paths.node, script: paths.repository.appendingPathComponent("services/dsh-runtime/tests/host-run.mjs"))
-        case .portable(let load):
-            worker = try load()
-        }
+        guard case .portable(let load) = WindowInference.configured() else { throw NativeBrokerError.invalid }
+        let worker = try load()
         let route = WindowInference.portable {
             var observed = worker
             observed.observe = { data in frames.withLock { $0.append(data) } }
@@ -41,10 +36,15 @@ extension WindowGuidanceSelftest {
         let question = try await WindowStep.resolve(id, validate: {}) { WindowStep(kind: .ask, value: " Which field? ") }
         try check(question == WindowStep(kind: .ask, value: "Which field?"), "Trim a question without trimming text destined for a field")
         let absent = WindowInference.portable { throw NativeBrokerError.unavailable }
-        let direct = try await WindowStep.resolve(id, validate: {}, route: absent) { step }
-        let fallback = try await WindowGuidance.resolve(id, validate: {}, route: absent) { guide }
-        try check(direct == step && fallback == guide, "Missing files keep the checked local route available")
-        for current in [route, absent] {
+        do {
+            _ = try await WindowStep.resolve(id, validate: {}, route: absent) { throw NativeTaskFixture.Failure.assertion("Missing installation invoked control") }
+            throw NativeTaskFixture.Failure.assertion("Control bypassed the unavailable installation")
+        } catch NativeBrokerError.unavailable {}
+        do {
+            _ = try await WindowGuidance.resolve(id, validate: {}, route: absent) { throw NativeTaskFixture.Failure.assertion("Missing installation invoked guidance") }
+            throw NativeTaskFixture.Failure.assertion("Guidance bypassed the unavailable installation")
+        } catch NativeBrokerError.unavailable {}
+        for current in [route] {
             let stale = OSAllocatedUnfairLock(initialState: false)
             do {
                 _ = try await WindowStep.resolve(id, validate: {
@@ -96,8 +96,8 @@ extension WindowGuidanceSelftest {
             }
             throw NativeTaskFixture.Failure.assertion("A missing process cannot bypass revoked access")
         } catch let error as NativeChatClient.ClientError where error == WindowGuidance.changed {}
-        try check(calls.withLock { $0 == 0 }, "Recheck permission before a direct proposal")
-        let script = paths.repository.appendingPathComponent("services/dsh-runtime/tests/invalid-host-run.mjs")
+        try check(calls.withLock { $0 == 0 }, "Recheck permission when the installation is missing")
+        let script = paths.repository.appendingPathComponent("services/theseus-runtime/tests/invalid-host-run.mjs")
         let stopped = WindowInference.portable { NativeHostWorker(node: worker.node, script: script) }
         do {
             _ = try await WindowStep.resolve(id, validate: {}, route: stopped) {

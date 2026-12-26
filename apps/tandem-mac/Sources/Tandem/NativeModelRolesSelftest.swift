@@ -59,17 +59,17 @@ enum NativeModelRolesSelftest {
         try await handoff()
         try await missingCredential()
         try await smallPlanner()
-        try await planning(dsh: false)
-        try await planning(dsh: true)
-        try await reloadedPlanner(dsh: false)
-        try await reloadedPlanner(dsh: true)
-        try await reloadedPlanner(dsh: true, cold: true)
-        try await toolSupport(dsh: false)
-        try await toolSupport(dsh: true)
+        try await planning(theseus: false)
+        try await planning(theseus: true)
+        try await reloadedPlanner(theseus: false)
+        try await reloadedPlanner(theseus: true)
+        try await reloadedPlanner(theseus: true, cold: true)
+        try await toolSupport(theseus: false)
+        try await toolSupport(theseus: true)
         try savedChoice()
     }
 
-    static func toolSupport(dsh: Bool) async throws {
+    static func toolSupport(theseus: Bool) async throws {
         let fixture = Fixture()
         fixture.settings.modelRoles.execution = NativeModelChoice(fixture.execution, model: "execution")
         var text = ModelCapabilityProfile.textOnly
@@ -81,7 +81,7 @@ enum NativeModelRolesSelftest {
         let work = try NativeCompanionHarness(rules: [:]) { _ in .text("Unused") }
         let counter = NativeTaskEngineCounter()
         let harness = try NativeTaskEngineHarness.makeTurns(repository: work.repository, counter: counter, workers: { exchange in
-            ["companion": dsh ? NativeDSHWorker.make(exchange: exchange, environment: work.environment)
+            ["companion": theseus ? NativeTheseusWorker.make(exchange: exchange, environment: work.environment)
                               : NativeCompanionWorker.make(exchange: exchange, environment: work.environment)]
         }, profileState: { await routes.state($0) }) { job in
             try await routes.check(profile, job: job)
@@ -439,7 +439,7 @@ enum NativeModelRolesSelftest {
                                       "A planner size failure offers retry without waiting for the reservation to expire")
     }
 
-    static func reloadedPlanner(dsh: Bool, cold: Bool = false) async throws {
+    static func reloadedPlanner(theseus: Bool, cold: Bool = false) async throws {
         let require = NativeTaskFixture.require
         let fixture = Fixture()
         fixture.settings.profiles[0].id = "retry-execution"
@@ -484,16 +484,16 @@ enum NativeModelRolesSelftest {
             }
             return .text("The level is unchanged.")
         }
-        let driver: NativeDSHWorker.Driver = { input, call in
+        let driver: NativeTheseusWorker.Driver = { input, call in
             if let tokens = try NativeTaskStore.object(input)["contextTokens"] as? Int { sizes.value.append(tokens) }
             if let tokens = try NativeTaskStore.object(input)["outputTokens"] as? Int { replies.value.append(tokens) }
-            return try await NativeDSHWorker.drive(input, model: call)
+            return try await NativeTheseusWorker.drive(input, model: call)
         }
         func step() async throws -> NativeTaskRecord {
             guard let claimed = try harness.store.claim(workerTypes: ["companion"]) else {
                 throw NativeTaskFixture.Failure.assertion("Missing the queued planning step")
             }
-            let next = try await dsh ? NativeDSHWorker.step(claimed, environment: harness.environment, driver: driver, model: model)
+            let next = try await theseus ? NativeTheseusWorker.step(claimed, environment: harness.environment, driver: driver, model: model)
                                      : NativeCompanionWorker.step(claimed, environment: harness.environment, model: model)
             return try harness.store.commitStep(id, generation: claimed.generation, step: next)
         }
@@ -506,13 +506,13 @@ enum NativeModelRolesSelftest {
         try require(planned.state == .queued && phases.value == ["plan"], "Retry uses the new planner size once")
         var completed = try await step()
         for _ in 0..<8 where completed.state == .queued { completed = try await step() }
-        try require(!dsh || !replies.value.isEmpty && replies.value.allSatisfy { $0 == 1024 }, "The configured reply limit survives a reload \(replies.value)")
+        try require(!theseus || !replies.value.isEmpty && replies.value.allSatisfy { $0 == 1024 }, "The configured reply limit survives a reload \(replies.value)")
         try require(carried.value.count >= 2 && !carried.value.contains(false), "Both models see the original typed instruction \(phases.value) \(carried.value)")
         try require(completed.state == .completed && harness.service.count("garden_status") == 1 && phases.value.filter { $0 == "plan" }.count == 1 &&
-                    (!dsh || !sizes.value.isEmpty && sizes.value.allSatisfy { $0 == reloaded }), "Execution uses its own current size \(dsh) \(completed.state) \(phases.value) \(sizes.value)")
+                    (!theseus || !sizes.value.isEmpty && sizes.value.allSatisfy { $0 == reloaded }), "Execution uses its own current size \(theseus) \(completed.state) \(phases.value) \(sizes.value)")
     }
 
-    static func planning(dsh: Bool) async throws {
+    static func planning(theseus: Bool) async throws {
         let fixture = Fixture()
         fixture.settings.modelRoles.planner = NativeModelChoice(fixture.planner, model: "planner")
         let routes = NativeTaskConfiguration(settings: { fixture.settings })
@@ -552,7 +552,7 @@ enum NativeModelRolesSelftest {
         }
         for _ in 0..<10 {
             guard let claimed = try harness.store.claim(workerTypes: ["companion"]) else { break }
-            let next = try await dsh ? NativeDSHWorker.step(claimed, environment: harness.environment, model: model)
+            let next = try await theseus ? NativeTheseusWorker.step(claimed, environment: harness.environment, model: model)
                                      : NativeCompanionWorker.step(claimed, environment: harness.environment, model: model)
             let saved = try harness.store.commitStep(id, generation: claimed.generation, step: next)
             if saved.state != .queued { break }

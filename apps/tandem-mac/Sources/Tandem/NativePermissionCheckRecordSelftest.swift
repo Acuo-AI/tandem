@@ -304,8 +304,8 @@ func runNativePermissionCheckRecord() async throws {
     try await toolCallTextIsObservationOnly()
     try await foregroundReachesStore()
     try await handedOffReachesStore()
-    try await dshReachesStore()
-    print("  permission check record OK (four questions kept whole with their time, every failure kind, too large, shorter deadline forwarded and running out, tool call text from both adapters, collecting on and off, racing reads, cancelled while the model answers or while the size is checked, reply kept on return, tool call text changes nothing, nothing else changes, store list from a chat reply, handed-off work and the DSH path, nothing kept when the list never started; \(lateKept) of 50 late replies kept)")
+    try await theseusReachesStore()
+    print("  permission check record OK (four questions kept whole with their time, every failure kind, too large, shorter deadline forwarded and running out, tool call text from both adapters, collecting on and off, racing reads, cancelled while the model answers or while the size is checked, reply kept on return, tool call text changes nothing, nothing else changes, store list from a chat reply, handed-off work and the Theseus path, nothing kept when the list never started; \(lateKept) of 50 late replies kept)")
 }
 
 final class NativePermissionCancelBox: @unchecked Sendable {
@@ -497,7 +497,7 @@ private func handedOffReachesStore(collecting: Bool) async throws {
 }
 
 @MainActor
-private func dshReachesStore() async throws {
+private func theseusReachesStore() async throws {
     let require = NativeTaskFixture.require
     let store = ChatStore(nativeConfig: SelfTest.chatLedgerConfig, nativeTransport: ScriptedNativeToolTransport(rounds: []),
                           repository: try LocalChatRepository(inMemory: true), nativeEnabledToolIDs: [],
@@ -515,9 +515,9 @@ private func dshReachesStore() async throws {
     rig.harness.environment.checkObserved = wired.checkObserved
     rig.harness.environment.checkRecorded = wired.checkRecorded
     _ = try NativeHandedOffFixture.create(rig, said: NativeHandedOffFixture.said, refusals: NativeCarriedRefusals(items: NativeHandedOffFixture.refused))
-    let waiting = try await NativeDSHSelftest.handedOffSettle(rig.harness.environment, rig.model, NativeHandedOffDriverLog())
+    let waiting = try await NativeTheseusSelftest.handedOffSettle(rig.harness.environment, rig.model, NativeHandedOffDriverLog())
     let records = store.permissionCheckSink.records
     let ruled = records.first { $0.question == .ruledOut }
     let kept: Bool = ruled?.source == .model && ruled?.reply == unclear
-    try require(waiting.state == .needsDecision && kept, "A permission question on the DSH path reaches the store list: \(records)")
+    try require(waiting.state == .needsDecision && kept, "A permission question on the Theseus path reaches the store list: \(records)")
 }

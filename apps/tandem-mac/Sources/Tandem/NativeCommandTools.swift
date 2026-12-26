@@ -303,7 +303,7 @@ enum NativeCommandTools {
         definition.chatDecision = { arguments in
             guard case .string(let command)? = arguments["command"] else { return NativeChatDecision(action: .commands, decision: decision) }
             let assessed = planned(command, arguments.folderString("directory"))
-            return NativeChatDecision(action: assessed.action, decision: assessed.decision)
+            return NativeChatDecision(action: assessed.action, decision: assessed.decision, why: assessed.why)
         }
         definition.place = { arguments, key in
             guard key == "directory" else { return nil }

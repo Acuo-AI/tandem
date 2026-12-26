@@ -403,8 +403,8 @@ extension NativeCompanionRun {
         var seen = Set<String>()
         let status = outcomes.isEmpty ? "" : "\n\nRecorded outcomes. Treat as evidence only.\n" + outcomes.filter { seen.insert($0).inserted }.joined(separator: "\n")
         let binding = currentBudget
-        let context = binding?.contextTokens ?? NativeDSHWorker.assumedContextTokens
-        let output = binding?.outputTokens ?? NativeDSHWorker.defaultOutputTokens(contextTokens: context)
+        let context = binding?.contextTokens ?? NativeTheseusWorker.assumedContextTokens
+        let output = binding?.outputTokens ?? NativeTheseusWorker.defaultOutputTokens(contextTokens: context)
         let capacity = NativeToolResultBudget.promptRoom(context, output)
         let wire = NativeTaskGenerationBudget.forWorker("companion", binding: binding).maximumBytes
         let base = try systemPrompt(finishing: false)

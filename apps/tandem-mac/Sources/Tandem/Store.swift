@@ -2978,8 +2978,9 @@ final class ChatStore: ObservableObject {
         return fresh?.block ?? ""
     }
 
-    func turnMemoryIsCurrent(_ turn: NativeConversationTurn) async -> Bool {
-        guard await turnCurrency(turn) == .current else { return false }
+    func turnMemoryIsCurrent(_ turn: NativeConversationTurn, streaming: Bool = false) async -> Bool {
+        let currency = await turnCurrency(turn)
+        guard currency == .current || (streaming && currency == .unconfirmed) else { return false }
         if let passages = turnPassages[turn.attempt ?? turn.id]?.sources, !passages.isEmpty {
             guard let local = repository as? LocalChatRepository,
                   await PassageCatalog(repository: local).authorized(passages, in: turn.conversationID, through: turn.passageBoundary),
@@ -3260,12 +3261,7 @@ final class ChatStore: ObservableObject {
         let turnGrants = grants(for: id)
         let checkTimeout = instructionCheckTimeout
         forgetMessageNotRead(turn.assistantMessageID)
-        let foreground = turn.mode == .chat && turn.companionEvent == nil && turn.sharedWindowID == nil &&
-            turn.workflow == nil && !isCompanionThread(id)
-        let route = foreground ? chatComparison.route : .standard
-        let timing = chatTiming ?? (route == .standard ? nil : NativeChatTiming(throughWorker: route == .portable))
-        let selected = Result { try hostChat(turn, input: text, portable: route == .portable) }
-        let adapter = try? selected.get()
+        let timing = chatTiming ?? (chatComparison.route == .standard ? nil : NativeChatTiming(throughWorker: true))
         let authorizer = turnAuthorizer(transport: nativeTransport, model: nativeConfig.model, answer: turn.assistantMessageID, timing: timing)
         let trusted = turn.companionEvent == nil ? NativeTrustedRequest.typed(typed, messageID: turn.userMessageID, conversationID: id) : nil
         let restrictions = trusted.map { NativeRestrictionCheck(authorizer: authorizer, messageID: $0.messageID, text: $0.text, cache: requestRestrictionCache) }
@@ -3317,14 +3313,13 @@ final class ChatStore: ObservableObject {
                 return await self.awaitTurnConfirmation(activity, turn: turn, subject: subject, start: start)
             },
             authorizer: authorizer, request: trusted, restrictions: restrictions,
-            effects: chatEffectHook(for: turn, definitions: turnRegistry.definitions, typed: typed, askFirst: askFirst, portable: adapter != nil),
+            effects: chatEffectHook(for: turn, definitions: turnRegistry.definitions, typed: typed, askFirst: askFirst, portable: true),
             window: { await NativeModelContext.window(base: contextBase, model: contextModel, ceiling: contextCeiling,
                                                        profile: nativeConfig.contextProfileID, configured: nativeConfig.configuredWindow) },
             outputTokens: NativeTaskConfiguration.outputLimit(nativeConfig.options),
             promise: replyClaimCheck(turn, said: text, transport: nativeTransport, model: nativeConfig.model, spoken: spokenHeld, document: documentHeld,
-                                    remembered: rememberedHeld, progress: actions, timing: timing, portable: adapter != nil),
+                                    remembered: rememberedHeld, progress: actions, timing: timing, portable: true),
             systemAccess: { [weak self] toolID, access in await self?.requestSystemAccess(for: toolID, access) })
-            .comparing(adapter, timing: timing)
             .inCompanionThread(isCompanionThread(turn.conversationID))
             .askingFirst(askFirst)
             .compactingAt(compactPoint)
@@ -3367,7 +3362,7 @@ final class ChatStore: ObservableObject {
             var lastCheckpoint = Date.distantPast
             var partialAnswer = false
             do {
-                _ = try selected.get()
+                let adapter = try await hostChat(turn, input: text)
                 try await ensureTurnCurrent(turn)
                 if let trusted, turn.mode == .chat, turn.workflow == nil, turn.sharedWindowID == nil,
                    let request = NativePrivateSiteTool.request(trusted) {
@@ -3552,7 +3547,7 @@ final class ChatStore: ObservableObject {
                 do { openingRules = try readRules() } catch { throw NativeChatClient.ClientError.server(NativeRulePrompt.unavailableMessage) }
                 let systemPrompt = composeSystem(openingRules, preferences, groundingAssembly?.block ?? "")
                 let required = waitingRuleSources(id).intersection(turnMessages.map(\.id))
-                let ruledLoop = toolLoop.preserving(required) { [weak self] missing in
+                let ruledLoop = toolLoop.comparing(adapter, timing: timing).preserving(required) { [weak self] missing in
                     await self?.reportHistoryFit(missing, turn: turn)
                 }.refreshing { [weak self] in
                     guard let self else { throw CancellationError() }

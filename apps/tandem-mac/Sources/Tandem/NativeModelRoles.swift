@@ -172,7 +172,7 @@ extension NativeCompanionRun {
         }
         try checkReply(issued)
         let text = result.content.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard result.finishReason == "stop", result.toolCalls.isEmpty, !text.isEmpty, !NativeDSHWorker.containsUnexecutedCall(text) else {
+        guard result.finishReason == "stop", result.toolCalls.isEmpty, !text.isEmpty, !NativeTheseusWorker.containsUnexecutedCall(text) else {
             throw NativeTaskGenerationFailure(code: "provider_response")
         }
         checkpoint.workPlan = text

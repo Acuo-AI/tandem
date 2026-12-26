@@ -144,6 +144,7 @@ struct NativeChatDeltaAccumulator: Sendable {
     private var content = ""
     private var builders: [Int: Builder] = [:]
     private var keptFinishReason: String?
+    private(set) var emptyTrailer = false
     private var keptUsage: NativeChatUsage?
     private(set) var thinkingBytes = 0
     var secrets: [String] = []
@@ -159,6 +160,9 @@ struct NativeChatDeltaAccumulator: Sendable {
         guard let choices = object["choices"] as? [[String: Any]] else {
             throw NativeChatClient.ClientError.malformedEvent
         }
+        let before = keptFinishReason == nil ? nil : snapshot()
+        let reported = choices.first?["finish_reason"] as? String
+        defer { emptyTrailer = before != nil && (reported ?? "").isEmpty && before == snapshot() }
         if let usage = NativeChatUsage(object["usage"]) { keptUsage = usage }
         guard let choice = choices.first else { return snapshot() }
         let delta = choice["delta"] as? [String: Any]
@@ -180,7 +184,7 @@ struct NativeChatDeltaAccumulator: Sendable {
                 builders[index] = builder
             }
         }
-        if let reported = choice["finish_reason"] as? String, !reported.isEmpty { keptFinishReason = reported }
+        if let reported, !reported.isEmpty { keptFinishReason = reported }
         let current = snapshot()
         if current.finishReason == "tool_calls", current.toolCalls.contains(where: { $0.id.isEmpty || $0.name.isEmpty }) {
             throw NativeChatClient.ClientError.malformedEvent
@@ -533,7 +537,7 @@ struct NativeChatClient: NativeChatTransport, Sendable {
                         if payload == "[DONE]" { completed = true; break }
                         lastSnapshot = try accumulator.consume(payload)
                         try Self.checkHeld(lastSnapshot, thinking: accumulator.thinkingBytes)
-                        continuation.yield(lastSnapshot)
+                        if !accumulator.emptyTrailer { continuation.yield(lastSnapshot) }
                     }
                     chunk.removeAll(keepingCapacity: true)
                 }
@@ -544,7 +548,7 @@ struct NativeChatClient: NativeChatTransport, Sendable {
                     if payload == "[DONE]" { completed = true; break }
                     lastSnapshot = try accumulator.consume(payload)
                     try Self.checkHeld(lastSnapshot, thinking: accumulator.thinkingBytes)
-                    continuation.yield(lastSnapshot)
+                    if !accumulator.emptyTrailer { continuation.yield(lastSnapshot) }
                 }
             }
             guard completed else { throw ClientError.interrupted }

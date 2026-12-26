@@ -91,8 +91,8 @@ enum NativeRulePromptSelftest {
         try await chatStore()
         try await companionChat()
         try await companionWorker()
-        try await dshBridge()
-        try await dshAdapter()
+        try await theseusBridge()
+        try await theseusAdapter()
         try workers()
         try await workerFailures()
         try await workerChangeWhileWaiting()
@@ -409,17 +409,17 @@ enum NativeRulePromptSelftest {
     }
 
     @MainActor
-    static func dshBridge() async throws {
+    static func theseusBridge() async throws {
         let harness = try NativeCompanionHarness(rules: [:]) { _ in .text("Done.") }
         harness.rules.setRecords([record("Never email my landlord.", id: "landlord")])
-        try NativeDSHSelftest.queue(harness, contextTokens: 32768, outputTokens: 4096)
+        try NativeTheseusSelftest.queue(harness, contextTokens: 32768, outputTokens: 4096)
         let seen = NativeRulePromptRecorder()
         let model = harness.model
         let rules = harness.rules
         guard let task = try harness.store.claim(workerTypes: ["companion"]) else { throw NativeTaskFixture.Failure.assertion("A step is queued") }
         let opening = NativeTypedText()
         let waits = NativeRulePromptRecorder()
-        let driver: NativeDSHWorker.Driver = { start, call in
+        let driver: NativeTheseusWorker.Driver = { start, call in
             let system = try capture(start)
             opening.value = system
             _ = try await call(try callback(system, id: "first"))
@@ -434,7 +434,7 @@ enum NativeRulePromptSelftest {
                 "messages": [["role": "system", "content": "Summarize the conversation."], ["role": "user", "content": "Earlier turns."]]]))
             return try JSONSerialization.data(withJSONObject: ["type": "final", "snapshot": ["log": [:]], "content": "Done."])
         }
-        let stepped = try await NativeDSHWorker.step(task, environment: harness.environment, driver: driver) { phase, attempt, ordinal, messages, tools, _ in
+        let stepped = try await NativeTheseusWorker.step(task, environment: harness.environment, driver: driver) { phase, attempt, ordinal, messages, tools, _ in
             seen.note(messages)
             if let prepare = NativeTaskRequestPreparation.prepare, messages.contains(where: { $0.content.contains("Runtime preamble.") }) {
                 let waited = rules.currentRecords
@@ -458,31 +458,31 @@ enum NativeRulePromptSelftest {
 
         try require(waits.requests.count == 4 && waits.requests.allSatisfy { $0.first { $0.role == "system" }?.content.contains("- Waited rule.") == true },
                     "a rule changed while a callback waited for the model is in the request that is sent")
-        let resumed = try NativeDSHWorker.current([NativeTaskGenerationMessage(role: "system", content: "pre old opening post"),
+        let resumed = try NativeTheseusWorker.current([NativeTaskGenerationMessage(role: "system", content: "pre old opening post"),
                                                    NativeTaskGenerationMessage(role: "user", content: "hi")],
                                                   opening: "new opening", fresh: "fresh opening", previous: "old opening", passThrough: true,
                                                   tools: nil, contextTokens: 32768, outputTokens: 4096)
         try require(resumed.first?.content == "pre fresh opening post",
                     "a compaction that replays the instructions saved with the last snapshot gets the current ones instead")
         let short = (0..<40).map { NativeTaskGenerationMessage(role: $0 % 2 == 0 ? "user" : "assistant", content: String(repeating: "x", count: 300)) }
-        let measured = NativeDSHWorker.requestTokens([NativeTaskGenerationMessage(role: "system", content: String(repeating: "y", count: 400))] + short, tools: nil)
+        let measured = NativeTheseusWorker.requestTokens([NativeTaskGenerationMessage(role: "system", content: String(repeating: "y", count: 400))] + short, tools: nil)
         try require(measured == (100 + 4) + 40 * (75 + 4 + 4), "the size check counts text and framing the way the runtime's meter does: \(measured)")
-        try require(NativeDSHWorker.requestTokens(short, tools: nil) > 3_072, "forty short messages of 12,000 characters measure over a 3,072 token limit")
-        let unchanged = try NativeDSHWorker.current([NativeTaskGenerationMessage(role: "system", content: "pre opening post"),
+        try require(NativeTheseusWorker.requestTokens(short, tools: nil) > 3_072, "forty short messages of 12,000 characters measure over a 3,072 token limit")
+        let unchanged = try NativeTheseusWorker.current([NativeTaskGenerationMessage(role: "system", content: "pre opening post"),
                                                      NativeTaskGenerationMessage(role: "user", content: "hi")],
                                                     opening: "opening", fresh: "opening", tools: nil, contextTokens: 32768, outputTokens: 4096)
         try require(unchanged == [NativeTaskGenerationMessage(role: "system", content: "pre opening post"), NativeTaskGenerationMessage(role: "user", content: "hi")],
                     "with nothing changed the request is byte for byte what the runtime sent")
         var lost = false
         do {
-            _ = try NativeDSHWorker.current([NativeTaskGenerationMessage(role: "system", content: "rewritten")], opening: "opening", fresh: "opening",
+            _ = try NativeTheseusWorker.current([NativeTaskGenerationMessage(role: "system", content: "rewritten")], opening: "opening", fresh: "opening",
                                             tools: nil, contextTokens: 32768, outputTokens: 4096)
-        } catch let failure as NativeDSHFailure { lost = failure.code == "protocol" }
+        } catch let failure as NativeTheseusFailure { lost = failure.code == "protocol" }
         try require(lost, "a request that lost the host instructions is refused rather than sent without rules")
         var tooBig = false
         let big = "opening\n\n" + block([String(repeating: "Never do this. ", count: 20)])
         do {
-            _ = try NativeDSHWorker.current([NativeTaskGenerationMessage(role: "system", content: big), NativeTaskGenerationMessage(role: "user", content: "hi")],
+            _ = try NativeTheseusWorker.current([NativeTaskGenerationMessage(role: "system", content: big), NativeTaskGenerationMessage(role: "user", content: "hi")],
                                             opening: big, fresh: big, tools: nil, contextTokens: 120, outputTokens: 40)
         } catch let failure as NativeTaskGenerationFailure { tooBig = failure.code == NativeRulePrompt.tooLargeCode }
         try require(tooBig && !NativeTaskWorkerFailures.retriesAutomatically(NativeRulePrompt.tooLargeCode),
@@ -491,26 +491,26 @@ enum NativeRulePromptSelftest {
         let ruled = "opening\n\n" + block(["Never email my landlord."])
         var crowded = false
         do {
-            _ = try NativeDSHWorker.current([NativeTaskGenerationMessage(role: "system", content: "opening")] + history,
+            _ = try NativeTheseusWorker.current([NativeTaskGenerationMessage(role: "system", content: "opening")] + history,
                                             opening: "opening", fresh: ruled, tools: nil, contextTokens: 9_000, outputTokens: 1_000)
         } catch let failure as NativeTaskGenerationFailure { crowded = failure.code == NativeRulePrompt.tooLargeCode }
         try require(crowded, "a refreshed request whose whole history no longer fits pauses instead of being sent")
-        let roomy = try NativeDSHWorker.current([NativeTaskGenerationMessage(role: "system", content: "opening")] + history,
+        let roomy = try NativeTheseusWorker.current([NativeTaskGenerationMessage(role: "system", content: "opening")] + history,
                                                 opening: "opening", fresh: ruled, tools: nil, contextTokens: 32_768, outputTokens: 4_096)
         try require(roomy.first?.content == ruled, "a refreshed request that fits whole is sent with the rules")
     }
 
     @MainActor
-    static func dshAdapter() async throws {
-        let harness = try NativeCompanionHarness(rules: [:], script: NativeDSHSelftest.garden)
+    static func theseusAdapter() async throws {
+        let harness = try NativeCompanionHarness(rules: [:], script: NativeTheseusSelftest.garden)
         harness.rules.setRecords([record("Never email my landlord.", id: "landlord")])
-        try NativeDSHSelftest.queue(harness, contextTokens: 32768, outputTokens: 4096)
-        var record1 = try await NativeDSHSelftest.step(harness)
+        try NativeTheseusSelftest.queue(harness, contextTokens: 32768, outputTokens: 4096)
+        var record1 = try await NativeTheseusSelftest.step(harness)
         harness.rules.setRecords([record("Reply in French.", offset: 5, id: "french")])
-        for _ in 0..<20 where record1.state == .queued { record1 = try await NativeDSHSelftest.step(harness) }
+        for _ in 0..<20 where record1.state == .queued { record1 = try await NativeTheseusSelftest.step(harness) }
         let systems = harness.model.allRequests.compactMap { $0.first { $0.role == "system" }?.content }
         let saved = try JSONDecoder().decode(NativeCompanionCheckpoint.self, from: try harness.store.get(record1.id).checkpoint)
-        try require(saved.dshOpening?.contains(NativeRulePrompt.header) == true, "each saved snapshot keeps the instructions it was taken with")
+        try require(saved.previousOpening?.contains(NativeRulePrompt.header) == true, "each saved snapshot keeps the instructions it was taken with")
         try require(systems.count >= 2, "the bundled runtime makes more than one model request")
         try require(systems[0].contains(block(["Never email my landlord."])), "the bundled runtime's first request carries the rules")
         try require(systems.dropFirst().allSatisfy { $0.contains(block(["Reply in French."])) && !$0.contains("landlord") },
@@ -671,7 +671,7 @@ enum NativeRulePromptSelftest {
         for contextTokens in [8_192, 131_072, nil] as [Int?] {
             let harness = try NativeCompanionHarness(rules: [:]) { _ in .text("Done.") }
             harness.rules.setRecords([record("Never email my landlord.")])
-            try NativeDSHSelftest.queue(harness, contextTokens: contextTokens, outputTokens: 4_096)
+            try NativeTheseusSelftest.queue(harness, contextTokens: contextTokens, outputTokens: 4_096)
             guard let queued = try harness.store.claim(workerTypes: ["companion"]),
                   let dot = try JSONDecoder().decode(NativeResearchTaskPayload.self, from: queued.payload).dot else {
                 throw NativeTaskFixture.Failure.assertion("The saved request is available")

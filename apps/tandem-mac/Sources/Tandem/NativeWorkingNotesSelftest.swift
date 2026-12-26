@@ -246,16 +246,16 @@ enum NativeWorkingNotesSelftest {
     }
 
     @MainActor
-    static func dsh() async throws {
+    static func theseus() async throws {
         let harness = try NativeCompanionHarness(rules: [:]) { messages in
             if !NativeCompanionScriptedModel.toolResults(messages).isEmpty { return .text("The meter reads 12.") }
             let lookup = NativeCompanionScriptedModel.call("garden_status", "{}")
             return NativeTaskGenerationCompletion(content: finding, toolCalls: lookup.toolCalls, finishReason: lookup.finishReason)
         }
-        try NativeDSHSelftest.queue(harness, contextTokens: 32768, outputTokens: 4096)
-        let done = try await NativeDSHSelftest.settle(harness)
+        try NativeTheseusSelftest.queue(harness, contextTokens: 32768, outputTokens: 4096)
+        let done = try await NativeTheseusSelftest.settle(harness)
         try NativeTaskFixture.require(done.state == .completed && harness.service.count("garden_status") == 1
                                       && harness.model.allRequests.dropFirst().contains { $0.first?.content.contains(finding) == true },
-                                      "DSH reads the same progress after its step boundary and runs the lookup once")
+                                      "Theseus reads the same progress after its step boundary and runs the lookup once")
     }
 }

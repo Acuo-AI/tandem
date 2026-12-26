@@ -10,15 +10,18 @@ enum NativeWritingSelftest {
         observed.observe = { seen.add(String(decoding: $0, as: UTF8.self)) }
         let child = observed
         let portable = NativeWritingComparison.portable { child }
-        let research = try await researchRun(.standard)
-        let document = try await guide(.standard)
-        try require(seen.all.isEmpty, "A normal launch keeps the original route")
+        let research = try await researchRun(.configured(arguments: []))
+        let document = try await guide(.configured(arguments: []))
+        guard case .portable(let resolve) = NativeWritingComparison.configured(arguments: []) else {
+            throw NativeTaskFixture.Failure.assertion("Writing needs the installed harness")
+        }
+        try require(try resolve().script == worker.script, "A normal launch uses the installed package")
         try require(try await researchRun(portable) == research, "The research report and sources survive interruption on either route")
         try require(try await guide(portable) == document, "Both routes preserve all four revised sections")
         let commands = seen.all.compactMap { raw in (try? NativeTaskStore.object(Data(raw.utf8)))?["command"] as? [String: Any] }
         try require(commands.count == 14 && commands.allSatisfy { ($0["tools"] as? [Any])?.isEmpty == true },
                     "Every generation goes through the host without access to effects")
-        try require(try await guide(portable, resume: .standard) == document, "A normal restart resumes a comparison draft")
+        try require(try await guide(portable, resume: .configured(arguments: [])) == document, "A normal restart resumes a comparison draft")
         try await changedRule(portable, document: false)
         try await changedRule(portable, document: true)
         try await lostReview(child)

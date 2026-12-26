@@ -12,7 +12,6 @@ enum NativeWritingComparison: Sendable {
 
     static func configured(arguments: [String] = ProcessInfo.processInfo.arguments,
                            environment: [String: String] = ProcessInfo.processInfo.environment) -> Self {
-        guard arguments.contains(flag) else { return .standard }
         let comparison = NativeChatComparison(arguments: arguments, environment: environment)
         return .portable { try comparison.worker() }
     }
@@ -38,6 +37,7 @@ enum NativeWritingComparison: Sendable {
         do {
             let run = try NativeHostRun(resolve())
             let reply = try await run.infer(context, observations: []) { _ in try await generate() }
+            guard ProcessInfo.processInfo.arguments.contains(flag) else { return reply }
             let event = "writing portable \(task.workerType) \(phase) candidate \(Date().timeIntervalSince1970 - task.createdAt)s\n"
             FileHandle.standardError.write(Data(event.utf8))
             return reply

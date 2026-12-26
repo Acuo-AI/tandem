@@ -1,7 +1,7 @@
 import Foundation
 import GRDB
 
-struct NativeDSHStateStore: Sendable {
+struct NativeTheseusStateStore: Sendable {
     let database: DatabaseQueue
 
     static func migrate(_ db: Database) throws {
@@ -21,9 +21,9 @@ struct NativeDSHStateStore: Sendable {
 
     func load(_ revision: String, taskID: String) throws -> Data {
         try database.read { db in
-            let chain = try NativeDSHHistory.chain(db, taskID: taskID, revision: revision)
+            let chain = try NativeTheseusHistory.chain(db, taskID: taskID, revision: revision)
             if chain.isEmpty { return try NativeTaskBlobStore.read(db, revision: revision, taskID: taskID) }
-            return try NativeDSHHistory.restore(db, chain: chain)
+            return try NativeTheseusHistory.restore(db, chain: chain)
         }
     }
 }

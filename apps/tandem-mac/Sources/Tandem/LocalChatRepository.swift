@@ -291,7 +291,7 @@ final class LocalChatRepository: ChatRepository, NativeMemoryRepository, NativeP
         migrator.registerMigration(NativeInstructionUseStore.migration) { db in try NativeInstructionUseStore.migrate(db) }
         migrator.registerMigration(NativeTaskStore.pauseMigration) { db in try NativeTaskStore.migratePause(db) }
         migrator.registerMigration(Self.generationDetailMigration) { db in try Self.migrateGenerationDetail(db) }
-        migrator.registerMigration("dshSnapshotsV45") { db in try NativeDSHStateStore.migrate(db) }
+        migrator.registerMigration("dshSnapshotsV45") { db in try NativeTheseusStateStore.migrate(db) }
         migrator.registerMigration(NativeRuleRecordStore.serviceRulesMigration) { db in try NativeRuleRecordStore.migrateServiceRules(db) }
         migrator.registerMigration(NativePreferenceStore.wordsMigration) { db in try NativePreferenceStore.migrateWords(db) }
         migrator.registerMigration(NativeRuleRecordStore.toolNamesMigration) { db in try NativeRuleRecordStore.migrateToolNames(db) }
@@ -306,7 +306,7 @@ final class LocalChatRepository: ChatRepository, NativeMemoryRepository, NativeP
         migrator.registerMigration(TasksMarksStore.migration) { db in try TasksMarksStore.migrate(db) }
         migrator.registerMigration(TasksSuggestionsStore.migration) { db in try TasksSuggestionsStore.migrate(db) }
         migrator.registerMigration("savedNamesV60") { _ in }
-        migrator.registerMigration("incrementalDSHHistory") { db in try NativeDSHHistory.migrate(db) }
+        migrator.registerMigration("incrementalDSHHistory") { db in try NativeTheseusHistory.migrate(db) }
         migrator.registerMigration("companionScheduleHolds") { db in
             try db.execute(sql: """
                 CREATE TABLE companion_schedule_holds(task_id TEXT PRIMARY KEY REFERENCES native_engine_tasks(id) ON DELETE CASCADE);

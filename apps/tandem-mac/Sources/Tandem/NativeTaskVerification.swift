@@ -495,7 +495,7 @@ extension NativeCompanionRun {
         guard checks.count == requests.count else { return checks }
         let records = try verificationRecords()
         let assignment = try verificationHistory().request
-        let observed = requests.contains { $0.countItems != nil } ? try NativeDSHWorker.restored(task.checkpoint).confirmedCounts : nil
+        let observed = requests.contains { $0.countItems != nil } ? try NativeTheseusWorker.restored(task.checkpoint).confirmedCounts : nil
         return try zip(checks, requests).map { check, request in
             guard let digest = check.receipt else { return check }
             let inaccessible = NativeTaskVerification(label: check.label, status: request.kind == .file ? .unavailable : .uncertain,

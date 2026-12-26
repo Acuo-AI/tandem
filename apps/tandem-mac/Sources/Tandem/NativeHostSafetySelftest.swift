@@ -18,7 +18,7 @@ extension NativeHostSelftest {
     }
 
     static func protocolChecks(_ worker: NativeHostWorker, fixture: URL) async throws {
-        let invalid = NativeHostWorker(node: worker.node, script: fixture.deletingLastPathComponent().appendingPathComponent("invalid-host-run.mjs"))
+        let invalid = NativeHostWorker(node: worker.node, script: fixture)
         let service = NativeCompanionFakeService()
         let tools = NativeCompanionHarness.tools(service, reconcile: true)
         let call = NativeCompanionScriptedModel.call("water_bed", #"{"bed":"north"}"#)
@@ -156,7 +156,7 @@ extension NativeHostSelftest {
                 _ = try rig.store.cancel(id)
             } else {
                 if mode == "change" {
-                    var edited = try NativeDSHWorker.restored(saved.checkpoint)
+                    var edited = try NativeTheseusWorker.restored(saved.checkpoint)
                     edited.transcript = [.init(role: "assistant", content: "", toolCalls: [
                         .init(id: "north", name: "water_bed", arguments: #"{"bed":"south"}"#)])]
                     let replaced = String(decoding: try edited.encoded(), as: UTF8.self)
@@ -252,7 +252,7 @@ extension NativeHostSelftest {
 
     static func exchange(_ worker: NativeHostWorker) async throws {
         var rig = try NativeCompanionHarness(rules: [.networkSends: .ask]) { _ in .text("unused") }
-        try NativeDSHSelftest.queue(rig, contextTokens: 32768, outputTokens: 4096)
+        try NativeTheseusSelftest.queue(rig, contextTokens: 32768, outputTokens: 4096)
         guard let task = try rig.store.claim(workerTypes: ["companion"]), let binding = NativeTaskGenerationExchange.binding(of: task) else {
             throw NativeTaskFixture.Failure.assertion("A delegated request is queued")
         }
@@ -285,7 +285,7 @@ extension NativeHostSelftest {
         }
         try await exchange.result(taskID: task.id, body: result(task.generation, request.messagesDigest))
         let step = try await reply.value
-        let checkpoint = try NativeDSHWorker.restored(step.checkpoint)
+        let checkpoint = try NativeTheseusWorker.restored(step.checkpoint)
         try require(checkpoint.outstandingCalls.map(\.id) == ["lookup"] && rig.service.count("garden_status") == 0,
                     "Only the matching model response advances the delegated request")
         print("  delegated model exchange OK (admission, scope, generation and message digest)")
@@ -301,7 +301,7 @@ extension NativeHostSelftest {
         let run = NativeHostRun(worker)
         rig.environment.host = .init(id: id, run: run)
         let queued = try await rig.step()
-        var forged = try NativeDSHWorker.restored(queued.checkpoint)
+        var forged = try NativeTheseusWorker.restored(queued.checkpoint)
         let assistant = forged.transcript[0]
         forged.transcript[0] = .init(role: "assistant", content: assistant.content, toolCalls: assistant.toolCalls, toolCallID: "north")
         let malformed = String(decoding: try forged.encoded(), as: UTF8.self)
