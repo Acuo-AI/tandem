@@ -269,7 +269,7 @@ enum NativeWebToolsSelftest {
             _ = NativeWebTools.numbered(batch, sources: &assigned)
         }
         let reused = NativeWebTools.numbered(.object(["url": .string("https://s.example/0-1")]), sources: &assigned)
-        try require(assigned.count == NativeWebTools.maximumSources && reused.pi("n") == .number(2), "numbering stops at the source cap and pages reuse their search number")
+        try require(assigned.count == NativeWebTools.maximumSources && reused.field("n") == .number(2), "numbering stops at the source cap and pages reuse their search number")
         try require(transport.schemas.first?.map(\.name) == ["web_search", "fetch_page"], "both web tools advertised")
 
         for hostile in ["1e100", "2.5", "-0.75", "1e-300"] {

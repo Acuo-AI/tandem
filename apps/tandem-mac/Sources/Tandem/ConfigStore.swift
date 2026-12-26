@@ -22,6 +22,22 @@ enum ConfigFile {
     }
 }
 
+enum NativeProfileRevisions {
+    private static let key = "profile_revisions"
+    private static let legacyKey = "pi_profile_revisions"
+
+    static func read(_ configuration: [String: Any]) -> [String: String] {
+        let current = configuration[key] as? [String: String] ?? [:]
+        let legacy = configuration[legacyKey] as? [String: String] ?? [:]
+        return current.merging(legacy) { _, previousBuild in previousBuild }
+    }
+
+    static func write(_ revisions: [String: String], into configuration: inout [String: Any]) {
+        configuration[key] = revisions
+        if configuration[legacyKey] != nil { configuration[legacyKey] = revisions }
+    }
+}
+
 @MainActor
 final class ConfigStore: ObservableObject {
     let sharedModelHost = SharedModelHost()
@@ -53,11 +69,11 @@ final class ConfigStore: ObservableObject {
 
     private func publishSavedProfiles(_ saved: [String: Any]? = nil) {
         guard followsSavedProfiles else { return }
-        NativeSavedProfiles.follow(NativeSavedProfiles(profiles: piCommittedSettings.profiles, roles: piCommittedSettings.modelRoles))
+        NativeSavedProfiles.follow(NativeSavedProfiles(profiles: committedSettings.profiles, roles: committedSettings.modelRoles))
         guard let profileChat, let saved else { return }
-        let key = piCommittedSettings.activeProfileID.flatMap { piCommittedCredentials[$0] ?? legacyCredentials[$0] }
-        let resolved = resolvedChat(piCommittedSettings, key: key, template: saved["chat_template_kwargs"] as? String)
-        profileChat.applySavedModel(resolved, overrides: piCommittedSettings.capabilityOverrides)
+        let key = committedSettings.activeProfileID.flatMap { committedCredentials[$0] ?? legacyCredentials[$0] }
+        let resolved = resolvedChat(committedSettings, key: key, template: saved["chat_template_kwargs"] as? String)
+        profileChat.applySavedModel(resolved, overrides: committedSettings.capabilityOverrides)
     }
 
     let nativeMCP: NativeMCPManager
@@ -90,10 +106,10 @@ final class ConfigStore: ObservableObject {
     private let writeConfiguration: ([String: Any]) throws -> Void
     private let readConfiguration: () -> [String: Any]
     private var savedCredentials: [String: String]
-    private var piCommittedSettings: NativeChatSettings
-    private var piCommittedCredentials: [String: String]
-    private var piCredentialIdentities: [String: String]
-    private var piCommitValid = true
+    private var committedSettings: NativeChatSettings
+    private var committedCredentials: [String: String]
+    private var credentialIdentities: [String: String]
+    private var commitValid = true
     private var unavailableCredentials: Set<String>
     private var pendingCredentials: [String: String] = [:]
     private var legacyCredentials: [String: String] = [:]
@@ -184,9 +200,9 @@ final class ConfigStore: ObservableObject {
         nativeSettings = settings
         nativeAPIKeys = keys
         savedCredentials = keys
-        piCommittedCredentials = keys
-        piCredentialIdentities = keys.mapValues { piHash(Data($0.utf8)) }
-        piCommittedSettings = settings
+        committedCredentials = keys
+        credentialIdentities = keys.mapValues { nativeSHA256(Data($0.utf8)) }
+        committedSettings = settings
         unavailableCredentials = unavailable
         visionBridgeAPIKey = keys[Self.visionBridgeCredentialID] ?? ""
         memoryEndpointAPIKey = keys[Self.memoryCredentialID] ?? ""
@@ -500,21 +516,21 @@ final class ConfigStore: ObservableObject {
     var onSaved: (() -> Void)?
 
     func save() throws {
-        piCommitValid = false
+        commitValid = false
         if let id = entryCredentialRemovalID, untouchedEntryProfileID != id,
            nativeSettings.profiles.contains(where: { $0.id == id }) {
             if pendingCredentials[id] == "" { pendingCredentials.removeValue(forKey: id) }
             entryCredentialRemovalID = nil
         }
         if let id = untouchedEntryProfileID { queueEntryCredentialRemoval(id) }
-        let piCredentialsChanged = Set(pendingCredentials.keys).union(legacyCredentials.keys)
+        let credentialsChanged = Set(pendingCredentials.keys).union(legacyCredentials.keys)
         do {
             if blockedLegacyMigrationID != nil { throw NativeCredentialError.read }
             for id in pendingCredentials.keys.sorted() {
                 guard let value = pendingCredentials[id] else { continue }
                 try credentialStore.set(value.isEmpty ? nil : value, for: id)
                 savedCredentials[id] = value
-                piCredentialIdentities[id] = value.isEmpty ? nil : piHash(Data(value.utf8))
+                credentialIdentities[id] = value.isEmpty ? nil : nativeSHA256(Data(value.utf8))
                 unavailableCredentials.remove(id)
                 pendingCredentials.removeValue(forKey: id)
                 if id == entryCredentialRemovalID { entryCredentialRemovalID = nil }
@@ -523,7 +539,7 @@ final class ConfigStore: ObservableObject {
                 guard let value = legacyCredentials[id] else { continue }
                 try credentialStore.addIfAbsent(value, for: id)
                 savedCredentials[id] = value
-                piCredentialIdentities[id] = value.isEmpty ? nil : piHash(Data(value.utf8))
+                credentialIdentities[id] = value.isEmpty ? nil : nativeSHA256(Data(value.utf8))
                 legacyCredentials.removeValue(forKey: id)
             }
             credentialError = unavailableCredentials.isEmpty ? nil : NativeCredentialError.read.localizedDescription
@@ -545,19 +561,19 @@ final class ConfigStore: ObservableObject {
             memoryMigrationAwaitingCredential = false
             migratedMemoryEndpointSnapshot = nil
         }
-        var revisions = raw["pi_profile_revisions"] as? [String: String] ?? [:]
+        var revisions = NativeProfileRevisions.read(raw)
         for profile in persisted.profiles {
-            let previous = piCommittedSettings.profiles.first { $0.id == profile.id }
-            if revisions[profile.id] == nil || previous?.baseURL != profile.baseURL || previous?.selectedModel != profile.selectedModel || piCredentialsChanged.contains(profile.id) || piCommittedCredentials[profile.id] != savedCredentials[profile.id] {
+            let previous = committedSettings.profiles.first { $0.id == profile.id }
+            if revisions[profile.id] == nil || previous?.baseURL != profile.baseURL || previous?.selectedModel != profile.selectedModel || credentialsChanged.contains(profile.id) || committedCredentials[profile.id] != savedCredentials[profile.id] {
                 revisions[profile.id] = UUID().uuidString.lowercased()
             }
         }
-        merged["pi_profile_revisions"] = revisions
+        NativeProfileRevisions.write(revisions, into: &merged)
         try writeConfiguration(merged)
         nativeMCP.unmovedAddresses = nativeMCPAddresses.exposed(merged["native_mcp_servers"] as? [[String: Any]] ?? [])
-        piCommittedSettings = persisted
-        piCommittedCredentials = savedCredentials
-        piCommitValid = true
+        committedSettings = persisted
+        committedCredentials = savedCredentials
+        commitValid = true
         raw = merged
         publishSavedProfiles(merged)
         capabilityTools = NativeCapabilityTools.catalog(reservedNames: ChatStore.builtInToolNames)
@@ -576,55 +592,55 @@ final class ConfigStore: ObservableObject {
         let credential: String?
         do { credential = try credentialStore.readForStartup(for: id) }
         catch NativeCredentialError.format {
-            piClearCachedCredential(id, unavailable: true)
+            clearCachedCredential(id, unavailable: true)
             throw PiConnectionError.credentialFormat
         } catch {
-            piClearCachedCredential(id, unavailable: true)
+            clearCachedCredential(id, unavailable: true)
             throw PiConnectionError.credentialAccess
         }
         guard let credential, !credential.isEmpty else {
-            piClearCachedCredential(id, unavailable: false)
+            clearCachedCredential(id, unavailable: false)
             throw PiConnectionError.credentialMissing
         }
         guard credential.utf8.count <= 4096, !credential.contains("\r"), !credential.contains("\n") else {
-            piClearCachedCredential(id, unavailable: true)
+            clearCachedCredential(id, unavailable: true)
             throw PiConnectionError.credentialFormat
         }
-        let identity = piHash(Data(credential.utf8))
-        if let expected = piCredentialIdentities[id], expected != identity {
-            piClearCachedCredential(id, unavailable: true)
+        let identity = nativeSHA256(Data(credential.utf8))
+        if let expected = credentialIdentities[id], expected != identity {
+            clearCachedCredential(id, unavailable: true)
             throw PiConnectionError.credentialChanged
         }
-        piCredentialIdentities[id] = identity
+        credentialIdentities[id] = identity
         nativeAPIKeys[id] = credential
         savedCredentials[id] = credential
-        piCommittedCredentials[id] = credential
+        committedCredentials[id] = credential
         unavailableCredentials.remove(id)
         credentialError = unavailableCredentials.isEmpty ? nil : NativeCredentialError.read.localizedDescription
         return binding
     }
 
-    private func piClearCachedCredential(_ id: String, unavailable: Bool) {
+    private func clearCachedCredential(_ id: String, unavailable: Bool) {
         nativeAPIKeys.removeValue(forKey: id)
         savedCredentials.removeValue(forKey: id)
-        piCommittedCredentials.removeValue(forKey: id)
+        committedCredentials.removeValue(forKey: id)
         if unavailable { unavailableCredentials.insert(id) }
         else { unavailableCredentials.remove(id) }
         credentialError = unavailableCredentials.isEmpty ? nil : NativeCredentialError.read.localizedDescription
     }
 
     private func piSelectedProfileConfiguration() throws -> PiSelectedProfileBinding {
-        guard piCommitValid, let committed = piCommittedSettings.activeProfile,
+        guard commitValid, let committed = committedSettings.activeProfile,
               let current = nativeSettings.activeProfile,
               committed.id == current.id, committed.baseURL == current.baseURL,
-              piCommittedSettings.profiles.filter({ $0.id == committed.id }).count == 1,
+              committedSettings.profiles.filter({ $0.id == committed.id }).count == 1,
               nativeSettings.profiles.filter({ $0.id == current.id }).count == 1,
               committed.selectedModel == current.selectedModel,
               pendingCredentials[committed.id] == nil, legacyCredentials[committed.id] == nil,
-              blockedLegacyMigrationID != committed.id else { throw PiBrokerError.unauthorized }
-        let initial = Array(piHash(Data([committed.id, committed.baseURL, committed.selectedModel].joined(separator: "\n").utf8)).prefix(32))
+              blockedLegacyMigrationID != committed.id else { throw NativeBrokerError.unauthorized }
+        let initial = Array(nativeSHA256(Data([committed.id, committed.baseURL, committed.selectedModel].joined(separator: "\n").utf8)).prefix(32))
         let derived = [String(initial[0..<8]), String(initial[8..<12]), String(initial[12..<16]), String(initial[16..<20]), String(initial[20..<32])].joined(separator: "-")
-        let revision = (raw["pi_profile_revisions"] as? [String: String])?[committed.id] ?? derived
+        let revision = NativeProfileRevisions.read(raw)[committed.id] ?? derived
         return try PiSelectedProfileBinding(profileID: committed.id, revision: revision, endpoint: committed.baseURL, model: committed.selectedModel)
     }
 
@@ -632,26 +648,26 @@ final class ConfigStore: ObservableObject {
         let binding = try piSelectedProfileConfiguration()
         let id = binding.profileID
         guard !unavailableCredentials.contains(id),
-              let key = piCommittedCredentials[id], !key.isEmpty,
+              let key = committedCredentials[id], !key.isEmpty,
               key == savedCredentials[id], key == nativeAPIKeys[id],
-              key.utf8.count <= 4096, !key.contains("\r"), !key.contains("\n") else { throw PiBrokerError.unauthorized }
+              key.utf8.count <= 4096, !key.contains("\r"), !key.contains("\n") else { throw NativeBrokerError.unauthorized }
         return binding
     }
 
     func piSelectedProfileOperation(binding: PiSelectedProfileBinding, admission: NativeInferenceAdmission,
                                     accounting: PiSharedAccounting, transport: @escaping PiProviderSend) throws -> PiSelectedProfileOperation {
-        try piCheck(try piSelectedProfileBinding() == binding, .unauthorized)
+        try nativeCheck(try piSelectedProfileBinding() == binding, .unauthorized)
         return PiSelectedProfileOperation(binding: binding, admission: admission, accounting: accounting, validate: { [weak self] in
-            guard let self else { throw PiBrokerError.unavailable }
+            guard let self else { throw NativeBrokerError.unavailable }
             try await self.piValidate(binding)
         }) { [weak self] request, body in
-            guard let self else { throw PiNoSpendRejection(error: PiBrokerError.unavailable) }
+            guard let self else { throw PiNoSpendRejection(error: NativeBrokerError.unavailable) }
             return try await self.piSend(binding: binding, request: request, body: body, transport: transport)
         }
     }
 
     private func piValidate(_ binding: PiSelectedProfileBinding) throws {
-        try piCheck(try piSelectedProfileBinding() == binding, .unauthorized)
+        try nativeCheck(try piSelectedProfileBinding() == binding, .unauthorized)
     }
 
     private func piSend(binding: PiSelectedProfileBinding, request: PiModelRequest, body: Data,
@@ -659,10 +675,10 @@ final class ConfigStore: ObservableObject {
         try await request.validateHostTools()
         let key: String
         do {
-            try piCheck(try piSelectedProfileBinding() == binding, .unauthorized)
-            guard let committed = piCommittedCredentials[binding.profileID] else { throw PiBrokerError.unauthorized }
+            try nativeCheck(try piSelectedProfileBinding() == binding, .unauthorized)
+            guard let committed = committedCredentials[binding.profileID] else { throw NativeBrokerError.unauthorized }
             key = committed
-            try piCheck(!piContainsCredential(body, key: key), .unauthorized)
+            try nativeCheck(!piContainsCredential(body, key: key), .unauthorized)
         } catch { throw PiNoSpendRejection(error: error) }
         var outgoing = URLRequest(url: binding.endpoint.appendingPathComponent("chat/completions"))
         outgoing.httpMethod = "POST"
@@ -673,11 +689,11 @@ final class ConfigStore: ObservableObject {
         do { try await request.memoryAuthority?.validate(request) } catch where !(error is CancellationError) { throw PiNoSpendRejection(error: error) }
         try Task.checkCancellation()
         let response = try await transport(outgoing, request)
-        try piCheck(try piSelectedProfileBinding() == binding, .unauthorized)
-        try piCheck(!piContainsCredential(response.0, key: key), .unauthorized)
+        try nativeCheck(try piSelectedProfileBinding() == binding, .unauthorized)
+        try nativeCheck(!piContainsCredential(response.0, key: key), .unauthorized)
         if response.1 == 200 {
-            let typed = try PiProviderCodec.reply(PiValue.piRead(response.0), request: request, model: binding.model)
-            try piCheck(!piContainsCredential(typed.piData(), key: key), .unauthorized)
+            let typed = try PiProviderCodec.reply(NativeJSONValue.readJSON(response.0), request: request, model: binding.model)
+            try nativeCheck(!piContainsCredential(typed.sortedJSONData(), key: key), .unauthorized)
         }
         return response
     }
@@ -699,8 +715,8 @@ final class ConfigStore: ObservableObject {
 
     func piProviderMetadata(binding: PiSelectedProfileBinding, path: String, http: PiProviderHTTP) async throws -> Data {
         try piValidate(binding)
-        try piCheck(["models", "key"].contains(path), .unauthorized)
-        guard let key = piCommittedCredentials[binding.profileID] else { throw PiBrokerError.unauthorized }
+        try nativeCheck(["models", "key"].contains(path), .unauthorized)
+        guard let key = committedCredentials[binding.profileID] else { throw NativeBrokerError.unauthorized }
         var outgoing = URLRequest(url: binding.endpoint.appendingPathComponent(path))
         outgoing.httpMethod = "GET"
         outgoing.timeoutInterval = 30
@@ -708,7 +724,7 @@ final class ConfigStore: ObservableObject {
         outgoing.setValue("Bearer " + key, forHTTPHeaderField: "Authorization")
         let (data, _) = try await http.send(outgoing)
         try piValidate(binding)
-        try piCheck(!piContainsCredential(data, key: key), .unauthorized)
+        try nativeCheck(!piContainsCredential(data, key: key), .unauthorized)
         return data
     }
 
@@ -760,11 +776,11 @@ final class ConfigStore: ObservableObject {
     }
 
     var savedModelSettings: NativeChatSettings {
-        piCommittedSettings
+        committedSettings
     }
 
     func modelNeedsKey(_ id: String) -> Bool {
-        unavailableCredentials.contains(id) || piCommittedCredentials[id]?.nilIfBlank != nil
+        unavailableCredentials.contains(id) || committedCredentials[id]?.nilIfBlank != nil
     }
 
     var visionBridgeResolved: VisionBridgeConfig? {
@@ -772,7 +788,7 @@ final class ConfigStore: ObservableObject {
     }
 
     var savedImageConfiguration: VisionBridgeConfig? {
-        imageConfiguration(piCommittedSettings, keys: piCommittedCredentials, bridgeKey: piCommittedCredentials[Self.visionBridgeCredentialID])
+        imageConfiguration(committedSettings, keys: committedCredentials, bridgeKey: committedCredentials[Self.visionBridgeCredentialID])
     }
 
     private func imageConfiguration(_ nativeSettings: NativeChatSettings, keys: [String: String], bridgeKey: String?) -> VisionBridgeConfig? {
@@ -993,19 +1009,19 @@ final class ConfigStore: ObservableObject {
         selectNativeModel(model)
         guard let id = nativeSettings.activeProfileID else { return }
         guard var disk = Self.choosing(model, profile: id, in: readConfiguration()) else { return }
-        var revisions = disk["pi_profile_revisions"] as? [String: String] ?? [:]
-        if piCommittedSettings.profiles.first(where: { $0.id == id })?.selectedModel != model {
+        var revisions = NativeProfileRevisions.read(disk)
+        if committedSettings.profiles.first(where: { $0.id == id })?.selectedModel != model {
             revisions[id] = UUID().uuidString.lowercased()
         }
-        disk["pi_profile_revisions"] = revisions
+        NativeProfileRevisions.write(revisions, into: &disk)
         try writeConfiguration(disk)
-        var committed = piCommittedSettings
+        var committed = committedSettings
         committed.activeProfileID = id
         committed.selectModel(model, basis: .user)
-        committed.activeProfileID = piCommittedSettings.activeProfileID
-        piCommittedSettings = committed
+        committed.activeProfileID = committedSettings.activeProfileID
+        committedSettings = committed
         var current = Self.choosing(model, profile: id, in: raw) ?? raw
-        current["pi_profile_revisions"] = revisions
+        NativeProfileRevisions.write(revisions, into: &current)
         raw = current
         publishSavedProfiles(disk)
     }
@@ -1188,7 +1204,7 @@ final class ConfigStore: ObservableObject {
 
     var unsavedPurchaseNotice: String? {
         let current = nativeSettings.rules.choice(for: .payments)
-        let persisted = piCommittedSettings.rules.choice(for: .payments)
+        let persisted = committedSettings.rules.choice(for: .payments)
         guard current != persisted else { return nil }
         return "Couldn’t save the change. Purchases use \(current.purchaseTitle) now. After a restart, they’ll use \(persisted.purchaseTitle)."
     }

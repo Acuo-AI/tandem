@@ -21,13 +21,13 @@ struct NativeServiceEvidence {
         var isUpdate: Bool { id.hasPrefix("update.") }
 
         init?(_ row: NativeJSONValue, key: String?) {
-            let attributes = row.pi("attributes")
-            guard let identifier = row.pi("entity_id").piString ?? key, !identifier.isEmpty else { return nil }
+            let attributes = row.field("attributes")
+            guard let identifier = row.field("entity_id").stringValue ?? key, !identifier.isEmpty else { return nil }
             id = identifier
-            name = row.pi("friendly_name").piString ?? attributes.pi("friendly_name").piString ?? row.pi("name").piString
-            state = row.pi("state").piString
-            let listed = row.pi("member_entity_ids").piArray ?? attributes.pi("entity_id").piArray ?? []
-            let ids = listed.compactMap(\.piString)
+            name = row.field("friendly_name").stringValue ?? attributes.field("friendly_name").stringValue ?? row.field("name").stringValue
+            state = row.field("state").stringValue
+            let listed = row.field("member_entity_ids").arrayValue ?? attributes.field("entity_id").arrayValue ?? []
+            let ids = listed.compactMap(\.stringValue)
             members = ids.count == listed.count && !ids.contains(id) ? ids : []
             if state == nil, members.isEmpty, name == nil { return nil }
         }
@@ -44,17 +44,17 @@ struct NativeServiceEvidence {
                             search: ((NativeJSONValue) -> Void)? = nil) -> [Self] {
             guard depth < 16 else { return [] }
             func inside(_ child: NativeJSONValue) -> [Self] { records(child, depth: depth + 1, search: search) }
-            if let rows = value.piArray { return rows.flatMap(inside) }
-            guard let object = value.piObject, object["isError"] != .bool(true) else { return [] }
+            if let rows = value.arrayValue { return rows.flatMap(inside) }
+            guard let object = value.objectValue, object["isError"] != .bool(true) else { return [] }
             if object["success"] == .bool(false), object["states"] == nil, object["data"] == nil { return [] }
             if let row = Self(value, key: key) { return [row] }
-            if let states = object["states"]?.piObject {
-                return states.keys.sorted().flatMap { records(value.pi("states").pi($0), key: $0, depth: depth + 1, search: search) }
+            if let states = object["states"]?.objectValue {
+                return states.keys.sorted().flatMap { records(value.field("states").field($0), key: $0, depth: depth + 1, search: search) }
             }
-            if object["entities"]?.piArray != nil { search?(value) }
-            if let domains = object["domain_stats"]?.piObject { return domains.values.flatMap(inside) }
-            if let text = object["text"]?.piString, object["type"] == .string("text"),
-               let decoded = try? NativeJSONValue.piRead(Data(text.utf8), maximumBytes: NativeMCPSDKConnection.responseBytes) {
+            if object["entities"]?.arrayValue != nil { search?(value) }
+            if let domains = object["domain_stats"]?.objectValue { return domains.values.flatMap(inside) }
+            if let text = object["text"]?.stringValue, object["type"] == .string("text"),
+               let decoded = try? NativeJSONValue.readJSON(Data(text.utf8), maximumBytes: NativeMCPSDKConnection.responseBytes) {
                 return inside(decoded)
             }
             for field in ["structuredContent", "data", "entities", "states", "results", "content", "result"] {
@@ -81,9 +81,9 @@ struct NativeServiceEvidence {
     private var display = NativeServiceDisplay()
 
     private static func acceptsList(_ schema: NativeJSONValue) -> Bool {
-        let type = schema.pi("type")
-        if type == .string("array") || type.piArray?.contains(.string("array")) == true { return true }
-        return ["anyOf", "oneOf"].contains { schema.pi($0).piArray?.contains(where: acceptsList) == true }
+        let type = schema.field("type")
+        if type == .string("array") || type.arrayValue?.contains(.string("array")) == true { return true }
+        return ["anyOf", "oneOf"].contains { schema.field($0).arrayValue?.contains(where: acceptsList) == true }
     }
 
     mutating func prepare(_ history: [NativeChatMessage], offered: [NativeToolDefinition]) -> [NativeChatMessage] {
@@ -91,7 +91,7 @@ struct NativeServiceEvidence {
         let connected = offered.filter { $0.serviceID != nil && $0.effect == .read }
         for tool in connected {
             guard let service = tool.serviceID else { continue }
-            let fields = tool.parameters.pi("properties").piObject
+            let fields = tool.parameters.field("properties").objectValue
             let action = NativeToolNames.toolPart(tool.name) ?? ""
             if fields?["entity_id"] != nil || fields?["entity_ids"] != nil ||
                 action.range(of: #"(?:^|_)(?:get|read|list|check|find|search)_?(?:updates?|states?|live_?context|entit(?:y|ies))$"#, options: [.regularExpression, .caseInsensitive]) != nil {
@@ -119,7 +119,7 @@ struct NativeServiceEvidence {
                 }
             }
             if message.role == "tool", let call = message.toolCallID, serviceCalls.remove(call) != nil,
-               let value = try? NativeJSONValue.piRead(Data(message.content.utf8), maximumBytes: NativeMCPSDKConnection.responseBytes) {
+               let value = try? NativeJSONValue.readJSON(Data(message.content.utf8), maximumBytes: NativeMCPSDKConnection.responseBytes) {
                 for row in Entity.records(value) { display.observe(row) }
             }
         }
@@ -176,15 +176,15 @@ struct NativeServiceEvidence {
     }
 
     private static func textReadings(_ value: NativeJSONValue) -> [NativeJSONValue] {
-        let response = value.pi("content")
-        guard response.pi("isError") != .bool(true) else { return [] }
-        return (response.pi("content").piArray ?? []).compactMap { item in
-            guard item.pi("type") == .string("text"), let text = item.pi("text").piString, !text.isEmpty else { return nil }
-            guard let decoded = try? NativeJSONValue.piRead(Data(text.utf8), maximumBytes: NativeMCPSDKConnection.responseBytes) else {
+        let response = value.field("content")
+        guard response.field("isError") != .bool(true) else { return [] }
+        return (response.field("content").arrayValue ?? []).compactMap { item in
+            guard item.field("type") == .string("text"), let text = item.field("text").stringValue, !text.isEmpty else { return nil }
+            guard let decoded = try? NativeJSONValue.readJSON(Data(text.utf8), maximumBytes: NativeMCPSDKConnection.responseBytes) else {
                 return .string(text)
             }
-            guard decoded.pi("success") != .bool(false), decoded.pi("isError") != .bool(true),
-                  let reading = decoded.pi("result").piString ?? decoded.piString, !reading.isEmpty else { return nil }
+            guard decoded.field("success") != .bool(false), decoded.field("isError") != .bool(true),
+                  let reading = decoded.field("result").stringValue ?? decoded.stringValue, !reading.isEmpty else { return nil }
             return .string(reading)
         }
     }
@@ -193,11 +193,11 @@ struct NativeServiceEvidence {
         guard arguments["domain_filter"] == .string("update"), arguments["query"] == .string(""),
               arguments.keys.allSatisfy({ ["domain_filter", "query", "limit", "offset"].contains($0) }),
               arguments["offset"] == nil || arguments["offset"] == .number(0), searches.count == 1, let list = searches.first,
-              list.pi("success") == .bool(true), list.pi("domain_filter") == .string("update"), list.pi("query") == .string(""),
-              list.pi("state_filter") == .null, list.pi("next_offset") == .null, list.pi("entity_next_offset") == .null,
-              list.pi("partial") == .bool(false), list.pi("errors") == .array([]), list.pi("offset") == .number(0),
-              list.pi("has_more") == .bool(false), list.pi("entity_has_more") == .bool(false),
-              list.pi("entity_total_matches") == .number(Double(records.count)), list.pi("entities").piArray?.count == records.count
+              list.field("success") == .bool(true), list.field("domain_filter") == .string("update"), list.field("query") == .string(""),
+              list.field("state_filter") == .null, list.field("next_offset") == .null, list.field("entity_next_offset") == .null,
+              list.field("partial") == .bool(false), list.field("errors") == .array([]), list.field("offset") == .number(0),
+              list.field("has_more") == .bool(false), list.field("entity_has_more") == .bool(false),
+              list.field("entity_total_matches") == .number(Double(records.count)), list.field("entities").arrayValue?.count == records.count
         else { return false }
         return records.allSatisfy(\.isUpdate) && Set(records.map(\.id)).count == records.count
     }
@@ -207,7 +207,7 @@ struct NativeServiceEvidence {
         var searches = [NativeJSONValue]()
         let records = Entity.records(value) { searches.append($0) }
         if services.contains(service), let result,
-           let visible = try? NativeJSONValue.piRead(Data(result.utf8), maximumBytes: NativeMCPSDKConnection.responseBytes) {
+           let visible = try? NativeJSONValue.readJSON(Data(result.utf8), maximumBytes: NativeMCPSDKConnection.responseBytes) {
             let text = Self.textReadings(visible)
             if !text.isEmpty {
                 readings[service, default: []].append(contentsOf: text)
@@ -231,8 +231,8 @@ struct NativeServiceEvidence {
     private static func bulk(_ tool: NativeToolDefinition, members: [String]) -> NativeChatToolCall? {
         guard tool.effect == .read, tool.isAvailable(), let raw = NativeToolNames.toolPart(tool.name),
               raw.range(of: #"(?:^|_)(?:get|read)_?states?$"#, options: [.regularExpression, .caseInsensitive]) != nil else { return nil }
-        let properties = tool.parameters.pi("properties")
-        for field in ["entity_id", "entity_ids"] where acceptsList(properties.pi(field)) {
+        let properties = tool.parameters.field("properties")
+        for field in ["entity_id", "entity_ids"] where acceptsList(properties.field(field)) {
             let arguments = NativeJSONValue.object([field: .array(members.map(NativeJSONValue.string))])
             guard let json = try? NativeToolLoop.serializedResult(arguments),
                   (try? tool.validatedArguments(json)) != nil else { continue }

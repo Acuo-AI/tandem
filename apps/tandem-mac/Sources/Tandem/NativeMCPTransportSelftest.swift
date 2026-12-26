@@ -106,7 +106,7 @@ enum NativeMCPTransportSelftest {
         try await declaredTools.connect()
         let declaredPage = try await declaredTools.listTools(cursor: nil)
         try require(declaredPage.tools.first?.title == "Fixture read", "A service's own title for a tool is kept")
-        try require(declaredPage.tools.first?.outputSchema?.pi("required") == .array([.string("count"), .string("ok")]),
+        try require(declaredPage.tools.first?.outputSchema?.field("required") == .array([.string("count"), .string("ok")]),
                     "A service's declared result shape is kept as sent")
         await declaredTools.disconnect()
         let dataSchema = try connection("data-schema")
@@ -127,7 +127,7 @@ enum NativeMCPTransportSelftest {
         let exact = try connection("exact")
         try await exact.connect()
         let precise = try await exact.call(name: "fixture_read", arguments: [:])
-        try require(precise.pi("structuredContent").pi("count") == .string("9007199254740993") && precise.pi("structuredContent").pi("level") == .number(21.299999999999997),
+        try require(precise.field("structuredContent").field("count") == .string("9007199254740993") && precise.field("structuredContent").field("level") == .number(21.299999999999997),
                     "A long number changed or was refused")
         await exact.disconnect()
         let sse = try connection("sse")

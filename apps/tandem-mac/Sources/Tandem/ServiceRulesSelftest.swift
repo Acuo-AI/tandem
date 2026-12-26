@@ -80,7 +80,7 @@ enum ServiceRulesSelftest {
     static func bindingPin() throws {
         try require(pluginBinding.count == 64 && pluginBinding.hasPrefix("df2d8592858ba72146d6c3e8"), "The binding of a fixed id and address is a fixed value")
         let spelled = "fixture-hub" + "\n" + "https://fixture-hub.example/mcp"
-        try require(pluginBinding == piHash(Data(spelled.utf8)), "The binding hashes the lowercased id, a newline and the address as written")
+        try require(pluginBinding == nativeSHA256(Data(spelled.utf8)), "The binding hashes the lowercased id, a newline and the address as written")
         try require(pluginBinding == NativeMCPStandingPermission.binding(id: "fixture-hub", endpoint: endpoint), "The id's case makes no difference")
         try require(binding == "fixture-hub:" + pluginBinding, "A rule tag is the lowercased service id, a colon and the binding")
         try require(NativeServiceRuleTag.serviceID(binding) == "fixture-hub", "The service id reads back from a tag")
@@ -100,11 +100,11 @@ enum ServiceRulesSelftest {
         let original = NativeRuleRecordStore.tableSQL(name: "native_rule_records", actions: NativeRuleRecordStore.originalActions)
         let actions = NativeRuleRecordStore.tableSQL(name: "native_rule_records_next", actions: NativeRuleRecordStore.earlierActions)
         let cards = NativeRuleRecordStore.tableSQL(name: "native_rule_records_next", actions: NativeRuleRecordStore.earlierActions, cards: true)
-        try require(piHash(Data(original.utf8)).hasPrefix("549b268ce54ec536f671e22a"),
+        try require(nativeSHA256(Data(original.utf8)).hasPrefix("549b268ce54ec536f671e22a"),
                     "The first rules table is created exactly as before")
-        try require(piHash(Data(actions.utf8)).hasPrefix("135481b00ace5766de5e48ff"),
+        try require(nativeSHA256(Data(actions.utf8)).hasPrefix("135481b00ace5766de5e48ff"),
                     "The table for more kinds of action is created exactly as before")
-        try require(piHash(Data(cards.utf8)).hasPrefix("2bce9939b420a78144a9e4a4"),
+        try require(nativeSHA256(Data(cards.utf8)).hasPrefix("2bce9939b420a78144a9e4a4"),
                     "The table for card rules is created exactly as before")
         let services = NativeRuleRecordStore.tableSQL(name: "native_rule_records_next", actions: NativeRuleRecordStore.earlierActions,
                                                       cards: true, services: true)

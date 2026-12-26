@@ -17,10 +17,10 @@ final class NativePiPreparedSession {
         let owner = try NativePiAppOwner(arguments: arguments, executor: executor, ownerBinding: provider.binding.digest, transport: provider.transport, memoryBridge: memoryBridge, tools: tools ?? store?.nativeMCP?.authority, eventTransport: eventTransport, persistent: persistent)
         do {
             let ready = try await owner.start()
-            guard case .number(let port) = ready.pi("port"), let identity = ready.pi("profile").piString else { throw PiBrokerError.invalid }
+            guard case .number(let port) = ready.field("port"), let identity = ready.field("profile").stringValue else { throw NativeBrokerError.invalid }
             let root = owner.session.ledger.owner.url
             let workspace = try AssistantWorkspace(dataRoot: uiRoot, endpoint: URL(string: "http://127.0.0.1:\(Int(port))")!, workspaceRoot: root.appendingPathComponent("runtime/workspaces"),
-                runtimeIdentity: piHash(Data((root.path + ":" + identity).utf8)),
+                runtimeIdentity: nativeSHA256(Data((root.path + ":" + identity).utf8)),
                 events: { cursor in try await owner.events(after: cursor) }) { request in try await owner.http(request) }
             try await owner.bindAssistant(workspace.assistantID)
             return NativePiPreparedSession(provider: provider, owner: owner, workspace: workspace, memoryBridge: memoryBridge)

@@ -76,8 +76,9 @@ def main() -> None:
         with tempfile.TemporaryDirectory(prefix='loss-' + loss + '-', dir=output) as temporary:
             module.test_active_worker_loss_preserves_identity_without_duplicate_effect(Path(temporary), loss)
             checks.append(loss + ': descendant cleanup and preserved task identity')
-    source = app / 'Contents/Resources/PiRuntime/repo/prototypes/pi_assistant/agent.mjs'
-    manifest_path = app / 'Contents/Resources/PiRuntime/manifest.json'
+    runtime = app / 'Contents/Resources/TandemRuntime'
+    source = runtime / 'repo/prototypes/pi_assistant/agent.mjs'
+    manifest_path = runtime / 'manifest.json'
     original = source.read_bytes()
     original_manifest = manifest_path.read_bytes()
     def refused(label):
@@ -91,6 +92,13 @@ def main() -> None:
             else:
                 instance.close()
                 raise AssertionError('Untrusted runtime was accepted')
+    sidecar = runtime / 'repo/services/dsh-runtime/sidecar.mjs'
+    with tempfile.TemporaryDirectory(prefix='missing-', dir=app.parent) as temporary:
+        held = sidecar.rename(Path(temporary) / sidecar.name)
+        try:
+            refused('missing packaged sidecar refused before runtime or state creation')
+        finally:
+            held.rename(sidecar)
     try:
         source.write_bytes(original + b'\n')
         refused('changed packaged source refused before runtime or state creation')

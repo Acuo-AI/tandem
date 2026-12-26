@@ -26,7 +26,7 @@ actor PiHostToolHeldExecutor: PiMockModelExecutor {
         await withCheckedContinuation { continuation = $0 }
     }
     func release() { continuation?.resume(); continuation = nil }
-    func complete(_ request: PiModelRequest) async throws -> PiValue {
+    func complete(_ request: PiModelRequest) async throws -> NativeJSONValue {
         calls += 1
         return try await PiFixtureModel().complete(request)
     }
@@ -57,7 +57,7 @@ enum NativePiToolRevisionFixture {
         let reopened = NativePiModelBroker(ledger: ledger, channel: "tools-channel", executor: model, tools: service)
         let repeated = try await reopened.authorize(binding)
         try await NativePiRuntimeToolFixture.refuses {
-            _ = try await reopened.complete(NativePiModelBrokerFixture.request(repeated, channel: "tools-channel", id: modelWire.pi("id").piString!))
+            _ = try await reopened.complete(NativePiModelBrokerFixture.request(repeated, channel: "tools-channel", id: modelWire.field("id").stringValue!))
         }
         try await NativePiRuntimeToolFixture.refuses { _ = try await reopened.toolOperation(NativePiRuntimeToolFixture.operation(repeated)) }
         let fresh = try await reopened.authorize(NativePiModelBrokerFixture.binding())
@@ -85,29 +85,29 @@ enum NativePiToolRevisionFixture {
                 let running = Task { try await broker.complete(NativePiModelBrokerFixture.request(scope, channel: "tools-channel")) }
                 let deadline = ContinuousClock.now + .seconds(3)
                 while await !model.waiting {
-                    guard ContinuousClock.now < deadline else { running.cancel(); throw PiBrokerError.invalid }
+                    guard ContinuousClock.now < deadline else { running.cancel(); throw NativeBrokerError.invalid }
                     try await Task.sleep(for: .milliseconds(5))
                 }
                 await service.reconnect()
                 await model.release()
                 do {
                     _ = try await running.value
-                    throw PiBrokerError.invalid
-                } catch PiBrokerError.unauthorized { }
+                    throw NativeBrokerError.invalid
+                } catch NativeBrokerError.unauthorized { }
                 try NativePiModelBrokerFixture.check(await model.calls == 0)
             }
-            try NativePiModelBrokerFixture.check(try ledger.snapshot().piArray?.contains { $0.pi("status").piString == "uncertain" } == false)
+            try NativePiModelBrokerFixture.check(try ledger.snapshot().arrayValue?.contains { $0.field("status").stringValue == "uncertain" } == false)
             let fresh = try await broker.authorize(NativePiModelBrokerFixture.binding())
             _ = try await broker.complete(NativePiModelBrokerFixture.request(fresh, channel: "tools-channel"))
             try NativePiModelBrokerFixture.check(await model.calls == 1)
-            try NativePiModelBrokerFixture.check(try ledger.snapshot().piArray?.contains { $0.pi("status").piString == "uncertain" } == false)
+            try NativePiModelBrokerFixture.check(try ledger.snapshot().arrayValue?.contains { $0.field("status").stringValue == "uncertain" } == false)
             await broker.close()
         }
     }
     static func heldDispatch(_ root: URL) async throws {
         let service = PiToolFixtureService()
-        let scope = try PiModelScope(NativePiModelBrokerFixture.binding(), profile: "fixture")
-        let snapshot = try await PiRuntimeToolSnapshot.capture(scope: scope, authority: service)
+        let scope = try NativeModelScope(NativePiModelBrokerFixture.binding(), profile: "fixture")
+        let snapshot = try await NativeRuntimeToolSnapshot.capture(scope: scope, authority: service)
         let request = try PiModelRequest(NativePiModelBrokerFixture.request(scope, channel: "held"), scope: scope, channel: "held", hostTools: snapshot.schemas, hostToolRevision: snapshot.revision, hostToolAuthority: service)
         let gate = PiToolDispatchGate()
         let binding = try PiSelectedProfileBinding(profileID: "fixture", revision: UUID().uuidString.lowercased(), endpoint: "https://openrouter.ai/api/v1", model: "qwen/qwen3.8-flash")
@@ -116,7 +116,7 @@ enum NativePiToolRevisionFixture {
         let accounting = try PiSharedAccounting(root: root, baselineNanos: 0)
         let operation = PiSelectedProfileOperation(binding: binding, admission: admission, accounting: accounting, validate: { try await gate.wait() }, send: { _, _ in
             await gate.send()
-            throw PiBrokerError.invalid
+            throw NativeBrokerError.invalid
         })
         let running = Task { try await operation.complete(request) }
         while await !gate.entered { try await Task.sleep(for: .milliseconds(5)) }
@@ -129,8 +129,8 @@ enum NativePiToolRevisionFixture {
     @MainActor
     static func heldOwnerEntry(_ root: URL) async throws {
         let service = PiToolFixtureService()
-        let scope = try PiModelScope(NativePiModelBrokerFixture.binding(), profile: "fixture")
-        let snapshot = try await PiRuntimeToolSnapshot.capture(scope: scope, authority: service)
+        let scope = try NativeModelScope(NativePiModelBrokerFixture.binding(), profile: "fixture")
+        let snapshot = try await NativeRuntimeToolSnapshot.capture(scope: scope, authority: service)
         let request = try PiModelRequest(NativePiModelBrokerFixture.request(scope, channel: "owner-entry"), scope: scope, channel: "owner-entry", hostTools: snapshot.schemas, hostToolRevision: snapshot.revision, hostToolAuthority: service)
         let profileID = UUID().uuidString.lowercased()
         let config = NativePiCandidateSelftest.config(PiCandidateCredentials(profile: profileID), profileID: profileID)
@@ -141,9 +141,9 @@ enum NativePiToolRevisionFixture {
         let counter = PiToolDispatchGate()
         let operation = try config.piSelectedProfileOperation(binding: binding, admission: admission, accounting: accounting) { _, _ in
             await counter.send()
-            throw PiBrokerError.invalid
+            throw NativeBrokerError.invalid
         }
-        let body = try PiProviderCodec.body(request, model: binding.model).piData()
+        let body = try PiProviderCodec.body(request, model: binding.model).sortedJSONData()
         let entry = PiToolDispatchGate()
         let running = Task.detached {
             try await operation.validateRequest(request)
@@ -152,7 +152,7 @@ enum NativePiToolRevisionFixture {
         }
         let deadline = ContinuousClock.now + .seconds(3)
         while await !entry.entered {
-            guard ContinuousClock.now < deadline else { running.cancel(); throw PiBrokerError.invalid }
+            guard ContinuousClock.now < deadline else { running.cancel(); throw NativeBrokerError.invalid }
             try await Task.sleep(for: .milliseconds(5))
         }
         await service.configure(enabled: false)
@@ -171,16 +171,16 @@ enum NativePiToolRevisionFixture {
         let store = ChatStore(nativeConfig: nil, nativeTransport: nil, repository: repository)
         let memory = NativeRuntimeMemoryBridge(store: store)
         let service = PiToolFixtureService()
-        let scope = try PiModelScope(NativePiModelBrokerFixture.binding(), profile: "fixture")
+        let scope = try NativeModelScope(NativePiModelBrokerFixture.binding(), profile: "fixture")
         let wire = NativePiModelBrokerFixture.request(scope, channel: "memory")
-        let first = try await PiRuntimeToolSnapshot.capture(scope: scope, authority: service)
+        let first = try await NativeRuntimeToolSnapshot.capture(scope: scope, authority: service)
         let request = try PiModelRequest(wire, scope: scope, channel: "memory", hostTools: first.schemas, hostToolRevision: first.revision, hostToolAuthority: service)
         let context = NativeRuntimeMemoryContext(authority: UUID(), binding: scope.wire, generation: scope.subject, selected: [], prompt: "Fixture memory", digest: "fixture-context")
         let augmented = try request.withMemoryContext(context, authority: memory)
         try NativePiModelBrokerFixture.check(augmented.hostToolRevision == request.hostToolRevision && augmented.hostTools == request.hostTools)
         try await augmented.validateHostTools()
         await service.reconnect()
-        let next = try await PiRuntimeToolSnapshot.capture(scope: scope, authority: service)
+        let next = try await NativeRuntimeToolSnapshot.capture(scope: scope, authority: service)
         let changed = try PiModelRequest(wire, scope: scope, channel: "memory", hostTools: next.schemas, hostToolRevision: next.revision, hostToolAuthority: service)
         let changedMemory = try changed.withMemoryContext(context, authority: memory)
         try NativePiModelBrokerFixture.check(request.digest != changed.digest && augmented.digest != changedMemory.digest)

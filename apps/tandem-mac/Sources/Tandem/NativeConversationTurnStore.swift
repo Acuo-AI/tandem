@@ -654,7 +654,7 @@ extension ChatStore {
     nonisolated static func cardSubject(for activity: NativeToolActivity, definitions: [NativeToolDefinition],
                                         spoken: NativeRuleResolver? = nil, asks: Bool = false) -> NativeCardSubject? {
         guard let definition = definitions.first(where: { $0.name == activity.name && $0.id == activity.toolID }),
-              let data = activity.request.data(using: .utf8), let arguments = try? NativeJSONValue.piRead(data).piObject else { return nil }
+              let data = activity.request.data(using: .utf8), let arguments = try? NativeJSONValue.readJSON(data).objectValue else { return nil }
         if NativeTaskTools.startsDocument(definition, arguments), let spoken,
            spoken.decideUnderSpokenAsk(NativeRuleQuery(action: .documents, toolID: NativeTaskTools.toolID), honoringLimitedUse: false).decision == .ask {
             let words = definition.summary?(arguments) ?? definition.wantsPhrase

@@ -137,7 +137,7 @@ final class NativeMCPReadTestController: ObservableObject, Identifiable {
             let data = Data(input.utf8)
             try NativeMCPWireJSON.validate(data, maximumBytes: NativeMCPSDKConnection.responseBytes)
             guard let parsed = try JSONSerialization.jsonObject(with: data) as? [String: Any] else { throw NativeToolError.unavailable }
-            object = try parsed.mapValues { try NativeJSONValue.piDecode($0) }
+            object = try parsed.mapValues { try NativeJSONValue.decodeJSON($0) }
         }
         guard current, let validator = record.validator else { throw NativeToolError.unavailable }
         try validator.validate(.object(object))
@@ -148,14 +148,14 @@ final class NativeMCPReadTestController: ObservableObject, Identifiable {
         guard case .object(let wrapped) = value,
               Set(wrapped.keys) == ["source", "content"], wrapped["source"] == .string(source), let content = wrapped["content"] else { throw NativeToolError.unavailable }
         let text: String
-        if case .array(let blocks) = content.pi("content") {
+        if case .array(let blocks) = content.field("content") {
             let texts = blocks.compactMap { block -> String? in
-                guard block.pi("type") == .string("text"), case .string(let text) = block.pi("text") else { return nil }
+                guard block.field("type") == .string("text"), case .string(let text) = block.field("text") else { return nil }
                 return text
             }
             if !texts.isEmpty { text = texts.joined(separator: "\n\n") }
-            else { text = String(decoding: try content.piData(), as: UTF8.self) }
-        } else { text = String(decoding: try content.piData(), as: UTF8.self) }
+            else { text = String(decoding: try content.sortedJSONData(), as: UTF8.self) }
+        } else { text = String(decoding: try content.sortedJSONData(), as: UTF8.self) }
         return NativeMCPReadTestResult(text: text, source: source)
     }
 }

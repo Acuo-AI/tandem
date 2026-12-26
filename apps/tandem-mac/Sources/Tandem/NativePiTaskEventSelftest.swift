@@ -47,7 +47,7 @@ enum NativePiTaskEventSelftest {
     static func check(_ value: Bool, _ message: String) throws {
         guard value else {
             print("FAIL: task event transport fixture: " + message)
-            throw PiBrokerError.invalid
+            throw NativeBrokerError.invalid
         }
     }
     static func frame(_ id: Int64) -> String {

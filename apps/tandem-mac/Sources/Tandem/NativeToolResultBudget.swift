@@ -27,7 +27,7 @@ enum NativeToolResultBudget {
         var total = budget.used
         for index in result.indices where total > room && result[index].role == "tool" && result[index].content.utf8.count > defaultBytes {
             let message = result[index]
-            let value = (try? NativeJSONValue.piRead(Data(message.content.utf8), maximumBytes: NativeMCPSDKConnection.responseBytes)) ?? .string(message.content)
+            let value = (try? NativeJSONValue.readJSON(Data(message.content.utf8), maximumBytes: NativeMCPSDKConnection.responseBytes)) ?? .string(message.content)
             guard let shorter = try? serialized(value, maximumBytes: defaultBytes) else { continue }
             total += shorter.utf8.count - message.content.utf8.count
             result[index] = NativeChatMessage(role: message.role, content: shorter, toolCallID: message.toolCallID, toolCalls: message.toolCalls, images: message.images)

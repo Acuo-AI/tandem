@@ -61,8 +61,8 @@ enum NativeMCPAuthorityAuthSelftest {
     private static func lease(_ server: NativeMCPServerConfiguration, duration: TimeInterval = 30) throws -> NativeMCPAuthorization {
         try NativeMCPAuthorization(serverID: server.id, endpoint: server.endpoint, token: "temporary-fixture-value", expiresAt: Date().addingTimeInterval(duration))
     }
-    private static func scope(_ role: String = "foreground", mode: String = "assistant") throws -> PiModelScope {
-        try PiModelScope(.object(["subject": .string(UUID().uuidString.lowercased()), "assistant": .string(UUID().uuidString.lowercased()), "conversation": .string(UUID().uuidString.lowercased()), "role": .string(role), "mode": .string(mode)]), profile: "fixture")
+    private static func scope(_ role: String = "foreground", mode: String = "assistant") throws -> NativeModelScope {
+        try NativeModelScope(.object(["subject": .string(UUID().uuidString.lowercased()), "assistant": .string(UUID().uuidString.lowercased()), "conversation": .string(UUID().uuidString.lowercased()), "role": .string(role), "mode": .string(mode)]), profile: "fixture")
     }
 
     @MainActor static func run() async throws {

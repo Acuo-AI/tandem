@@ -42,7 +42,7 @@ enum ReplyMatchesWhatRanSelftest {
             execute: { arguments in
                 script.attempts.hit()
                 if let failure { throw failure }
-                script.changes.add(arguments["device"]?.piString ?? "")
+                script.changes.add(arguments["device"]?.stringValue ?? "")
                 return .object(["off": .bool(true)])
             })
         let harness = try CompanionAskedWorkFixture.harness(enabled: [toolID, CompanionAskedWorkFixture.notesToolID, NativeWebTools.researchToolID], extra: [tool]) { _, messages, _ in

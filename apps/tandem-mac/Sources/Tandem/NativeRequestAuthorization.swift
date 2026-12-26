@@ -771,9 +771,9 @@ struct NativeRequestAuthorizer: Sendable {
         guard !data.isEmpty, data.count <= limit, let validator else { return nil }
         do {
             try NativeMCPWireJSON.validate(data, maximumBytes: limit)
-            let value = try NativeJSONValue.piRead(data, maximumBytes: limit)
+            let value = try NativeJSONValue.readJSON(data, maximumBytes: limit)
             try validator.validate(value)
-            return value.piObject
+            return value.objectValue
         } catch {
             return nil
         }

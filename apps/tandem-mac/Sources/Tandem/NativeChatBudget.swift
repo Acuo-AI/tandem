@@ -134,7 +134,7 @@ struct NativeChatBudget: Equatable, Sendable {
     }
 
     static func cost(_ schemas: [NativeToolSchema]) -> Int {
-        schemas.reduce(0) { $0 + $1.name.utf8.count + $1.description.utf8.count + ((try? $1.parameters.piData())?.count ?? 0) }
+        schemas.reduce(0) { $0 + $1.name.utf8.count + $1.description.utf8.count + ((try? $1.parameters.sortedJSONData())?.count ?? 0) }
     }
 
     static func measure(_ messages: [NativeChatMessage], schemas: [NativeToolSchema] = [], ruleBytes: Int = 0,

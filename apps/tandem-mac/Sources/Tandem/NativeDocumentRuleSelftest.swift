@@ -108,7 +108,7 @@ enum NativeDocumentRuleSelftest {
     }
 
     static func expectedSentence(_ request: NativeToolConfirmationRequest) -> String? {
-        guard let data = request.request.data(using: .utf8), let arguments = try? NativeJSONValue.piRead(data).piObject,
+        guard let data = request.request.data(using: .utf8), let arguments = try? NativeJSONValue.readJSON(data).objectValue,
               let summary = NativeTaskTools.summary(arguments) else { return nil }
         let phrase: String = summary.prefix(1).lowercased() + String(summary.dropFirst())
         return "Sam wants to \(phrase)."
@@ -368,7 +368,7 @@ enum NativeDocumentRuleSelftest {
                         inReply ? "Asked for in the reply, the app's start writes in the reply and makes no document"
                             : "Otherwise the app's start is the same as before: \(judged)")
             let documentStarts = starts.filter { activity in
-                guard let data = activity.request.data(using: .utf8), let arguments = try? NativeJSONValue.piRead(data).piObject else { return false }
+                guard let data = activity.request.data(using: .utf8), let arguments = try? NativeJSONValue.readJSON(data).objectValue else { return false }
                 return NativeTaskTools.createsDocument(arguments) || arguments["worker_type"] == .string("document")
             }
             try require(documentStarts.isEmpty, "No document start is made: \(judged)")

@@ -48,7 +48,7 @@
 5 apps/tandem-mac/Sources/Tandem/NativePiCandidateSelftest.swift
 1 apps/tandem-mac/Sources/Tandem/NativePiCheckpointPolicy.swift
 4 apps/tandem-mac/Sources/Tandem/NativePiModelBrokerFixture.swift
-4 apps/tandem-mac/Sources/Tandem/NativePiModelProtocol.swift
+3 apps/tandem-mac/Sources/Tandem/NativePiModelProtocol.swift
 5 apps/tandem-mac/Sources/Tandem/NativePiNativeContract.swift
 1 apps/tandem-mac/Sources/Tandem/NativePiPresentation.swift
 5 apps/tandem-mac/Sources/Tandem/NativePiPresentationSelftest.swift

@@ -430,7 +430,7 @@ enum TasksSuggestionProposer {
     }
 
     static func item(_ value: NativeJSONValue, chats: [TasksSuggestionChat], now: Date) -> TasksSuggestion? {
-        guard let itemValidator, (try? itemValidator.validate(value)) != nil, let object = value.piObject else { return nil }
+        guard let itemValidator, (try? itemValidator.validate(value)) != nil, let object = value.objectValue else { return nil }
         let title = trimmed(object["title"])
         let reason = trimmed(object["reason"])
         guard !title.isEmpty, !reason.isEmpty, let chat = chats.first(where: { $0.key == trimmed(object["chat"]) }),

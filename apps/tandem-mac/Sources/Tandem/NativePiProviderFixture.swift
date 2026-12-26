@@ -13,7 +13,7 @@ final class PiProviderFixtureState: @unchecked Sendable {
     func calls() -> [String] { lock.lock(); defer { lock.unlock() }; return paths }
     func response(_ request: URLRequest) throws -> (Data, Int, [String: String], Double) {
         lock.lock(); defer { lock.unlock() }
-        try piCheck(request.url?.host == "openrouter.ai" && request.value(forHTTPHeaderField: "Authorization") == "Bearer " + PiCandidateCredentials.key)
+        try nativeCheck(request.url?.host == "openrouter.ai" && request.value(forHTTPHeaderField: "Authorization") == "Bearer " + PiCandidateCredentials.key)
         let path = request.url!.lastPathComponent
         paths.append(path)
         if behavior == "checkpoint-held" && path == "completions" { _ = PiCheckpointDeadline(seconds: 0.5, code: 124) }
@@ -26,12 +26,12 @@ final class PiProviderFixtureState: @unchecked Sendable {
         if behavior == "timeout" { throw URLError(.timedOut) }
         if path == "models" {
             if behavior == "metadata-echo" {
-                var fields = Self.catalog.piObject!
+                var fields = Self.catalog.objectValue!
                 fields["description"] = .string(PiCandidateCredentials.key)
-                let text = String(decoding: try PiValue.object(fields).piData(), as: UTF8.self).replacingOccurrences(of: PiCandidateCredentials.key, with: "\\u0069n-memory-mock-credential")
+                let text = String(decoding: try NativeJSONValue.object(fields).sortedJSONData(), as: UTF8.self).replacingOccurrences(of: PiCandidateCredentials.key, with: "\\u0069n-memory-mock-credential")
                 return (Data(text.utf8), 200, [:], 0)
             }
-            return (try (behavior.hasPrefix("checkpoint") ? Self.checkpointCatalog : Self.catalog).piData(), 200, [:], 0)
+            return (try (behavior.hasPrefix("checkpoint") ? Self.checkpointCatalog : Self.catalog).sortedJSONData(), 200, [:], 0)
         }
         if path == "key" { return (Data("{\"data\":{\"usage\":0.25}}".utf8), 200, [:], 0) }
         var data = request.httpBody
@@ -40,42 +40,42 @@ final class PiProviderFixtureState: @unchecked Sendable {
             var collected = Data(), bytes = [UInt8](repeating: 0, count: 4096)
             while stream.hasBytesAvailable {
                 let count = stream.read(&bytes, maxLength: bytes.count)
-                try piCheck(count >= 0 && collected.count + count <= 16384)
+                try nativeCheck(count >= 0 && collected.count + count <= 16384)
                 if count == 0 { break }
                 collected.append(contentsOf: bytes.prefix(count))
             }
             data = collected
         }
-        guard let data else { throw PiBrokerError.invalid }
-        let body = try PiValue.piRead(data)
-        try piCheck(body.pi("model").piString == "qwen/qwen3.8-flash" && [PiValue.number(256), .number(1024)].contains(body.pi("max_tokens")) && body.pi("reasoning").pi("enabled") == .bool(false))
-        try piCheck(body.pi("provider").pi("max_price").pi("prompt") == .number(behavior.hasPrefix("checkpoint") ? 0.17 : behavior == "production" ? 0.06 : 0.05) && body.pi("provider").pi("allow_fallbacks") == .bool(false))
-        let names = body.pi("tools").piArray!.compactMap { $0.pi("function").pi("name").piString }
-        let messages = body.pi("messages").piArray!, last = body.pi("messages").piArray!.last!
+        guard let data else { throw NativeBrokerError.invalid }
+        let body = try NativeJSONValue.readJSON(data)
+        try nativeCheck(body.field("model").stringValue == "qwen/qwen3.8-flash" && [NativeJSONValue.number(256), .number(1024)].contains(body.field("max_tokens")) && body.field("reasoning").field("enabled") == .bool(false))
+        try nativeCheck(body.field("provider").field("max_price").field("prompt") == .number(behavior.hasPrefix("checkpoint") ? 0.17 : behavior == "production" ? 0.06 : 0.05) && body.field("provider").field("allow_fallbacks") == .bool(false))
+        let names = body.field("tools").arrayValue!.compactMap { $0.field("function").field("name").stringValue }
+        let messages = body.field("messages").arrayValue!, last = body.field("messages").arrayValue!.last!
         let worker = names.contains("write_file")
-        let prompt = messages.first?.pi("content").piString ?? ""
+        let prompt = messages.first?.field("content").stringValue ?? ""
         memoryChecks.append((worker, prompt.contains("What the user asked you to remember")))
-        try piCheck(!prompt.contains("Other-bank-only evidence"))
-        let count = messages.filter { $0.pi("role").piString == "tool" }.count
-        var name: String?, args: PiValue = .object([:])
+        try nativeCheck(!prompt.contains("Other-bank-only evidence"))
+        let count = messages.filter { $0.field("role").stringValue == "tool" }.count
+        var name: String?, args: NativeJSONValue = .object([:])
         if worker && count < 3 {
             name = ["read_file", "write_file", "check_python"][count]
             args = .object(name == "write_file" ? ["path": .string("sum.py"), "content": .string("def add(a, b):\n    return a + b\n")] : ["path": .string("sum.py")])
-        } else if names.contains("create_document"), last.pi("role").piString == "user", let text = last.pi("content").piString, text.hasPrefix("Write a workshop plan") {
+        } else if names.contains("create_document"), last.field("role").stringValue == "user", let text = last.field("content").stringValue, text.hasPrefix("Write a workshop plan") {
             name = "create_document"; args = .object(["title": .string("Workshop plan")])
-        } else if names.contains("delegate"), last.pi("role").piString == "user", let text = last.pi("content").piString, text.hasPrefix("/task ") {
+        } else if names.contains("delegate"), last.field("role").stringValue == "user", let text = last.field("content").stringValue, text.hasPrefix("/task ") {
             name = "delegate"; args = .object(["objective": .string(String(text.dropFirst(6)))])
         }
-        var message: [String: PiValue] = ["role": .string("assistant"), "content": .string(behavior.hasPrefix("checkpoint") ? "OK" : "HTTP provider fixture reply.")]
-        if behavior == "production", body.pi("max_tokens") == .number(1024) {
-            let document: PiValue = prompt.contains("Plan at most")
+        var message: [String: NativeJSONValue] = ["role": .string("assistant"), "content": .string(behavior.hasPrefix("checkpoint") ? "OK" : "HTTP provider fixture reply.")]
+        if behavior == "production", body.field("max_tokens") == .number(1024) {
+            let document: NativeJSONValue = prompt.contains("Plan at most")
                 ? .object(["sections": .array([.object(["heading": .string("Plan"), "instructions": .string("Use notes")])])])
                 : .object(["text": .string("Prepare, then discuss the supplied notes.")])
-            message["content"] = .string(String(decoding: try document.piData(), as: UTF8.self))
+            message["content"] = .string(String(decoding: try document.sortedJSONData(), as: UTF8.self))
         }
         if let name {
             message["content"] = .null
-            message["tool_calls"] = .array([.object(["id": .string(UUID().uuidString.lowercased()), "type": .string("function"), "function": .object(["name": .string(name), "arguments": .string(String(decoding: try args.piData(), as: UTF8.self))])])])
+            message["tool_calls"] = .array([.object(["id": .string(UUID().uuidString.lowercased()), "type": .string("function"), "function": .object(["name": .string(name), "arguments": .string(String(decoding: try args.sortedJSONData(), as: UTF8.self))])])])
         }
         if behavior == "escaped-echo" { message["content"] = .string(PiCandidateCredentials.key) }
         if behavior == "nested-echo" {
@@ -83,18 +83,18 @@ final class PiProviderFixtureState: @unchecked Sendable {
             message["content"] = .null
             message["tool_calls"] = .array([.object(["id": .string(UUID().uuidString.lowercased()), "type": .string("function"), "function": .object(["name": .string("delegate"), "arguments": .string("{\"objective\":\"\\u0069n-memory-mock-credential\"}")])])])
         }
-        let reply: PiValue = .object(["model": .string("qwen/qwen3.8-flash"), "choices": .array([.object(["finish_reason": .string(name == nil ? "stop" : "tool_calls"), "message": .object(message)])]), "usage": behavior == "missing-cost" ? .object(["prompt_tokens": .number(20), "completion_tokens": .number(4)]) : .object(["prompt_tokens": .number(20), "completion_tokens": .number(4), "cost": .number(0.000028)])])
-        let replyData = try reply.piData()
+        let reply: NativeJSONValue = .object(["model": .string("qwen/qwen3.8-flash"), "choices": .array([.object(["finish_reason": .string(name == nil ? "stop" : "tool_calls"), "message": .object(message)])]), "usage": behavior == "missing-cost" ? .object(["prompt_tokens": .number(20), "completion_tokens": .number(4)]) : .object(["prompt_tokens": .number(20), "completion_tokens": .number(4), "cost": .number(0.000028)])])
+        let replyData = try reply.sortedJSONData()
         let encoded = behavior == "escaped-echo" ? Data(String(decoding: replyData, as: UTF8.self).replacingOccurrences(of: PiCandidateCredentials.key, with: "\\u0069n-memory-mock-credential").utf8) : replyData
         return (encoded, 200, [:], (behavior == "held" || behavior == "checkpoint-held") ? 5 : (worker ? 0.3 : 0.01))
     }
-    static var checkpointCatalog: PiValue {
-        var entry = catalog.pi("data").piArray![0].piObject!
+    static var checkpointCatalog: NativeJSONValue {
+        var entry = catalog.field("data").arrayValue![0].objectValue!
         entry["pricing"] = .object(["prompt": .string("0.00000015"), "completion": .string("0.00000047"), "request": .string("0")])
         return .object(["data": .array([.object(entry)])])
     }
-    static var catalog: PiValue {
-        .object(["data": .array([.object(["id": .string("qwen/qwen3.8-flash"), "reasoning": .object(["mandatory": .bool(false)]), "supported_parameters": .array(["tools", "max_tokens", "reasoning"].map(PiValue.string)), "pricing": .object(["prompt": .string("0.00000005"), "completion": .string("0.0000001"), "request": .string("0"), "input_cache_read": .string("0.000000025")])])])])
+    static var catalog: NativeJSONValue {
+        .object(["data": .array([.object(["id": .string("qwen/qwen3.8-flash"), "reasoning": .object(["mandatory": .bool(false)]), "supported_parameters": .array(["tools", "max_tokens", "reasoning"].map(NativeJSONValue.string)), "pricing": .object(["prompt": .string("0.00000005"), "completion": .string("0.0000001"), "request": .string("0"), "input_cache_read": .string("0.000000025")])])])])
     }
 }
 

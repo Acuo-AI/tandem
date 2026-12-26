@@ -148,25 +148,25 @@ enum NativePiNativeContext {
     static var presentation = NativePiPresentation()
     static func validateIsolation(_ arguments: [String], environment: [String: String], foundationHome: URL, accountHome: URL) throws {
         guard let isolatedHome = environment["CFFIXED_USER_HOME"], isolatedHome.hasPrefix("/"),
-              let index = arguments.firstIndex(of: "--root"), index + 1 < arguments.count else { throw PiBrokerError.invalid }
+              let index = arguments.firstIndex(of: "--root"), index + 1 < arguments.count else { throw NativeBrokerError.invalid }
         let home = try piCanonical(URL(fileURLWithPath: isolatedHome))
         let actualHome = try piCanonical(accountHome)
-        try piCheck(home.path != actualHome.path && !actualHome.path.hasPrefix(home.path + "/") && home.path != "/"
+        try nativeCheck(home.path != actualHome.path && !actualHome.path.hasPrefix(home.path + "/") && home.path != "/"
             && (try piCanonical(foundationHome)).path == home.path)
         let folders = try AppLocations.protectedConfigFolders(home: actualHome, considering: home)
         let libraries = ["Library/Application Support/" + NativeAttachmentStore.supportFolderName, "Library/Keychains"]
         for folder in folders + libraries.map({ actualHome.appendingPathComponent($0) }) {
             let protected = try piCanonical(folder).path
-            try piCheck(home.path != protected && !home.path.hasPrefix(protected + "/") && !protected.hasPrefix(home.path + "/"))
+            try nativeCheck(home.path != protected && !home.path.hasPrefix(protected + "/") && !protected.hasPrefix(home.path + "/"))
         }
-        try piCheck(try piCanonical(URL(fileURLWithPath: arguments[index + 1])).path.hasPrefix(home.path + "/"))
+        try nativeCheck(try piCanonical(URL(fileURLWithPath: arguments[index + 1])).path.hasPrefix(home.path + "/"))
         if let config = environment[AppLocations.settingName] {
-            try piCheck(try piCanonical(URL(fileURLWithPath: config)).path.hasPrefix(home.path + "/"))
+            try nativeCheck(try piCanonical(URL(fileURLWithPath: config)).path.hasPrefix(home.path + "/"))
         }
     }
     static func cancelBootstrap() { bootstrapSession?.killOwnedGroup() }
     static func prepareFixture(_ arguments: [String]) async throws {
-        guard let account = getpwuid(getuid()), let directory = account.pointee.pw_dir else { throw PiBrokerError.invalid }
+        guard let account = getpwuid(getuid()), let directory = account.pointee.pw_dir else { throw NativeBrokerError.invalid }
         try validateIsolation(arguments, environment: ProcessInfo.processInfo.environment,
             foundationHome: FileManager.default.homeDirectoryForCurrentUser,
             accountHome: URL(fileURLWithPath: String(cString: directory)))

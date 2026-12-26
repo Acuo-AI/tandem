@@ -10,12 +10,12 @@ actor NativePiAppOwner {
     private var eventStreams: [UUID: (Task<Void, Never>, PiOwnedTaskEventConnection, AsyncThrowingStream<AssistantTaskEvent, Error>.Continuation)] = [:]
     let memoryBridge: NativeRuntimeMemoryBridge?
     private var reader: Task<Void, Never>?
-    private var pending: [String: CheckedContinuation<PiValue, Error>] = [:]
-    private var ready: PiValue?
-    private var startWaiter: CheckedContinuation<PiValue, Error>?
+    private var pending: [String: CheckedContinuation<NativeJSONValue, Error>] = [:]
+    private var ready: NativeJSONValue?
+    private var startWaiter: CheckedContinuation<NativeJSONValue, Error>?
     private var closed = false
     private var assistant: String?
-    private var bindings: [String: PiValue] = [:]
+    private var bindings: [String: NativeJSONValue] = [:]
     private var activeForeground: Set<String> = []
     private var granting: [String: Task<Void, Error>] = [:]
     private var commandTimers: [String: Task<Void, Never>] = [:]
@@ -30,7 +30,7 @@ actor NativePiAppOwner {
         self.session = session
         runner = Task.detached { await session.run() }
     }
-    func start() async throws -> PiValue {
+    func start() async throws -> NativeJSONValue {
         let channel = self.channel
         reader = Task.detached {
             do { while let frame = try channel.next() { await self.receive(frame) } }
@@ -42,27 +42,27 @@ actor NativePiAppOwner {
             try await self.waitForReady()
         }
     }
-    private func waitForReady() async throws -> PiValue {
-        try piCheck(!closed, .unavailable)
+    private func waitForReady() async throws -> NativeJSONValue {
+        try nativeCheck(!closed, .unavailable)
         if let ready { return ready }
         return try await withCheckedThrowingContinuation { startWaiter = $0 }
     }
-    private func receive(_ frame: PiValue) {
-        if frame.pi("op").piString == "ready", ready == nil {
+    private func receive(_ frame: NativeJSONValue) {
+        if frame.field("op").stringValue == "ready", ready == nil {
             ready = frame
             startWaiter?.resume(returning: frame)
             startWaiter = nil
-        } else if frame.pi("op").piString == "document_handoff" {
+        } else if frame.field("op").stringValue == "document_handoff" {
             Task { await documentHandoff(frame) }
-        } else if let id = frame.pi("id").piString, let waiter = pending.removeValue(forKey: id) {
+        } else if let id = frame.field("id").stringValue, let waiter = pending.removeValue(forKey: id) {
             commandTimers.removeValue(forKey: id)?.cancel()
-            if frame.pi("op").piString == "refused" { waiter.resume(throwing: PiBrokerError.unauthorized) }
+            if frame.field("op").stringValue == "refused" { waiter.resume(throwing: NativeBrokerError.unauthorized) }
             else { waiter.resume(returning: frame) }
-        } else if frame.pi("op").piString == "disconnected" { disconnected() }
+        } else if frame.field("op").stringValue == "disconnected" { disconnected() }
         else { disconnected() }
     }
-    private func documentHandoff(_ frame: PiValue) async {
-        let requestID = frame.pi("id")
+    private func documentHandoff(_ frame: NativeJSONValue) async {
+        let requestID = frame.field("id")
         do {
             let taskID = try await authorizeDocumentHandoff(frame)
             try channel.send(.object(["op": .string("document_handoff_reply"), "id": requestID, "ok": .bool(true), "result": .object(["task_id": .string(taskID)])]))
@@ -70,22 +70,22 @@ actor NativePiAppOwner {
             try? channel.send(.object(["op": .string("document_handoff_reply"), "id": requestID, "ok": .bool(false), "error": .string("unavailable")]))
         }
     }
-    func authorizeDocumentHandoff(_ frame: PiValue) async throws -> String {
-        let subject = try piUUID(frame.pi("subject"))
-        let taskID = try piUUID(frame.pi("task_id"))
-        guard let binding = bindings[subject], let assistant else { throw PiBrokerError.unauthorized }
-        try piCheck(activeForeground.contains(subject) && binding.pi("role") == .string("foreground")
-            && binding.pi("mode") == .string("assistant") && binding.pi("assistant").piString == assistant
-            && binding.pi("conversation") == frame.pi("conversation"), .unauthorized)
+    func authorizeDocumentHandoff(_ frame: NativeJSONValue) async throws -> String {
+        let subject = try checkedUUID(frame.field("subject"))
+        let taskID = try checkedUUID(frame.field("task_id"))
+        guard let binding = bindings[subject], let assistant else { throw NativeBrokerError.unauthorized }
+        try nativeCheck(activeForeground.contains(subject) && binding.field("role") == .string("foreground")
+            && binding.field("mode") == .string("assistant") && binding.field("assistant").stringValue == assistant
+            && binding.field("conversation") == frame.field("conversation"), .unauthorized)
         let inspect = URLRequest(url: try endpoint().appendingPathComponent("tasks/" + taskID))
         let (data, status) = try await authenticated(inspect)
-        let task = try PiValue.piRead(data, maximumBytes: 1048576), payload = task.pi("payload")
-        try piCheck(status == 200 && task.pi("id").piString == taskID && task.pi("worker_type") == .string("document")
-            && payload.pi("assistant_id").piString == assistant && payload.pi("conversation_id") == binding.pi("conversation")
-            && payload.pi("originating_message_id").piString == subject && activeForeground.contains(subject), .unauthorized)
-        if task.pi("cancel_requested") == .bool(false), ["queued", "running"].contains(task.pi("state").piString ?? "") {
+        let task = try NativeJSONValue.readJSON(data, maximumBytes: 1048576), payload = task.field("payload")
+        try nativeCheck(status == 200 && task.field("id").stringValue == taskID && task.field("worker_type") == .string("document")
+            && payload.field("assistant_id").stringValue == assistant && payload.field("conversation_id") == binding.field("conversation")
+            && payload.field("originating_message_id").stringValue == subject && activeForeground.contains(subject), .unauthorized)
+        if task.field("cancel_requested") == .bool(false), ["queued", "running"].contains(task.field("state").stringValue ?? "") {
             try await grant(.object(["subject": .string(taskID), "assistant": .string(assistant),
-                "conversation": binding.pi("conversation"), "role": .string("document"), "mode": .string("assistant")]))
+                "conversation": binding.field("conversation"), "role": .string("document"), "mode": .string("assistant")]))
         }
         return taskID
     }
@@ -93,29 +93,29 @@ actor NativePiAppOwner {
         closed = true
         cancelEventStreams()
         channel.closeWrite()
-        startWaiter?.resume(throwing: PiBrokerError.unavailable)
+        startWaiter?.resume(throwing: NativeBrokerError.unavailable)
         startWaiter = nil
-        for waiter in pending.values { waiter.resume(throwing: PiBrokerError.unavailable) }
+        for waiter in pending.values { waiter.resume(throwing: NativeBrokerError.unavailable) }
         pending.removeAll()
         for timer in commandTimers.values { timer.cancel() }
         commandTimers.removeAll()
     }
     func endpoint() throws -> URL {
-        guard !closed, case .number(let port) = ready?.pi("port") else { throw PiBrokerError.unavailable }
+        guard !closed, case .number(let port) = ready?.field("port") else { throw NativeBrokerError.unavailable }
         return URL(string: "http://127.0.0.1:\(Int(port))")!
     }
     func bindAssistant(_ id: UUID) async throws {
         let value = id.uuidString.lowercased()
-        try piCheck(assistant == nil || assistant == value, .unauthorized)
+        try nativeCheck(assistant == nil || assistant == value, .unauthorized)
         try await memoryBridge?.bindAssistant(value)
         assistant = value
     }
-    private func command(_ op: String, binding: PiValue) async throws -> PiValue {
-        try piCheck(!closed, .unavailable)
+    private func command(_ op: String, binding: NativeJSONValue) async throws -> NativeJSONValue {
+        try nativeCheck(!closed, .unavailable)
         let id = UUID().uuidString.lowercased()
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
-                guard !closed, !Task.isCancelled else { continuation.resume(throwing: PiBrokerError.unavailable); return }
+                guard !closed, !Task.isCancelled else { continuation.resume(throwing: NativeBrokerError.unavailable); return }
                 pending[id] = continuation
                 commandTimers[id] = Task {
                     do { try await Task.sleep(for: .seconds(3)); self.disconnected() } catch {}
@@ -126,10 +126,10 @@ actor NativePiAppOwner {
         } onCancel: { Task { await self.disconnected() } }
     }
 
-    private func grant(_ binding: PiValue) async throws {
-        let subject = try piUUID(binding.pi("subject"))
-        if let existing = bindings[subject] { try piCheck(existing == binding, .unauthorized); return }
-        if let task = granting[subject] { try await task.value; try piCheck(bindings[subject] == binding, .unauthorized); return }
+    private func grant(_ binding: NativeJSONValue) async throws {
+        let subject = try checkedUUID(binding.field("subject"))
+        if let existing = bindings[subject] { try nativeCheck(existing == binding, .unauthorized); return }
+        if let task = granting[subject] { try await task.value; try nativeCheck(bindings[subject] == binding, .unauthorized); return }
         let task = Task {
             _ = try await command("authorize", binding: binding)
             bindings[subject] = binding
@@ -138,56 +138,56 @@ actor NativePiAppOwner {
         defer { granting.removeValue(forKey: subject) }
         try await task.value
     }
-    private func identifier(_ value: PiValue) throws -> String {
-        guard let raw = value.piString, let id = UUID(uuidString: raw) else { throw PiBrokerError.invalid }
+    private func identifier(_ value: NativeJSONValue) throws -> String {
+        guard let raw = value.stringValue, let id = UUID(uuidString: raw) else { throw NativeBrokerError.invalid }
         return id.uuidString.lowercased()
     }
     func http(_ request: URLRequest) async throws -> (Data, Int) {
-        try piCheck(!closed, .unavailable)
+        try nativeCheck(!closed, .unavailable)
         guard let ready, let assistant, let url = request.url, let parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
-              case .number(let port) = ready.pi("port") else { throw PiBrokerError.unavailable }
-        try piCheck(parts.scheme == "http" && parts.host == "127.0.0.1" && parts.port == Int(port) && parts.user == nil && parts.password == nil && parts.fragment == nil, .unauthorized)
+              case .number(let port) = ready.field("port") else { throw NativeBrokerError.unavailable }
+        try nativeCheck(parts.scheme == "http" && parts.host == "127.0.0.1" && parts.port == Int(port) && parts.user == nil && parts.password == nil && parts.fragment == nil, .unauthorized)
         let path = parts.path
         let components = path.split(separator: "/").map(String.init)
         let method = request.httpMethod ?? "GET"
         let allowedGet = ["/assistant/messages", "/assistant/capabilities", "/tasks"].contains(path)
         let taskOperation = components.count == 3 && components[0] == "tasks" && ["decision", "cancel"].contains(components[2]) && UUID(uuidString: components[1]) != nil
-        try piCheck(method == "GET" && allowedGet || method == "POST" && (path == "/assistant/messages" || taskOperation), .unauthorized)
+        try nativeCheck(method == "GET" && allowedGet || method == "POST" && (path == "/assistant/messages" || taskOperation), .unauthorized)
         if method == "POST", path == "/assistant/messages" {
-            guard let data = request.httpBody else { throw PiBrokerError.invalid }
-            let body = try PiValue.piRead(data)
-            try body.piKeys(["assistant_id", "conversation_id", "message_id", "text", "mode", "document"], required: ["assistant_id", "conversation_id", "message_id", "text", "mode"])
-            try piCheck(try identifier(body.pi("assistant_id")) == assistant, .unauthorized)
-            let binding: PiValue = .object(["subject": .string(try identifier(body.pi("message_id"))), "assistant": .string(assistant), "conversation": .string(try identifier(body.pi("conversation_id"))), "role": .string("foreground"), "mode": body.pi("mode")])
-            guard let query = body.pi("text").piString else { throw PiBrokerError.invalid }
-            if body.pi("document") == .null { try await memoryBridge?.authorize(binding, query: query) }
+            guard let data = request.httpBody else { throw NativeBrokerError.invalid }
+            let body = try NativeJSONValue.readJSON(data)
+            try body.requireKeys(["assistant_id", "conversation_id", "message_id", "text", "mode", "document"], required: ["assistant_id", "conversation_id", "message_id", "text", "mode"])
+            try nativeCheck(try identifier(body.field("assistant_id")) == assistant, .unauthorized)
+            let binding: NativeJSONValue = .object(["subject": .string(try identifier(body.field("message_id"))), "assistant": .string(assistant), "conversation": .string(try identifier(body.field("conversation_id"))), "role": .string("foreground"), "mode": body.field("mode")])
+            guard let query = body.field("text").stringValue else { throw NativeBrokerError.invalid }
+            if body.field("document") == .null { try await memoryBridge?.authorize(binding, query: query) }
             try await grant(binding)
-            let subject = try identifier(body.pi("message_id"))
-            try piCheck(activeForeground.insert(subject).inserted, .duplicate)
+            let subject = try identifier(body.field("message_id"))
+            try nativeCheck(activeForeground.insert(subject).inserted, .duplicate)
             defer { activeForeground.remove(subject) }
             let response = try await authenticated(request)
-            if response.1 == 200, let reply = try PiValue.piRead(response.0).pi("reply_id").piString {
-                if body.pi("document") == .null {
-                    try await memoryBridge?.recordDelivery(subject: identifier(body.pi("message_id")), messageID: reply)
-                    if let answer = try PiValue.piRead(response.0).pi("text").piString {
-                        await memoryBridge?.learn(conversation: try identifier(body.pi("conversation_id")),
-                            message: try identifier(body.pi("message_id")), user: query, reply: answer)
+            if response.1 == 200, let reply = try NativeJSONValue.readJSON(response.0).field("reply_id").stringValue {
+                if body.field("document") == .null {
+                    try await memoryBridge?.recordDelivery(subject: identifier(body.field("message_id")), messageID: reply)
+                    if let answer = try NativeJSONValue.readJSON(response.0).field("text").stringValue {
+                        await memoryBridge?.learn(conversation: try identifier(body.field("conversation_id")),
+                            message: try identifier(body.field("message_id")), user: query, reply: answer)
                     }
                 } else {
-                    try piCheck(body.pi("mode") == .string("assistant"), .unauthorized)
-                    let answer = try PiValue.piRead(response.0)
-                    guard let ids = answer.pi("task_ids").piArray, ids.count == 1 else { throw PiBrokerError.invalid }
-                    let taskID = try piUUID(ids[0])
+                    try nativeCheck(body.field("mode") == .string("assistant"), .unauthorized)
+                    let answer = try NativeJSONValue.readJSON(response.0)
+                    guard let ids = answer.field("task_ids").arrayValue, ids.count == 1 else { throw NativeBrokerError.invalid }
+                    let taskID = try checkedUUID(ids[0])
                     let inspect = URLRequest(url: try endpoint().appendingPathComponent("tasks/" + taskID))
                     let (data, status) = try await authenticated(inspect)
-                    let task = try PiValue.piRead(data, maximumBytes: 1048576), payload = task.pi("payload")
-                    try piCheck(status == 200 && task.pi("id").piString == taskID && task.pi("worker_type") == .string("document")
-                        && payload.pi("assistant_id").piString == assistant
-                        && payload.pi("conversation_id").piString == (try identifier(body.pi("conversation_id")))
-                        && payload.pi("originating_message_id").piString == (try identifier(body.pi("message_id"))), .unauthorized)
-                    if task.pi("cancel_requested") == .bool(false), ["queued", "running"].contains(task.pi("state").piString ?? "") {
+                    let task = try NativeJSONValue.readJSON(data, maximumBytes: 1048576), payload = task.field("payload")
+                    try nativeCheck(status == 200 && task.field("id").stringValue == taskID && task.field("worker_type") == .string("document")
+                        && payload.field("assistant_id").stringValue == assistant
+                        && payload.field("conversation_id").stringValue == (try identifier(body.field("conversation_id")))
+                        && payload.field("originating_message_id").stringValue == (try identifier(body.field("message_id"))), .unauthorized)
+                    if task.field("cancel_requested") == .bool(false), ["queued", "running"].contains(task.field("state").stringValue ?? "") {
                         try await grant(.object(["subject": .string(taskID), "assistant": .string(assistant),
-                            "conversation": payload.pi("conversation_id"), "role": .string("document"), "mode": .string("assistant")]))
+                            "conversation": payload.field("conversation_id"), "role": .string("document"), "mode": .string("assistant")]))
                     }
                 }
             }
@@ -196,33 +196,33 @@ actor NativePiAppOwner {
             let taskID = UUID(uuidString: components[1])!.uuidString.lowercased()
             let inspect = URLRequest(url: URL(string: "http://127.0.0.1:\(Int(port))/tasks/\(taskID)")!)
             let (bytes, status) = try await authenticated(inspect)
-            try piCheck(status == 200, .unavailable)
-            let task = try PiValue.piRead(bytes, maximumBytes: 1048576), payload = task.pi("payload")
-            try piCheck(task.pi("id").piString == taskID && ["pi_worker", "document"].contains(task.pi("worker_type").piString ?? "") && payload.pi("assistant_id").piString == assistant, .unauthorized)
+            try nativeCheck(status == 200, .unavailable)
+            let task = try NativeJSONValue.readJSON(bytes, maximumBytes: 1048576), payload = task.field("payload")
+            try nativeCheck(task.field("id").stringValue == taskID && ["pi_worker", "document"].contains(task.field("worker_type").stringValue ?? "") && payload.field("assistant_id").stringValue == assistant, .unauthorized)
             if components[2] == "cancel" {
                 await session.broker.revoke(subject: taskID)
                 await memoryBridge?.revoke(taskID)
             }
             if components[2] == "decision" {
-                guard let data = request.httpBody else { throw PiBrokerError.invalid }
-                let body = try PiValue.piRead(data)
-                try body.piKeys(["decision_id", "idempotency_key", "reply"])
-                if body.pi("reply") == .object(["approved": .bool(true)]), bindings[taskID] == nil || task.pi("state").piString == "needs_decision" {
-                    try piCheck(task.pi("state").piString == "needs_decision" && task.pi("decision").pi("id") == body.pi("decision_id"), .unauthorized)
-                    if task.pi("worker_type") == .string("document") {
+                guard let data = request.httpBody else { throw NativeBrokerError.invalid }
+                let body = try NativeJSONValue.readJSON(data)
+                try body.requireKeys(["decision_id", "idempotency_key", "reply"])
+                if body.field("reply") == .object(["approved": .bool(true)]), bindings[taskID] == nil || task.field("state").stringValue == "needs_decision" {
+                    try nativeCheck(task.field("state").stringValue == "needs_decision" && task.field("decision").field("id") == body.field("decision_id"), .unauthorized)
+                    if task.field("worker_type") == .string("document") {
                         try await session.broker.retryDocument(taskID)
                         try await grant(.object(["subject": .string(taskID), "assistant": .string(assistant),
-                            "conversation": payload.pi("conversation_id"), "role": .string("document"), "mode": .string("assistant")]))
+                            "conversation": payload.field("conversation_id"), "role": .string("document"), "mode": .string("assistant")]))
                         return try await authenticated(request)
                     }
                     await memoryBridge?.pause(taskID)
                     let response = try await authenticated(request)
                     if response.1 == 200 {
-                        let confirmed = try PiValue.piRead(response.0)
-                        try piCheck(confirmed.pi("id").piString == taskID && confirmed.pi("payload") == payload && confirmed.pi("cancel_requested") == .bool(false) && confirmed.pi("decision_reply") == body.pi("reply"), .unauthorized)
-                        let binding: PiValue = .object(["subject": .string(taskID), "assistant": .string(assistant), "conversation": payload.pi("conversation_id"), "role": .string("worker"), "mode": .string("assistant")])
-                        guard let query = payload.pi("objective").piString else { throw PiBrokerError.invalid }
-                        try await memoryBridge?.authorize(binding, query: query, generation: identifier(body.pi("decision_id")))
+                        let confirmed = try NativeJSONValue.readJSON(response.0)
+                        try nativeCheck(confirmed.field("id").stringValue == taskID && confirmed.field("payload") == payload && confirmed.field("cancel_requested") == .bool(false) && confirmed.field("decision_reply") == body.field("reply"), .unauthorized)
+                        let binding: NativeJSONValue = .object(["subject": .string(taskID), "assistant": .string(assistant), "conversation": payload.field("conversation_id"), "role": .string("worker"), "mode": .string("assistant")])
+                        guard let query = payload.field("objective").stringValue else { throw NativeBrokerError.invalid }
+                        try await memoryBridge?.authorize(binding, query: query, generation: identifier(body.field("decision_id")))
                         try await grant(binding)
                         await memoryBridge?.resume(taskID)
                     }
@@ -233,15 +233,15 @@ actor NativePiAppOwner {
         return try await authenticated(request)
     }
     private func authenticated(_ request: URLRequest) async throws -> (Data, Int) {
-        guard let capability = ready?.pi("ui_capability").piString else { throw PiBrokerError.unavailable }
+        guard let capability = ready?.field("ui_capability").stringValue else { throw NativeBrokerError.unavailable }
         var request = request
         request.setValue("Bearer " + capability, forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         return try await httpTransport(request)
     }
     func events(after: Int64) throws -> AsyncThrowingStream<AssistantTaskEvent, Error> {
-        guard !closed, let assistant, let capability = ready?.pi("ui_capability").piString else { throw PiBrokerError.unavailable }
-        try piCheck(eventStreams.count < 2, .unavailable)
+        guard !closed, let assistant, let capability = ready?.field("ui_capability").stringValue else { throw NativeBrokerError.unavailable }
+        try nativeCheck(eventStreams.count < 2, .unavailable)
         let request = try PiOwnedTaskEventTransport.request(endpoint: endpoint(), capability: capability, after: after)
         let connection = eventTransport.open(request)
         let id = UUID()
@@ -251,12 +251,12 @@ actor NativePiAppOwner {
             do {
                 for try await event in connection.events {
                     try Task.checkCancellation()
-                    try piCheck(!closed && self.assistant == assistant, .unavailable)
+                    try nativeCheck(!closed && self.assistant == assistant, .unavailable)
                     switch continuation.yield(event) {
                     case .enqueued: break
-                    case .dropped: throw PiBrokerError.unavailable
+                    case .dropped: throw NativeBrokerError.unavailable
                     case .terminated: return
-                    @unknown default: throw PiBrokerError.unavailable
+                    @unknown default: throw NativeBrokerError.unavailable
                     }
                 }
                 continuation.finish()
@@ -299,10 +299,10 @@ enum PiOwnedHTTP {
         let session = OutboundGuard.session(configuration: configuration, delegate: PiOwnedRedirectGuard(), delegateQueue: nil)
         defer { session.invalidateAndCancel() }
         let (bytes, response) = try await session.bytes(for: request)
-        guard let response = response as? HTTPURLResponse else { throw PiBrokerError.unavailable }
+        guard let response = response as? HTTPURLResponse else { throw NativeBrokerError.unavailable }
         var data = Data()
         for try await byte in bytes {
-            try piCheck(data.count < 4 * 1024 * 1024, .invalid)
+            try nativeCheck(data.count < 4 * 1024 * 1024, .invalid)
             data.append(byte)
         }
         return (data, response.statusCode)

@@ -615,14 +615,14 @@ enum NativeMCPChangesSelftest {
         await connection.answer(long)
         for tool in [read, change] {
             let answer = try await tool.execute(call)
-            try require(try answer.piData().count > long.utf8.count, "A long answer arrives whole from the service")
+            try require(try answer.sortedJSONData().count > long.utf8.count, "A long answer arrives whole from the service")
             let shown = try NativeToolResultBudget.serialized(answer, maximumBytes: tool.resultByteBudget ?? NativeToolResultBudget.defaultBytes)
             try require(shown.utf8.count <= NativeToolResultBudget.defaultBytes && shown.contains("\"truncated\":true"), "A long answer is shortened for the model and marked as shortened")
         }
         let scope = try NativeMCPAuthoritySelftest.scope(mode: "assistant")
         let shared = try await manager.authority.call(scope: scope, id: UUID().uuidString, name: server.toolID("lookup"), arguments: .object(call),
                                                       expectedRevision: try await manager.authority.revision(scope: scope))
-        try require(try shared.piData().count <= PiRuntimeTools.resultBytes && shared.pi("truncated") == .bool(true), "A long answer fits the shared runtime")
+        try require(try shared.sortedJSONData().count <= NativeRuntimeTools.resultBytes && shared.field("truncated") == .bool(true), "A long answer fits the shared runtime")
         await connection.fail(.responseTooLarge)
         var changeError: Error?
         do { _ = try await change.execute(call) } catch { changeError = error }

@@ -3,12 +3,12 @@ import Foundation
 private actor NativeRuntimeMemoryProvider {
     private(set) var requests: [PiModelRequest] = []
     func send(_ request: PiModelRequest, _ body: Data) throws -> (Data, Int) {
-        try piCheck(try PiValue.piRead(body) == PiProviderCodec.body(request, model: "qwen/qwen3.8-flash"))
+        try nativeCheck(try NativeJSONValue.readJSON(body) == PiProviderCodec.body(request, model: "qwen/qwen3.8-flash"))
         requests.append(request)
-        return (try PiValue.object(["model": .string("qwen/qwen3.8-flash"),
+        return (try NativeJSONValue.object(["model": .string("qwen/qwen3.8-flash"),
             "choices": .array([.object(["finish_reason": .string("stop"), "message": .object([
                 "role": .string("assistant"), "content": .string("Synthetic answer [10001]")])])]),
-            "usage": .object(["prompt_tokens": .number(80), "completion_tokens": .number(8), "cost": .number(0.000028)])]).piData(), 200)
+            "usage": .object(["prompt_tokens": .number(80), "completion_tokens": .number(8), "cost": .number(0.000028)])]).sortedJSONData(), 200)
     }
 }
 
@@ -32,13 +32,13 @@ enum NativeRuntimeMemorySelftest {
     }
 
     static func binding(_ assistant: String, role: String = "foreground", mode: String = "assistant",
-                        subject: String = UUID().uuidString.lowercased(), conversation: String = UUID().uuidString.lowercased()) -> PiValue {
+                        subject: String = UUID().uuidString.lowercased(), conversation: String = UUID().uuidString.lowercased()) -> NativeJSONValue {
         .object(["subject": .string(subject), "assistant": .string(assistant), "conversation": .string(conversation),
             "role": .string(role), "mode": .string(mode)])
     }
 
-    static func request(_ binding: PiValue, profile: String = "fixture", id: String = UUID().uuidString.lowercased()) throws -> PiModelRequest {
-        let scope = try PiModelScope(binding, profile: profile)
+    static func request(_ binding: NativeJSONValue, profile: String = "fixture", id: String = UUID().uuidString.lowercased()) throws -> PiModelRequest {
+        let scope = try NativeModelScope(binding, profile: profile)
         return try PiModelRequest(NativePiModelBrokerFixture.request(scope, channel: "fixture", id: id, text: "Current livestock?"), scope: scope, channel: "fixture")
     }
 
@@ -64,7 +64,7 @@ enum NativeRuntimeMemorySelftest {
         store.sendText("Current livestock?")
         try await NativeMemoryEvidenceSelftest.waitForTurn(store)
         let focusedSources = store.selected?.messages.last?.sources ?? []
-        try piCheck(focusedSources.count == 1 && NativeMemoryCitation.recordID(focusedSources[0].url) == record.id)
+        try nativeCheck(focusedSources.count == 1 && NativeMemoryCitation.recordID(focusedSources[0].url) == record.id)
         let assistant = UUID().uuidString.lowercased()
         let bridge = NativeRuntimeMemoryBridge(store: store)
         try bridge.bindAssistant(assistant)
@@ -73,30 +73,30 @@ enum NativeRuntimeMemorySelftest {
             let scope = binding(assistant, role: role, mode: mode)
             try bridge.authorize(scope, query: "Current livestock?")
             let value = try await bridge.prepare(request(scope))
-            try piCheck(value.memoryContext?.selected.map(\.id) == [record.id])
-            let prompt = value.messages.first!.pi("content").piString!
-            try piCheck(prompt.contains("ten hens") && prompt.contains("planned, not completed") && !prompt.contains("Other-bank-only"))
-            try piCheck(value.digest != request(scope, id: value.id).digest)
-            let first = try PiProviderCodec.body(value, model: "synthetic-model-one").pi("messages")
-            let second = try PiProviderCodec.body(value, model: "synthetic-model-two").pi("messages")
-            try piCheck(first == second)
+            try nativeCheck(value.memoryContext?.selected.map(\.id) == [record.id])
+            let prompt = value.messages.first!.field("content").stringValue!
+            try nativeCheck(prompt.contains("ten hens") && prompt.contains("planned, not completed") && !prompt.contains("Other-bank-only"))
+            try nativeCheck(value.digest != request(scope, id: value.id).digest)
+            let first = try PiProviderCodec.body(value, model: "synthetic-model-one").field("messages")
+            let second = try PiProviderCodec.body(value, model: "synthetic-model-two").field("messages")
+            try nativeCheck(first == second)
             let delivery = role == "worker" ? "task:" + value.scope.subject : UUID().uuidString.lowercased()
             try bridge.recordDelivery(subject: value.scope.subject, messageID: delivery)
-            try piCheck(bridge.sources(conversation: value.scope.conversation, message: delivery) == focusedSources)
+            try nativeCheck(bridge.sources(conversation: value.scope.conversation, message: delivery) == focusedSources)
             let reopened = try LocalChatRepository(url: root.appendingPathComponent("native.sqlite"))
-            try piCheck(try reopened.runtimeMemorySources(assistant: assistant, conversation: value.scope.conversation, message: delivery) == focusedSources)
-            try piCheck(try reopened.runtimeMemorySources(assistant: UUID().uuidString.lowercased(), conversation: value.scope.conversation, message: delivery).isEmpty)
+            try nativeCheck(try reopened.runtimeMemorySources(assistant: assistant, conversation: value.scope.conversation, message: delivery) == focusedSources)
+            try nativeCheck(try reopened.runtimeMemorySources(assistant: UUID().uuidString.lowercased(), conversation: value.scope.conversation, message: delivery).isEmpty)
             let restoredStore = ChatStore(nativeConfig: nil, nativeTransport: nil, repository: reopened, nativeMemorySettings: settings)
             let restored = NativeRuntimeMemoryBridge(store: restoredStore)
             try restored.bindAssistant(assistant)
             try restored.authorize(scope, query: "Current livestock?")
             let recoveredDelivery = UUID().uuidString.lowercased()
             try restored.recordDelivery(subject: value.scope.subject, messageID: recoveredDelivery)
-            try piCheck(restored.sources(conversation: value.scope.conversation, message: recoveredDelivery) == focusedSources)
+            try nativeCheck(restored.sources(conversation: value.scope.conversation, message: recoveredDelivery) == focusedSources)
             prepared.append(value)
         }
         print("  shared memory: focused, persistent, worker, provider-independent payload and source reopen PASS")
-        try piCheck(service.embedCalls == 0 && service.extractionCalls == 0)
+        try nativeCheck(service.embedCalls == 0 && service.extractionCalls == 0)
         for key in ["subject", "assistant", "conversation", "role", "mode"] {
             let original = prepared[0].memoryContext!.binding
             let changed = NativePiModelBrokerFixture.changed(original, key, .string(key == "role" ? "worker" : key == "mode" ? "assistant" : UUID().uuidString.lowercased()))
@@ -113,8 +113,8 @@ enum NativeRuntimeMemorySelftest {
         let offBinding = binding(assistant)
         try bridge.authorize(offBinding, query: "Current livestock?")
         let off = try await bridge.prepare(request(offBinding))
-        try piCheck(off.memoryContext?.selected.isEmpty == true && !off.messages.first!.pi("content").piString!.contains("What the user asked you to remember"))
-        try piCheck(service.embedCalls == 0 && service.extractionCalls == 0)
+        try nativeCheck(off.memoryContext?.selected.isEmpty == true && !off.messages.first!.field("content").stringValue!.contains("What the user asked you to remember"))
+        try nativeCheck(service.embedCalls == 0 && service.extractionCalls == 0)
         settings.enabled = true
         store.updateNativeMemory(settings: settings, service: nil)
         print("  shared memory: scope rejection, cancellation and disabled behavior PASS")
@@ -137,7 +137,7 @@ enum NativeRuntimeMemorySelftest {
                                    repository: LocalChatRepository) async throws {
         let scopeBinding = binding(assistant)
         let id = UUID().uuidString.lowercased()
-        var first: PiValue?
+        var first: NativeJSONValue?
         for pass in 0..<2 {
             let bridge = NativeRuntimeMemoryBridge(store: store)
             try bridge.bindAssistant(assistant)
@@ -156,8 +156,8 @@ enum NativeRuntimeMemorySelftest {
             let scope = try await broker.authorize(scopeBinding)
             let wire = NativePiModelBrokerFixture.request(scope, channel: "fixture", id: id, text: "Current livestock?")
             let reply = try await broker.complete(wire)
-            if pass == 0 { first = reply } else { try piCheck(reply == first) }
-            try piCheck(await provider.requests.count == (pass == 0 ? 1 : 0))
+            if pass == 0 { first = reply } else { try nativeCheck(reply == first) }
+            try nativeCheck(await provider.requests.count == (pass == 0 ? 1 : 0))
             if pass == 1 {
                 var correction = record
                 correction.summary = "Current livestock: nine hens"; correction.details = [correction.summary]
@@ -169,10 +169,10 @@ enum NativeRuntimeMemorySelftest {
         }
         let fresh = NativeRuntimeMemoryBridge(store: store)
         try fresh.bindAssistant(assistant)
-        let retryBinding = binding(assistant, conversation: scopeBinding.pi("conversation").piString!)
+        let retryBinding = binding(assistant, conversation: scopeBinding.field("conversation").stringValue!)
         try fresh.authorize(retryBinding, query: "Current livestock?")
         let retry = try await fresh.prepare(request(retryBinding))
-        try piCheck(retry.messages.first!.pi("content").piString!.contains("nine hens"))
+        try nativeCheck(retry.messages.first!.field("content").stringValue!.contains("nine hens"))
     }
 
     private static func brokerValidationLifecycle(_ root: URL) async throws {
@@ -186,12 +186,12 @@ enum NativeRuntimeMemorySelftest {
             await executor.holdNextDelivery()
             let running = Task { try await broker.complete(wire) }
             for _ in 0..<200 where !(await executor.waiting) { try await Task.sleep(for: .milliseconds(5)) }
-            try piCheck(await executor.waiting)
+            try nativeCheck(await executor.waiting)
             await broker.close()
             await executor.release()
             try await rejected { _ = try await running.value }
-            try piCheck(await executor.calls == 1)
-            if !cached { try piCheck(try ledger.snapshot().piArray?.first?.pi("status").piString == "uncertain") }
+            try nativeCheck(await executor.calls == 1)
+            if !cached { try nativeCheck(try ledger.snapshot().arrayValue?.first?.field("status").stringValue == "uncertain") }
         }
     }
 
@@ -214,13 +214,13 @@ enum NativeRuntimeMemorySelftest {
         try await rejected { try bridge.validate(first) }
         try bridge.authorize(bound, query: "Current livestock?", generation: retry)
         let second = try await bridge.prepare(request(bound))
-        try piCheck(second.scope.subject == first.scope.subject && second.memoryContext?.selected.first?.revision == 2)
-        try piCheck(second.messages.first!.pi("content").piString!.contains("nine hens"))
-        try piCheck(bridge.sources(conversation: second.scope.conversation, message: "task:" + second.scope.subject).first.map { NativeMemoryCitation.revision($0.url) } == 2)
+        try nativeCheck(second.scope.subject == first.scope.subject && second.memoryContext?.selected.first?.revision == 2)
+        try nativeCheck(second.messages.first!.field("content").stringValue!.contains("nine hens"))
+        try nativeCheck(bridge.sources(conversation: second.scope.conversation, message: "task:" + second.scope.subject).first.map { NativeMemoryCitation.revision($0.url) } == 2)
         try await rejected { try bridge.validate(first) }
         try bridge.authorize(bound, query: "Current livestock?", generation: retry)
         let duplicate = try await bridge.prepare(request(bound))
-        try piCheck(duplicate.memoryContext?.digest == second.memoryContext?.digest)
+        try nativeCheck(duplicate.memoryContext?.digest == second.memoryContext?.digest)
     }
 
     private static func settledContextChange(_ root: URL) async throws {
@@ -249,21 +249,21 @@ enum NativeRuntimeMemorySelftest {
         let firstScope = try await broker.authorize(first)
         let running = Task { try await broker.complete(NativePiModelBrokerFixture.request(firstScope, channel: "fixture", text: "Current livestock?")) }
         for _ in 0..<400 where !(await gate.waiting) { try await Task.sleep(for: .milliseconds(5)) }
-        try piCheck(await gate.waiting)
+        try nativeCheck(await gate.waiting)
         var corrected = memory
         corrected.summary = "Current livestock: nine hens"; corrected.details = [corrected.summary]
         try repository.saveMemory(corrected, decision: .edited, note: "Synthetic in-flight correction", expected: memory)
         await gate.release()
         try await rejected { _ = try await running.value }
-        try piCheck(try await accounting.snapshot().piArray?.allSatisfy { $0.pi("status").piString == "completed" } == true)
-        try piCheck(try ledger.snapshot().piArray?.allSatisfy { $0.pi("status").piString == "completed" } == true)
+        try nativeCheck(try await accounting.snapshot().arrayValue?.allSatisfy { $0.field("status").stringValue == "completed" } == true)
+        try nativeCheck(try ledger.snapshot().arrayValue?.allSatisfy { $0.field("status").stringValue == "completed" } == true)
         let second = binding(assistant)
         try bridge.authorize(second, query: "Current livestock?")
         let secondScope = try await broker.authorize(second)
         let reply = try await broker.complete(NativePiModelBrokerFixture.request(secondScope, channel: "fixture", text: "Current livestock?"))
-        try piCheck(reply.pi("content").piArray?.isEmpty == false)
+        try nativeCheck(reply.field("content").arrayValue?.isEmpty == false)
         let sent = await provider.requests
-        try piCheck(sent.count == 2 && sent[1].messages.first!.pi("content").piString!.contains("nine hens"))
+        try nativeCheck(sent.count == 2 && sent[1].messages.first!.field("content").stringValue!.contains("nine hens"))
         await broker.close()
         bridge.close()
         print("  shared memory: settled reply after context change rejected alone, accounting certain, next request served PASS")
@@ -288,12 +288,12 @@ enum NativeRuntimeMemorySelftest {
         let transport = NativeRuntimeSendCounter()
         var operation = try owner.piSelectedProfileOperation(binding: profile, admission: admission, accounting: accounting) { _, _ in
             await transport.record()
-            throw PiBrokerError.invalid
+            throw NativeBrokerError.invalid
         }
         operation.memoryBridge = bridge
         let bound = binding(assistant)
         try bridge.authorize(bound, query: "Current livestock?")
-        let scope = try PiModelScope(bound, profile: UUID().uuidString.lowercased())
+        let scope = try NativeModelScope(bound, profile: UUID().uuidString.lowercased())
         let request = try PiModelRequest(NativePiModelBrokerFixture.request(scope, channel: "fixture", text: "Current livestock?"), scope: scope, channel: "fixture")
         let prepared = try await bridge.prepare(request)
         try bridge.validate(prepared)
@@ -302,10 +302,10 @@ enum NativeRuntimeMemorySelftest {
             _ = try await operation.send(prepared, Data("{}".utf8))
             throw NSError(domain: "SharedMemoryTest", code: 2, userInfo: [NSLocalizedDescriptionKey: "Send guard let a stale context through"])
         } catch let noSpend as PiNoSpendRejection {
-            try piCheck((noSpend.error as? PiBrokerError) == .unauthorized)
+            try nativeCheck((noSpend.error as? NativeBrokerError) == .unauthorized)
         }
         let calls = await transport.calls
-        try piCheck(calls == 0)
+        try nativeCheck(calls == 0)
         print("  shared memory: stale context at the app send guard is a no-spend rejection with no transport call PASS")
     }
 
@@ -338,7 +338,7 @@ enum NativeRuntimeMemorySelftest {
                 await gate.hold(at: holdAt)
                 let running = Task { try await broker.complete(NativePiModelBrokerFixture.request(scope, channel: "fixture", text: "Current livestock?")) }
                 for _ in 0..<400 where !(await gate.waiting) { try await Task.sleep(for: .milliseconds(5)) }
-                try piCheck(await gate.waiting)
+                try nativeCheck(await gate.waiting)
                 var corrected = memory
                 corrected.summary = "Current livestock: nine hens"; corrected.details = [corrected.summary]
                 try repository.saveMemory(corrected, decision: .edited, note: "Synthetic correction during admission", expected: memory)
@@ -347,21 +347,21 @@ enum NativeRuntimeMemorySelftest {
                 do {
                     _ = try await running.value
                     throw NSError(domain: "SharedMemoryTest", code: 1, userInfo: [NSLocalizedDescriptionKey: "Held grant served stale context"])
-                } catch PiBrokerError.unauthorized { }
-                try piCheck(await provider.requests.isEmpty)
+                } catch NativeBrokerError.unauthorized { }
+                try nativeCheck(await provider.requests.isEmpty)
             }
             for snapshot in [try ledger.snapshot(), try await accounting.snapshot()] {
-                try piCheck(snapshot.piArray?.contains { $0.pi("status").piString == "uncertain" } == false)
+                try nativeCheck(snapshot.arrayValue?.contains { $0.field("status").stringValue == "uncertain" } == false)
             }
             let fresh = binding(assistant)
             try bridge.authorize(fresh, query: "Current livestock?")
             let scope = try await broker.authorize(fresh)
             let reply = try await broker.complete(NativePiModelBrokerFixture.request(scope, channel: "fixture", text: "Current livestock?"))
-            try piCheck(reply.pi("content").piArray?.isEmpty == false)
+            try nativeCheck(reply.field("content").arrayValue?.isEmpty == false)
             let sent = await provider.requests
-            try piCheck(sent.count == 1 && sent[0].messages.first!.pi("content").piString!.contains("nine hens"))
+            try nativeCheck(sent.count == 1 && sent[0].messages.first!.field("content").stringValue!.contains("nine hens"))
             for snapshot in [try ledger.snapshot(), try await accounting.snapshot()] {
-                try piCheck(snapshot.piArray?.contains { $0.pi("status").piString == "uncertain" } == false)
+                try nativeCheck(snapshot.arrayValue?.contains { $0.field("status").stringValue == "uncertain" } == false)
             }
             await broker.close()
             bridge.close()
@@ -379,13 +379,13 @@ enum NativeRuntimeMemorySelftest {
             let wire = NativePiModelBrokerFixture.request(scope, channel: "fixture")
             let running = Task { try await broker.complete(wire) }
             for _ in 0..<200 where !(await executor.waiting) { try await Task.sleep(for: .milliseconds(5)) }
-            try piCheck(await executor.waiting)
+            try nativeCheck(await executor.waiting)
             if reason == "close" { await broker.close() }
             else { try await Task.sleep(for: .milliseconds(180)) }
             await executor.release()
             try await rejected { _ = try await running.value }
-            try piCheck(await executor.calls == 0)
-            try piCheck(try ledger.snapshot().piArray?.isEmpty == true)
+            try nativeCheck(await executor.calls == 0)
+            try nativeCheck(try ledger.snapshot().arrayValue?.isEmpty == true)
             await broker.close()
         }
     }
@@ -407,12 +407,12 @@ enum NativeRuntimeMemorySelftest {
         let ready = try request(bound)
         let task = Task { try await operation.complete(ready) }
         for _ in 0..<200 where !(await gate.waiting) { try await Task.sleep(for: .milliseconds(5)) }
-        try piCheck(await gate.waiting)
+        try nativeCheck(await gate.waiting)
         bridge.revoke(ready.scope.subject)
         await gate.release()
         try await rejected { _ = try await task.value }
-        try piCheck(await provider.requests.isEmpty)
-        try piCheck(PiAdmissionFixtureProtocol.state.evidence().pi("active") == .number(0))
+        try nativeCheck(await provider.requests.isEmpty)
+        try nativeCheck(PiAdmissionFixtureProtocol.state.evidence().field("active") == .number(0))
     }
 }
 
@@ -461,7 +461,7 @@ private actor NativeRuntimeHeldPreparation: PiMockModelExecutor {
         return request
     }
     func release() { continuation?.resume(); continuation = nil }
-    func complete(_ request: PiModelRequest) async throws -> PiValue {
+    func complete(_ request: PiModelRequest) async throws -> NativeJSONValue {
         calls += 1
         return try await PiFixtureModel().complete(request)
     }
@@ -479,7 +479,7 @@ private actor NativeRuntimeHeldValidation: PiMockModelExecutor {
         if validations == holdAt { waiting = true; await withCheckedContinuation { continuation = $0 } }
     }
     func release() { continuation?.resume(); continuation = nil }
-    func complete(_ request: PiModelRequest) async throws -> PiValue {
+    func complete(_ request: PiModelRequest) async throws -> NativeJSONValue {
         calls += 1
         return try await PiFixtureModel().complete(request)
     }

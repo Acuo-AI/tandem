@@ -16,7 +16,7 @@ private struct NativeRuntimeRetryModel: PiMockModelExecutor {
         if request.scope.role == "worker", request.memoryContext == nil, await state.shouldCorrect() { try await correct() }
         return try await base.prepareRequest(request)
     }
-    func complete(_ request: PiModelRequest) async throws -> PiValue { try await base.complete(request) }
+    func complete(_ request: PiModelRequest) async throws -> NativeJSONValue { try await base.complete(request) }
 }
 
 private actor NativeRuntimeRetryHTTP {
@@ -64,7 +64,7 @@ enum NativeRuntimeMemoryRetryContract {
             memoryBridge: bridge, httpTransport: { request in try await http.send(request) })
         do {
             let ready = try await owner.start()
-            guard case .number(let port) = ready.pi("port") else { throw PiBrokerError.invalid }
+            guard case .number(let port) = ready.field("port") else { throw NativeBrokerError.invalid }
             let workspace = try AssistantWorkspace(dataRoot: root.appendingPathComponent("retry-ui"),
                 endpoint: URL(string: "http://127.0.0.1:\(Int(port))")!,
                 workspaceRoot: owner.session.ledger.owner.url.appendingPathComponent("runtime/workspaces"),
@@ -76,8 +76,8 @@ enum NativeRuntimeMemoryRetryContract {
             session.setDraft("/task Current livestock?")
             await session.send()
             let first = try await NativePiNativeContract.task(session, state: "needs_decision")
-            guard let firstDecision = first.decisionID else { throw PiBrokerError.invalid }
-            try piCheck(await requests.workerPrepares == 0)
+            guard let firstDecision = first.decisionID else { throw NativeBrokerError.invalid }
+            try nativeCheck(await requests.workerPrepares == 0)
             await session.reply(taskID: first.id, decisionID: firstDecision, approved: true)
             var retry: AssistantSessionTask?
             for _ in 0..<100 {
@@ -86,7 +86,7 @@ enum NativeRuntimeMemoryRetryContract {
                 if retry != nil { break }
                 try await Task.sleep(for: .milliseconds(50))
             }
-            guard let retry, let retryDecision = retry.decisionID else { throw PiBrokerError.unavailable }
+            guard let retry, let retryDecision = retry.decisionID else { throw NativeBrokerError.unavailable }
             let before = await provider.calls()
             let approval = Task { await session.reply(taskID: retry.id, decisionID: retryDecision, approved: true) }
             for _ in 0..<200 {
@@ -94,16 +94,16 @@ enum NativeRuntimeMemoryRetryContract {
                 try await Task.sleep(for: .milliseconds(5))
             }
             let accepted = await http.accepted, workerPrepares = await requests.workerPrepares
-            try piCheck(accepted && workerPrepares >= 3)
-            try piCheck(await provider.calls() == before)
+            try nativeCheck(accepted && workerPrepares >= 3)
+            try nativeCheck(await provider.calls() == before)
             await http.release()
             await approval.value
             let finished = try await NativePiNativeContract.task(session, state: "completed")
-            try piCheck(finished.id == first.id && session.output(taskID: finished.id, index: 0) != nil)
+            try nativeCheck(finished.id == first.id && session.output(taskID: finished.id, index: 0) != nil)
             let contexts = await provider.memoryContexts()
-            try piCheck(contexts.suffix(3).count == 3 && contexts.suffix(3).allSatisfy { $0.contains("nine hens") && !$0.contains("ten hens") })
+            try nativeCheck(contexts.suffix(3).count == 3 && contexts.suffix(3).allSatisfy { $0.contains("nine hens") && !$0.contains("ten hens") })
             let sources = bridge.sources(conversation: session.id.uuidString.lowercased(), message: "task:" + first.id)
-            try piCheck(sources.count == 1 && NativeMemoryCitation.revision(sources[0].url) == 2)
+            try nativeCheck(sources.count == 1 && NativeMemoryCitation.revision(sources[0].url) == 2)
             await owner.stop()
             print("PASS: actual TaskStore same-task retry, accepted decision response held, zero early model dispatch, corrected memory and grounded output")
         } catch {
@@ -127,15 +127,15 @@ private actor NativeRuntimeRetryProvider {
         if request.scope.role != "worker" || request.toolCount != 0 || !prompt.contains("nine hens") {
             return try await normal.send(outgoing, request: request)
         }
-        try piCheck(outgoing.value(forHTTPHeaderField: "Authorization") == "Bearer " + PiCandidateCredentials.key)
-        let calls: [PiValue] = try ["read_file", "write_file"].map { name in
-            var args: [String: PiValue] = ["path": .string("sum.py")]
+        try nativeCheck(outgoing.value(forHTTPHeaderField: "Authorization") == "Bearer " + PiCandidateCredentials.key)
+        let calls: [NativeJSONValue] = try ["read_file", "write_file"].map { name in
+            var args: [String: NativeJSONValue] = ["path": .string("sum.py")]
             if name == "write_file" { args["content"] = .string("def add(a, b):\n    return a + b\n") }
             return .object(["id": .string(UUID().uuidString.lowercased()), "type": .string("function"),
-                "function": .object(["name": .string(name), "arguments": .string(String(decoding: try PiValue.object(args).piData(), as: UTF8.self))])])
+                "function": .object(["name": .string(name), "arguments": .string(String(decoding: try NativeJSONValue.object(args).sortedJSONData(), as: UTF8.self))])])
         }
-        return (try PiValue.object(["model": .string("qwen/qwen3.8-flash"), "choices": .array([.object([
+        return (try NativeJSONValue.object(["model": .string("qwen/qwen3.8-flash"), "choices": .array([.object([
             "finish_reason": .string("tool_calls"), "message": .object(["role": .string("assistant"), "content": .null, "tool_calls": .array(calls)])])]),
-            "usage": .object(["prompt_tokens": .number(20), "completion_tokens": .number(4), "cost": .number(0.000028)])]).piData(), 200)
+            "usage": .object(["prompt_tokens": .number(20), "completion_tokens": .number(4), "cost": .number(0.000028)])]).sortedJSONData(), 200)
     }
 }

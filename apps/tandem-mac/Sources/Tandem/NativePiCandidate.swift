@@ -19,38 +19,38 @@ final class NativePiCandidate {
     }
     static func create(_ arguments: [String], onOwner: @MainActor (NativePiAppOwner) -> Void = { _ in }, tools: (any NativeRuntimeToolServing)? = nil, nativeMCP: NativeMCPManager? = nil, modelExecutor: (any PiMockModelExecutor)? = nil, httpTransport: @escaping @Sendable (URLRequest) async throws -> (Data, Int) = PiOwnedHTTP.send, eventTransport: PiOwnedTaskEventTransport = .live) async throws -> NativePiCandidate {
         let arguments = try NativePiRuntimePaths.expanded(arguments)
-        try piCheck(arguments.count == 10)
+        try nativeCheck(arguments.count == 10)
         var options: [String: String] = [:]
         for index in stride(from: 0, to: arguments.count, by: 2) {
-            try piCheck(options[arguments[index]] == nil)
+            try nativeCheck(options[arguments[index]] == nil)
             options[arguments[index]] = arguments[index + 1]
         }
-        try piCheck(Set(options.keys) == ["--root", "--repo", "--python", "--node", "--port"])
+        try nativeCheck(Set(options.keys) == ["--root", "--repo", "--python", "--node", "--port"])
         umask(0o077)
         let root = try PiExperimentRoot(URL(fileURLWithPath: options["--root"]!))
         let profileFile = root.url.appendingPathComponent("profile.json")
         let raw: [String: Any]
         if FileManager.default.fileExists(atPath: profileFile.path) {
             let fd = open(profileFile.path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK)
-            try piCheck(fd >= 0, .storage)
+            try nativeCheck(fd >= 0, .storage)
             var info = stat()
             let valid = fstat(fd, &info) == 0 && info.st_uid == getuid() && info.st_nlink == 1 && info.st_mode & 0o077 == 0 && (info.st_mode & S_IFMT) == S_IFREG && info.st_size <= 65536
             defer { close(fd) }
-            try piCheck(valid, .storage)
+            try nativeCheck(valid, .storage)
             var bytes = [UInt8](repeating: 0, count: 65537)
             let count = read(fd, &bytes, bytes.count)
-            try piCheck(count >= 0 && count <= 65536, .storage)
-            guard let decoded = try JSONSerialization.jsonObject(with: Data(bytes.prefix(count))) as? [String: Any] else { throw PiBrokerError.storage }
+            try nativeCheck(count >= 0 && count <= 65536, .storage)
+            guard let decoded = try JSONSerialization.jsonObject(with: Data(bytes.prefix(count))) as? [String: Any] else { throw NativeBrokerError.storage }
             raw = decoded
         } else {
             var settings = NativeChatSettings.fresh
             let id = UUID().uuidString.lowercased()
             settings.profiles = [NativeEndpointProfile(id: id, name: "Test profile", baseURL: "https://openrouter.ai/api/v1", discoveredModels: [], selectedModel: "qwen/qwen3.8-flash", selectionBasis: .user, lastDiscoveryAt: nil)]
             settings.activeProfileID = id
-            raw = settings.merging(into: ["pi_profile_revisions": [id: UUID().uuidString.lowercased()]])
+            raw = settings.merging(into: ["profile_revisions": [id: UUID().uuidString.lowercased()]])
             try JSONSerialization.data(withJSONObject: raw, options: [.sortedKeys]).write(to: profileFile, options: .atomic)
         }
-        guard let profileID = NativeChatSettings.load(from: raw).activeProfileID else { throw PiBrokerError.invalid }
+        guard let profileID = NativeChatSettings.load(from: raw).activeProfileID else { throw NativeBrokerError.invalid }
         let credentials = PiCandidateCredentials(profile: profileID)
         let config = ConfigStore(credentialStore: credentials, readConfiguration: { raw }, nativeMCP: nativeMCP, writeConfiguration: { value in
             try JSONSerialization.data(withJSONObject: value, options: [.sortedKeys]).write(to: profileFile, options: .atomic)
@@ -70,8 +70,8 @@ final class NativePiCandidate {
         do {
             let ready = try await owner.start()
             try Task.checkCancellation()
-            guard case .number(let port) = ready.pi("port"), let identity = ready.pi("profile").piString else { throw PiBrokerError.invalid }
-            let workspace = try AssistantWorkspace(dataRoot: root.url.appendingPathComponent("ui"), endpoint: URL(string: "http://127.0.0.1:\(Int(port))")!, workspaceRoot: root.url.appendingPathComponent("model/runtime/workspaces"), runtimeIdentity: piHash(Data((root.url.path + ":" + identity).utf8)), events: { cursor in try await owner.events(after: cursor) }) { request in
+            guard case .number(let port) = ready.field("port"), let identity = ready.field("profile").stringValue else { throw NativeBrokerError.invalid }
+            let workspace = try AssistantWorkspace(dataRoot: root.url.appendingPathComponent("ui"), endpoint: URL(string: "http://127.0.0.1:\(Int(port))")!, workspaceRoot: root.url.appendingPathComponent("model/runtime/workspaces"), runtimeIdentity: nativeSHA256(Data((root.url.path + ":" + identity).utf8)), events: { cursor in try await owner.events(after: cursor) }) { request in
                 try await owner.http(request)
             }
             try await owner.bindAssistant(workspace.assistantID)
@@ -88,7 +88,7 @@ final class NativePiCandidate {
             do {
                 if try file.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true {
                     try beforeRead(file)
-                    try piCheck(try Data(contentsOf: file).range(of: Data(PiCandidateCredentials.key.utf8)) == nil, .storage)
+                    try nativeCheck(try Data(contentsOf: file).range(of: Data(PiCandidateCredentials.key.utf8)) == nil, .storage)
                 }
             } catch {
                 let detail = error as NSError
@@ -106,25 +106,25 @@ final class NativePiCandidate {
                 do {
                     let report = try await candidate.workspace.verifyRecovery(requireFreshReply: false)
                     let calls = await candidate.provider.calls()
-                    try piCheck(calls == 0)
+                    try nativeCheck(calls == 0)
                     await candidate.stop()
                     FileHandle.standardOutput.write(report + Data([10]))
                 } catch { await candidate.stop(); throw error }
             } else if contract {
                 do {
-                    let workflow = try PiValue.piRead(await candidate.workspace.verifyWorkflow())
+                    let workflow = try NativeJSONValue.readJSON(await candidate.workspace.verifyWorkflow())
                     await candidate.stop()
                     let rows = try await candidate.accounting.snapshot()
                     let admission = PiAdmissionFixtureProtocol.state.evidence()
-                    try piCheck(admission.pi("active") == .number(0))
-                    try piCheck(admission.pi("priorities").piArray?.contains(.string("foreground")) == true && admission.pi("priorities").piArray?.contains(.string("background")) == true)
-                    try piCheck(candidate.credentials.reads == 2)
+                    try nativeCheck(admission.field("active") == .number(0))
+                    try nativeCheck(admission.field("priorities").arrayValue?.contains(.string("foreground")) == true && admission.field("priorities").arrayValue?.contains(.string("background")) == true)
+                    try nativeCheck(candidate.credentials.reads == 2)
                     try verifyNoCredentialFiles(candidate.root.url)
-                    let report: PiValue = .object(["transport": .string("app-owned-mock"), "workflow": workflow, "admission": admission, "accounting": rows, "provider_fixture_calls": .number(Double(await candidate.provider.calls())), "credential_reads": .number(Double(candidate.credentials.reads)), "real_keychain_reads": .number(0), "real_provider_calls": .number(0), "installed_changes": .number(0)])
-                    FileHandle.standardOutput.write(try report.piData() + Data([10]))
+                    let report: NativeJSONValue = .object(["transport": .string("app-owned-mock"), "workflow": workflow, "admission": admission, "accounting": rows, "provider_fixture_calls": .number(Double(await candidate.provider.calls())), "credential_reads": .number(Double(candidate.credentials.reads)), "real_keychain_reads": .number(0), "real_provider_calls": .number(0), "installed_changes": .number(0)])
+                    FileHandle.standardOutput.write(try report.sortedJSONData() + Data([10]))
                 } catch { await candidate.stop(); throw error }
             } else {
-                throw PiBrokerError.invalid
+                throw NativeBrokerError.invalid
             }
         } catch {
             FileHandle.standardError.write(Data("The isolated candidate could not complete: \(error.localizedDescription). Its saved work was preserved.\n".utf8))

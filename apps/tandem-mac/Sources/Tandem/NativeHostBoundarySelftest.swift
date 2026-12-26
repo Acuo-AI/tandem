@@ -99,7 +99,7 @@ extension NativeHostSelftest {
                 if !stop {
                     let receipts = try ledger.records(turnID: turn.id.uuidString)
                     let shown = transport.histories.last?.first(where: { $0.role == "tool" })?.content
-                    try require(receipts.count == 1 && receipts.first?.receipt?.piObject?["log"]?.piString?.count == 2048 &&
+                    try require(receipts.count == 1 && receipts.first?.receipt?.objectValue?["log"]?.stringValue?.count == 2048 &&
                                 shown?.contains("truncated") == true && answer == "Watered the garden.", "The prompt budget preserves the full receipt")
                 }
                 try require(log.count("ready") == 1 && log.count("ran:water") == (stop ? 0 : 1), "Stop during the final wait prevents dispatch")
@@ -121,7 +121,7 @@ extension NativeHostSelftest {
         let effects = try command.effects(task)
         let report = try command.result(result)
         try require(result.state == .completed && command.service.count("water_bed") == 1 && effects.count == 1 &&
-                    effects.first?.receipt?.piObject?["exit_code"] == .number(1) && ["report", "summary"].allSatisfy {
+                    effects.first?.receipt?.objectValue?["exit_code"] == .number(1) && ["report", "summary"].allSatisfy {
                         guard let text = report[$0] as? String else { return false }
                         return text.contains("failed") && !text.contains("Done.") && !text.contains("Not run")
                     }, "A failed command retains its receipt and cannot be reported as a success or a skipped action")

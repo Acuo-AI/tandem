@@ -19,7 +19,7 @@ struct PiOwnedTaskEventTransport: Sendable {
               (1...65535).contains(port), parts.user == nil, parts.password == nil,
               parts.query == nil, parts.fragment == nil, parts.path.isEmpty || parts.path == "/",
               capability.utf8.count == 72, capability.allSatisfy({ "0123456789abcdef-".contains($0) }), after >= 0 else {
-            throw PiBrokerError.unauthorized
+            throw NativeBrokerError.unauthorized
         }
         var request = URLRequest(url: endpoint.appendingPathComponent("tasks/events"))
         request.httpMethod = "GET"
@@ -37,9 +37,9 @@ struct PiOwnedTaskEventTransport: Sendable {
               parts.percentEncodedPath == "/tasks/events", let rawCursor = request.value(forHTTPHeaderField: "Last-Event-ID"),
               let cursor = Int64(rawCursor), String(cursor) == rawCursor,
               let authorization = request.value(forHTTPHeaderField: "Authorization"), authorization.hasPrefix("Bearer "),
-              request.value(forHTTPHeaderField: "Accept") == "text/event-stream" else { throw PiBrokerError.unauthorized }
+              request.value(forHTTPHeaderField: "Accept") == "text/event-stream" else { throw NativeBrokerError.unauthorized }
         parts.path = ""
-        guard let endpoint = parts.url else { throw PiBrokerError.unauthorized }
+        guard let endpoint = parts.url else { throw NativeBrokerError.unauthorized }
         _ = try self.request(endpoint: endpoint, capability: String(authorization.dropFirst(7)), after: cursor)
     }
 
@@ -64,29 +64,29 @@ struct PiOwnedTaskEventTransport: Sendable {
             do {
                 try validate(request)
                 let (bytes, response) = try await session.bytes(for: request)
-                guard let response = response as? HTTPURLResponse, response.url == request.url else { throw PiBrokerError.unavailable }
+                guard let response = response as? HTTPURLResponse, response.url == request.url else { throw NativeBrokerError.unavailable }
                 if response.statusCode == 409 { throw AssistantTaskEventError.cursorReset }
-                guard response.statusCode == 200 else { throw PiBrokerError.unavailable }
+                guard response.statusCode == 200 else { throw NativeBrokerError.unavailable }
                 guard response.value(forHTTPHeaderField: "Content-Type")?.split(separator: ";").first?.trimmingCharacters(in: .whitespaces).lowercased() == "text/event-stream" else {
-                    throw PiBrokerError.invalid
+                    throw NativeBrokerError.invalid
                 }
                 var decoder = NativeTaskEventDecoder()
                 for try await byte in bytes {
                     try Task.checkCancellation()
                     if let event = try decoder.consume(byte: byte) {
-                        guard UUID(uuidString: event.taskID) != nil else { throw PiBrokerError.invalid }
+                        guard UUID(uuidString: event.taskID) != nil else { throw NativeBrokerError.invalid }
                         switch continuation.yield(AssistantTaskEvent(id: event.id, taskID: event.taskID)) {
                         case .enqueued: break
-                        case .dropped: throw PiBrokerError.unavailable
+                        case .dropped: throw NativeBrokerError.unavailable
                         case .terminated: return
-                        @unknown default: throw PiBrokerError.unavailable
+                        @unknown default: throw NativeBrokerError.unavailable
                         }
                     }
                 }
                 continuation.finish()
             } catch is CancellationError { continuation.finish(throwing: CancellationError()) }
             catch AssistantTaskEventError.cursorReset { continuation.finish(throwing: AssistantTaskEventError.cursorReset) }
-            catch { continuation.finish(throwing: PiBrokerError.unavailable) }
+            catch { continuation.finish(throwing: NativeBrokerError.unavailable) }
         }
         let cancel: @Sendable () -> Void = {
             operation.cancel()
