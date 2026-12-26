@@ -25,6 +25,8 @@
   "files": [
     "sidecar.mjs",
     "runtime.mjs",
+    "tests/host-run.mjs",
+    "tests/invalid-host-run.mjs",
     "README.md"
   ]
 }
