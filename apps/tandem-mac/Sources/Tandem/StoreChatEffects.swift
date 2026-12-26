@@ -2,7 +2,7 @@ import Foundation
 
 extension ChatStore {
     func chatEffectHook(for turn: NativeConversationTurn, definitions: [NativeToolDefinition], typed: NativeTypedWords,
-                        askFirst: NativeAskFirstMark? = nil) -> NativeChatEffectHook? {
+                        askFirst: NativeAskFirstMark? = nil, portable: Bool = false) -> NativeChatEffectHook? {
         guard let local = repository as? LocalChatRepository, let attempt = turn.attempt else { return nil }
         let ledger = NativeChatEffectLedger(
             ledger: NativeEffectLedgerStore(database: local.database, now: chatEffectClock), rules: nativeRuleSource,
@@ -26,7 +26,7 @@ extension ChatStore {
                 await self?.commitTurnAnswer(activity, answer: answer, turn: turn)
             },
             settle: { await ledger.settle($0, $1) })
-        hook.staleAnswers = hostWorker == nil ? chatStaleAnswers : .refuse
+        hook.staleAnswers = portable ? .refuse : chatStaleAnswers
         return hook
     }
 }

@@ -31,7 +31,7 @@ extension NativeHostSelftest {
     }
 
     static func stopAtUse(_ worker: NativeHostWorker) async throws {
-        for mode in ["allow", "stop", "decline", "full", "nonzero", "retry", "timeout", "failedFirst", "completedFirst"] {
+        for mode in ["allow", "stop", "decline", "full", "nonzero", "retry", "timeout", "failedFirst", "completedFirst", "invalid", "unknown", "corrected", "different", "twoInvalid"] {
             let stop = mode == "stop"
             let decline = mode == "decline" || mode == "full"
             let repository = try LocalChatRepository(inMemory: true)
@@ -58,17 +58,28 @@ extension NativeHostSelftest {
             let host = NativeHostChat(run: run, conversation: turn.conversationID, turn: turn.id.uuidString,
                                       attempt: turn.attempt?.uuidString ?? "", input: input, ledger: ledger)
             let pair = mode == "failedFirst" || mode == "completedFirst"
-            let count = mode == "full" ? NativeToolLoop.maximumCalls : pair ? 2 : 1
-            let calls = (0..<count).map {
-                NativeChatToolCall(id: "water-\($0)", name: tool.name, arguments: pair && $0 == 1 ? #"{"path":"south"}"# : "{}")
+            let count = mode == "full" ? NativeToolLoop.maximumCalls : pair || mode == "twoInvalid" ? 2 : 1
+            let calls = (0..<count).map { index in
+                let arguments: String
+                switch mode {
+                case "invalid", "corrected", "twoInvalid": arguments = "[]"
+                case "different": arguments = #"{"path":["south"]}"#
+                default: arguments = pair && index == 1 ? #"{"path":"south"}"# : "{}"
+                }
+                return NativeChatToolCall(id: "water-\(index)", name: mode == "unknown" ? "watter" : tool.name, arguments: arguments)
             }
             var rounds = [[NativeChatStreamSnapshot(content: decline ? "Done." : "", toolCalls: calls, finishReason: "tool_calls")]]
-            if mode == "retry" {
+            if ["retry", "corrected", "different", "twoInvalid"].contains(mode) {
                 let fixed = NativeChatToolCall(id: "corrected", name: tool.name, arguments: #"{"path":"north"}"#)
-                rounds.append([.init(content: "", toolCalls: [fixed], finishReason: "tool_calls")])
+                rounds.append([.init(content: "Watered on the first try.", toolCalls: [fixed], finishReason: "tool_calls")])
             }
-            let final = mode == "retry" ? "The first command failed. The retry succeeded." :
-                mode == "full" || mode == "nonzero" ? "Done." : "Watered the garden."
+            let final: String
+            switch mode {
+            case "retry": final = "The first command failed. The retry succeeded."
+            case "full", "nonzero", "invalid", "unknown", "different", "twoInvalid": final = "Done."
+            case "corrected": final = "7 + 5 is 12. Watered the garden."
+            default: final = "Watered the garden."
+            }
             rounds.append([.init(content: final, toolCalls: [], finishReason: "stop")])
             let transport = ScriptedNativeToolTransport(rounds: rounds)
             let loop = NativeToolLoop(transport: transport, registry: .init(definitions: [tool]), willExecute: { _ in
@@ -82,7 +93,16 @@ extension NativeHostSelftest {
                     answer = snapshot.content
                 }
             } catch is CancellationError where stop {}
-            if decline {
+            if mode == "invalid" || mode == "unknown" {
+                try require(log.count("ran:water") == 0 && answer.contains("Not run") && !answer.contains("Done."),
+                            "Invalid arguments cannot turn into a successful change")
+            } else if mode == "different" || mode == "twoInvalid" {
+                try require(log.count("ran:water") == 1 && answer.contains("succeeded") && answer.components(separatedBy: "Not run").count == 2 &&
+                            !answer.contains("Done."), "A receipt cannot resolve another target or cover two failed requests: \(answer)")
+            } else if mode == "corrected" {
+                try require(log.count("ran:water") == 1 && answer == final,
+                            "The correction counts only after its own receipt: \(answer)")
+            } else if decline {
                 try require(transport.histories.count == 2 && log.count("ran:water") == 0 && answer.contains("Not run") && !answer.contains("Done.") && !answer.contains("Watered"),
                             "Neither a call preamble nor a repeated claim can contradict a decline")
             } else if pair || mode == "timeout" {
@@ -90,7 +110,7 @@ extension NativeHostSelftest {
                             answer.contains("succeeded") == (mode == "completedFirst") && answer.contains("failed") == (mode == "failedFirst"),
                             "A missing receipt preserves only verified earlier outcomes (\(mode))")
             } else if mode == "retry" {
-                try require(log.count("ran:water") == 2 && answer.contains("failed") && answer.contains("succeeded") && !answer.contains("Not run"),
+                try require(log.count("ran:water") == 2 && answer.contains("failed") && answer.contains("succeeded") && !answer.contains("Not run") && !answer.contains("Watered on the first try."),
                             "A failed command cannot hide the successful retry")
             } else if mode == "nonzero" {
                 try require(log.count("ran:water") == 1 && answer.contains("failed") && !answer.contains("Done.") && !answer.contains("Not run"),

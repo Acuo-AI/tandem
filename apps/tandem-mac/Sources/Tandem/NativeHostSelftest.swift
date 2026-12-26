@@ -207,6 +207,7 @@ enum NativeHostSelftest {
         let worker = NativeHostWorker(node: paths.executable, script: alternative ?? fixture,
                                       modules: alternative?.deletingLastPathComponent().appendingPathComponent("node_modules"),
                                       observe: { seen.add(String(decoding: $0, as: UTF8.self)) })
+        try await foreground(worker)
         try await protocolChecks(worker, fixture: fixture)
         try await currentAccess(worker)
         try await stopAtUse(worker)

@@ -89,6 +89,7 @@ actor NativeHostRun {
         let output: Int?
         let validate: @Sendable () async throws -> Void
         var held: @Sendable () -> Bool = { false }
+        var canSynthesize = false
     }
 
     typealias Progress = @Sendable (String) async throws -> Void
@@ -101,9 +102,12 @@ actor NativeHostRun {
     private var continuedHistory: Data?
     private var state: State?
     private var active: Task<NativeTaskGenerationCompletion, Error>?
+    var cancelled: Bool { state?.status == .cancelled }
     private var stopped = false
     private var controlling = false
     private var batch: [NativeHostAction] = []
+    private(set) var rejectedChanges = Set<String>()
+    private(set) var repairs: [String: NativeToolCallProblem] = [:]
     private(set) var failedActions = Set<String>()
     private var savedHistory = Data("[]".utf8)
     private var proposedHistory: Data?
@@ -260,7 +264,8 @@ actor NativeHostRun {
                 return reply
             } catch {
                 let paused = error is CancellationError && context.held()
-                if !stopped, !Task.isCancelled, paused || error is NativeTaskGenerationFailure || error is NativeTaskExecutorUnavailable || error is NativeRulePromptChanged {
+                let retryable = before == nil && NativeTransientFailure.isTransient(error)
+                if !stopped, !Task.isCancelled, paused || retryable || error is NativeTaskGenerationFailure || error is NativeTaskExecutorUnavailable || error is NativeRulePromptChanged {
                     state = before
                     if before == nil { id = UUID().uuidString }
                     throw error
@@ -325,7 +330,8 @@ actor NativeHostRun {
         }
         try Task.checkCancellation()
         try await context.validate()
-        let actions = try NativeHostAction.batch(reply, context: context, previous: current)
+        var rejected = repairs
+        let actions = try NativeHostAction.batch(reply, context: context, previous: current, rejected: &rejected)
         var result = Frame(runId: id, kind: actions.isEmpty ? .candidate : .calls, revision: revision)
         if actions.isEmpty {
             current.status = .answered
@@ -343,6 +349,12 @@ actor NativeHostRun {
         try Task.checkCancellation()
         guard !stopped, state?.revision == revision else { throw CancellationError() }
         state = current
+        for call in reply.toolCalls where rejected[call.id] != nil {
+            if !context.definitions.contains(where: { $0.name == call.name && !NativeToolTurnRecord.makesChange($0) }) {
+                rejectedChanges.insert(call.id)
+            }
+        }
+        repairs = rejected
         batch = actions
         candidate = actions.isEmpty ? context.source : nil
         return reply

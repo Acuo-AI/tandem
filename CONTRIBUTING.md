@@ -57,6 +57,26 @@ Run `TANDEM_MODEL_ROLES_SELFTEST=1 .build/debug/Tandem --selftest` after buildin
 
 `mise run dsh-test` tests the pinned DSH plugins, compaction, incremental checkpoints, receipt recovery and protocol failures. The Mac self-tests compare the tools offered to the model with the calls the app allows. `mise run native-dsh-test` builds the Mac app and verifies the runtime through Tandem permission decisions, effect recovery and cancellation. Both are part of `mise run check`. Runtime changes should extend the supported plugin composition and keep tool authority in the app. See [the runtime contract](services/dsh-runtime/README.md).
 
+### Compare foreground chat
+
+Run `mise run native-dsh-test` to check ordinary and project chat with a scripted worker. To compare with Theseus, copy `scripts/compare-chat.mjs` into a separate, verified Theseus consumer directory alongside its installed `node_modules`. Use the same model, tools, permissions and starting conversation for each run. The worker receives the request, instructions, tool descriptions, answers and results. Use a trusted local installation and a disposable conversation.
+
+```sh
+export TANDEM_COMPARISON_SCRIPT="$PWD/compare-chat.mjs"
+```
+
+Set that variable in the consumer directory. Then from the Tandem repository, run the following commands one at a time. Quit the app between launches.
+
+```sh
+mise run native-dsh-test
+apps/tandem-mac/.build/debug/Tandem --measure-chat
+apps/tandem-mac/.build/debug/Tandem --compare-chat
+```
+
+The first launch measures the usual chat path. The second sends ordinary and project chat through Theseus. An unavailable worker fails the comparison. Launch normally to return to the usual path. Neither launch changes the saved model, permissions or background worker.
+
+Standard error groups timings by a random turn identifier. Compare the first visible text (`firstText`), the last tool result (`tool`) and the saved answer (`stable`). Request markers distinguish model answers, permissions, grounding checks, recovery and corrections. A stopped turn has no stable answer.
+
 To check what people see against what actually ran, use these commands from the repository root on a Mac. The cases use scripted replies, disposable stores and simulated services. They need no model server or connected account.
 
 ```sh
