@@ -22,6 +22,7 @@ struct WindowStep: Codable, Equatable, Sendable {
         case .done: valid = target == nil && value == nil
         }
         guard valid else { throw Self.invalid }
+        if kind == .ask { return Self(kind: .ask, value: value?.trimmingCharacters(in: .whitespacesAndNewlines)) }
         return self
     }
 
@@ -47,55 +48,12 @@ struct WindowStep: Codable, Equatable, Sendable {
         return try step.checked()
     }
 
-    private struct Start: Encodable {
-        let type = "window_control"
-        let observation: UUID
-    }
-
-    private struct Request: Decodable {
-        let id: String
-        let purpose: String
-        let observation: UUID
-        let tools: [NativeToolSchema]
-        let toolChoice: String
-    }
-
-    private struct Reply: Encodable {
-        let type = "model_result"
-        let id: String
-        let observation: UUID
-        let step: WindowStep
-    }
-
-    private struct Proposal: Decodable {
-        let type: String
-        let observation: UUID
-        let step: WindowStep
-    }
-
     static func resolve(_ id: UUID, validate: @escaping @Sendable () async throws -> Void,
-                        locate: NativeDSHWorker.Locator = NativeDSHRuntimePaths.resolve,
+                        route: WindowInference = .configured(),
                         model: @escaping @Sendable () async throws -> Self) async throws -> Self {
-        try await validate()
-        let packet = try nativeTaskEncoded(Start(observation: id))
-        let data = try await NativeDSHWorker.driveIfAvailable(packet, locate: locate) { frame in
-            let request = try JSONDecoder().decode(Request.self, from: frame)
-            guard request.observation == id, request.purpose == "window_control", request.tools.isEmpty, request.toolChoice == "none" else { throw invalid }
-            try await validate()
-            let proposal = try await model().checked()
-            try await validate()
-            return try nativeTaskEncoded(Reply(id: request.id, observation: id, step: proposal))
-        }
-        guard let data else {
-            try await validate()
-            let answer = try await model().checked()
-            try await validate()
-            return answer
-        }
-        let result = try JSONDecoder().decode(Proposal.self, from: data)
-        try await validate()
-        guard result.type == "window_step", result.observation == id else { throw WindowGuidance.changed }
-        return try result.step.checked()
+        let answer = try await route.resolve(.control, observation: id, validate: validate) { .control(try await model()) }
+        guard case .control(let result) = answer else { throw WindowGuidance.changed }
+        return result
     }
 
     static let instructions = """

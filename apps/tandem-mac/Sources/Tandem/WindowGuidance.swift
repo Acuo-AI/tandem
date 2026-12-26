@@ -45,51 +45,11 @@ struct WindowGuidance: Codable, Equatable, Sendable {
         return Self(observation: observation, text: text, target: target)
     }
 
-    private struct Start: Encodable {
-        let type = "window_guidance"
-        let observation: UUID
-    }
-
-    private struct Request: Decodable {
-        let id: String
-        let purpose: String
-        let observation: UUID
-        let tools: [NativeToolSchema]
-        let toolChoice: String
-    }
-
-    private struct Response: Encodable {
-        let type = "model_result"
-        let id: String
-        let observation: UUID
-        let text: String
-        let target: WindowGuideTarget?
-    }
-
     static func resolve(_ id: UUID, validate: @escaping @Sendable () async throws -> Void,
-                        locate: NativeDSHWorker.Locator = NativeDSHRuntimePaths.resolve,
+                        route: WindowInference = .configured(),
                         model: @escaping @Sendable () async throws -> Self) async throws -> Self {
-        try await validate()
-        let result: Self
-        let packet = try nativeTaskEncoded(Start(observation: id))
-        let data = try await NativeDSHWorker.driveIfAvailable(packet, locate: locate) { frame in
-            let request = try JSONDecoder().decode(Request.self, from: frame)
-            guard request.observation == id, request.purpose == "window_guidance",
-                  request.tools.isEmpty, request.toolChoice == "none" else { throw failure }
-            try await validate()
-            let answer = try await model()
-            guard answer.observation == id else { throw changed }
-            try await validate()
-            return try nativeTaskEncoded(Response(id: request.id, observation: id, text: answer.text, target: answer.target))
-        }
-        if let data {
-            result = try JSONDecoder().decode(Self.self, from: data)
-        } else {
-            try await validate()
-            result = try await model()
-        }
-        try await validate()
-        guard result.observation == id, result.target?.valid != false, !result.text.isEmpty else { throw changed }
+        let answer = try await route.resolve(.guidance, observation: id, validate: validate) { .guidance(try await model()) }
+        guard case .guidance(let result) = answer else { throw WindowGuidance.changed }
         return result
     }
 
