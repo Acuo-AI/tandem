@@ -275,6 +275,7 @@ enum WindowGuidanceSelftest {
             try await WindowInputWalkthrough.run()
             return
         }
+        try await compareInference()
         try await vaultTab()
         let words = "Select View above the first row."
         let answer = NativeChatStreamSnapshot(content: words + "\n[target 0.25 0.25 0.25 0.25]", toolCalls: [], finishReason: "stop")

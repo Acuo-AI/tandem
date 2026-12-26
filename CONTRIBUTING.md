@@ -255,6 +255,15 @@ For live guidance, use `--view composer-sharing-confirm` and `--view composer-sh
 
 Use `--view composer-sharing-control-bridge-narrow` to check the active controls. The guidance self-test also exercises control with scripted decisions, changing targets, interrupted input and recovery. For a local input check, run `TANDEM_WINDOW_GUIDANCE_SELFTEST=1 .build/debug/Tandem --selftest --exercise-window-input` on a Mac with Accessibility and event access. This opens a disposable editor, enters two values, saves and reads back a temporary CSV, scrolls and checks that takeover cancels pending input. It needs the foreground. Leave the pointer and keyboard alone until it exits.
 
+To compare window guidance and control with Theseus, set `TANDEM_COMPARISON_SCRIPT` to the verified consumer described above. From `apps/tandem-mac`, run the same synthetic checks with each worker.
+
+```sh
+TANDEM_WINDOW_GUIDANCE_SELFTEST=1 .build/debug/Tandem --selftest
+TANDEM_COMPARE_WINDOWS=1 TANDEM_WINDOW_GUIDANCE_SELFTEST=1 .build/debug/Tandem --selftest
+```
+
+For a manual comparison, quit the app and launch its executable with `TANDEM_COMPARE_WINDOWS=1` in that environment. The harness requests one model turn for the current view and receives an opaque result reference. Tandem keeps window images, proposed text and coordinates out of the harness. The configured model still receives the request for guidance or control. If the worker files are missing before launch, Tandem asks the model directly with the same checks. A worker that stops during a request interrupts it. Confirm that guidance never sends input and that changing the window before approval prevents the proposed edit. Quit and launch normally to return to the usual worker.
+
 For dictation, use `--view composer-sharing-dictation-bridge-narrow`. Run `TANDEM_WINDOW_GUIDANCE_SELFTEST=1 .build/debug/Tandem --selftest --exercise-window-dictation` to check an interrupted action, a spoken correction, a typed save and loss of microphone access. This uses generated audio buffers and scripted recognition without opening a microphone. In the installed app, share a test window, start a change, dictate a correction before approval, then finish by typing. Check that the original change never runs and that ending dictation leaves sharing available.
 
 Credential lifecycle checks inject both Keychain operations and configuration I/O. Run `TANDEM_CREDENTIAL_SELFTEST=1 .build/debug/Tandem --selftest` from `apps/tandem-mac` for the focused mock suite. It covers unchanged saves, denied reads, explicit edits/removal, retry after failure, and guarded legacy migration without accessing real credentials or configuration.

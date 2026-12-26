@@ -325,7 +325,7 @@ enum NativeDSHSelftest {
                     "Delegated work never receives the ordinary chat allowance")
     }
 
-    static func windowLaunches(exiting: NativeDSHWorker.Locator) async throws {
+    static func windowLaunches(exiting: @escaping NativeDSHWorker.Locator) async throws {
         let lookups = NativeDSHOrdinal()
         let calls = NativeDSHOrdinal()
         let locate: NativeDSHWorker.Locator = {
@@ -335,26 +335,26 @@ enum NativeDSHSelftest {
         let id = UUID()
         let guidance = WindowGuidance(observation: id, text: "Choose the second row.", target: nil)
         for index in 1...3 {
-            let result = try await WindowGuidance.resolve(id, validate: {}, locate: locate) {
+            let result = try await WindowGuidance.resolve(id, validate: {}, route: .standard(locate)) {
                 guard calls.next() == index else { throw NativeTaskFixture.Failure.assertion("Each request asks the model once") }
                 return guidance
             }
             try require(result == guidance, "Guidance survives the loss and return of the local files")
         }
         let done = WindowStep(kind: .done)
-        let step = try await WindowStep.resolve(id, validate: {}, locate: locate) {
+        let step = try await WindowStep.resolve(id, validate: {}, route: .standard(locate)) {
             guard calls.next() == 4 else { throw NativeTaskFixture.Failure.assertion("Control asks once") }
             return done
         }
         try require(step == done && lookups.next() == 5, "Each new proposal checks the files once")
         let absent: NativeDSHWorker.Locator = { throw NativeDSHRuntimePaths.Failure.missing }
-        let direct = try await WindowStep.resolve(id, validate: {}, locate: absent) {
+        let direct = try await WindowStep.resolve(id, validate: {}, route: .standard(absent)) {
             guard calls.next() == 5 else { throw NativeTaskFixture.Failure.assertion("Unavailable files use one direct proposal") }
             return done
         }
         try require(direct == done, "A missing installation retains direct control")
         let canceled = Task {
-            try await WindowStep.resolve(id, validate: {}, locate: {
+            try await WindowStep.resolve(id, validate: {}, route: .standard {
                 withUnsafeCurrentTask { $0?.cancel() }
                 throw NativeDSHRuntimePaths.Failure.missing
             }) {
@@ -367,21 +367,21 @@ enum NativeDSHSelftest {
             throw NativeTaskFixture.Failure.assertion("Canceled verification reached the model")
         } catch is CancellationError {}
         do {
-            _ = try await WindowGuidance.resolve(id, validate: {}, locate: locate) {
+            _ = try await WindowGuidance.resolve(id, validate: {}, route: .standard(locate)) {
                 _ = calls.next()
                 throw WindowGuidance.changed
             }
             throw NativeTaskFixture.Failure.assertion("A rejected observation must fail")
         } catch let error as NativeChatClient.ClientError where error == WindowGuidance.changed {}
         do {
-            _ = try await WindowStep.resolve(id, validate: {}, locate: exiting) {
+            _ = try await WindowStep.resolve(id, validate: {}, route: .standard(exiting)) {
                 _ = calls.next()
                 return done
             }
             throw NativeTaskFixture.Failure.assertion("A stopped process must interrupt control")
         } catch let error as NativeDSHFailure where error.code == "exited" {}
         do {
-            _ = try await WindowGuidance.resolve(id, validate: {}, locate: exiting) {
+            _ = try await WindowGuidance.resolve(id, validate: {}, route: .standard(exiting)) {
                 _ = calls.next()
                 return guidance
             }

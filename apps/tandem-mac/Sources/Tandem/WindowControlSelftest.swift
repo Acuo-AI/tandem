@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 @MainActor
 enum WindowControlSelftest {
@@ -54,7 +55,7 @@ enum WindowControlSelftest {
         try RuntimeBehaviorSelftest.guidance(answer: answer.text, inputs: inputs.count)
         print("  window guidance OK (target highlighted without input)")
         guided.endWindowSharing()
-        for scenario in ["allow", "decline", "changed", "takeover", "stop", "lost", "absent", "delete"] {
+        for scenario in ["allow", "decline", "changed", "retargeted", "takeover", "stop", "lost", "absent", "delete"] {
             let uncertain = ["lost", "absent", "delete"].contains(scenario)
             let requested = scenario == "delete" ? WindowStep(kind: .key, target: target, value: "delete") : input
             let requests = (uncertain ? [requested, requested] : [requested]) + [WindowStep(kind: .done)]
@@ -62,12 +63,13 @@ enum WindowControlSelftest {
             let store = try await Fixture.make(transport)
             let session = try Fixture.begin(store)
             var edits = 0
+            let retargeted = OSAllocatedUnfairLock(initialState: false)
             var windows: [UInt32] = []
             var values: [String] = []
             let device = WindowControlDevice(listen: { _ in }, activate: { _, guardState in try guardState.check() },
                 prepare: { window, step, _ in
                     try check(step == requested, "Only the requested edit reaches the host")
-                    return WindowPreparedStep(label: "Name", fingerprint: String(edits), typedResult: requested.kind == .type ? String(edits + 1) : nil, execute: { probe in
+                    return WindowPreparedStep(label: "Name", fingerprint: retargeted.withLock { $0 } ? "replacement" : String(edits), typedResult: requested.kind == .type ? String(edits + 1) : nil, execute: { probe in
                         try probe.check()
                         edits += 1
                         windows.append(window.inputWindow)
@@ -84,6 +86,7 @@ enum WindowControlSelftest {
             }
             try check(edits == 0, "No edit without the person")
             if scenario == "changed" { session.receive(Fixture.view(at: 42)) }
+            if scenario == "retargeted" { retargeted.withLock { $0 = true } }
             if scenario == "takeover" { store.endWindowControl() }
             if scenario == "stop" { store.endWindowSharing() }
             store.resolveTurnConfirmation(reply, approved: scenario != "decline")
