@@ -4,11 +4,14 @@ import os
 struct NativeChatComparison: Sendable {
     enum Route { case standard, measured, portable }
 
+    static let compareFlag = "--compare-chat"
+    static let measureFlag = "--measure-chat"
+
     let route: Route
     let script: String?
 
     init(arguments: [String] = ProcessInfo.processInfo.arguments, environment: [String: String] = ProcessInfo.processInfo.environment) {
-        route = arguments.contains("--compare-chat") ? .portable : arguments.contains("--measure-chat") ? .measured : .standard
+        route = arguments.contains(Self.compareFlag) ? .portable : arguments.contains(Self.measureFlag) ? .measured : .standard
         script = environment["TANDEM_COMPARISON_SCRIPT"]
     }
 

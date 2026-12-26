@@ -502,6 +502,19 @@ enum AppLocationsSelftest {
         try require(LaunchPlan.mode([], isolatedModes: isolated) == .app, "A plain start opens the app")
         try require(LaunchPlan.mode(["-NSDocumentRevisionsDebugMode", "YES"], isolatedModes: isolated) == .app && LaunchPlan.mode(["-psn_0_12345"], isolatedModes: isolated) == .app,
                     "System arguments with one hyphen still open the app")
+        for (flag, route) in [("--compare-chat", NativeChatComparison.Route.portable), ("--measure-chat", .measured)] {
+            let arguments = [flag, "-ApplePersistenceIgnoreState", "YES"]
+            try require(LaunchPlan.mode([flag], isolatedModes: isolated) == .app &&
+                        LaunchPlan.mode(arguments, isolatedModes: isolated) == .app &&
+                        NativeChatComparison(arguments: ["Tandem"] + arguments).route == route,
+                        "A chat comparison opens the interactive app on the selected route")
+            try require(LaunchPlan.mode([flag, "--typo"], isolatedModes: isolated) == .refused("--typo") &&
+                        LaunchPlan.mode(["--selftest", flag], isolatedModes: isolated) != .app &&
+                        LaunchPlan.mode([flag, "--pi-native-selftest"], isolatedModes: isolated) != .app,
+                        "A comparison cannot turn an unknown or isolated command into an app launch")
+        }
+        try require(LaunchPlan.mode(["--measure-chat", "--compare-chat"], isolatedModes: isolated) == .refused("--compare-chat"),
+                    "Only one route can be measured at a time")
         try require(LaunchPlan.mode(["--selftests"], isolatedModes: isolated) == .refused("--selftests"), "A misspelled option is refused")
         try require(LaunchPlan.mode(["--shot"], isolatedModes: isolated) == .refused("--shot"), "A shot without a path is refused")
         try require(LaunchPlan.mode(["--view", "chat"], isolatedModes: isolated) == .refused("--view"), "An option on its own is refused")

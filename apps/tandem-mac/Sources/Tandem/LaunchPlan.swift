@@ -36,6 +36,11 @@ enum LaunchPlan {
         case .unrelated:
             break
         }
+        let options = arguments.filter { $0.hasPrefix("--") }
+        if let chat = options.first(where: { $0 == NativeChatComparison.compareFlag || $0 == NativeChatComparison.measureFlag }) {
+            guard options.count == 1 else { return .refused(options.first { $0 != chat } ?? chat) }
+            return .app
+        }
         let first = arguments.first ?? ""
         let asksForIsolatedMode = arguments.contains { $0.hasPrefix("--pi-") }
         if asksForIsolatedMode && !piModes.contains(first) { return .refused(first) }
