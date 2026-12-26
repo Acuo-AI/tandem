@@ -63,8 +63,9 @@ final class NativeHostProcess: @unchecked Sendable {
     }
 
     private func next() throws -> Data {
+        var scanned = 0
         while true {
-            if let end = buffered.firstIndex(of: 10) {
+            if let end = buffered.dropFirst(scanned).firstIndex(of: 10) {
                 guard buffered.distance(from: buffered.startIndex, to: end) <= Self.limit else { throw NativeHostRun.Failure.invalid }
                 let frame = Data(buffered.prefix(upTo: end))
                 buffered.removeSubrange(...end)
@@ -72,6 +73,7 @@ final class NativeHostProcess: @unchecked Sendable {
                 return frame
             }
             guard buffered.count <= Self.limit else { throw NativeHostRun.Failure.invalid }
+            scanned = buffered.count
             var chunk = [UInt8](repeating: 0, count: 32768)
             let count = Darwin.read(output.fileHandleForReading.fileDescriptor, &chunk, chunk.count)
             if count < 0 && errno == EINTR { continue }

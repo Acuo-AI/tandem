@@ -406,12 +406,12 @@ extension NativeHostSelftest {
         var trailer = end
         trailer.usage = usage
         let frames: [NativeChatStreamSnapshot] = [.init(content: "1", toolCalls: [], finishReason: nil), end, trailer]
-        func adapter() -> NativeHostChat {
-            .init(run: NativeHostRun(worker), conversation: "math", turn: "add", attempt: "first", input: prompt[0].content, ledger: ledger)
+        func adapter(_ observed: NativeHostWorker? = nil) -> NativeHostChat {
+            .init(run: NativeHostRun(observed ?? worker), conversation: "math", turn: "add", attempt: "first", input: prompt[0].content, ledger: ledger)
         }
-        func replay(_ snapshots: [NativeChatStreamSnapshot]) async throws -> [NativeChatStreamSnapshot] {
+        func replay(_ snapshots: [NativeChatStreamSnapshot], observing: NativeHostWorker? = nil) async throws -> [NativeChatStreamSnapshot] {
             let budget = NativeChatBudget.measure(prompt, window: window, outputTokens: 256)
-            let stream = adapter().stream(round: 1, messages: prompt, budget: budget, window: window, offered: [],
+            let stream = adapter(observing).stream(round: 1, messages: prompt, budget: budget, window: window, offered: [],
                                           activities: [], record: .init(), promise: nil, validate: {}) {
                 AsyncThrowingStream { continuation in
                     for snapshot in snapshots { continuation.yield(snapshot) }
@@ -422,6 +422,27 @@ extension NativeHostSelftest {
             for try await snapshot in stream { result.append(snapshot) }
             return result
         }
+        let bytes = Data("data: café\r\n\r\ndata: two\n\ndata: three\r\n\r\ndata: tail".utf8)
+        for split in 0...bytes.count {
+            var decoder = ChatSSEDecoder()
+            let events = try decoder.feed(bytes.prefix(split)) + decoder.feed(bytes.dropFirst(split), finishing: true)
+            try require(events == ["café", "two", "three", "tail"], "Event boundaries survive a split at byte \(split)")
+        }
+        let seen = Seen()
+        var observed = worker
+        observed.observe = { data in
+            if let frame = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+               frame["kind"] as? String == "progress", let text = frame["text"] as? String { seen.add(text) }
+        }
+        let prefix = String(repeating: "k", count: 65536) + "e"
+        let suffix = "\u{301}nd"
+        let chunks = [prefix, prefix + suffix, "revised", "revised text"].map {
+            NativeChatStreamSnapshot(content: $0, toolCalls: [], finishReason: nil)
+        }
+        let complete = NativeChatStreamSnapshot(content: "revised text", toolCalls: [], finishReason: "stop")
+        let streamed = try await replay(chunks + [complete], observing: observed)
+        try require(streamed == chunks + [complete] && seen.all == [prefix, suffix, "revised", " text"].flatMap { [$0, $0] },
+                    "Progress verifies only new bytes, sends replacements whole and keeps each visible snapshot")
         let accepted = try await replay(frames)
         try require(accepted == [frames[0], trailer], "Usage follows the final content without a duplicate answer")
         let clipped = NativeChatStreamSnapshot(content: "12", toolCalls: [], finishReason: "stop", usage: .init(promptTokens: 8190, completionTokens: 2))

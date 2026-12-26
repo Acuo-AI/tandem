@@ -205,11 +205,13 @@ struct ChatSSEDecoder: Sendable {
     private var buffer = Data()
 
     mutating func feed(_ data: Data, finishing: Bool = false) throws -> [String] {
+        var offset = max(0, buffer.count - 3)
         buffer.append(data)
         var payloads: [String] = []
-        while let boundary = Self.boundary(in: buffer) {
+        while let boundary = Self.boundary(in: buffer, from: offset) {
             let event = buffer.prefix(boundary.start)
-            buffer.removeSubrange(..<boundary.end)
+            buffer.removeFirst(boundary.end)
+            offset = 0
             if let payload = Self.payload(from: event) { payloads.append(payload) }
         }
         if finishing, !buffer.isEmpty {
@@ -219,16 +221,16 @@ struct ChatSSEDecoder: Sendable {
         return payloads
     }
 
-    private static func boundary(in data: Data) -> (start: Int, end: Int)? {
-        let bytes = [UInt8](data)
-        guard bytes.count >= 2 else { return nil }
-        for i in 0..<(bytes.count - 1) {
-            if bytes[i] == 10, bytes[i + 1] == 10 { return (i, i + 2) }
-            if i + 3 < bytes.count,
-               bytes[i] == 13, bytes[i + 1] == 10,
-               bytes[i + 2] == 13, bytes[i + 3] == 10 { return (i, i + 4) }
+    private static func boundary(in data: Data, from offset: Int) -> (start: Int, end: Int)? {
+        data.withUnsafeBytes { (bytes: UnsafeRawBufferPointer) in
+            guard offset + 1 < bytes.count else { return nil }
+            for i in offset..<(bytes.count - 1) {
+                if bytes[i] == 10, bytes[i + 1] == 10 { return (i, i + 2) }
+                if i + 3 < bytes.count, bytes[i] == 13, bytes[i + 1] == 10,
+                   bytes[i + 2] == 13, bytes[i + 3] == 10 { return (i, i + 4) }
+            }
+            return nil
         }
-        return nil
     }
 
     private static func payload(from data: Data) -> String? {

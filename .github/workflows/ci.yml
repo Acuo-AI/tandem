@@ -34,7 +34,7 @@ jobs:
   mac-app:
     name: mac-app
     runs-on: macos-26
-    timeout-minutes: 35
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v5
         with:

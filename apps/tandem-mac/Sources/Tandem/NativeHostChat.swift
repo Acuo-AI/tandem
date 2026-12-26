@@ -135,6 +135,18 @@ struct NativeHostChat: Sendable {
                     let reply = try await run.infer(context, observations: results, model: { progress in
                         var last: NativeChatStreamSnapshot?
                         var shown: String?
+                        func show(_ text: String) async throws {
+                            let fragment: String
+                            if let shown, text.utf8.prefix(shown.utf8.count).elementsEqual(shown.utf8) {
+                                fragment = String(decoding: text.utf8.dropFirst(shown.utf8.count), as: UTF8.self)
+                            } else {
+                                fragment = text
+                            }
+                            try await progress(fragment)
+                            try Task.checkCancellation()
+                            continuation.yield(NativeChatStreamSnapshot(content: text, toolCalls: [], finishReason: nil))
+                            shown = text
+                        }
                         do {
                             for try await snapshot in model() {
                                 try Task.checkCancellation()
@@ -146,15 +158,14 @@ struct NativeHostChat: Sendable {
                                 }
                                 if snapshot.finishReason == nil, snapshot.toolCalls.isEmpty, !snapshot.content.isEmpty,
                                    snapshot.content != last?.content, canStream {
-                                    try await progress(snapshot.content)
-                                    shown = snapshot.content
+                                    try await show(snapshot.content)
                                 }
                                 last = snapshot
                             }
                         } catch where error is URLError || error is NativeChatClient.ClientError {
                             if canStream, let last, last.finishReason == "stop", last.toolCalls.isEmpty,
                                !last.content.isEmpty, last.content != shown, !NativeTheseusWorker.containsUnexecutedCall(last.content) {
-                                try await progress(last.content)
+                                try await show(last.content)
                             }
                             throw error
                         }
@@ -166,7 +177,7 @@ struct NativeHostChat: Sendable {
                         let finish = marked.finishReason ?? "stop"
                         if finish == NativeChatWindowReach.reachedFinish, canStream, marked.toolCalls.isEmpty,
                            !marked.content.isEmpty, !NativeTheseusWorker.containsUnexecutedCall(marked.content) {
-                            if shown != marked.content { try await progress(marked.content) }
+                            if shown != marked.content { try await show(marked.content) }
                             throw Clipped(snapshot: marked)
                         }
                         usage.withLock { $0 = last.usage }
@@ -174,8 +185,6 @@ struct NativeHostChat: Sendable {
                         let content = resolved.toolCalls.isEmpty && NativeTheseusWorker.containsUnexecutedCall(last.content)
                             ? NativeStrayCall.removed(last.content) : last.content
                         return NativeTaskGenerationCompletion(content: content, toolCalls: resolved.toolCalls, finishReason: finish)
-                    }, progress: { text in
-                        continuation.yield(NativeChatStreamSnapshot(content: text, toolCalls: [], finishReason: nil))
                     })
                     var text = reply.content
                     let failures = await run.failedActions
