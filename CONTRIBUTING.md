@@ -77,6 +77,21 @@ The first launch measures the usual chat path. The second sends ordinary and pro
 
 Standard error groups timings by a random turn identifier. Compare the first visible text (`firstText`), the last tool result (`tool`) and the saved answer (`stable`). Request markers distinguish model answers, permissions, grounding checks, recovery and corrections. A stopped turn has no stable answer.
 
+### Compare delegated companion work
+
+Use the same verified consumer and environment variable as for foreground chat. Quit between launches. Start a new assignment in each run.
+
+```sh
+apps/tandem-mac/.build/debug/Tandem --measure-companion
+apps/tandem-mac/.build/debug/Tandem --compare-companion
+```
+
+The first launch measures the usual worker. The second uses Theseus for new delegated companion work. The worker receives instructions, tool schemas, replies and results. Tandem keeps permissions, execution, saved progress and delivery. Use a trusted local consumer and disposable test data. Neither flag changes ordinary chat or saves a preference.
+
+Restart with the same flag to test an interrupted assignment. Existing assignments from the usual worker keep their reader. Launch normally to return to the usual worker for new assignments. Tandem can resume a comparison assignment from its saved transcript. Once the usual reader advances it, that reader keeps it.
+
+Standard error shows elapsed time since the task was created. A first fragment isn't a delivered answer. Compare the final reply in the conversation, check it again after restart and count any corrections and retries separately.
+
 To check what people see against what actually ran, use these commands from the repository root on a Mac. The cases use scripted replies, disposable stores and simulated services. They need no model server or connected account.
 
 ```sh

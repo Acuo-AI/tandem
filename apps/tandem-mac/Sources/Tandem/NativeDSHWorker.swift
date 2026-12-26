@@ -212,6 +212,7 @@ enum NativeDSHWorker {
                 guard let binding = try JSONDecoder().decode(NativeResearchTaskPayload.self, from: task.payload).nativeBinding else {
                     throw NativeTaskExecutorUnavailable()
                 }
+                environment.comparisonTrace?("model " + phase)
                 return try await exchange.completeTurn(task: task, binding: binding, phase: phase, attempt: attempt,
                     ordinal: ordinal, messages: messages, tools: tools, toolChoice: tools == nil ? nil : choice)
             }
@@ -419,6 +420,7 @@ enum NativeDSHWorker {
                     message: NativeTaskWorkerFailures.terminalMessage(failure.code, work: "assignment"))
             }
             if NativeTaskWorkerFailures.retriesAutomatically(failure.code), checkpoint.automaticRetryRound != checkpoint.rounds {
+                environment.comparisonTrace?("automaticRetry")
                 checkpoint.automaticRetryRound = checkpoint.rounds
                 checkpoint.dshAttempt = NativeCompanionCheckpoint.freshAttempt()
                 return try run.progress(checkpoint)

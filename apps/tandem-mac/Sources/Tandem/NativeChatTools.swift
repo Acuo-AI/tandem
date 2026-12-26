@@ -155,7 +155,7 @@ struct NativeToolConfirmationRequest: Equatable, Hashable, Identifiable, Sendabl
     }
 }
 
-enum NativeToolConfirmation: String, Equatable, Sendable {
+enum NativeToolConfirmation: String, Codable, Equatable, Sendable {
     case none
     case required
 }
@@ -960,8 +960,18 @@ struct NativeToolLoop: Sendable {
                     func appending(_ incoming: String) -> String {
                         Self.join(content, retainedDocument ? Artifact.parse(incoming).clean : incoming)
                     }
+                    var waitingForResult = [String]()
+                    var rejectedStart = false
+                    var recordedRefusals = Set<String>()
+                    func failedStart() -> Bool {
+                        companion && (rejectedStart || NativeCompanionHandoff.failedStart(activities, excluding: recordedRefusals))
+                    }
+                    var canDelegate = false
+                    func canShowDraft() -> Bool {
+                        !canDelegate && waitingForResult.isEmpty && unsettledChange() == nil
+                    }
                     func working(_ text: String, _ shown: [NativeToolActivity]) -> NativeToolTurnSnapshot {
-                        NativeToolTurnSnapshot(content: unsettledChange() == nil ? evidence.shown(text, activities: shown) : "", activities: shown)
+                        NativeToolTurnSnapshot(content: canShowDraft() ? evidence.shown(text, activities: shown) : "", activities: shown)
                     }
                     func release(_ text: String) async {
                         guard changeRetried, let promise, NativeCompanionPromiseCheck.holdsDocument(text) else { return }
@@ -969,11 +979,24 @@ struct NativeToolLoop: Sendable {
                         await promise.settle(nil)
                     }
                     func matched(_ text: String) async throws -> String {
+                        if companion {
+                            let verified: String
+                            if !recordedRefusals.isEmpty, NativeCompanionPromiseCheck.holdsDocument(text), var match = promise?.match(turnRecord) {
+                                match.requiresVerifiedOutcome = true
+                                verified = try await match.reconciled(text, rejected: nil)
+                            } else {
+                                verified = try await promise?.match(turnRecord).settled(text) ?? text
+                            }
+                            return try await NativeCompanionHandoff.checked(verified, pending: waitingForResult, failedStart: failedStart(), promise: promise)
+                        }
                         guard let promise else { return text }
                         let match = promise.match(turnRecord)
-                        if companion { return try await match.settled(text) }
                         let rejected = contradicted.flatMap { turnRecord.stillDeclined(from: $0.record) ? $0.text : nil }
                         return try await match.reconciled(text, rejected: rejected)
+                    }
+                    func interrupted(_ prefix: String, notice: String) async throws -> String {
+                        let kept = prefix.isEmpty || (waitingForResult.isEmpty && recordedRefusals.isEmpty && !failedStart()) ? prefix : try await matched(prefix)
+                        return Self.join(kept, notice)
                     }
                     func unfulfilled(_ text: String, drafts: [Artifact]) async throws -> String? {
                         guard !companion, !drafts.isEmpty, turnRecord.notDone.isEmpty, turnRecord.changed.isEmpty, turnRecord.looked.isEmpty,
@@ -995,6 +1018,7 @@ struct NativeToolLoop: Sendable {
                         let active = registry.active(enabledIDs: enabledToolIDs)
                         let offered = NativeToolAdapter.carried(active, for: .chat).definitions.filter { !startedForThem || $0.id != NativeTaskTools.toolID }
                         let definitions = Dictionary(offered.map { ($0.name, $0) }, uniquingKeysWith: { first, _ in first })
+                        if companion, definitions[NativeTaskTools.toolName] != nil { canDelegate = true }
                         if round == 1 { history = evidence.prepare(history, offered: offered) }
                         var sentSchemas: [NativeToolSchema] = []
                         let served = await window()
@@ -1101,9 +1125,9 @@ struct NativeToolLoop: Sendable {
                                 Self.failPending(in: &activities, message: error.localizedDescription)
                                 if hasResults, companion {
                                     try Task.checkCancellation()
-                                    continuation.yield(NativeToolTurnSnapshot(
-                                        content: unsettledChange() ?? Self.join(content, Self.unfinished(activities, turnRecord, reason: NativeUnfinishedReason(error), kept: kept)),
-                                        activities: activities, isPartial: true))
+                                    let notice = Self.unfinished(activities, turnRecord, reason: NativeUnfinishedReason(error), kept: kept)
+                                    let shown = try await interrupted(content, notice: notice)
+                                    continuation.yield(NativeToolTurnSnapshot(content: unsettledChange() ?? shown, activities: activities, isPartial: true))
                                     continuation.finish()
                                     return
                                 }
@@ -1142,7 +1166,9 @@ struct NativeToolLoop: Sendable {
                                 continuation.finish()
                                 return
                             }
-                            if empty, companion { content = Self.join(content, Self.unfinished(activities, turnRecord, reason: .cutOff, kept: kept)) }
+                            if empty, companion {
+                                content = try await interrupted(content, notice: Self.unfinished(activities, turnRecord, reason: .cutOff, kept: kept))
+                            }
                             var startForThem = false
                             let drafts = Artifact.parse(content).artifacts
                             if !drafts.isEmpty {
@@ -1337,6 +1363,7 @@ struct NativeToolLoop: Sendable {
                         }
                         let ids = last.toolCalls.map(\.id)
                         if ids.contains(where: { $0.isEmpty || issuedCallIDs.contains($0) }) || Set(ids).count != ids.count {
+                            rejectedStart = last.toolCalls.contains { $0.name == NativeTaskTools.toolName }
                             Self.failPending(in: &activities, message: "The requested tool calls could not be safely matched and were not run.")
                             if let settled = unsettledChange() {
                                 continuation.yield(NativeToolTurnSnapshot(content: settled, activities: activities))
@@ -1352,7 +1379,8 @@ struct NativeToolLoop: Sendable {
                                 continuation.finish()
                                 return
                             }
-                            let shown = answer.isPartial && !NativeCompanionPromiseCheck.holdsDocument(answer.text) ? final : try await matched(final)
+                            let shown = answer.isPartial && !NativeCompanionPromiseCheck.holdsDocument(answer.text)
+                                ? try await interrupted(content, notice: answer.text) : try await matched(final)
                             try Task.checkCancellation()
                             continuation.yield(NativeToolTurnSnapshot(content: shown, activities: activities, isPartial: answer.isPartial))
                             continuation.finish()
@@ -1584,7 +1612,7 @@ struct NativeToolLoop: Sendable {
                                         throw NativeToolError.failed("The tool call could not be matched to its request")
                                     }
                                     let progressActivities = activities
-                                    let progressContent = unsettledChange() == nil ? content : ""
+                                    let progressContent = canShowDraft() ? content : ""
                                     let gate = NativeToolProgressGate()
                                     let report: @Sendable (NativeToolProgress) -> Void = { progress in
                                         gate.deliver {
@@ -1734,8 +1762,12 @@ struct NativeToolLoop: Sendable {
                                 if state == .succeeded {
                                     turnRecord.did(askedKey, described)
                                 } else if !unsuccessful, refused || (!companion && definitions[call.name]?.effect == .write) {
+                                    if companion, promise != nil, call.name == NativeTaskTools.toolName { recordedRefusals.insert(call.id) }
                                     turnRecord.refused(askedKey, described, shown: NativeReplyMatch.shown(call, definitions[call.name]), uncertain: !refused)
                                 }
+                            }
+                            if companion, call.name == NativeTaskTools.toolName {
+                                waitingForResult = NativeCompanionHandoff.pending(activities)
                             }
                             if usesStart { otherToolRan = true }
                             try Task.checkCancellation()
@@ -1757,7 +1789,8 @@ struct NativeToolLoop: Sendable {
                                 continuation.finish()
                                 return
                             }
-                            let shown = answer.isPartial && !NativeCompanionPromiseCheck.holdsDocument(answer.text) ? final : try await matched(final)
+                            let shown = answer.isPartial && !NativeCompanionPromiseCheck.holdsDocument(answer.text)
+                                ? try await interrupted(content, notice: answer.text) : try await matched(final)
                             try Task.checkCancellation()
                             continuation.yield(NativeToolTurnSnapshot(content: shown, activities: activities, isPartial: answer.isPartial))
                             continuation.finish()

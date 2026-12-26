@@ -7,7 +7,7 @@ actor NativeHostRun {
         var errorDescription: String? { NativeDSHWorker.stoppedMessage }
     }
 
-    struct Tool: Encodable, Sendable {
+    struct Tool: Codable, Sendable {
         let name: String
         let description: String
         let schema: NativeTaskPlainJSON
@@ -19,7 +19,7 @@ actor NativeHostRun {
         }
     }
 
-    struct Call: Encodable, Sendable {
+    struct Call: Codable, Sendable {
         let id: String
         let name: String
         let arguments: NativeTaskPlainJSON
@@ -36,7 +36,7 @@ actor NativeHostRun {
         }
     }
 
-    struct Result: Encodable, Sendable {
+    struct Result: Codable, Sendable {
         let runId: String
         let call: Call
         let outcome: NativeTaskPlainJSON
@@ -60,10 +60,10 @@ actor NativeHostRun {
         var text: String?
     }
 
-    struct State: Encodable, Sendable {
-        enum Status: String, Encodable { case running, waiting, suspended, cancelled, answered }
+    struct State: Codable, Sendable {
+        enum Status: String, Codable { case running, waiting, suspended, cancelled, answered }
 
-        let version = 1
+        var version = 1
         let runId: String
         let input: String
         let instructions: String
@@ -90,6 +90,7 @@ actor NativeHostRun {
         let validate: @Sendable () async throws -> Void
         var held: @Sendable () -> Bool = { false }
         var canSynthesize = false
+        var repairBatch = false
     }
 
     typealias Progress = @Sendable (String) async throws -> Void
@@ -330,8 +331,15 @@ actor NativeHostRun {
         }
         try Task.checkCancellation()
         try await context.validate()
-        var rejected = repairs
-        let actions = try NativeHostAction.batch(reply, context: context, previous: current, rejected: &rejected)
+        var rejected = context.source.turn == nil ? [:] : repairs
+        var actions = try NativeHostAction.batch(reply, context: context, previous: current, rejected: &rejected)
+        if context.repairBatch, !rejected.isEmpty {
+            for action in actions {
+                rejected[action.call.id] = NativeToolCallProblem(message: "Nothing in this group ran. Correct the invalid request and retry the group.",
+                                                                 fields: ["not_run": .bool(true)])
+            }
+            actions.removeAll()
+        }
         var result = Frame(runId: id, kind: actions.isEmpty ? .candidate : .calls, revision: revision)
         if actions.isEmpty {
             current.status = .answered
@@ -358,5 +366,49 @@ actor NativeHostRun {
         batch = actions
         candidate = actions.isEmpty ? context.source : nil
         return reply
+    }
+}
+
+extension NativeHostRun {
+    struct SavedTask: Codable, Sendable {
+        let source: NativeHostSource
+        let history: String
+        let state: State?
+        let batch: [NativeHostAction]
+        let admitted: [String: Set<String>]
+        let repairs: [String: NativeToolCallProblem]
+    }
+
+    func saveTask(_ source: NativeHostSource, transcript: [NativeTaskGenerationMessage], admitted: [String: Set<String>]) throws -> Data {
+        let bytes = try nativeTaskEncoded(transcript)
+        guard !stopped, active == nil, !controlling,
+              state == nil || state?.status == .waiting || state?.status == .suspended,
+              batch.allSatisfy({ $0.source == source }),
+              proposedHistory == bytes || savedHistory == bytes else { throw Failure.invalid }
+        return try nativeTaskEncoded(SavedTask(source: source, history: nativeTaskDigest(bytes), state: state,
+                                               batch: batch, admitted: admitted, repairs: repairs))
+    }
+
+    func restoreTask(_ saved: SavedTask, source: NativeHostSource, transcript: [NativeTaskGenerationMessage]) throws {
+        let bytes = try nativeTaskEncoded(transcript)
+        guard state == nil, !stopped, active == nil, saved.source == source,
+              saved.history == nativeTaskDigest(bytes) else { throw Failure.invalid }
+        repairs = saved.repairs
+        if let previous = saved.state {
+            guard previous.version == 1, previous.status == .waiting || previous.status == .suspended,
+                  !saved.batch.isEmpty, saved.batch.allSatisfy({ $0.source == source }),
+                  try nativeTaskEncoded(previous.pending) == nativeTaskEncoded(saved.batch.map(\.call)) else {
+                throw Failure.invalid
+            }
+            id = previous.runId
+            state = previous
+            batch = saved.batch
+            if previous.status == .waiting { permission.withLock { $0 = previous.revision } }
+        } else {
+            guard saved.batch.isEmpty else { throw Failure.invalid }
+            nextSource = source
+            continuedHistory = bytes
+        }
+        savedHistory = bytes
     }
 }

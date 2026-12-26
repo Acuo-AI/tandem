@@ -4,7 +4,7 @@ import os
 struct NativeHostTask: Sendable {
     let id: String
     let run: NativeHostRun
-    private let admittedRules = OSAllocatedUnfairLock<[String: Set<String>]>(initialState: [:])
+    let admittedRules = OSAllocatedUnfairLock<[String: Set<String>]>(initialState: [:])
 
     init(id: String, run: NativeHostRun) {
         self.id = id
@@ -45,7 +45,7 @@ struct NativeHostTask: Sendable {
         if !prepared { try await run.bind(checkpoint.transcript, recording: false) }
         try check(work)
         if pending.isEmpty {
-            guard checkpoint.pending == nil || checkpoint.pending?.kind == "retry", try await run.acceptsStart(after: source(work, checkpoint, round: checkpoint.rounds),
+            guard checkpoint.pending == nil || checkpoint.pending?.kind == "retry" || checkpoint.pending?.kind == NativeCompanionWorker.documentKind, try await run.acceptsStart(after: source(work, checkpoint, round: checkpoint.rounds),
                                                                        transcript: checkpoint.transcript) else { throw NativeHostRun.Failure.invalid }
             return []
         }
@@ -96,8 +96,17 @@ struct NativeHostTask: Sendable {
                     throw NativeHostRun.Failure.invalid
                 }
                 try check(work)
-            }, held: work.heldProbe)
-        return try await run.infer(context, observations: results, model: model)
+            }, held: work.heldProbe, repairBatch: NativeCompanionComparison.comparing)
+        let first = OSAllocatedUnfairLock(initialState: true)
+        return try await run.infer(context, observations: results, model: { progress in
+            try await NativeCompanionStream.$receive.withValue(progress) {
+                try await model(progress)
+            }
+        }, progress: { _ in
+            if first.withLock({ seen in defer { seen = false }; return seen }) {
+                work.environment.comparisonTrace?("firstText")
+            }
+        })
     }
 
     static func spent(_ ids: [String], from authority: NativeCompanionWorkerAuthority) -> Set<String> {
@@ -135,7 +144,7 @@ struct NativeHostTask: Sendable {
         try check(work)
         guard result.state == .needsDecision || result.state == .queued else { return result }
         let checkpoint = try NativeDSHWorker.restored(result.checkpoint)
-        if result.state == .queued, checkpoint.pending == nil, checkpoint.outstandingCalls.isEmpty {
+        if result.state == .queued && checkpoint.pending == nil || checkpoint.pending?.kind == NativeCompanionWorker.documentKind {
             try await run.continueIfNeeded(after: source(work, checkpoint, round: checkpoint.rounds), transcript: checkpoint.transcript)
         }
         try await run.bind(checkpoint.transcript, recording: true)

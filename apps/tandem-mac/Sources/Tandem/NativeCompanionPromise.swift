@@ -143,6 +143,7 @@ extension NativeCompanionRun {
     }
 
     func carryOn(_ checkpoint: inout NativeCompanionCheckpoint) throws -> NativeTaskStepResult {
+        environment.comparisonTrace?("host.noTool")
         checkpoint.carriedOn = true
         checkpoint.transcript = []
         checkpoint.dshRevision = nil
@@ -185,6 +186,7 @@ extension NativeCompanionRun {
             checkpoint.keep = false
             return try await unwritten(&checkpoint)
         }
+        environment.comparisonTrace?("host.missingReport")
         checkpoint.needsReport = true
         return try progress(checkpoint)
     }
