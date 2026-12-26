@@ -461,6 +461,7 @@ enum NativeDSHSelftest {
     }
 
     static func run() async throws {
+        try await NativeSavedWorkSelftest.run()
         let fields: [String: NativeJSONValue] = ["recipient": .string("Sam"), "message": .string("private"),
                                                 "note": .string("private"), "target": .string(UUID().uuidString),
                                                 "token": .string("private"), "id": .string("private"), "url": .string("https://example.com")]

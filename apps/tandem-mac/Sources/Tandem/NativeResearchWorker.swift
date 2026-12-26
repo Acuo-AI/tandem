@@ -443,7 +443,7 @@ enum NativeResearchWorker {
 
     static func step(_ task: NativeTaskRecord, exchange: NativeTaskGenerationExchange,
                      search: NativeResearchSearch, identity: NativeWorkerIdentity) async throws -> NativeTaskStepResult {
-        var checkpoint = (try? JSONDecoder().decode(NativeResearchCheckpoint.self, from: task.checkpoint)) ?? NativeResearchCheckpoint()
+        var checkpoint = try NativeWorkerSnapshot.decode(NativeResearchCheckpoint.self, from: task.checkpoint)
         let payload = try JSONDecoder().decode(NativeResearchTaskPayload.self, from: task.payload).reading(checkpoint.messageLeftOut == true ? nil : identity.typed)
         do {
             return try await run(task, payload: payload, checkpoint: &checkpoint, exchange: exchange, search: search, identity: try identity.withCurrentRules())

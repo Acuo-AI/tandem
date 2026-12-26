@@ -208,7 +208,7 @@ enum NativeDocumentWorker {
 
     static func step(_ task: NativeTaskRecord, exchange: NativeTaskGenerationExchange,
                      identity: NativeWorkerIdentity) async throws -> NativeTaskStepResult {
-        var checkpoint = (try? JSONDecoder().decode(NativeDocumentCheckpoint.self, from: task.checkpoint)) ?? NativeDocumentCheckpoint()
+        var checkpoint = try NativeWorkerSnapshot.decode(NativeDocumentCheckpoint.self, from: task.checkpoint)
         let payload = try JSONDecoder().decode(NativeResearchTaskPayload.self, from: task.payload).reading(checkpoint.messageLeftOut == true ? nil : identity.typed)
         do {
             return try guarded(try await run(task, payload: payload, checkpoint: &checkpoint, exchange: exchange, identity: try identity.withCurrentRules()), task: task, reading: payload.words != nil)

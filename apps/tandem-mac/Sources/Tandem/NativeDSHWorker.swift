@@ -199,14 +199,13 @@ enum NativeDSHWorker {
     }
 
     static func restored(_ data: Data) throws -> NativeCompanionCheckpoint {
-        if try NativeTaskStore.object(data).isEmpty { return NativeCompanionCheckpoint() }
-        return try JSONDecoder().decode(NativeCompanionCheckpoint.self, from: data)
+        try NativeWorkerSnapshot.companion(data)
     }
 
     static func make(exchange: NativeTaskGenerationExchange, environment: NativeCompanionWorkerEnvironment) -> NativeTaskWorker {
         NativeTaskWorker(timeoutSeconds: NativeCompanionWorker.stepTimeoutSeconds) { task in
             let checkpoint = try restored(task.checkpoint)
-            if checkpoint.dsh != true, !checkpoint.transcript.isEmpty || checkpoint.pending != nil || checkpoint.rounds > 0 {
+            if NativeWorkerSnapshot.reader(for: checkpoint) == .companion {
                 return try await NativeCompanionWorker.make(exchange: exchange, environment: environment).step(task)
             }
             return try await step(task, environment: environment) { phase, attempt, ordinal, messages, tools, choice in
@@ -232,6 +231,7 @@ enum NativeDSHWorker {
         guard let dot = payload.dot else { return .failed(checkpoint: task.checkpoint, reason: "worker_error") }
         var checkpoint = try restored(task.checkpoint)
         checkpoint.dsh = true
+        checkpoint.workerReader = .delegated
         _ = try environment.ledger.abandonAdmitted(taskID: task.id)
         if let held = try await NativeCompanionWorker.held(dot, environment: environment, &checkpoint) { return held }
         guard let context = await environment.context(dot.mode) else {

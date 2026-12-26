@@ -45,6 +45,12 @@ enum NativeMCPStandingPermissionSelftest {
         await draft.install(config)?.value
         try require(draft.step == .installed, "Setup saves the selected tool permission")
         let id = draft.id
+        let reopened = ConfigStore(credentialStore: keys, readConfiguration: { disk.contents },
+            nativeMCP: NativeMCPManager(servers: [], authenticatedFactory: { _, _ in connection }, tokens: keys),
+            writeConfiguration: { disk.contents = $0 })
+        let original = NativeMCPServerConfiguration.load(reopened.raw).0.first?.permissions
+        try require(original?.allows("update_item") == true && original?.allows("dispatch_change") == false &&
+                    original?.allows("read_item") == false, "Reload keeps the selected grant without widening it")
         let selected = try definition(manager, id, "update_item")
         let dispatcher = try definition(manager, id, "dispatch_change")
         try require(selected.connectionPermission?() == true && dispatcher.connectionPermission?() == false, "Selected permission covers only that tool")
