@@ -212,6 +212,8 @@ enum NativeDocumentWorker {
         let payload = try JSONDecoder().decode(NativeResearchTaskPayload.self, from: task.payload).reading(checkpoint.messageLeftOut == true ? nil : identity.typed)
         do {
             return try guarded(try await run(task, payload: payload, checkpoint: &checkpoint, exchange: exchange, identity: try identity.withCurrentRules()), task: task, reading: payload.words != nil)
+        } catch is NativeWritingComparison.Interrupted {
+            return try pause(&checkpoint, NativeWritingComparison.interruption)
         } catch let unavailable as NativeTaskExecutorUnavailable {
             checkpoint.nativeUnavailable = payload.nativeBinding?.id
             checkpoint.nativeWait = unavailable.cause
@@ -224,8 +226,11 @@ enum NativeDocumentWorker {
             if failure.code == NativeTaskWorkerFailures.contextCode || (failure.code == "input_limit" && payload.nativeBinding?.contextTokens != nil) {
                 return try pause(&checkpoint, NativeTaskWorkerFailures.contextMessage, cause: failure.code)
             }
+            if failure.code == NativeRulePrompt.changedCode {
+                checkpoint.attempt = freshAttempt()
+                return try progress(checkpoint)
+            }
             if checkpoint.phase == NativeDocumentPhase.tighten.rawValue {
-                if failure.code == NativeRulePrompt.changedCode { return try progress(checkpoint) }
                 if interruptedCodes.contains(failure.code), checkpoint.automaticRetryStep != checkpoint.stepKey {
                     checkpoint.automaticRetryStep = checkpoint.stepKey
                     checkpoint.attempt = freshAttempt()
@@ -240,7 +245,6 @@ enum NativeDocumentWorker {
                 checkpoint.documentAllowed = allowed
                 return try progress(checkpoint)
             }
-            if failure.code == NativeRulePrompt.changedCode { return try progress(checkpoint) }
             if failure.code == "request_conflict", checkpoint.conflictStep != checkpoint.stepKey {
                 checkpoint.conflictStep = checkpoint.stepKey
                 checkpoint.attempt = freshAttempt()

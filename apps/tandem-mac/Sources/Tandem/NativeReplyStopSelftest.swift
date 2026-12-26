@@ -78,7 +78,7 @@ enum NativeReplyStopSelftest {
                     && CompanionCurrentWork.stopping(title: "") == "Stopping", "the companion's line says the work is stopping")
     }
 
-    static func researchAfterStop() async throws {
+    static func researchAfterStop(writing: NativeWritingComparison = .standard) async throws {
         let launch = NativeTurnAuthorityFixture.researchTitle + " now"
         let request = "\(launch). Write a short report on how the Hubble and Webb telescopes see distant stars. Include two NASA sources. Do not create files or contact anyone."
         let notes = " Use these notes only to choose a topic. The following details are general context only. "
@@ -86,12 +86,13 @@ enum NativeReplyStopSelftest {
         let permission = " If I stop this reply, keep the research running independently."
         let start = #"{"on_its_own":true,"work":"Write a short report","words":"\#(launch)"}"#
         let keep = #"{"on_its_own":true,"work":"Write a short report","words":"If I stop this reply, keep the research running independently"}"#
-        try await shortReport(carryOn: false, message: request, decision: start)
-        try await shortReport(carryOn: false, message: request + notes, decision: start)
-        try await shortReport(carryOn: true, message: request + permission, decision: keep)
+        try await shortReport(carryOn: false, message: request, decision: start, writing: writing)
+        try await shortReport(carryOn: false, message: request + notes, decision: start, writing: writing)
+        try await shortReport(carryOn: true, message: request + permission, decision: keep, writing: writing)
     }
 
-    static func shortReport(carryOn: Bool, guideFirst: Bool = false, message: String? = nil, decision: String? = nil) async throws {
+    static func shortReport(carryOn: Bool, guideFirst: Bool = false, message: String? = nil, decision: String? = nil,
+                            writing: NativeWritingComparison = .standard) async throws {
         typealias Chat = CompanionAskedWorkTransport
         let request = message ?? ("Please start a short research report comparing coir and peat for starting pepper seeds."
             + (carryOn ? " Please let it carry on by itself while I keep talking." : "")
@@ -116,7 +117,7 @@ enum NativeReplyStopSelftest {
             ])])
         }
         transport.scriptJudge()
-        let rig = try Rig(origins: 0, transport: transport, research: true)
+        let rig = try Rig(origins: 0, transport: transport, research: true, writing: writing)
         let store = rig.store
         store.requestAuthorization = { messages in
             if NativeRequestAuthorizer.asksRestrictions(messages) { return NativeRequestAuthorizer.noRestrictions }

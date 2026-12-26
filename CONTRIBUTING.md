@@ -77,6 +77,18 @@ The first launch measures the usual chat path. The second sends ordinary and pro
 
 Standard error groups timings by a random turn identifier. Compare the first visible text (`firstText`), the last tool result (`tool`) and the saved answer (`stable`). Request markers distinguish model answers, permissions, grounding checks, recovery and corrections. A stopped turn has no stable answer.
 
+### Compare research and document drafts
+
+Use the verified local consumer above and disposable test data. Run the same request once with a normal launch and once with the following command, quitting between runs.
+
+```sh
+apps/tandem-mac/.build/debug/Tandem --compare-writing
+```
+
+This sends research and writing prompts, including source excerpts and drafts, and model replies through Theseus. Tandem handles search, checks citations and document sections, and keeps approvals, file access and delivery on the Mac. Compare the sources and final draft in the original conversation and Tasks. Check the document in Library after reopening.
+
+The flag applies to resumed steps too. If the worker stops, restore it or launch normally and retry from the saved step. The flag doesn't change your settings.
+
 ### Compare delegated companion work
 
 Use the same verified consumer and environment variable as for foreground chat. Quit between launches. Start a new assignment in each run.

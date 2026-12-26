@@ -34,6 +34,7 @@ actor NativeTaskGenerationExchange {
     }
 
     let store: NativeTaskStore
+    let writing: NativeWritingComparison
     let admission: @Sendable () -> NativeInferenceAdmission?
     let queueSeconds: Double
     let presenceWaitSeconds: Double
@@ -44,7 +45,9 @@ actor NativeTaskGenerationExchange {
 
     init(store: NativeTaskStore, admission: @escaping @Sendable () -> NativeInferenceAdmission?,
          queueSeconds: Double = NativeTaskTransportLimits.configured.request,
-         presenceWaitSeconds: Double = NativeTaskGenerationExchange.presenceSeconds) {
+         presenceWaitSeconds: Double = NativeTaskGenerationExchange.presenceSeconds,
+         writing: NativeWritingComparison = .standard) {
+        self.writing = writing
         self.store = store
         self.admission = admission
         self.queueSeconds = queueSeconds
@@ -199,8 +202,22 @@ actor NativeTaskGenerationExchange {
                         throw NativeTaskGenerationFailure(code: "input_limit")
                     }
                 }
-                return try await self.operation(task: task, binding: binding, phase: phase, attempt: "\(attempt)-\(ordinal)",
-                                                messages: sent, tools: tools, toolChoice: toolChoice, seconds: min(budget.seconds, ceiling))
+                let request = sent
+                let generate: @Sendable () async throws -> NativeTaskGenerationCompletion = {
+                    try await self.operation(task: task, binding: binding, phase: phase, attempt: "\(attempt)-\(ordinal)",
+                                             messages: request, tools: tools, toolChoice: toolChoice, seconds: min(budget.seconds, ceiling))
+                }
+                guard case .portable(let resolve) = self.writing, task.workerType == "research" || task.workerType == "document" else {
+                    return try await generate()
+                }
+                return try await NativeWritingComparison.infer(task, phase: phase, attempt: attempt, ordinal: ordinal,
+                                                              messages: request, store: self.store, resolve: resolve, validate: {
+                    let prepared = try prepare.map { try $0(messages) } ?? messages
+                    let workflow = try await database.read { try ReviewedWorkflow.forWork($0, task.id) }
+                    guard (workflow?.applying(to: prepared, worker: task.workerType) ?? prepared) == request else {
+                        throw NativeTaskGenerationFailure(code: NativeRulePrompt.changedCode)
+                    }
+                }, generate: generate)
             }
         } catch is NativeInferenceAdmission.AdmissionError {
             if issued[task.id]?.delivered == true { throw NativeTaskGenerationFailure(code: "request_timeout") }

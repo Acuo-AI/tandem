@@ -44,12 +44,12 @@ enum NativeWorkStopSelftest {
         private var tracking: Task<Void, Never>?
 
         init(origins count: Int = 1, saved url: URL? = nil, reopening earlier: Rig? = nil,
-             transport: (any NativeChatTransport)? = nil, research: Bool = false) throws {
+             transport: (any NativeChatTransport)? = nil, research: Bool = false, writing: NativeWritingComparison = .standard) throws {
             let repository = try url.map { try LocalChatRepository(url: $0, artifactDirectory: Delivery.scratch) } ?? Delivery.memoryRepository()
             self.repository = repository
             conversationID = earlier?.conversationID ?? UUID().uuidString
             let gate = self.gate
-            harness = try NativeTaskEngineHarness.make(repository: repository, counter: counter) { job in
+            harness = try NativeTaskEngineHarness.make(repository: repository, counter: counter, writing: writing) { job in
                 if job.phase == "outline" {
                     return "{\"sections\":[{\"heading\":\"Week one\",\"instructions\":\"List the books\"},{\"heading\":\"Week two\",\"instructions\":\"List the books\"}]}"
                 }
