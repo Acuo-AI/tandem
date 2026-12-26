@@ -8,7 +8,6 @@ import re
 import subprocess
 import tarfile
 import tempfile
-from urllib.request import urlopen
 
 NAME = "@acuo/theseus"
 ENTRY = f"node_modules/{NAME}"
@@ -140,14 +139,12 @@ def publish(old, v, base):
 
 def run(mode, root):
     folder = root / RUNTIME
-    if not folder.exists():
-        folder = root / "services/dsh-runtime"
     manifest, locked = (folder / name for name in FILES)
     if not folder.exists() or NAME not in json.loads(manifest.read_text())["dependencies"]:
         print("Waiting for the first Theseus pin")
         return
     if mode != "check":
-        if folder != root / RUNTIME or command("git", "status", "--porcelain"):
+        if command("git", "status", "--porcelain"):
             raise ValueError("Use a clean worktree with the migrated runtime")
         if command("git", "remote", "get-url", "--push", "origin").removesuffix(".git") not in (
                 f"https://github.com/{REPO}", f"git@github.com:{REPO}"):
@@ -172,8 +169,9 @@ def run(mode, root):
             print(f"Already proposed {v} in {prior}")
             continue
         asset = archive(v, item)
-        with urlopen(url(v), timeout=60) as response:
-            checksum = integrity(v, asset, response.read())
+        raw = subprocess.check_output(["gh", "release", "download", f"v{v}", "--repo", SOURCE,
+                                       "--pattern", asset["name"], "--output", "-"], timeout=60)
+        checksum = integrity(v, asset, raw)
         print(f"Theseus {old} to {v} on {branch(v)}")
         if mode != "check":
             break

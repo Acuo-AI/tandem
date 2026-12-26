@@ -253,7 +253,7 @@ enum WorkCardWordsSelftest {
         try require(notRun == "Not run: \(title)." && !notRun.contains(NativeToolRepair.notCorrected),
                     "A step that didn't run is named with its short status and no reason or advice: \(notRun)")
         let done = "I watered the south bed and the herb pots."
-        let checkpoint: [String: Any] = ["failure_reason": NativeDSHWorker.notFinishedReason,
+        let checkpoint: [String: Any] = ["failure_reason": NativeTheseusWorker.notFinishedReason,
                                          "effects": [["title": title, "outcome": NativeToolRepair.neverRanOutcome, "reason": NativeToolRepair.notCorrected]]]
         let result: [String: Any] = ["kind": "companion_report", "query": title, "title": title, "report": done + "\n\n" + notRun,
                                      "summary": done, "sources": [["n": 1, "title": "Bed notes", "url": "https://garden.example/beds"]]]

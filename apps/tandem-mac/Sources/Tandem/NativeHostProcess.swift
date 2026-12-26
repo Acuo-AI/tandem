@@ -17,15 +17,31 @@ final class NativeHostProcess: @unchecked Sendable {
     private let observe: @Sendable (Data) -> Void
     private var buffered = Data()
 
+    static func filePath(_ url: URL) throws -> String {
+        guard let pointer = realpath(url.path, nil) else { throw NativeHostRun.Failure.invalid }
+        defer { free(pointer) }
+        return String(cString: pointer)
+    }
+
+    static func configure(_ process: Process, node: String, entry: String, dependencies: [String]) {
+        let arguments = ["--permission", "--allow-fs-read=" + entry] + dependencies + [entry]
+        if SelfTest.inheritsOfflineSandbox {
+            process.executableURL = URL(fileURLWithPath: node)
+            process.arguments = arguments
+            return
+        }
+        let profile = "(version 1)(deny default)(allow process-exec (literal (param \"NODE\")))(allow file-read* sysctl-read)"
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/sandbox-exec")
+        process.arguments = ["-D", "NODE=" + node, "-p", profile, node] + arguments
+    }
+
     init(_ worker: NativeHostWorker) throws {
         let node = worker.node.resolvingSymlinksInPath().path
-        let script = worker.script.resolvingSymlinksInPath()
-        let profile = "(version 1)(deny default)(allow process-exec (literal (param \"NODE\")))(allow file-read* sysctl-read)"
-        let dependencies = worker.modules.map { ["--allow-fs-read=" + $0.resolvingSymlinksInPath().path] } ?? []
+        let entry = try Self.filePath(worker.script)
+        let dependencies = try worker.modules.map { ["--allow-fs-read=" + (try Self.filePath($0))] } ?? []
         observe = worker.observe
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/sandbox-exec")
-        process.arguments = ["-D", "NODE=" + node, "-p", profile, node, "--permission", "--allow-fs-read=" + script.path] + dependencies + [script.path]
-        process.currentDirectoryURL = script.deletingLastPathComponent()
+        Self.configure(process, node: node, entry: entry, dependencies: dependencies)
+        process.currentDirectoryURL = worker.script.deletingLastPathComponent()
         process.environment = ["LANG": "en_US.UTF-8"]
         let (exit, signal) = AsyncStream.makeStream(of: Bool.self)
         self.exit = exit
@@ -47,14 +63,17 @@ final class NativeHostProcess: @unchecked Sendable {
     }
 
     private func next() throws -> Data {
+        var scanned = 0
         while true {
-            if let end = buffered.firstIndex(of: 10) {
+            if let end = buffered.dropFirst(scanned).firstIndex(of: 10) {
+                guard buffered.distance(from: buffered.startIndex, to: end) <= Self.limit else { throw NativeHostRun.Failure.invalid }
                 let frame = Data(buffered.prefix(upTo: end))
                 buffered.removeSubrange(...end)
                 observe(frame)
                 return frame
             }
             guard buffered.count <= Self.limit else { throw NativeHostRun.Failure.invalid }
+            scanned = buffered.count
             var chunk = [UInt8](repeating: 0, count: 32768)
             let count = Darwin.read(output.fileHandleForReading.fileDescriptor, &chunk, chunk.count)
             if count < 0 && errno == EINTR { continue }
@@ -63,10 +82,11 @@ final class NativeHostProcess: @unchecked Sendable {
         }
     }
 
-    func exchange(_ data: Data, expecting frames: [Data], last: Bool = false) async throws {
+    @discardableResult
+    func exchange(_ data: Data, expecting frames: [Data], last: Bool = false, saving: Bool = false) async throws -> Data? {
         try await withTaskCancellationHandler {
             try Task.checkCancellation()
-            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+            let saved = try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Data?, Error>) in
                 queue.async { [self] in
                     do {
                         guard data.count <= Self.limit else { throw NativeHostRun.Failure.invalid }
@@ -78,13 +98,15 @@ final class NativeHostProcess: @unchecked Sendable {
                             let value = try JSONDecoder().decode(NativeTaskPlainJSON.self, from: frame)
                             guard try nativeTaskEncoded(value) == expected else { throw NativeHostRun.Failure.invalid }
                         }
+                        let saved = saving ? try next() : nil
+                        if let saved { try NativeMCPWireJSON.validate(saved, maximumBytes: Self.limit) }
                         if last {
                             try input.fileHandleForWriting.close()
                             guard buffered.isEmpty, (try output.fileHandleForReading.read(upToCount: 1))?.isEmpty != false else {
                                 throw NativeHostRun.Failure.invalid
                             }
                         }
-                        continuation.resume()
+                        continuation.resume(returning: saved)
                     } catch {
                         stop()
                         continuation.resume(throwing: NativeHostRun.Failure.invalid)
@@ -96,6 +118,7 @@ final class NativeHostProcess: @unchecked Sendable {
                 guard await iterator.next() == true else { throw NativeHostRun.Failure.invalid }
             }
             try Task.checkCancellation()
+            return saved
         } onCancel: { self.stop() }
     }
 }

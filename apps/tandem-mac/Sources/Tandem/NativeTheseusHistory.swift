@@ -1,7 +1,7 @@
 import Foundation
 import GRDB
 
-struct NativeDSHHistory: Codable, Sendable {
+struct NativeTheseusHistory: Codable, Sendable {
     struct Batch: Codable, Sendable {
         struct Call: Codable, Sendable {
             let id: String
@@ -125,7 +125,9 @@ struct NativeDSHHistory: Codable, Sendable {
             guard expected.isEmpty, answered.isEmpty else { throw damaged }
             return
         }
-        guard case .array(let calls)? = pending["calls"], !calls.isEmpty, calls.count == expected.count,
+        guard transcript.count == answered.count + 1, transcript.first?.role == "assistant",
+              transcript.first?.toolCallID == nil, answered.allSatisfy({ $0.toolCalls == nil }),
+              case .array(let calls)? = pending["calls"], !calls.isEmpty, calls.count == expected.count,
               Set(expected.map(\.id)).count == expected.count, answered.count <= calls.count,
               zip(answered, expected).allSatisfy({ $0.toolCallID == $1.id }),
               case .array(let events)? = fields["events"] else { throw damaged }
@@ -173,14 +175,14 @@ struct NativeDSHHistory: Codable, Sendable {
     }
 }
 
-extension NativeDSHStateStore {
+extension NativeTheseusStateStore {
     func evidence(taskID: String, revision: String, range: Range<Int>) throws -> [NativeTaskPlainJSON] {
         try database.read { db in
-            let chain = try NativeDSHHistory.chain(db, taskID: taskID, revision: revision)
+            let chain = try NativeTheseusHistory.chain(db, taskID: taskID, revision: revision)
             guard let latest = chain.first?.1, range.lowerBound >= 0, range.upperBound <= latest.position else {
-                throw NativeDSHHistory.damaged
+                throw NativeTheseusHistory.damaged
             }
-            return try NativeDSHHistory.read(db, chain, sequences: Array(range))
+            return try NativeTheseusHistory.read(db, chain, sequences: Array(range))
         }
     }
 
@@ -188,29 +190,29 @@ extension NativeDSHStateStore {
                 calls: [NativeTaskGenerationToolCall], results: [NativeTaskGenerationMessage]) throws -> String {
         let bytes = try nativeTaskEncoded(snapshot)
         guard case .object(let fields) = snapshot.value, fields["version"] != nil else { return try save(bytes, task: task) }
-        guard let history = try? JSONDecoder().decode(NativeDSHHistory.self, from: bytes), history.version == NativeDSHHistory.format,
-              let position = history.position, let active = history.active else { throw NativeDSHHistory.damaged }
+        guard let history = try? JSONDecoder().decode(NativeTheseusHistory.self, from: bytes), history.version == NativeTheseusHistory.format,
+              let position = history.position, let active = history.active else { throw NativeTheseusHistory.damaged }
         return try database.write { db in
             try NativeTaskBlobStore.requireRunning(db, task: task)
-            let chain = try previous.map { try NativeDSHHistory.chain(db, taskID: task.id, revision: $0) } ?? []
+            let chain = try previous.map { try NativeTheseusHistory.chain(db, taskID: task.id, revision: $0) } ?? []
             var events = history.events
             var before = chain.first?.1.position ?? 0
             var waiting = chain.first?.1.pending
             if let previous, chain.isEmpty {
                 let old = try NativeTaskBlobStore.read(db, revision: previous, taskID: task.id)
-                guard let legacy = try? JSONDecoder().decode(NativeDSHHistory.self, from: old),
+                guard let legacy = try? JSONDecoder().decode(NativeTheseusHistory.self, from: old),
                       legacy.version == 1, legacy.sessionId == history.sessionId, !legacy.events.isEmpty else {
-                    throw NativeDSHHistory.damaged
+                    throw NativeTheseusHistory.damaged
                 }
                 before = legacy.events.count
                 waiting = legacy.pending
                 events = legacy.events + events
-            } else if let latest = chain.first?.1, latest.sessionId != history.sessionId { throw NativeDSHHistory.damaged }
+            } else if let latest = chain.first?.1, latest.sessionId != history.sessionId { throw NativeTheseusHistory.damaged }
             guard position - history.events.count == before,
-                  (waiting?.calls.map(\.id) ?? []) == results.compactMap(\.toolCallID) else { throw NativeDSHHistory.damaged }
+                  (waiting?.calls.map(\.id) ?? []) == results.compactMap(\.toolCallID) else { throw NativeTheseusHistory.damaged }
             try history.verify(calls, results: results, waiting: waiting)
             let blocks = try events.map(nativeTaskEncoded)
-            let index = NativeDSHHistory.Index(taskID: task.id, parent: chain.first?.0, sessionId: history.sessionId,
+            let index = NativeTheseusHistory.Index(taskID: task.id, parent: chain.first?.0, sessionId: history.sessionId,
                                                position: position, active: active, pending: history.pending, hashes: blocks.map(nativeTaskDigest))
             let manifest = try nativeTaskEncoded(index)
             let key = nativeTaskDigest(manifest)
@@ -220,8 +222,8 @@ extension NativeDSHStateStore {
                 try db.execute(sql: "INSERT OR IGNORE INTO native_dsh_events (task_id, revision, sequence, event) VALUES (?, ?, ?, ?)",
                                arguments: [task.id, key, index.first + offset, bytes])
             }
-            let saved = try NativeDSHHistory.chain(db, taskID: task.id, revision: key)
-            _ = try NativeDSHHistory.restore(db, chain: saved)
+            let saved = try NativeTheseusHistory.chain(db, taskID: task.id, revision: key)
+            _ = try NativeTheseusHistory.restore(db, chain: saved)
             return key
         }
     }

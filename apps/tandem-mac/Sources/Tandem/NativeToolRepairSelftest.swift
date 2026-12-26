@@ -2087,8 +2087,8 @@ extension SelfTest {
         _ = try silent.create(assignment)
         let (silentRecord, _) = try await repairWorkRun(silent)
         let silentReport = try silent.report(silentRecord)["report"] as? String ?? ""
-        let silentCheckpoint = try NativeDSHWorker.restored(silentRecord.checkpoint)
-        try require(silentRecord.state == .failed && silentReport == "" && silentCheckpoint.failureReason == NativeDSHWorker.notFinishedReason && log.all.isEmpty,
+        let silentCheckpoint = try NativeTheseusWorker.restored(silentRecord.checkpoint)
+        try require(silentRecord.state == .failed && silentReport == "" && silentCheckpoint.failureReason == NativeTheseusWorker.notFinishedReason && log.all.isEmpty,
                     "Work stopped on a closed name with no closing reply ends unfinished and writes no words for the model: \(silentRecord.state) \(silentReport)")
 
         let unknownRounds = [

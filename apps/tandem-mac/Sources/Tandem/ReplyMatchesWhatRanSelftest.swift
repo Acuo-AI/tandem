@@ -128,7 +128,7 @@ enum ReplyMatchesWhatRanSelftest {
         let reconciled = try await match.reconciled("Done.\n\n" + document, rejected: nil)
         try require(reconciled == document + "\n\n" + declinedSwitch && Artifact.parse(reconciled).artifacts.count == 1,
                     "A contradicted sentence should not remove or duplicate a document")
-        try await handedOff(dsh: false)
+        try await handedOff(theseus: false)
         try await declinedLongAgo()
         try names()
         try require(NativeReplyMatch.parseClaims("{}") == nil && NativeReplyMatch.parseClaims("yes") == nil, "An answer that doesn't fit is unreadable")
@@ -162,7 +162,7 @@ enum ReplyMatchesWhatRanSelftest {
 
     static func declined(_ place: Place) async throws {
         let seen = ReplyClaimPreferenceSelftest.Seen()
-        let script = Script()
+        let script = Script(reply: place == .companion ? "I started the research." : "I switched off the porch light.")
         let text = try await told(place, script, seen: seen)
         try require(script.attempts.count == 0 && script.changes.all.isEmpty, "Declined changes never run")
         try require(text == (place == .companion ? line(place) : declinedSwitch), "A repeated success claim must yield the recorded decline: \(text)")
@@ -207,9 +207,13 @@ enum ReplyMatchesWhatRanSelftest {
     }
 
     static func unreadable(_ place: Place) async throws {
-        let text = try await told(place, Script(unreadable: true))
-        try require(text == (place == .companion ? "Done.\n\n" + line(place) : "Done."),
-                    "In \(place.rawValue), a reply that couldn't be checked \(place == .companion ? "ends with the true line" : "stays as written"): \(text)")
+        let seen = ReplyClaimPreferenceSelftest.Seen()
+        let reply = place == .companion ? "I started the research." : "I switched off the porch light."
+        let text = try await told(place, Script(reply: reply, unreadable: true), seen: seen)
+        try require(!seen.all.isEmpty && text == (place == .companion ? line(place) : declinedSwitch),
+                    "In \(place.rawValue), an unreadable check cannot turn a decline into a success: \(text)")
+        let bare = try await told(place, Script(unreadable: true))
+        try require(bare == (place == .companion ? line(place) : declinedSwitch), "A bare success cannot override a refusal: \(bare)")
     }
 
     static func everythingRan(_ place: Place) async throws {
@@ -227,39 +231,44 @@ enum ReplyMatchesWhatRanSelftest {
         try require(text.contains(declinedSwitch) && !text.contains("twice"), "A declined repeat stays distinct from the successful change: \(text)")
     }
 
-    static func handedOff(dsh: Bool) async throws {
-        try await longReport(dsh: dsh)
-        for connected in [true, false] { try await mixedService(dsh: dsh, staysConnected: connected) }
+    static func handedOff(theseus: Bool) async throws {
+        try await longReport(theseus: theseus)
+        for connected in [true, false] { try await mixedService(theseus: theseus, staysConnected: connected) }
         let claim = "The north bed is watered."
         for (finish, expected, answers) in [
-            (claim, claim + "\n\n" + dry, true), (facts + "\n\n" + claim, facts + "\n\n" + claim + "\n\n" + dry, true), ("I left the north bed alone.", "I left the north bed alone.", false),
+            (claim, theseus ? dry : claim + "\n\n" + dry, true),
+            (facts + "\n\n" + claim, facts + "\n\n" + (theseus ? "" : claim + "\n\n") + dry, true), ("I left the north bed alone.", "I left the north bed alone.", false),
         ] {
             let harness = try NativeCompanionHarness(rules: [.networkSends: .ask],
                                                      script: HandedOffDeclineSelftest.rounds([[HandedOffDeclineSelftest.water("water", "north")]], finish: finish))
             harness.model.match { "{\"claims\": \($0.contains(claim))}" }
             _ = try harness.create()
-            let asked = try await HandedOffDeclineSelftest.settle(harness, dsh: dsh)
+            let asked = try await HandedOffDeclineSelftest.settle(harness, theseus: theseus)
             try harness.reply(asked, "decline")
-            let done = try await HandedOffDeclineSelftest.settle(harness, dsh: dsh)
-            let report = try harness.result(done)["report"] as? String ?? ""
+            let done = try await HandedOffDeclineSelftest.settle(harness, theseus: theseus)
+            let result = try harness.result(done)
+            let report = result["report"] as? String ?? ""
+            if theseus {
+                try require((result["summary"] as? String)?.contains(claim) == false, "The summary cannot claim a refused change")
+            }
             try require(done.state == .completed && harness.service.count("water_bed") == 0 && report == expected && CompanionMatchFields.lists(harness.model.matchCalls.first).notDone.first?.contains("Bed: north") == true,
-                        "\(dsh ? "DSH" : "plain"): handed-off work \(answers ? "is corrected about" : "keeps its honest word on") a declined step: \(report)")
+                        "\(theseus ? "Theseus" : "plain"): handed-off work \(answers ? "is corrected about" : "keeps its honest word on") a declined step: \(report)")
         }
     }
 
-    static func report(dsh: Bool, _ script: @escaping @Sendable ([NativeTaskGenerationMessage]) -> NativeTaskGenerationCompletion, declines: Bool) async throws -> (String, NativeCompanionHarness) {
+    static func report(theseus: Bool, _ script: @escaping @Sendable ([NativeTaskGenerationMessage]) -> NativeTaskGenerationCompletion, declines: Bool) async throws -> (String, NativeCompanionHarness) {
         let harness = try NativeCompanionHarness(rules: [.networkSends: .ask], script: script)
         harness.model.match { _ in #"{"claims": true}"# }
         _ = try harness.create()
-        var record = try await HandedOffDeclineSelftest.settle(harness, dsh: dsh)
+        var record = try await HandedOffDeclineSelftest.settle(harness, theseus: theseus)
         if declines {
             try harness.reply(record, "decline")
-            record = try await HandedOffDeclineSelftest.settle(harness, dsh: dsh)
+            record = try await HandedOffDeclineSelftest.settle(harness, theseus: theseus)
         }
         return (try harness.result(record)["report"] as? String ?? "", harness)
     }
 
-    static func mixedService(dsh: Bool, staysConnected: Bool) async throws {
+    static func mixedService(theseus: Bool, staysConnected: Bool) async throws {
         let gone = CompanionTalkBox(false)
         var tool = NativeToolDefinition(id: "fixture-lamps", name: "lamps_switch_off", title: "Lamp house: switch_off", description: "Fixture",
                                         parameters: .object(["type": .string("object")]), confirmation: .none, effect: .write,
@@ -273,19 +282,19 @@ enum ReplyMatchesWhatRanSelftest {
         harness.environment.context = { _ in NativeCompanionWorkerContext(assistantName: "Ada", threadID: thread.current, tools: gone.value ? [] : tools) }
         harness.model.match { _ in #"{"claims": true}"# }
         _ = try harness.create()
-        let first = try await HandedOffDeclineSelftest.settle(harness, dsh: dsh)
+        let first = try await HandedOffDeclineSelftest.settle(harness, theseus: theseus)
         try harness.reply(first, "approve", digest: try harness.decision(first)["digest"] as? String)
-        let second = try await HandedOffDeclineSelftest.settle(harness, dsh: dsh)
+        let second = try await HandedOffDeclineSelftest.settle(harness, theseus: theseus)
         try harness.reply(second, "decline")
         gone.value = !staysConnected
-        let done = try await HandedOffDeclineSelftest.settle(harness, dsh: dsh)
+        let done = try await HandedOffDeclineSelftest.settle(harness, theseus: theseus)
         let text = try harness.result(done)["report"] as? String ?? ""
         let lists = CompanionMatchFields.lists(harness.model.matchCalls.last)
         let name = staysConnected ? "\u{201C}Turn off\u{201D} in Lamp house" : NativeToolRepair.unknownStep
-        try require(text == "Both are off.\n\nNot run: " + name + ".",
-                    "\(dsh ? "DSH" : "plain"): only the declined action is named, as its card named it while it's connected: \(text)")
+        try require(text == (theseus ? "" : "Both are off.\n\n") + "Not run: " + name + ".",
+                    "\(theseus ? "Theseus" : "plain"): only the declined action is named, as its card named it while it's connected: \(text)")
         try require(lists.done.count == 1 && lists.done[0].contains("desk") && lists.notDone.count == 1 && lists.notDone[0].contains("porch"),
-                    "\(dsh ? "DSH" : "plain"): the check can tell the two apart: \(lists)")
+                    "\(theseus ? "Theseus" : "plain"): the check can tell the two apart: \(lists)")
     }
 
     static func declinedLongAgo() async throws {
@@ -346,10 +355,10 @@ enum ReplyMatchesWhatRanSelftest {
         try require(line.hasSuffix("\n\nNot run: Send an email.") && !line.contains("[Open](") && line.hasPrefix("Not run: "), "Each action has its own line and outside names can't become links: \(line)")
     }
 
-    static func longReport(dsh: Bool) async throws {
+    static func longReport(theseus: Bool) async throws {
         let long = "The north bed is watered. " + String(repeating: "Seeds keep best when dry. ", count: NativeCompanionWorker.reportScalars / 20)
-        let (text, _) = try await report(dsh: dsh, HandedOffDeclineSelftest.rounds([[HandedOffDeclineSelftest.water("water", "north")]], finish: long), declines: true)
-        try require(text.hasPrefix("The north bed is watered.") && text.hasSuffix(dry), "\(dsh ? "DSH" : "plain"): a long report keeps room for the correction: \(text.suffix(80))")
+        let (text, _) = try await report(theseus: theseus, HandedOffDeclineSelftest.rounds([[HandedOffDeclineSelftest.water("water", "north")]], finish: long), declines: true)
+        try require(text.hasPrefix("The north bed is watered.") != theseus && text.hasSuffix(dry), "\(theseus ? "Theseus" : "plain"): a long report keeps room for the correction: \(text.suffix(80))")
     }
 }
 

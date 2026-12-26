@@ -11,7 +11,7 @@ extension SelfTest {
 enum NativeCompanionPromiseFixture {
     enum Way: String, CaseIterable, Sendable {
         case direct
-        case dsh
+        case theseus
     }
 
     nonisolated static let promise = "I'll check now."
@@ -74,9 +74,9 @@ enum NativeCompanionPromiseFixture {
         switch way {
         case .direct:
             return try await harness.step()
-        case .dsh:
+        case .theseus:
             let model = NativeHandedOffModel(harness.model, ordinals: true)
-            return try await NativeDSHSelftest.handedOffStep(harness.environment, model, NativeHandedOffDriverLog()).record
+            return try await NativeTheseusSelftest.handedOffStep(harness.environment, model, NativeHandedOffDriverLog()).record
         }
     }
 
@@ -119,7 +119,7 @@ enum NativeCompanionPromiseFixture {
 
     static func nothingShown(_ harness: NativeCompanionHarness, _ record: NativeTaskRecord, _ label: String) throws {
         let text: String = try report(record)
-        let checkpoint = try NativeDSHWorker.restored(record.checkpoint)
+        let checkpoint = try NativeTheseusWorker.restored(record.checkpoint)
         try require(record.state == .failed && text == promise
                     && checkpoint.failureReason == NativeCompanionPromise.nothingDoneReason,
                     "\(label): nothing done ends as not finished with the model's own words as its report: \(record.state) \(text)")
@@ -142,7 +142,7 @@ enum NativeCompanionPromiseFixture {
 
     static func repliedShown(_ harness: NativeCompanionHarness, _ record: NativeTaskRecord, _ label: String, reply: String) throws {
         let text: String = try report(record)
-        let checkpoint = try NativeDSHWorker.restored(record.checkpoint)
+        let checkpoint = try NativeTheseusWorker.restored(record.checkpoint)
         try require(record.state == .completed && text == reply && checkpoint.failureReason == nil && checkpoint.note == nil,
                     "\(label): it ends with the reply and nothing added, and keeps no note of it: \(record.state) \(text) \(checkpoint.note?.text ?? "-")")
         try require(try delivered(harness, record) == 1, "\(label): one result is delivered")
@@ -163,7 +163,7 @@ enum NativeCompanionPromiseFixture {
 
     static func saved(_ record: NativeTaskRecord?) throws -> NativeCompanionCheckpoint {
         guard let record else { throw NativeTaskFixture.Failure.assertion("The step was saved") }
-        return try NativeDSHWorker.restored(record.checkpoint)
+        return try NativeTheseusWorker.restored(record.checkpoint)
     }
 
     static func pinnedWords() throws {
@@ -339,11 +339,11 @@ enum NativeCompanionPromiseFixture {
         _ = try harness.create(assignment)
         let first = try await step(harness, way)
         let checkpoint = try saved(first)
-        let fresh: Bool = checkpoint.transcript.isEmpty && checkpoint.dshRevision == nil
+        let fresh: Bool = checkpoint.transcript.isEmpty && checkpoint.historyRevision == nil
         try require(first?.state == .queued && checkpoint.carriedOn == true && fresh && first?.result == nil,
                     "\(way.rawValue): the carry-on is saved and nothing is delivered yet")
         try require(checkpoint.note == nil, "\(way.rawValue): a reply that used no tool can't be posted as progress while the work tries again: \(checkpoint.note?.text ?? "-")")
-        if way == .dsh { try require(checkpoint.dsh == true, "The carry-on stays on the same way") }
+        if way == .theseus { try require(checkpoint.usesHistory == true, "The carry-on stays on the same way") }
         let decoded = try JSONDecoder().decode(NativeCompanionCheckpoint.self, from: try checkpoint.encoded())
         try require(decoded.carriedOn == true, "\(way.rawValue): the carry-on survives a restart")
         let done = try await settle(harness, way)
@@ -524,7 +524,7 @@ enum NativeCompanionPromiseFixture {
             return .text(checks.count == 1 ? "unreadable" : "{\"finished\": true}")
         }
         _ = try harness.create(assignment, mode: "scheduled", scheduleID: schedule)
-        let record = try await NativeDSHSelftest.settle(harness)
+        let record = try await NativeTheseusSelftest.settle(harness)
         try require(record.state == .completed && (try report(record)) == answered && harness.service.count("garden_status") == 1
                     && checks.count == 2, "A failed outcome check resumes the saved runtime with the evidence and asks for findings")
     }
@@ -535,11 +535,11 @@ enum NativeCompanionPromiseFixture {
         _ = try harness.create(assignment, mode: "scheduled", scheduleID: schedule)
         let first = try await step(harness, way)
         let checkpoint = try saved(first)
-        let fresh: Bool = checkpoint.transcript.isEmpty && checkpoint.dshRevision == nil
+        let fresh: Bool = checkpoint.transcript.isEmpty && checkpoint.historyRevision == nil
         try require(first?.state == .queued && checkpoint.carriedOn == true && fresh && first?.result == nil,
                     "\(way.rawValue): the carry-on is saved and nothing is delivered yet")
-        try require((checkpoint.note?.text == promise) == (way == .dsh), "\(way.rawValue): a schedule keeps its note as before: \(checkpoint.note?.text ?? "-")")
-        if way == .dsh { try require(checkpoint.dsh == true, "The carry-on stays on the same way") }
+        try require((checkpoint.note?.text == promise) == (way == .theseus), "\(way.rawValue): a schedule keeps its note as before: \(checkpoint.note?.text ?? "-")")
+        if way == .theseus { try require(checkpoint.usesHistory == true, "The carry-on stays on the same way") }
         let decoded = try JSONDecoder().decode(NativeCompanionCheckpoint.self, from: try checkpoint.encoded())
         try require(decoded.carriedOn == true, "\(way.rawValue): the carry-on survives a restart")
         let done = try await settle(harness, way)

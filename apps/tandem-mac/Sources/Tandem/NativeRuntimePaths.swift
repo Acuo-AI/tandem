@@ -1,4 +1,5 @@
 import Foundation
+import CryptoKit
 
 struct NativeRuntimePaths {
     let node: URL
@@ -61,20 +62,22 @@ struct NativeRuntimePaths {
         try nativeCheck(nativeSHA256(data) == seal, .unavailable)
         let manifest = try JSONDecoder().decode(Manifest.self, from: data)
         try nativeCheck(manifest.schema == 1 && manifest.platform == "macos-arm64" && (manifest.python == nil || manifest.python == "python/bin/python3") && manifest.node == "node/bin/node" && manifest.repo == "repo")
+        let directory = open(root.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+        guard directory >= 0 else { throw NativeBrokerError.unavailable }
+        defer { close(directory) }
         var expected = Set<String>()
+        let prefix = root.path + "/"
         for entry in manifest.files {
             try nativeCheck(!entry.path.isEmpty && !entry.path.hasPrefix("/") && !entry.path.split(separator: "/", omittingEmptySubsequences: false).contains(where: { $0 == ".." || $0 == "." || $0.isEmpty }))
             try nativeCheck(expected.insert(entry.path).inserted)
-            let url = root.appendingPathComponent(entry.path)
-            let resolved = url.resolvingSymlinksInPath()
-            try nativeCheck(resolved.path.hasPrefix(root.path + "/"), .unavailable)
-            let values = try url.resourceValues(forKeys: [.isSymbolicLinkKey, .isRegularFileKey])
             if let link = entry.link {
-                try nativeCheck(entry.sha256 == nil && values.isSymbolicLink == true && !link.hasPrefix("/"))
-                try nativeCheck(try FileManager.default.destinationOfSymbolicLink(atPath: url.path) == link)
+                let path = prefix + entry.path
+                try nativeCheck(entry.sha256 == nil && !link.hasPrefix("/"))
+                try nativeCheck(try FileManager.default.destinationOfSymbolicLink(atPath: path) == link)
+                try nativeCheck(URL(fileURLWithPath: path).resolvingSymlinksInPath().path.hasPrefix(prefix), .unavailable)
             } else {
-                try nativeCheck(values.isSymbolicLink != true && values.isRegularFile == true && entry.sha256?.count == 64)
-                try nativeCheck(nativeSHA256(try Data(contentsOf: url, options: .mappedIfSafe)) == entry.sha256, .unavailable)
+                guard let digest = entry.sha256, digest.utf8.count == 64 else { throw NativeBrokerError.invalid }
+                try verifyFile(entry.path, in: directory, digest: digest)
             }
         }
         try nativeCheck(try inventory(root) == expected.union(["manifest.json"]), .unavailable)
@@ -87,17 +90,42 @@ struct NativeRuntimePaths {
         return Self(node: node, repository: repository, python: python)
     }
 
+    private static let digits = Array("0123456789abcdef".utf8)
+
+    private static func verifyFile(_ path: String, in directory: Int32, digest: String) throws {
+        let fd = openat(directory, path, O_RDONLY | O_NOFOLLOW_ANY | O_NONBLOCK | O_CLOEXEC)
+        guard fd >= 0 else { throw NativeBrokerError.unavailable }
+        defer { close(fd) }
+        var info = stat()
+        try nativeCheck(fstat(fd, &info) == 0 && info.st_mode & S_IFMT == S_IFREG, .unavailable)
+        let size = Int(info.st_size)
+        let data: Data
+        if size > 0 {
+            guard let buffer = mmap(nil, size, PROT_READ, MAP_PRIVATE, fd, 0), buffer != MAP_FAILED else { throw NativeBrokerError.unavailable }
+            data = Data(bytesNoCopy: buffer, count: size, deallocator: .unmap)
+        } else {
+            data = Data()
+        }
+        var bytes = digest.utf8.makeIterator()
+        for value in SHA256.hash(data: data) {
+            try nativeCheck(bytes.next() == digits[Int(value >> 4)] && bytes.next() == digits[Int(value & 15)], .unavailable)
+        }
+    }
+
     static func inventory(_ root: URL) throws -> Set<String> {
-        let root = root.standardizedFileURL
-        let prefix = root.path + "/"
         var actual = Set<String>()
-        guard let enumerator = FileManager.default.enumerator(at: root, includingPropertiesForKeys: [.isDirectoryKey, .isSymbolicLinkKey]) else { throw NativeBrokerError.unavailable }
-        for case let url as URL in enumerator {
-            let values = try url.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
-            if values.isDirectory != true || values.isSymbolicLink == true {
-                let path = url.standardizedFileURL.path
-                try nativeCheck(path.hasPrefix(prefix), .unavailable)
-                actual.insert(String(path.dropFirst(prefix.count)))
+        let prefix = root.standardizedFileURL.path + "/"
+        var directories = [""]
+        while let folder = directories.popLast() {
+            let directory = prefix + folder
+            for name in try FileManager.default.contentsOfDirectory(atPath: directory) {
+                var info = stat()
+                try nativeCheck(lstat(directory + name, &info) == 0, .unavailable)
+                if info.st_mode & S_IFMT == S_IFDIR {
+                    directories.append(folder + name + "/")
+                } else {
+                    try nativeCheck(actual.insert(folder + name).inserted, .unavailable)
+                }
             }
         }
         return actual

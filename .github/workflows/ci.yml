@@ -34,7 +34,7 @@ jobs:
   mac-app:
     name: mac-app
     runs-on: macos-26
-    timeout-minutes: 35
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v5
         with:
@@ -143,10 +143,10 @@ jobs:
         with:
           node-version: "24.22.3"
           cache: npm
-          cache-dependency-path: services/dsh-runtime/package-lock.json
+          cache-dependency-path: services/theseus-runtime/package-lock.json
       - name: Install execution runtime
         if: steps.scope.outputs.app == 'true'
-        run: npm ci --ignore-scripts --no-audit --no-fund --prefix services/dsh-runtime
+        run: npm ci --ignore-scripts --no-audit --no-fund --prefix services/theseus-runtime
       - name: Build
         if: steps.scope.outputs.app == 'true'
         working-directory: apps/tandem-mac
@@ -199,7 +199,7 @@ jobs:
         if: steps.scope.outputs.app == 'true'
         working-directory: apps/tandem-mac
         env:
-          TANDEM_DSH_SELFTEST: "1"
+          TANDEM_THESEUS_SELFTEST: "1"
         run: .build/debug/Tandem --selftest
       - name: Preferences selftest
         if: steps.scope.outputs.app == 'true'
@@ -275,8 +275,8 @@ jobs:
       - name: Check app copy
         run: sh scripts/check-copy.sh
 
-  dsh-runtime:
-    name: dsh-runtime
+  theseus-runtime:
+    name: theseus-runtime
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -287,12 +287,12 @@ jobs:
         with:
           node-version: "24.22.3"
           cache: npm
-          cache-dependency-path: services/dsh-runtime/package-lock.json
+          cache-dependency-path: services/theseus-runtime/package-lock.json
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
       - name: Runtime contracts
         run: |
-          npm ci --ignore-scripts --no-audit --no-fund --prefix services/dsh-runtime
-          npm test --prefix services/dsh-runtime
+          npm ci --ignore-scripts --no-audit --no-fund --prefix services/theseus-runtime
+          npm test --prefix services/theseus-runtime
           python3 -m unittest discover -s scripts/tests -p 'test_runtime_package.py' -v

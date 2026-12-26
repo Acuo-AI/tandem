@@ -158,6 +158,7 @@ enum NativeTurnCurrency: Sendable, Equatable {
 }
 
 protocol NativeConversationTurnRepository: Sendable {
+    func turnLedger(now: @escaping @Sendable () -> Date) -> NativeEffectLedgerStore
     func conversationTurns() throws -> [NativeConversationTurn]
     func conversationTurnChangeToken() throws -> [Int64]
     func typedMessageIDs(conversationID: String) throws -> Set<UUID>
@@ -198,6 +199,10 @@ extension NativeConversationTurnRepository {
 }
 
 extension LocalChatRepository: NativeConversationTurnRepository {
+    func turnLedger(now: @escaping @Sendable () -> Date) -> NativeEffectLedgerStore {
+        NativeEffectLedgerStore(database: database, now: now)
+    }
+
     static func migrateConversationTurns(_ db: Database) throws {
         try db.execute(sql: """
             ALTER TABLE conversations ADD COLUMN session_mode TEXT NOT NULL DEFAULT 'chat';

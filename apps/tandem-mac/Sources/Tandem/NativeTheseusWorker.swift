@@ -1,9 +1,9 @@
 import Foundation
 import CryptoKit
 
-struct NativeDSHStart: Encodable, Sendable {
+struct NativeTheseusStart: Encodable, Sendable {
     let type = "start"
-    let checkpointVersion = NativeDSHHistory.format
+    let checkpointVersion = NativeTheseusHistory.format
     let snapshot: NativeTaskPlainJSON?
     let toolResults: [NativeTaskGenerationMessage]
     let systemPrompt: String
@@ -13,7 +13,7 @@ struct NativeDSHStart: Encodable, Sendable {
     let outputTokens: Int
 }
 
-struct NativeDSHModelRequest: Decodable, Sendable {
+struct NativeTheseusModelRequest: Decodable, Sendable {
     let id: String
     let messages: [NativeTaskGenerationMessage]
     let tools: [NativeToolSchema]?
@@ -21,7 +21,7 @@ struct NativeDSHModelRequest: Decodable, Sendable {
     let purpose: String?
 }
 
-struct NativeDSHModelResult: Encodable, Sendable {
+struct NativeTheseusModelResult: Encodable, Sendable {
     let type = "model_result"
     let id: String
     let content: String
@@ -29,20 +29,20 @@ struct NativeDSHModelResult: Encodable, Sendable {
     let finish_reason: String
 }
 
-struct NativeDSHBoundary: Decodable, Sendable {
+struct NativeTheseusBoundary: Decodable, Sendable {
     let type: String
     let snapshot: NativeTaskPlainJSON
     let toolCalls: [NativeTaskGenerationToolCall]?
     let content: String?
 }
 
-final class NativeDSHOrdinal: @unchecked Sendable {
+final class NativeTheseusOrdinal: @unchecked Sendable {
     private let lock = NSLock()
     private var value = 0
     func next() -> Int { lock.withLock { value += 1; return value } }
 }
 
-enum NativeDSHWorker {
+enum NativeTheseusWorker {
     static let assumedContextTokens = 131_072
     static let unavailableMessage = "Some Tandem files are missing or damaged. Reinstall Tandem, then start this work again."
     static let stoppedMessage = "This work stopped before finishing. Earlier confirmed changes are saved."
@@ -75,8 +75,8 @@ enum NativeDSHWorker {
         return try NativeCompanionWorker.decide(paused, "Saved progress couldn’t be verified. Retry from the last saved step?", ["retry"])
     }
 
-    static func failed(_ checkpoint: inout NativeCompanionCheckpoint, _ failure: NativeDSHFailure) throws -> NativeTaskStepResult {
-        if AppLocations.isHeadless { print("DSH diagnostic: \(failure.code)") }
+    static func failed(_ checkpoint: inout NativeCompanionCheckpoint, _ failure: NativeTheseusFailure) throws -> NativeTaskStepResult {
+        if AppLocations.isHeadless { print("Theseus diagnostic: \(failure.code)") }
         let reason = failureReasons[failure.code] ?? "execution_failed"
         checkpoint.failureReason = reason
         return try NativeCompanionWorker.fail(&checkpoint, code: "worker_error", message: failureMessages[reason] ?? stoppedMessage)
@@ -98,7 +98,7 @@ enum NativeDSHWorker {
     static func close(_ run: NativeCompanionRun, _ checkpoint: inout NativeCompanionCheckpoint, text: String, correction: String? = nil) async throws -> NativeTaskStepResult {
         do {
             return try unfinished(try await run.conclude(&checkpoint, text: text, correction: correction, notices: !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty))
-        } catch let failure as NativeDSHFailure {
+        } catch let failure as NativeTheseusFailure {
             return try failed(&checkpoint, failure)
         }
     }
@@ -108,8 +108,63 @@ enum NativeDSHWorker {
         return [.proposed, .declined, .expired].contains(record.state)
     }
 
+    static func retainRepair(_ work: NativeCompanionRun, _ checkpoint: inout NativeCompanionCheckpoint,
+                      call: NativeChatToolCall, answer: NativeTaskGenerationMessage) throws {
+        guard let attempts = checkpoint.repairs,
+              let fields = try? NativeJSONValue.readJSON(Data(answer.content.utf8), maximumBytes: NativeTaskStore.maximumCheckpointBytes).objectValue,
+              fields["not_run"] == .bool(true), fields["fault"] != nil, fields["outcome"] == nil else { return }
+        let definition = work.definition(named: call.name)
+        let key = definition == nil ? NativeToolRepairs.unknownKey : call.name
+        guard attempts.counts[key] != nil || attempts.isClosed(key) else { return }
+        let problem: NativeToolCallProblem
+        if let definition {
+            do {
+                _ = try definition.validatedArguments(call.arguments)
+                return
+            } catch {
+                problem = NativeToolRepair.problem(definition, raw: call.arguments, error: error)
+            }
+        } else {
+            problem = NativeToolRepair.unknown(NativeCompanionWorker.unknownTool, offered: work.offered.map(\.name))
+        }
+        guard fields["fault"] == problem.fields["fault"] else { return }
+        let identity = work.rejectedIdentity(call)
+        guard !checkpoint.effects.contains(where: { $0.action == identity && $0.undone }) else { return }
+        checkpoint.note(action: identity, kind: work.kind(call), definition?.title ?? NativeToolRepair.unknownStep,
+                        NativeToolRepair.neverRanOutcome, reason: "The request was invalid.")
+    }
+
+    static func groupRepairs(_ run: NativeCompanionRun, _ calls: [NativeChatToolCall],
+                             checkpoint: NativeCompanionCheckpoint, importing: Bool = false) throws -> [String: NativeToolCallProblem] {
+        guard calls.count > 1 || importing else { return [:] }
+        let offered = run.offered
+        var issues: [String: NativeToolCallProblem] = [:]
+        for call in calls {
+            guard let definition = run.definition(named: call.name), let schema = offered.first(where: { $0.name == call.name }) else {
+                issues[call.id] = NativeToolRepair.unknown(NativeCompanionWorker.unknownTool, offered: offered.map(\.name))
+                continue
+            }
+            do { _ = try NativeHostAction.validated(call, definition: definition, schema: schema) }
+            catch { issues[call.id] = NativeToolRepair.problem(definition, raw: call.arguments, error: error) }
+        }
+        if !issues.isEmpty {
+            for call in calls where issues[call.id] == nil {
+                if importing, let question = checkpoint.pending, question.callID == call.id,
+                   question.kind == "approval" || question.kind == "reconcile" { continue }
+                let key = NativeCompanionWorker.idempotencyKey(task: run.task.id, attempt: checkpoint.attempt, round: checkpoint.rounds, call: call.id)
+                if let saved = try run.environment.ledger.record(taskID: run.task.id, idempotencyKey: key),
+                   [.completed, .admitted, .uncertain, .declined].contains(saved.state) { continue }
+                issues[call.id] = NativeHostAction.skipped
+            }
+        }
+        return issues
+    }
+
     static func answerOutstanding(_ run: NativeCompanionRun, _ checkpoint: inout NativeCompanionCheckpoint) async throws -> NativeTaskStepResult? {
-        for call in checkpoint.outstandingCalls {
+        let calls = checkpoint.outstandingCalls
+        let batch = checkpoint.transcript.last(where: { $0.role == "assistant" })?.toolCalls ?? calls
+        let rejected = run.environment.host == nil ? try groupRepairs(run, batch, checkpoint: checkpoint) : [:]
+        for call in calls {
             if run.heldProbe() { return try run.progress(checkpoint) }
             let key = NativeCompanionWorker.idempotencyKey(task: run.task.id, attempt: checkpoint.attempt, round: checkpoint.rounds, call: call.id)
             if let record = try run.environment.ledger.record(taskID: run.task.id, idempotencyKey: key), record.state == .uncertain {
@@ -121,7 +176,7 @@ enum NativeDSHWorker {
                 checkpoint.answer(call, NativeCompanionWorker.message(NativeCompanionWorker.finishingNotRun))
                 continue
             }
-            if let paused = try await run.execute(call, &checkpoint) { return paused }
+            if let paused = try await run.execute(call, &checkpoint, rejection: rejected[call.id]) { return paused }
         }
         return nil
     }
@@ -131,7 +186,7 @@ enum NativeDSHWorker {
         guard let index = messages.firstIndex(where: { $0.role == "system" }),
               let range = messages[index].content.range(of: opening) ?? previous.flatMap({ messages[index].content.range(of: $0) }) else {
             if passThrough { return messages }
-            throw NativeDSHFailure(code: "protocol")
+            throw NativeTheseusFailure(code: "protocol")
         }
         var result = messages
         if messages[index].content[range] != fresh {
@@ -188,12 +243,12 @@ enum NativeDSHWorker {
             return nil
         }
         try Task.checkCancellation()
-        return try await NativeDSHProcess().run(request, executable: paths.executable, script: paths.script, model: model)
+        return try await NativeTheseusProcess().run(request, executable: paths.executable, script: paths.script, model: model)
     }
 
     static func drive(_ request: Data, model: @escaping @Sendable (Data) async throws -> Data) async throws -> Data {
-        guard let result = try await driveIfAvailable(request, locate: NativeDSHRuntimePaths.resolve, model: model) else {
-            throw NativeDSHFailure(code: "unavailable")
+        guard let result = try await driveIfAvailable(request, locate: NativeTheseusRuntimePaths.resolve, model: model) else {
+            throw NativeTheseusFailure(code: "unavailable")
         }
         return result
     }
@@ -206,7 +261,12 @@ enum NativeDSHWorker {
         NativeTaskWorker(timeoutSeconds: NativeCompanionWorker.stepTimeoutSeconds) { task in
             let checkpoint = try restored(task.checkpoint)
             if NativeWorkerSnapshot.reader(for: checkpoint) == .companion {
-                return try await NativeCompanionWorker.make(exchange: exchange, environment: environment).step(task)
+                var current = environment
+                do { current.portableWorker = try NativeTheseusRuntimePaths.worker() }
+                catch {
+                    return try recover(checkpoint)
+                }
+                return try await NativeCompanionWorker.make(exchange: exchange, environment: current).step(task)
             }
             return try await step(task, environment: environment) { phase, attempt, ordinal, messages, tools, choice in
                 guard let binding = try JSONDecoder().decode(NativeResearchTaskPayload.self, from: task.payload).nativeBinding else {
@@ -231,7 +291,7 @@ enum NativeDSHWorker {
         let payload = try JSONDecoder().decode(NativeResearchTaskPayload.self, from: task.payload)
         guard let dot = payload.dot else { return .failed(checkpoint: task.checkpoint, reason: "worker_error") }
         var checkpoint = try restored(task.checkpoint)
-        checkpoint.dsh = true
+        checkpoint.usesHistory = true
         checkpoint.workerReader = .delegated
         _ = try environment.ledger.abandonAdmitted(taskID: task.id)
         if let held = try await NativeCompanionWorker.held(dot, environment: environment, &checkpoint) { return held }
@@ -244,7 +304,7 @@ enum NativeDSHWorker {
         checkpoint.threadID = context.threadID
         checkpoint.nativeUnavailable = nil
         checkpoint.nativeWait = nil
-        let modelAttempt = checkpoint.dshAttempt ?? "initial"
+        let modelAttempt = checkpoint.modelAttempt ?? "initial"
         let wrappedModel: NativeCompanionWorker.Model = { phase, attempt, ordinal, messages, tools, choice in
             let completion = try await model(phase, generationAttempt(attempt, nonce: modelAttempt), ordinal, messages, tools, choice)
             environment.modelObserved?(messages, completion)
@@ -253,11 +313,16 @@ enum NativeDSHWorker {
         var preparing = NativeCompanionRun(task: task, dot: dot, context: context, environment: environment, model: wrappedModel, needsReport: checkpoint.needsReport == true, workPlan: checkpoint.workPlan,
                                      activeBudget: await environment.tasks.currentBudget(for: task))
         let prior = checkpoint
-        let states = NativeDSHStateStore(database: environment.tasks.database)
+        let states = NativeTheseusStateStore(database: environment.tasks.database)
         let snapshot: NativeTaskPlainJSON?
         do {
-            snapshot = try checkpoint.dshRevision.map { try JSONDecoder().decode(NativeTaskPlainJSON.self, from: states.load($0, taskID: task.id)) }
-            if let snapshot { try NativeDSHHistory.validateResume(snapshot, transcript: checkpoint.transcript) }
+            snapshot = try checkpoint.historyRevision.map { try JSONDecoder().decode(NativeTaskPlainJSON.self, from: states.load($0, taskID: task.id)) }
+            if let snapshot {
+                try NativeTheseusHistory.validateResume(snapshot, transcript: checkpoint.transcript)
+            } else if checkpoint.transcript.contains(where: { $0.toolCalls?.isEmpty == false || $0.role == "tool" }) ||
+                        checkpoint.pending?.kind == "approval" || checkpoint.pending?.kind == "reconcile" {
+                return try recover(prior)
+            }
         } catch {
             return try recover(prior)
         }
@@ -265,6 +330,12 @@ enum NativeDSHWorker {
             if let step = try await preparing.privateSiteResult(checkpoint) { return step }
             if let step = try await preparing.prepareAssignment(&checkpoint) { return step }
             let run = preparing
+            if let calls = checkpoint.transcript.first?.toolCalls {
+                let answers = checkpoint.transcript.dropFirst()
+                for (call, answer) in zip(calls, answers) where call.id == answer.toolCallID {
+                    try retainRepair(run, &checkpoint, call: call, answer: answer)
+                }
+            }
             if let pending = checkpoint.pending {
                 checkpoint.pending = nil
                 let skipped = try checkpoint.finishing == true && unapproved(pending, environment)
@@ -289,13 +360,13 @@ enum NativeDSHWorker {
             }
             let contextTokens = knownWindow ?? assumedContextTokens
             let outputTokens = run.currentBudget?.outputTokens ?? defaultOutputTokens(contextTokens: contextTokens)
-            guard outputTokens < contextTokens else { throw NativeDSHFailure(code: "output_limit") }
+            guard outputTokens < contextTokens else { throw NativeTheseusFailure(code: "output_limit") }
             let offered = run.offered
             let startedAt = environment.now()
-            let previous = checkpoint.dshOpening
+            let previous = checkpoint.previousOpening
             let stoppedOnRepairs = checkpoint.stoppedOnRepairs
             let opening = try run.systemPrompt(finishing: closing, stoppedOnRepairs: stoppedOnRepairs, now: startedAt)
-            let start = NativeDSHStart(snapshot: snapshot,
+            let start = NativeTheseusStart(snapshot: snapshot,
                 toolResults: checkpoint.transcript.filter { $0.role == "tool" },
                 systemPrompt: opening,
                 prompt: run.assignmentText(checkpoint),
@@ -304,16 +375,16 @@ enum NativeDSHWorker {
                                                knownWindow: knownWindow != nil)
             let round = checkpoint.rounds
             let attempt = checkpoint.attempt
-            let ordinal = NativeDSHOrdinal()
+            let ordinal = NativeTheseusOrdinal()
             let beforeReply = checkpoint
             try run.requireCoverage(checkpoint)
             let data = try await driver(nativeTaskEncoded(start)) { raw in
                 try run.checkAssignment()
-                let request = try JSONDecoder().decode(NativeDSHModelRequest.self, from: raw)
-                guard !request.id.isEmpty else { throw NativeDSHFailure(code: "protocol") }
+                let request = try JSONDecoder().decode(NativeTheseusModelRequest.self, from: raw)
+                guard !request.id.isEmpty else { throw NativeTheseusFailure(code: "protocol") }
                 let tools = request.tools.flatMap { $0.isEmpty ? nil : $0 }
                 if let tools {
-                    guard tools == offered else { throw NativeDSHFailure(code: "tool_inventory") }
+                    guard tools == offered else { throw NativeTheseusFailure(code: "tool_inventory") }
                 }
                 let issued = NativeAssignmentDispatch(run.liveRevisions())
                 let compaction = request.purpose == "compaction"
@@ -343,37 +414,37 @@ enum NativeDSHWorker {
                         tools, tools == nil || closing ? "none" : request.toolChoice ?? "auto")
                 }
                 try run.checkReply(issued, draft: !compaction && result.toolCalls.isEmpty ? beforeReply : nil)
-                guard result.finishReason != "length" else { throw NativeDSHFailure(code: "response_cut_short") }
-                guard ["stop", "tool_calls"].contains(result.finishReason) else { throw NativeDSHFailure(code: "incomplete") }
-                return try nativeTaskEncoded(NativeDSHModelResult(id: request.id, content: result.content,
+                guard result.finishReason != "length" else { throw NativeTheseusFailure(code: "response_cut_short") }
+                guard ["stop", "tool_calls"].contains(result.finishReason) else { throw NativeTheseusFailure(code: "incomplete") }
+                return try nativeTaskEncoded(NativeTheseusModelResult(id: request.id, content: result.content,
                     tool_calls: result.toolCalls, finish_reason: result.finishReason))
             }
             try run.requireCoverage(checkpoint)
-            let boundary = try JSONDecoder().decode(NativeDSHBoundary.self, from: data)
+            let boundary = try JSONDecoder().decode(NativeTheseusBoundary.self, from: data)
             let calls = boundary.toolCalls ?? []
             guard calls.allSatisfy(NativeTaskGenerationJob.validCall), Set(calls.map(\.id)).count == calls.count,
-                  calls.count <= 64 else { throw NativeDSHFailure(code: "protocol") }
+                  calls.count <= 64 else { throw NativeTheseusFailure(code: "protocol") }
             if boundary.type == "boundary" {
-                guard !calls.isEmpty else { throw NativeDSHFailure(code: "protocol") }
-                guard !closing else { throw NativeDSHFailure(code: "incomplete") }
+                guard !calls.isEmpty else { throw NativeTheseusFailure(code: "protocol") }
+                guard !closing else { throw NativeTheseusFailure(code: "incomplete") }
             } else if boundary.type == "final" {
-                guard calls.isEmpty else { throw NativeDSHFailure(code: "incomplete") }
+                guard calls.isEmpty else { throw NativeTheseusFailure(code: "incomplete") }
                 guard let content = boundary.content, !content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-                    throw NativeDSHFailure(code: "response_empty")
+                    throw NativeTheseusFailure(code: "response_empty")
                 }
-                guard !containsUnexecutedCall(content) else { throw NativeDSHFailure(code: "incomplete") }
-            } else { throw NativeDSHFailure(code: "protocol") }
+                guard !containsUnexecutedCall(content) else { throw NativeTheseusFailure(code: "incomplete") }
+            } else { throw NativeTheseusFailure(code: "protocol") }
             var next = checkpoint
             next.rounds += 1
             next.automaticRetryRound = nil
             let reply = calls.isEmpty ? NativeOutputCheck.corrected(boundary.content ?? "", rules: environment.outputRules()) : ""
             if boundary.type == "final", let result = try await run.scheduledProgress(&next, text: reply) { return result }
             do {
-                next.dshRevision = try states.append(boundary.snapshot, task: task, previous: checkpoint.dshRevision,
+                next.historyRevision = try states.append(boundary.snapshot, task: task, previous: checkpoint.historyRevision,
                                                            calls: calls, results: start.toolResults)
             } catch is CancellationError { throw CancellationError() }
             catch { return try recover(prior) }
-            next.dshOpening = opening
+            next.previousOpening = opening
             next.transcript = calls.isEmpty ? [] : [.init(role: "assistant", content: "", toolCalls: calls)]
             if !calls.isEmpty { run.recordProgress(boundary.content ?? "", in: &next) }
             if let content = boundary.content, !content.isEmpty {
@@ -388,7 +459,7 @@ enum NativeDSHWorker {
             return try loss.pause(task)
         } catch is CancellationError where preparing.heldProbe() {
             var paused = prior
-            paused.dshAttempt = NativeCompanionCheckpoint.freshAttempt()
+            paused.modelAttempt = NativeCompanionCheckpoint.freshAttempt()
             paused.refusals = checkpoint.refusals
             var result = try preparing.progress(paused)
             result.keepsReply = prior.pending != nil
@@ -401,7 +472,7 @@ enum NativeDSHWorker {
         } catch let failure as NativeTaskGenerationFailure {
             let run = preparing
             if failure.code == NativeTaskWorkerFailures.conflictCode {
-                checkpoint.dshAttempt = NativeCompanionCheckpoint.freshAttempt()
+                checkpoint.modelAttempt = NativeCompanionCheckpoint.freshAttempt()
                 return try run.progress(checkpoint)
             }
             if checkpoint.finishing == true, NativeTaskWorkerFailures.terminalCodes.contains(failure.code) {
@@ -411,7 +482,7 @@ enum NativeDSHWorker {
                 return try await close(run, &checkpoint, text: "")
             }
             if failure.code == "input_limit" {
-                checkpoint.dshAttempt = NativeCompanionCheckpoint.freshAttempt()
+                checkpoint.modelAttempt = NativeCompanionCheckpoint.freshAttempt()
                 let message = "The request and saved results need more room. Increase the model’s context size, then try again."
                 return try NativeCompanionWorker.decide(checkpoint, message, ["retry"])
             }
@@ -422,13 +493,13 @@ enum NativeDSHWorker {
             if NativeTaskWorkerFailures.retriesAutomatically(failure.code), checkpoint.automaticRetryRound != checkpoint.rounds {
                 environment.comparisonTrace?("automaticRetry")
                 checkpoint.automaticRetryRound = checkpoint.rounds
-                checkpoint.dshAttempt = NativeCompanionCheckpoint.freshAttempt()
+                checkpoint.modelAttempt = NativeCompanionCheckpoint.freshAttempt()
                 return try run.progress(checkpoint)
             }
-            checkpoint.dshAttempt = NativeCompanionCheckpoint.freshAttempt()
+            checkpoint.modelAttempt = NativeCompanionCheckpoint.freshAttempt()
             checkpoint.pending = NativeCompanionPending(kind: "retry")
             return try NativeCompanionWorker.decide(checkpoint, NativeTaskWorkerFailures.retryPrompt(NativeTaskWorkerFailures.pauseMessage(failure.code)), ["retry"])
-        } catch let failure as NativeDSHFailure {
+        } catch let failure as NativeTheseusFailure {
             if ["invalid_snapshot", "unsupported_checkpoint", "result_mismatch", "frame_too_large", "frame_limit", "exited"].contains(failure.code) {
                 return try recover(prior)
             }

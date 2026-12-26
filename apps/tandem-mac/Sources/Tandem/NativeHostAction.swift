@@ -54,16 +54,31 @@ struct NativeHostAction: Codable, Sendable {
 
     let target: Target
 
+    static let skipped = NativeToolCallProblem(message: "Another request in this group was invalid. Correct it and retry the skipped request.",
+                                               fields: ["not_run": .bool(true)])
+
+    static func validated(_ raw: NativeChatToolCall, definition: NativeToolDefinition, schema: NativeToolSchema) throws
+    -> (NativeHostRun.Call, [String: NativeJSONValue]) {
+        let call = try NativeHostRun.Call(raw, definition: definition)
+        let values = try definition.validatedArguments(raw.arguments)
+        try NativeMCPJSONSchema(schema.parameters).validate(.object(values))
+        return (call, values)
+    }
+
     static func batch(_ reply: NativeTaskGenerationCompletion, context: NativeHostRun.Context,
                       previous: NativeHostRun.State, rejected: inout [String: NativeToolCallProblem]) throws -> [Self] {
         if reply.toolCalls.isEmpty {
             guard reply.finishReason == "stop", context.canSynthesize || !reply.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-                  !NativeDSHWorker.containsUnexecutedCall(reply.content) else { throw NativeHostRun.Failure.invalid }
+                  !NativeTheseusWorker.containsUnexecutedCall(reply.content) else { throw NativeHostRun.Failure.invalid }
             return []
         }
         guard reply.finishReason == "tool_calls",
-              reply.toolCalls.count <= (context.source.turn == nil ? 64 : NativeToolLoop.maximumCalls) else {
+              context.source.turn == nil || reply.toolCalls.count <= NativeToolLoop.maximumCalls else {
             throw NativeHostRun.Failure.invalid
+        }
+        if context.source.turn != nil {
+            let ids = reply.toolCalls.map(\.id)
+            if ids.contains("") || Set(ids).count != ids.count { return [] }
         }
         var seen = Set(previous.results.map(\.call.id))
         seen.formUnion(rejected.keys)
@@ -82,9 +97,7 @@ struct NativeHostAction: Codable, Sendable {
             let call: NativeHostRun.Call
             let values: [String: NativeJSONValue]
             do {
-                call = try NativeHostRun.Call(raw)
-                values = try definition.validatedArguments(raw.arguments)
-                try NativeMCPJSONSchema(schema.parameters).validate(.object(values))
+                (call, values) = try validated(raw, definition: definition, schema: schema)
             } catch {
                 guard context.source.turn != nil || context.repairBatch, !(error is CancellationError) else { throw error }
                 rejected[raw.id] = NativeToolRepair.problem(definition, raw: raw.arguments, error: error)
@@ -99,13 +112,19 @@ struct NativeHostAction: Codable, Sendable {
         }
     }
 
-    func check(_ raw: NativeChatToolCall, definition: NativeToolDefinition, savedAllow: Bool = false) throws {
+    func check(_ raw: NativeChatToolCall, definition: NativeToolDefinition, savedAllow: Bool = false, approved: Bool = false) throws {
         let values = try definition.validatedArguments(raw.arguments)
         var current = Target(definition, values)
         if savedAllow, target.asks == true, current.asks == false { current.asks = true }
+        if approved, target.asks == false, current.asks == true { current.asks = false }
+        var live = NativeToolAdapter.schema(definition)
+        if savedAllow, NativeTaskTools.startsDocument(definition, values),
+           schema.description == NativeTaskTools.description(asksFirst: true), live.description == NativeTaskTools.description(asksFirst: false) {
+            live = NativeToolSchema(name: live.name, description: schema.description, parameters: live.parameters)
+        }
         guard definition.isAvailable(), definition.id == toolID, definition.name == call.name,
-              try nativeTaskEncoded(call) == nativeTaskEncoded(NativeHostRun.Call(raw)),
-              try nativeTaskEncoded(schema) == nativeTaskEncoded(NativeToolAdapter.schema(definition)),
+              try nativeTaskEncoded(call) == nativeTaskEncoded(NativeHostRun.Call(raw, definition: definition)),
+              try nativeTaskEncoded(schema) == nativeTaskEncoded(live),
               NativeChatEffects.records(definition, values) == changes,
               current == target else { throw NativeHostRun.Failure.invalid }
     }

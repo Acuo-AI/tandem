@@ -43,9 +43,7 @@ enum NativeHostSelftest {
         try require(saved.count == 1 && saved.first?.text == message.text, "One saved reply matches the delivered one")
         if falseClaim {
             try require(script.attempts.count == 0 && script.changes.all.isEmpty && approvals.count == 1, "A refused switch never runs")
-            if worker != nil {
-                try require(message.text.contains("Not run") && !message.text.contains("Done."), "A declined action cannot be reported as done")
-            }
+            try require(message.text.contains("Not run") && !message.text.contains("Done."), "A declined action cannot be reported as done")
         } else {
             try Behavior.chat(request, answer: message.text, attempts: script.attempts.count, writes: script.changes.all,
                               confirmations: approvals.count, tasks: tasks.count)
@@ -125,15 +123,15 @@ enum NativeHostSelftest {
         let id = try NativeAssignmentSelftest.start(harness, reference)
         harness.environment.portableWorker = worker
         func settle() async throws -> NativeTaskRecord {
-            if worker == nil { return try await NativeDSHSelftest.settle(harness) }
+            if worker == nil { return try await NativeTheseusSelftest.settle(harness) }
             return try await harness.runUntilSettled()
         }
         if worker == nil {
-            _ = try await NativeDSHSelftest.step(harness)
-            _ = try await NativeDSHSelftest.step(harness, commit: false)
+            _ = try await NativeTheseusSelftest.step(harness)
+            _ = try await NativeTheseusSelftest.step(harness, commit: false)
         } else {
             let queued = try await harness.step()
-            let pending = try NativeDSHWorker.restored(queued.checkpoint).outstandingCalls
+            let pending = try NativeTheseusWorker.restored(queued.checkpoint).outstandingCalls
             try require(pending.map(\.id) == ["north", "south"] && harness.service.writes.isEmpty, "Save the whole ordered batch before dispatch")
             _ = try await harness.stepWithoutCommit()
         }
@@ -159,7 +157,7 @@ enum NativeHostSelftest {
         var decisions: [String] = []
         if recovery == .assisted {
             try RuntimeBehaviorFixture.project(harness.repository, reference, final)
-            let open = try NativeDSHWorker.restored(final.checkpoint)
+            let open = try NativeTheseusWorker.restored(final.checkpoint)
             guard let card = try RuntimeBehaviorFixture.card(harness.repository, reference), open.pending?.digest == south.digest else {
                 throw NativeTaskFixture.Failure.assertion("Only the unverified action needs a question")
             }
@@ -173,7 +171,7 @@ enum NativeHostSelftest {
             }
             try harness.reply(final, "retry")
             final = try await settle()
-            let retried = try NativeDSHWorker.restored(final.checkpoint)
+            let retried = try NativeTheseusWorker.restored(final.checkpoint)
             try require(final.state == .needsDecision && retried.pending?.digest == south.digest && harness.service.appliedCount == 2,
                         "Retry supplies no evidence and never repeats a write")
             try harness.reply(final, "it_happened")
@@ -200,13 +198,12 @@ enum NativeHostSelftest {
     }
 
     static func run() async throws {
-        let paths = try NativeDSHRuntimePaths.resolve()
-        let fixture = paths.script.deletingLastPathComponent().appendingPathComponent("tests/host-run.mjs")
-        let alternative = ProcessInfo.processInfo.environment["TANDEM_COMPARISON_SCRIPT"].map { URL(fileURLWithPath: $0) }
         let seen = Seen()
-        let worker = NativeHostWorker(node: paths.executable, script: alternative ?? fixture,
-                                      modules: alternative?.deletingLastPathComponent().appendingPathComponent("node_modules"),
-                                      observe: { seen.add(String(decoding: $0, as: UTF8.self)) })
+        var observed = try NativeTheseusRuntimePaths.worker()
+        observed.observe = { seen.add(String(decoding: $0, as: UTF8.self)) }
+        let worker = observed
+        let fixture = worker.script.deletingLastPathComponent().appendingPathComponent("tests/invalid-host-run.mjs")
+        try await NativeDocumentRuleSelftest.savedDocumentChoice()
         try await NativeWritingSelftest.run(worker)
         try await SelfTest.runNativeRequestShape()
         try await CompanionPromiseCarryOnFixture.run()
@@ -215,6 +212,7 @@ enum NativeHostSelftest {
         try await repairedCompanion(worker)
         try await savedCompanion(worker)
         try await restartedCompanion(worker)
+        try await restartedCompanion(worker, importing: true)
         try await foreground(worker)
         try await protocolChecks(worker, fixture: fixture)
         try await currentAccess(worker)
@@ -235,25 +233,25 @@ enum NativeHostSelftest {
         for request in [Behavior.Chat.sum, .allowed, .denied] {
             let initial = seen.all.count
             let before = try await chat(request, worker: nil)
-            try require(seen.all.count == initial, "The existing chat runs without the child")
+            try require(seen.all.count == initial, "The default chat runs independently of the observer")
             let after = try await chat(request, worker: worker)
-            try require(seen.all.dropFirst(initial).contains { $0.contains(#""kind":"model""#) }, "Each replacement chat consults the child")
+            try require(seen.all.dropFirst(initial).contains { $0.contains(#""kind":"model""#) }, "Each observed chat requests a model through Theseus")
             try require(before == after, "Chat model input, tools, card, action and reply agree for \(request)")
-            print("  chat \(request) OK (native and child, \(after.requests.count) requests, \(after.approvals.count) choices, \(after.writes.count) writes, \(after.receipts))")
+            print("  chat \(request) OK (default and observed, \(after.requests.count) requests, \(after.approvals.count) choices, \(after.writes.count) writes, \(after.receipts))")
         }
         let before = try await chat(.denied, worker: nil, falseClaim: true)
         let after = try await chat(.denied, worker: worker, falseClaim: true)
-        print("  repeated claim after decline (native: \(before.answer), child: \(after.answer))")
+        print("  repeated claim after decline (default: \(before.answer), observed: \(after.answer))")
         for recovery in [Behavior.Recovery.saved, .verified, .assisted] {
             let initial = seen.all.count
             let old = try await pair(recovery, worker: nil)
-            try require(seen.all.count == initial, "The existing delegated path runs without the child")
+            try require(seen.all.count == initial, "Delegated work uses its own process")
             let new = try await pair(recovery, worker: worker)
             try require(seen.all.dropFirst(initial).contains { $0.contains(#""kind":"model""#) }, "Each delegated comparison consults the child")
             try require(old == new, "Both paths submitted the same requests and delivered the same results for \(recovery)")
-            print("  paired recovery \(recovery) OK (DSH and child, \(new.writes), \(new.lookups.count) lookups, \(new.decisions.filter { $0 == "it_happened" }.count) confirmations)")
+            print("  paired recovery \(recovery) OK (delegated and foreground protocols, \(new.writes), \(new.lookups.count) lookups, \(new.decisions.filter { $0 == "it_happened" }.count) confirmations)")
         }
         try require(seen.all.contains { $0.contains(#""kind":"model""#) }, "A separate process requested model access")
-        print("  Host comparison OK (\(alternative == nil ? "scripted" : "external") child)")
+        print("  Host comparison OK (installed Theseus)")
     }
 }

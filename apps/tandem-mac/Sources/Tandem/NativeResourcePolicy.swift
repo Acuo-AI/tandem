@@ -381,8 +381,8 @@ final class NativeModelContext: ObservableObject {
         guard let limit else { return }
         let output = NativeTaskConfiguration.outputLimit(config.options)
         if NativeTaskTransportTiming.Phase(jobPhase: phase) == .work {
-            let reserve = output ?? NativeDSHWorker.defaultOutputTokens(contextTokens: limit)
-            guard NativeDSHWorker.requestTokens(messages, tools: tools) <= limit - reserve else {
+            let reserve = output ?? NativeTheseusWorker.defaultOutputTokens(contextTokens: limit)
+            guard NativeTheseusWorker.requestTokens(messages, tools: tools) <= limit - reserve else {
                 throw NativeTaskGenerationFailure(code: "input_limit")
             }
         } else {

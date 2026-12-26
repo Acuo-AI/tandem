@@ -128,6 +128,9 @@ class UpdateTests(unittest.TestCase):
                 (folder / name).write_text(json.dumps(data))
             with patch.object(update, "releases", return_value=items), \
                     patch.object(update, "previous", side_effect=lambda v: "closed" if "-" in v else None), \
-                    patch.object(update, "urlopen") as fetch, patch.object(update, "integrity"):
+                    patch.object(update.subprocess, "check_output", return_value=b"archive") as fetch, \
+                    patch.object(update, "integrity") as verify:
                 update.run("check", Path(tmp))
-                fetch.assert_called_once_with(update.url("0.1.0"), timeout=60)
+                fetch.assert_called_once_with(["gh", "release", "download", "v0.1.0", "--repo", "Acuo-AI/theseus",
+                                               "--pattern", "acuo-theseus-0.1.0.tgz", "--output", "-"], timeout=60)
+                verify.assert_called_once_with("0.1.0", items[1]["assets"][0], b"archive")

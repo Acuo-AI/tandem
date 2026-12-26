@@ -371,7 +371,7 @@ extension NativeToolEvalCompanion {
         let scripted = NativeCompanionScriptedModel(NativeToolEvalCases.steps(plan.steps.map { ($0.id, $0.name, $0.arguments) }, then: plan.result))
         return NativeTaskLocalEngine(database: database.database, pollSeconds: 0.05, workers: { exchange in
             ["companion": NativeTaskWorker(timeoutSeconds: NativeCompanionWorker.stepTimeoutSeconds) { task in
-                try await NativeDSHWorker.step(task, environment: environment) { phase, attempt, ordinal, messages, tools, choice in
+                try await NativeTheseusWorker.step(task, environment: environment) { phase, attempt, ordinal, messages, tools, choice in
                     guard let question = NativeToolEvalForcedQuestion.of(messages.first?.content) else {
                         log.scripted()
                         let piece = messages.first(where: { $0.role == "user" })?.content ?? ""

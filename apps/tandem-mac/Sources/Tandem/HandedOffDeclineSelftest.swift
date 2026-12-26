@@ -29,13 +29,13 @@ enum HandedOffDeclineSelftest {
 
     static let declinedWords = NativeCompanionWorker.message(NativeCompanionWorker.declinedAnswer)
 
-    static func step(_ harness: NativeCompanionHarness, dsh: Bool) async throws -> NativeTaskRecord {
-        dsh ? try await NativeDSHSelftest.step(harness) : try await harness.step()
+    static func step(_ harness: NativeCompanionHarness, theseus: Bool) async throws -> NativeTaskRecord {
+        theseus ? try await NativeTheseusSelftest.step(harness) : try await harness.step()
     }
 
-    static func settle(_ harness: NativeCompanionHarness, dsh: Bool) async throws -> NativeTaskRecord {
+    static func settle(_ harness: NativeCompanionHarness, theseus: Bool) async throws -> NativeTaskRecord {
         for _ in 0..<20 {
-            let record = try await step(harness, dsh: dsh)
+            let record = try await step(harness, theseus: theseus)
             if record.state != .queued { return record }
         }
         throw NativeTaskFixture.Failure.assertion("The handed-off work settles")
@@ -59,8 +59,8 @@ enum HandedOffDeclineSelftest {
     }
 
     static func run() async throws {
-        try await identicalAgain(dsh: false)
-        try await lookupThenDecline(dsh: false)
+        try await identicalAgain(theseus: false)
+        try await lookupThenDecline(theseus: false)
         try await otherArguments()
         try await handOffStillHandsOff()
         try await twoCallsInARound()
@@ -70,23 +70,23 @@ enum HandedOffDeclineSelftest {
         print("  handed-off declines OK (lookup delivered after a decline, identical call not asked again, other arguments ask even when typed words cover them, hand off still hands off, second call checked on its own, never saved and work goes on, stop ends the work, relaunch, ledger ahead of the checkpoint, older stopped work stays stopped)")
     }
 
-    static func runDSH() async throws {
-        try await lookupThenDecline(dsh: true)
-        try await identicalAgain(dsh: true)
+    static func runTheseus() async throws {
+        try await lookupThenDecline(theseus: true)
+        try await identicalAgain(theseus: true)
         try await largeDeclines()
-        print("  handed-off declines in the DSH runner OK (lookup delivered after a decline, identical call not asked again, large declined calls keep the saved state small)")
+        print("  handed-off declines in the Theseus runner OK (lookup delivered after a decline, identical call not asked again, large declined calls keep the saved state small)")
     }
 
-    static func lookupThenDecline(dsh: Bool) async throws {
-        let runner = dsh ? "DSH" : "plain"
+    static func lookupThenDecline(theseus: Bool) async throws {
+        let runner = theseus ? "Theseus" : "plain"
         let harness = try NativeCompanionHarness(rules: [.networkSends: .ask],
                                                  script: rounds([[HandedOffScriptedCall(id: "lookup", name: "garden_status", arguments: "{}")], [water("water", "north")]],
                                                                 finish: "The garden has three beds."))
         let id = try harness.create("Check the garden")
-        let asked = try await settle(harness, dsh: dsh)
+        let asked = try await settle(harness, theseus: theseus)
         try require(try approvalWaiting(asked), "\(runner): the change asks first")
         try harness.reply(asked, "decline")
-        let done = try await settle(harness, dsh: dsh)
+        let done = try await settle(harness, theseus: theseus)
         let result = try harness.result(done)
         let saved = try checkpoint(done)
         try require(done.state == .completed && (result["report"] as? String ?? "").contains("The garden has three beds.") && result["stop"] == nil,
@@ -99,15 +99,15 @@ enum HandedOffDeclineSelftest {
                     "\(runner): the ledger holds the decline with its tool and arguments, and the step is noted declined")
     }
 
-    static func identicalAgain(dsh: Bool) async throws {
-        let runner = dsh ? "DSH" : "plain"
+    static func identicalAgain(theseus: Bool) async throws {
+        let runner = theseus ? "Theseus" : "plain"
         let harness = try NativeCompanionHarness(rules: [.networkSends: .ask],
                                                  script: rounds([[water("first", "north")], [water("again", "north")]], finish: "I left the north bed alone."))
         let id = try harness.create()
-        let asked = try await settle(harness, dsh: dsh)
+        let asked = try await settle(harness, theseus: theseus)
         try require(try approvalWaiting(asked), "\(runner): the first call asks")
         try harness.reply(asked, "decline")
-        let done = try await settle(harness, dsh: dsh)
+        let done = try await settle(harness, theseus: theseus)
         try require(done.state == .completed && harness.service.count("water_bed") == 0 && (try harness.effects(id)).count == 1,
                     "\(runner): the identical call again shows no second card, proposes nothing and runs nothing")
         try require(answer(harness, "again") == declinedWords, "\(runner): the identical call is answered with the declined words")
@@ -223,11 +223,11 @@ enum HandedOffDeclineSelftest {
         let harness = try NativeCompanionHarness(rules: [.networkSends: .ask], script: rounds(batches, finish: "Left every bed dry."))
         _ = try harness.create()
         var cards = 0
-        var record = try await settle(harness, dsh: true)
+        var record = try await settle(harness, theseus: true)
         while try approvalWaiting(record), cards < 8 {
             cards += 1
             try harness.reply(record, "decline")
-            record = try await settle(harness, dsh: true)
+            record = try await settle(harness, theseus: true)
         }
         let text = String(decoding: record.checkpoint, as: UTF8.self)
         try require(record.state == .completed && (try harness.result(record)["report"] as? String ?? "").contains("Left every bed dry."),

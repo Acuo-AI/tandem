@@ -428,10 +428,10 @@ enum WorkflowSelftest {
         var environment = fixture.environment
         environment.tasks = engine
         environment.ledger = NativeEffectLedgerStore(database: repository.database)
-        let seen = NativeDSHStartCapture()
-        _ = try await NativeDSHWorker.step(work, environment: environment, driver: { data, _ in
+        let seen = NativeTheseusStartCapture()
+        _ = try await NativeTheseusWorker.step(work, environment: environment, driver: { data, _ in
             seen.set(data)
-            throw NativeDSHFailure(code: "unavailable")
+            throw NativeTheseusFailure(code: "unavailable")
         }) { _, _, _, _, _, _ in .text("unused") }
         guard let captured = seen.value, let body = try JSONSerialization.jsonObject(with: captured) as? [String: Any],
               let prompt = body["systemPrompt"] as? String else { throw NativeTaskFixture.Failure.assertion("The runtime received a request") }

@@ -30,7 +30,7 @@ enum NativeTaskOutcomeSelftest {
 
     static func outcomes() throws {
         var checkpoint = NativeCompanionCheckpoint()
-        checkpoint.dsh = true
+        checkpoint.usesHistory = true
         checkpoint.effects = [NativeCompanionEffectNote(title: "Book the hall", outcome: "done")]
         let finished = try NativeCompanionWorker.report(checkpoint, assignment: "Plan the seed swap", text: "All planned.")
         try require(try NativeTaskStore.object(finished.result ?? Data())["leftUndone"] == nil, "work that did everything saves nothing new")
@@ -38,7 +38,7 @@ enum NativeTaskOutcomeSelftest {
         partly.effects.append(NativeCompanionEffectNote(title: "Print the sheet", outcome: "not done"))
         try require(try left(partly), "work with a step left undone is partly finished")
         var early = checkpoint
-        early.dsh = nil
+        early.usesHistory = nil
         early.finishing = true
         try require(try left(early), "older work that stopped early because it ran out of room is partly finished")
         let shapes: [(NativeTaskState, NativeTaskOutcome)] = [(.needsDecision, .waiting), (.blocked, .waiting), (.canceled, .canceled),

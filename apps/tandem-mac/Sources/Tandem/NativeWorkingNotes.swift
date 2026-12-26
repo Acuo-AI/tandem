@@ -305,7 +305,7 @@ extension NativeCompanionRun {
             guard fits(trial, tools: tools, closing: closing) else { break }
             if let tokens, tokens > 0 {
                 guard NativeRulePrompt.requestBytes(trial) + toolBytes <= NativeToolResultBudget.promptRoom(tokens, response) else { break }
-                if let output, NativeDSHWorker.requestTokens(trial, tools: tools) > tokens - output { break }
+                if let output, NativeTheseusWorker.requestTokens(trial, tools: tools) > tokens - output { break }
             }
             result = trial
         }

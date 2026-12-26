@@ -27,7 +27,7 @@ enum NativeCompanionPromise {
 
     static func undone(_ result: NativeTaskStepResult, text: String) throws -> NativeTaskStepResult {
         guard result.state == .completed else { return result }
-        var checkpoint = try NativeDSHWorker.restored(result.checkpoint)
+        var checkpoint = try NativeTheseusWorker.restored(result.checkpoint)
         checkpoint.failureReason = nothingDoneReason
         var changed = result
         changed.state = .failed
@@ -146,7 +146,7 @@ extension NativeCompanionRun {
         environment.comparisonTrace?("host.noTool")
         checkpoint.carriedOn = true
         checkpoint.transcript = []
-        checkpoint.dshRevision = nil
+        checkpoint.historyRevision = nil
         return try progress(checkpoint)
     }
 

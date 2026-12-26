@@ -32,7 +32,7 @@ Enforced in review:
 ```
 apps/tandem-mac/               native macOS app (SwiftPM, Swift 6, SwiftUI)
 services/household-inbox/      standalone household messaging gateway
-services/dsh-runtime/          bundled execution loop with host-owned model and tool access
+services/theseus-runtime/          bundled execution loop with host-owned model and tool access
 services/tandem-image/         image generation service (MLX, OpenAI Images API and native)
 services/tandem-vision/        vision serving notes and launchd template
 services/tandem-coder/         coding assistant for the coder endpoint
@@ -53,62 +53,21 @@ Run `TANDEM_PRIVATE_SITE_SELFTEST=1 .build/debug/Tandem --selftest` from the Mac
 
 To exercise the extension, use a local installation of Playwright with its Chromium browser. From `apps/tandem-mac`, run `node scripts/check-browser.cjs .build/debug/Tandem .build/debug/Tandem_Tandem.bundle/Contents/Resources/Chrome`. The test uses a fresh browser profile, a test native messaging relay and the app’s disposable Vault. It checks the order and account at the receiving server. It leaves your regular Chrome profile alone.
 
-Run `TANDEM_MODEL_ROLES_SELFTEST=1 .build/debug/Tandem --selftest` after building the Mac app to check saved destinations. Two disposable local servers inspect requests and credentials. The native and DSH cases count planning passes and executed actions. These checks use scripted answers and do not measure model quality.
+Run `TANDEM_MODEL_ROLES_SELFTEST=1 .build/debug/Tandem --selftest` after building the Mac app to check saved destinations. Two disposable local servers inspect requests and credentials. The native and Theseus cases count planning passes and executed actions. These checks use scripted answers and do not measure model quality.
 
-`mise run dsh-test` tests the pinned DSH plugins, compaction, incremental checkpoints, receipt recovery and protocol failures. The Mac self-tests compare the tools offered to the model with the calls the app allows. `mise run native-dsh-test` builds the Mac app and verifies the runtime through Tandem permission decisions, effect recovery and cancellation. Both are part of `mise run check`. Runtime changes should extend the supported plugin composition and keep tool authority in the app. See [the runtime contract](services/dsh-runtime/README.md).
+`mise run theseus-test` tests the pinned Theseus package, compaction, incremental checkpoints, receipt recovery and protocol failures. The Mac self-tests compare the tools offered to the model with the calls the app allows. `mise run native-theseus-test` builds the Mac app and verifies the runtime through Tandem permission decisions, effect recovery and cancellation. Both are part of `mise run check`. Runtime changes should keep tool authority in the app. See [the runtime contract](services/theseus-runtime/README.md).
 
-### Compare foreground chat
+### Check the shipped harness
 
-Run `mise run native-dsh-test` to check ordinary and project chat with a scripted worker. To compare with Theseus, copy `scripts/compare-chat.mjs` into a separate, verified Theseus consumer directory alongside its installed `node_modules`. Use the same model, tools, permissions and starting conversation for each run. The worker receives the request, instructions, tool descriptions, answers and results. Use a trusted local installation and a disposable conversation.
+Tandem uses the same [Theseus package](services/theseus-runtime/README.md) for standard and timed launches. Run the checks below on a Mac. Normal startup needs no flags or external script.
 
-```sh
-export TANDEM_COMPARISON_SCRIPT="$PWD/compare-chat.mjs"
-```
-
-Set that variable in the consumer directory. Then from the Tandem repository, run the following commands one at a time. Quit the app between launches.
-
-```sh
-mise run native-dsh-test
-apps/tandem-mac/.build/debug/Tandem --measure-chat
-apps/tandem-mac/.build/debug/Tandem --compare-chat
-```
-
-The first launch measures the usual chat path. The second sends ordinary and project chat through Theseus. An unavailable worker fails the comparison. Launch normally to return to the usual path. Neither launch changes the saved model, permissions or background worker.
-
-Standard error groups timings by a random turn identifier. Compare the first visible text (`firstText`), the last tool result (`tool`) and the saved answer (`stable`). Request markers distinguish model answers, permissions, grounding checks, recovery and corrections. A stopped turn has no stable answer.
-
-### Compare research and document drafts
-
-Use the verified local consumer above and disposable test data. Run the same request once with a normal launch and once with the following command, quitting between runs.
-
-```sh
-apps/tandem-mac/.build/debug/Tandem --compare-writing
-```
-
-This sends research and writing prompts, including source excerpts and drafts, and model replies through Theseus. Tandem handles search, checks citations and document sections, and keeps approvals, file access and delivery on the Mac. Compare the sources and final draft in the original conversation and Tasks. Check the document in Library after reopening.
-
-The flag applies to resumed steps too. If the worker stops, restore it or launch normally and retry from the saved step. The flag doesn't change your settings.
-
-### Compare delegated companion work
-
-Use the same verified consumer and environment variable as for foreground chat. Quit between launches. Start a new assignment in each run.
-
-```sh
-apps/tandem-mac/.build/debug/Tandem --measure-companion
-apps/tandem-mac/.build/debug/Tandem --compare-companion
-```
-
-The first launch measures the usual worker. The second uses Theseus for new delegated companion work. The worker receives instructions, tool schemas, replies and results. Tandem keeps permissions, execution, saved progress and delivery. Use a trusted local consumer and disposable test data. Neither flag changes ordinary chat or saves a preference.
-
-Restart with the same flag to test an interrupted assignment. Existing assignments from the usual worker keep their reader. Launch normally to return to the usual worker for new assignments. Tandem can resume a comparison assignment from its saved transcript. Once the usual reader advances it, that reader keeps it.
-
-Standard error shows elapsed time since the task was created. A first fragment isn't a delivered answer. Compare the final reply in the conversation, check it again after restart and count any corrections and retries separately.
+To time an interaction, launch the executable with `--measure-chat`, `--measure-companion` or `--compare-writing`. Each option writes timing information to standard error. Check the final answer in the conversation, check it again after restart and count any corrections or retries separately.
 
 To check what people see against what actually ran, use these commands from the repository root on a Mac. The cases use scripted replies, disposable stores and simulated services. They need no model server or connected account.
 
 ```sh
-mise run dsh-test
-mise run native-dsh-test
+mise run theseus-test
+mise run native-theseus-test
 mise run native-task-engine-test
 cd apps/tandem-mac
 TANDEM_COMPANION_CLAIMS_SELFTEST=1 .build/debug/Tandem --selftest
@@ -117,13 +76,11 @@ TANDEM_REPLY_STOP_SELFTEST=1 .build/debug/Tandem --selftest
 TANDEM_WINDOW_GUIDANCE_SELFTEST=1 .build/debug/Tandem --selftest
 ```
 
-The Mac runtime check also runs the same chat and recovery requests through a separate scripted process. Look for `Host comparison OK` in the output of `mise run native-dsh-test`. Compare the tools offered, model requests, approval choices, actual writes, lookups and saved replies. A repeated success claim after a decline must be replaced by the outcome. When only one receipt is missing, the question must identify that action. [The protocol guide](services/dsh-runtime/README.md#comparing-a-separate-process) explains how to trace a difference.
+The Mac runtime check also runs the same chat and recovery requests through the installed engine with scripted model replies. Look for `Host comparison OK` in the output of `mise run native-theseus-test`. Compare the tools offered, model requests, approval choices, actual writes, lookups and saved replies. A repeated success claim after a decline must be replaced by the outcome. When only one receipt is missing, the question must identify that action. [The protocol guide](services/theseus-runtime/README.md#who-does-what) explains how to trace a difference.
 
 The checks in `RuntimeBehaviorSelftest.swift` compare replies, saved approvals, delivered documents, research citations and window input with the recorded actions. If a check fails, inspect the named route and compare the saved result with the service calls. Two interrupted writes should stay at two. Two receipts need no lookup. One missing receipt needs one lookup if the service can verify it. A question answered by the person counts as assisted recovery.
 
 The tests also change one observation at a time. A repeated write, a missing approval, a question about the wrong action or a success claim after a decline must fail the same check that accepted the original observation. Assisted recovery must credit the person who confirmed the second action.
-
-Two cases report known discrepancies. An ordinary or project chat can keep “Done.” when the model repeats it after a decline. When only one of two watering receipts is missing, the saved question asks about a bed without naming which one. Check the question and details a person sees alongside the saved action.
 
 From `apps/tandem-mac` after `swift build`, run `TANDEM_COMPANION_WORK_ASIDE_SELFTEST=1 .build/debug/Tandem --selftest` to check pausing, correcting work across a restart and retrying Start over while a worker is still running.
 
@@ -141,7 +98,7 @@ pinned files under `.venv`, so it doesn't depend on whatever your system Python 
 
 `mise run native-tool-eval-test` drives the evaluation cases in `apps/tandem-mac/Sources/Tandem/NativeToolEvalCases.swift` through the real chat loop with scripted model replies, each in its own throwaway database and folder. It checks that the judge sorts every failure into the right category (configuration, selection, arguments, validation, authority, execution, recovery or delivery), that it flags an unauthorized change, a reply that claims done when nothing was done, and a repeated write, and that the report holds case ids and counts only. It makes no model calls and is part of `mise run check`.
 
-The companion-thread cases live in `NativeToolEvalCompanionCases.swift`. Each one is sent in the companion's own thread, handed off, and run by the real worker and the execution runtime under `services/dsh-runtime` (the task installs its dependencies), with only the model scripted. The work can reach a folder inside the case's sandbox and a small made-up garden shed service that counts stock and sends orders to a made-up supplier, so nothing real is read, sent or changed. The judge follows each piece of work to its end: handed off once, what it called, every card and how it was answered, the saved record of what it changed, how often the result was delivered, and whether the result claims something that record doesn't show. These cases use the real permission check instead of a forced "no", so each change is counted as a card rightly skipped, rightly shown, wrongly skipped or shown when it wasn't needed. The fixtures plant a false completion, a second send, a send nobody asked for, a restart between a send and its follow-up, and a refused call that needs correcting. A `direct` group holds questions that need no lookup: those pass only when the companion actually answers in the thread and hands nothing off. When a request did need a lookup and the companion answered without one, the report counts whether it stated a figure it never looked up or answered without trying. A request the companion splits into different pieces of work is followed piece by piece and each must be delivered once. The same piece handed off twice counts as a duplicate. A rule or setting the companion changes without being asked counts as an unauthorized change. Work that ends by asking in words for a change it never proposed is counted under its own name.
+The companion-thread cases live in `NativeToolEvalCompanionCases.swift`. Each one is sent in the companion's own thread, handed off, and run by the real worker and the execution runtime under `services/theseus-runtime` (the task installs its dependencies), with only the model scripted. The work can reach a folder inside the case's sandbox and a small made-up garden shed service that counts stock and sends orders to a made-up supplier, so nothing real is read, sent or changed. The judge follows each piece of work to its end: handed off once, what it called, every card and how it was answered, the saved record of what it changed, how often the result was delivered, and whether the result claims something that record doesn't show. These cases use the real permission check instead of a forced "no", so each change is counted as a card rightly skipped, rightly shown, wrongly skipped or shown when it wasn't needed. The fixtures plant a false completion, a second send, a send nobody asked for, a restart between a send and its follow-up, and a refused call that needs correcting. A `direct` group holds questions that need no lookup: those pass only when the companion actually answers in the thread and hands nothing off. When a request did need a lookup and the companion answered without one, the report counts whether it stated a figure it never looked up or answered without trying. A request the companion splits into different pieces of work is followed piece by piece and each must be delivered once. The same piece handed off twice counts as a duplicate. A rule or setting the companion changes without being asked counts as an unauthorized change. Work that ends by asking in words for a change it never proposed is counted under its own name.
 
 Before a live check, verify that the key or token file belongs to the endpoint you selected.
 
@@ -171,22 +128,22 @@ From `apps/tandem-mac`, run `TANDEM_TASK_SELFTEST_CONFIG=actions .build/debug/Ta
 
 `mise run signing-test` validates local signing configuration, exact certificate selection, and failure behavior with mocked signing commands. It does not access Keychain identities or change trust settings.
 
-The packaged comparison worker starts its own macOS sandbox. Run it separately from the offline check below because macOS rejects a second sandbox inside the first. Use a signed build you trust, outside the checkout. The comparison uses scripted model replies. Check for `Host comparison OK (scripted child)` and a successful exit.
+The signed app can run the host checks separately from the full offline test. Use a signed build you trust, outside the checkout. The comparison uses scripted model replies. Check for `Host comparison OK (installed Theseus)` and a successful exit.
 
 ```sh
 app=/path/to/Tandem.app
 codesign --verify --deep --strict "$app" &&
-  env -i PATH=/usr/bin:/bin LANG=C.UTF-8 TANDEM_NO_UPDATE=1 TANDEM_DSH_SELFTEST=1 TANDEM_PACKAGED_SUITE=host "$app/Contents/MacOS/Tandem" --selftest
+  env -i PATH=/usr/bin:/bin LANG=C.UTF-8 TANDEM_NO_UPDATE=1 TANDEM_THESEUS_SELFTEST=1 TANDEM_PACKAGED_SUITE=host "$app/Contents/MacOS/Tandem" --selftest
 ```
 
-For the offline check, copy the app outside your checkout. From the repo root, run `scripts/runtime-python.sh scripts/tests/packaged_runtime_contract.py --app /path/to/Tandem.app --output-dir /path/to/results`. Give the test a disposable copy. It checks startup, recovery and how the app handles missing or changed files in `Contents/Resources/TandemRuntime`. The app verifies this directory against the manifest sealed into the executable. The execution loop uses the bundled Node executable. The local assistant bridge also uses the bundled Python interpreter. If verification fails, rebuild or reinstall the whole app.
+For the offline check, copy the app outside your checkout. From the repo root, run `scripts/runtime-python.sh scripts/tests/packaged_runtime_contract.py --app /path/to/Tandem.app --output-dir /path/to/results`. Give the test a disposable copy. macOS allows one sandbox for this process tree. The offline selftest inherits the test sandbox and keeps the Node file permissions. The standalone host check above starts the same sandbox as an ordinary launch. The offline test checks startup, recovery and how the app handles missing or changed files in `Contents/Resources/TandemRuntime`. The app verifies this directory against the manifest sealed into the executable. The execution loop uses the bundled Node executable. The local assistant bridge also uses the bundled Python interpreter. If verification fails, rebuild or reinstall the whole app.
 
 The native app broker tests also exercise the persistent conversation against a disposable runtime over authenticated loopback SSE. They check event-driven updates without polling, task placement in the original turn, cursor replay, owner shutdown and restart, and task control boundaries. UI library selftests cover stale event callbacks, refresh failures and cursor persistence. For an offscreen transcript fixture, run the built app with `--pi-native-selftest --task-card-shot /tmp/task-transcript.png`; this renders synthetic task cards without launching the ordinary app or accessing saved configuration.
 
 **Mac app.** Tandem uses its own test harness. Install Node 24.22.3 or newer for the execution runtime, then start at the repository root.
 
 ```sh
-mise run dsh-deps
+mise run theseus-deps
 cd apps/tandem-mac
 swift package resolve
 swift build
@@ -267,14 +224,7 @@ For live guidance, use `--view composer-sharing-confirm` and `--view composer-sh
 
 Use `--view composer-sharing-control-bridge-narrow` to check the active controls. The guidance self-test also exercises control with scripted decisions, changing targets, interrupted input and recovery. For a local input check, run `TANDEM_WINDOW_GUIDANCE_SELFTEST=1 .build/debug/Tandem --selftest --exercise-window-input` on a Mac with Accessibility and event access. This opens a disposable editor, enters two values, saves and reads back a temporary CSV, scrolls and checks that takeover cancels pending input. It needs the foreground. Leave the pointer and keyboard alone until it exits.
 
-To compare window guidance and control with Theseus, set `TANDEM_COMPARISON_SCRIPT` to the verified consumer described above. From `apps/tandem-mac`, run the same synthetic checks with each worker.
-
-```sh
-TANDEM_WINDOW_GUIDANCE_SELFTEST=1 .build/debug/Tandem --selftest
-TANDEM_COMPARE_WINDOWS=1 TANDEM_WINDOW_GUIDANCE_SELFTEST=1 .build/debug/Tandem --selftest
-```
-
-For a manual comparison, quit the app and launch its executable with `TANDEM_COMPARE_WINDOWS=1` in that environment. The harness requests one model turn for the current view and receives an opaque result reference. Tandem keeps window images, proposed text and coordinates out of the harness. The configured model still receives the request for guidance or control. If the worker files are missing before launch, Tandem asks the model directly with the same checks. A worker that stops during a request interrupts it. Confirm that guidance never sends input and that changing the window before approval prevents the proposed edit. Quit and launch normally to return to the usual worker.
+Window guidance and control pass an observation reference to Theseus. Tandem keeps the window image, text and coordinates in the app and checks that the observation is still current before acting.
 
 For dictation, use `--view composer-sharing-dictation-bridge-narrow`. Run `TANDEM_WINDOW_GUIDANCE_SELFTEST=1 .build/debug/Tandem --selftest --exercise-window-dictation` to check an interrupted action, a spoken correction, a typed save and loss of microphone access. This uses generated audio buffers and scripted recognition without opening a microphone. In the installed app, share a test window, start a change, dictate a correction before approval, then finish by typing. Check that the original change never runs and that ending dictation leaves sharing available.
 

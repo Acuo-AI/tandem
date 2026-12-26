@@ -25,25 +25,25 @@ enum NativeAssignmentSelftest {
         try await commandReceipt(revoke: false, fromOtherFolder: true)
         try await commandReceipt(revoke: true)
         try await commandReceipt(revoke: true, fromOtherFolder: true)
-        for dsh in [true, false] {
-            for revision in FileRevision.allCases { try await restoreFile(revision, dsh: dsh) }
-            try await checkAfterEdit(dsh: dsh)
+        for theseus in [true, false] {
+            for revision in FileRevision.allCases { try await restoreFile(revision, theseus: theseus) }
+            try await checkAfterEdit(theseus: theseus)
             for prefix in ["git diff", "git diff HEAD", "git diff HEAD~0", "git diff HEAD --", "git diff main", "git diff main --"] {
-                try await checkAfterEdit(dsh: dsh, command: prefix + " Notes.md", recheck: false)
-                try await checkAfterEdit(dsh: dsh, command: prefix + " README.md")
-                try await checkAfterEdit(dsh: dsh, command: prefix)
+                try await checkAfterEdit(theseus: theseus, command: prefix + " Notes.md", recheck: false)
+                try await checkAfterEdit(theseus: theseus, command: prefix + " README.md")
+                try await checkAfterEdit(theseus: theseus, command: prefix)
             }
-            try await checkAfterEdit(dsh: dsh, command: "touch marker.txt", recheck: false)
-            try await workingDirectory(replace: true, dsh: dsh)
-            try await workingDirectory(replace: false, dsh: dsh)
-            for correction in FileCorrection.allCases { try await fileReceipt(correction, dsh: dsh) }
-            try await partitioned(dsh: dsh)
-            try await correctedPlan(dsh: dsh)
-            try await replaced(dsh: dsh)
-            try await changedRules(dsh: dsh)
-            try await correctedExclusion(dsh: dsh, lifted: false)
-            try await correctedExclusion(dsh: dsh, lifted: true)
-            try await correctedExclusion(dsh: dsh, lifted: false, unread: true)
+            try await checkAfterEdit(theseus: theseus, command: "touch marker.txt", recheck: false)
+            try await workingDirectory(replace: true, theseus: theseus)
+            try await workingDirectory(replace: false, theseus: theseus)
+            for correction in FileCorrection.allCases { try await fileReceipt(correction, theseus: theseus) }
+            try await partitioned(theseus: theseus)
+            try await correctedPlan(theseus: theseus)
+            try await replaced(theseus: theseus)
+            try await changedRules(theseus: theseus)
+            try await correctedExclusion(theseus: theseus, lifted: false)
+            try await correctedExclusion(theseus: theseus, lifted: true)
+            try await correctedExclusion(theseus: theseus, lifted: false, unread: true)
         }
         print("  assignment retention OK (Unicode, source recovery, corrections, small contexts and replacement during a model call)")
     }
@@ -129,7 +129,7 @@ enum NativeAssignmentSelftest {
         } catch is CancellationError {}
     }
 
-    static func correctedExclusion(dsh: Bool, lifted: Bool, unread: Bool = false) async throws {
+    static func correctedExclusion(theseus: Bool, lifted: Bool, unread: Bool = false) async throws {
         let original = NativeHandedOffFixture.said
         let sort = "Sort the seed list by name."
         let lift = "You can water the north bed now."
@@ -154,12 +154,12 @@ enum NativeAssignmentSelftest {
         let sorted = try change(harness, first, sort, refusals: .init(items: []))
         let current = try lifted ? change(harness, sorted, lift, refusals: .init(items: [])) : sorted
         try start(harness, current)
-        let done = try await dsh ? NativeDSHSelftest.settle(harness) : harness.runUntilSettled()
+        let done = try await theseus ? NativeTheseusSelftest.settle(harness) : harness.runUntilSettled()
         let checks = harness.model.allRequests.filter { $0.first?.content == NativeRequestAuthorizer.refusalCheckPrompt }
         let check = checks.first?.last?.content ?? ""
         try require(done.state == .completed && check.contains("water any bed") && check.contains(sort)
                     && check.contains(lift) == lifted && harness.service.count("water_bed") == (lifted ? 1 : 0),
-                    "an unrelated correction keeps the exclusion and an explicit change lifts it (DSH \(dsh), lifted \(lifted), unread \(unread))")
+                    "an unrelated correction keeps the exclusion and an explicit change lifts it (Theseus \(theseus), lifted \(lifted), unread \(unread))")
     }
 
     static func receiptAfterChange() async throws {
@@ -171,10 +171,10 @@ enum NativeAssignmentSelftest {
         }
         let original = try reference(harness, words: "Water the north bed.", assignment: "Water the north bed.")
         try start(harness, original)
-        let waiting = try await NativeDSHSelftest.settle(harness)
+        let waiting = try await NativeTheseusSelftest.settle(harness)
         let digest = try harness.decision(waiting)["digest"] as? String
         try harness.reply(waiting, "approve", digest: digest)
-        let applied = try await NativeDSHSelftest.step(harness)
+        let applied = try await NativeTheseusSelftest.step(harness)
         try require(applied.state == .queued && harness.service.appliedCount == 1, "one approved action happened before the reply")
         let replacement = try change(harness, original, "Also tell me which bed you watered.")
         try require(try harness.store.get(applied.id).state == .canceled, "the correction stops the approved work before it can reply")
@@ -184,7 +184,7 @@ enum NativeAssignmentSelftest {
         _ = try harness.repository.deliverTaskMessages(id: original.id)
         let replacementID = try start(harness, replacement)
         try await beforeUpgrade(harness)
-        let result = try await NativeDSHSelftest.settle(harness)
+        let result = try await NativeTheseusSelftest.settle(harness)
         let history = try await harness.repository.database.write { db in
             try NativeAssignmentSource.history(db, taskID: replacementID, dot: replacement.request.dot!)
         }
@@ -211,7 +211,7 @@ enum NativeAssignmentSelftest {
         case rewrite, edit, sameRound, unrelated, undoEdit, keepEdit, undoLine, undoWord, keepLine, undoOverlap, meeting, keepAddition
     }
 
-    static func restoreFile(_ revision: FileRevision, dsh: Bool) async throws {
+    static func restoreFile(_ revision: FileRevision, theseus: Bool) async throws {
         let root = FileManager.default.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         let grant = try folder(root, "schedule")
@@ -287,16 +287,16 @@ enum NativeAssignmentSelftest {
             try require(Set(result.keys) == ["path", "replacements", "bytes"], "only the file tool result is replayed")
         }
         func settle() async throws -> NativeTaskRecord {
-            try await dsh ? NativeDSHSelftest.settle(harness) : harness.runUntilSettled()
+            try await theseus ? NativeTheseusSelftest.settle(harness) : harness.runUntilSettled()
         }
         var done = try await settle()
         if !unchanged {
-            try require(done.state == .needsDecision && files.recorded().count == 2, "restoring the superseded write needs current permission (\(revision), DSH \(dsh))")
+            try require(done.state == .needsDecision && files.recorded().count == 2, "restoring the superseded write needs current permission (\(revision), Theseus \(theseus))")
             try harness.reply(done, "approve", digest: try harness.decision(done)["digest"] as? String)
             done = try await settle()
         }
         try require(try done.state == .completed && String(contentsOfFile: path, encoding: .utf8) == startOfLine + day + suffix
-                    && files.recorded().count == (unchanged ? 2 : 3), "only a changed file needs another write (\(revision), DSH \(dsh))")
+                    && files.recorded().count == (unchanged ? 2 : 3), "only a changed file needs another write (\(revision), Theseus \(theseus))")
         try require(try harness.ledger.earlierAssignments(taskID: updatedID) == originals, "earlier receipts stay intact after a correction")
         if revision == .meeting {
             let latest = try harness.effects(updatedID)
@@ -306,7 +306,7 @@ enum NativeAssignmentSelftest {
         }
     }
 
-    static func checkAfterEdit(dsh: Bool, command: String = "git status", recheck: Bool = true) async throws {
+    static func checkAfterEdit(theseus: Bool, command: String = "git status", recheck: Bool = true) async throws {
         let root = FileManager.default.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         let grant = try folder(root, "project")
@@ -349,7 +349,7 @@ enum NativeAssignmentSelftest {
         let updated = try change(harness, first, correction)
         let next = try start(harness, updated)
         func settle() async throws -> NativeTaskRecord {
-            try await dsh ? NativeDSHSelftest.settle(harness) : harness.runUntilSettled()
+            try await theseus ? NativeTheseusSelftest.settle(harness) : harness.runUntilSettled()
         }
         var done = try await settle()
         try require(try changes.recorded().count == 1 && String(contentsOfFile: file, encoding: .utf8) == "# Ready\n",
@@ -359,7 +359,7 @@ enum NativeAssignmentSelftest {
         try require(!instructions.isEmpty && instructions.contains("Run a command: " + command) == !recheck,
                     "the model sees only the command result that still applies for " + command)
         if recheck {
-            try require(done.state == .needsDecision && runs.recorded.count == 1, "the earlier status predates the edit and current permission applies (DSH \(dsh))")
+            try require(done.state == .needsDecision && runs.recorded.count == 1, "the earlier status predates the edit and current permission applies (Theseus \(theseus))")
             try harness.reply(done, "approve", digest: try harness.decision(done)["digest"] as? String)
             done = try await settle()
             let expected = command == "git status" ? "modified:" : "+# Ready"
@@ -370,7 +370,7 @@ enum NativeAssignmentSelftest {
             && harness.effects(next).count == (recheck ? 2 : 1), "the first receipt stays intact and only a stale check runs again")
     }
 
-    static func workingDirectory(replace: Bool, dsh: Bool) async throws {
+    static func workingDirectory(replace: Bool, theseus: Bool) async throws {
         let root = FileManager.default.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         let first = try folder(root, "first")
@@ -405,17 +405,17 @@ enum NativeAssignmentSelftest {
         let updated = try change(harness, ref, replace ? "Check the newly shared folder." : "Also tell me which folder you checked.")
         let next = try start(harness, updated)
         func settle() async throws -> NativeTaskRecord {
-            try await dsh ? NativeDSHSelftest.settle(harness) : harness.runUntilSettled()
+            try await theseus ? NativeTheseusSelftest.settle(harness) : harness.runUntilSettled()
         }
         var done = try await settle()
         if replace {
-            try require(done.state == .needsDecision && runs.recorded.count == 1, "the new working folder needs current permission (DSH \(dsh))")
+            try require(done.state == .needsDecision && runs.recorded.count == 1, "the new working folder needs current permission (Theseus \(theseus))")
             try require(!harness.model.allRequests.flatMap { $0 }.contains { $0.content.contains(first.path) }, "the previous working directory stays private")
             try harness.reply(done, "approve", digest: try harness.decision(done)["digest"] as? String)
             done = try await settle()
         }
         let paths = replace ? [first.path, second.path] : [first.path]
-        let state = "changed \(replace), DSH \(dsh)"
+        let state = "changed \(replace), Theseus \(theseus)"
         try require(done.state == .completed, "the command finished (\(state), \(done.state))")
         try require(try harness.effects(id) == earlier, "the original command receipt is unchanged (\(state))")
         let effects = try harness.effects(next)
@@ -430,7 +430,7 @@ enum NativeAssignmentSelftest {
         case differentFolder, explicitDefault, samePath, differentEdit
     }
 
-    static func fileReceipt(_ correction: FileCorrection, dsh: Bool) async throws {
+    static func fileReceipt(_ correction: FileCorrection, theseus: Bool) async throws {
         let root = FileManager.default.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         let first = try folder(root, "first")
@@ -482,11 +482,11 @@ enum NativeAssignmentSelftest {
         let replacement = try change(harness, ref, update)
         let id = try start(harness, replacement)
         func settle() async throws -> NativeTaskRecord {
-            try await dsh ? NativeDSHSelftest.settle(harness) : harness.runUntilSettled()
+            try await theseus ? NativeTheseusSelftest.settle(harness) : harness.runUntilSettled()
         }
         var done = try await settle()
         if ask {
-            try require(done.state == .needsDecision && files.recorded().count == 1, "a changed file action needs current permission (\(correction), DSH \(dsh))")
+            try require(done.state == .needsDecision && files.recorded().count == 1, "a changed file action needs current permission (\(correction), Theseus \(theseus))")
             let prompt = harness.model.allRequests.first?.map(\.content).joined() ?? ""
             if writing {
                 try require(!prompt.contains(first.path) && !prompt.contains("Write a file: " + name),
@@ -502,7 +502,7 @@ enum NativeAssignmentSelftest {
                         "the newly approved destination is written exactly once")
         } else {
             try require(try String(contentsOfFile: oldPath, encoding: .utf8) == "Spring Seeds\n" && files.recorded().count == 1,
-                        "a completed edit is not repeated (\(correction), DSH \(dsh))")
+                        "a completed edit is not repeated (\(correction), Theseus \(theseus))")
             if !ask { try require(try harness.effects(id).isEmpty, "a duplicate file edit does not spend another approval") }
         }
     }
@@ -547,7 +547,7 @@ enum NativeAssignmentSelftest {
         try require(restates && check.calls.last?.said == replacement, "a full replacement is checked against the current typed request")
         let full = try change(harness, partial, replacement, restates: restates)
         let fullID = try start(harness, full)
-        let finished = try await NativeDSHSelftest.settle(harness)
+        let finished = try await NativeTheseusSelftest.settle(harness)
         let prompt = seen.requests.first?.map(\.content).joined() ?? ""
         let history = try await harness.repository.database.read { db in
             try NativeAssignmentSource.history(db, taskID: fullID, dot: full.request.dot!)
@@ -624,7 +624,7 @@ enum NativeAssignmentSelftest {
                            .init(n: 2, title: "Local report", url: URL(fileURLWithPath: old.path).absoluteString)]
         let changed = try change(harness, first, correction, carried: carried)
         try start(harness, changed)
-        let finished = try await fromOtherFolder ? NativeDSHSelftest.settle(harness) : harness.runUntilSettled()
+        let finished = try await fromOtherFolder ? NativeTheseusSelftest.settle(harness) : harness.runUntilSettled()
         let amended = try JSONDecoder().decode(NativeTaskSnapshot.self, from: finished.snapshotJSON())
         guard let update = amended.progress(context: await harness.environment.context(mode)) else {
             throw NativeTaskFixture.Failure.assertion("The command outcome remains available after the correction")
@@ -650,7 +650,7 @@ enum NativeAssignmentSelftest {
         }
     }
 
-    static func partitioned(dsh: Bool) async throws {
+    static func partitioned(theseus: Bool) async throws {
         let seen = NativeRulePromptRecorder()
         let planning = NativeRulePromptRecorder()
         let advice = "Check source totals before sorting."
@@ -668,30 +668,30 @@ enum NativeAssignmentSelftest {
         }
         let text = "Keep totals. " + String(repeating: "花", count: 6_000) + " Sort the second page. "
             + String(repeating: "🌱", count: 6_000) + " Leave column F alone."
-        let restrictions = dsh ? NativeCarriedRefusals.unread : NativeCarriedRefusals(items: ["Do not email anyone."])
+        let restrictions = theseus ? NativeCarriedRefusals.unread : NativeCarriedRefusals(items: ["Do not email anyone."])
         let dot = try NativeCompanionTaskPayload(assignment: "Sort the table.", mode: "manual", said: text,
                                                   refusals: restrictions, readsMessage: true)
-        let planner = NativePlannerBinding(base: URL(string: "https://planner.example/v1")!, contextTokens: dsh ? 32768 : 8192,
+        let planner = NativePlannerBinding(base: URL(string: "https://planner.example/v1")!, contextTokens: theseus ? 32768 : 8192,
                                             outputTokens: 2048, requiresCredential: false)
         let binding = NativeTaskAdmissionBinding(id: "sort", admissionBase: URL(string: "https://provider.test/v1")!,
                                                  enrollmentDigest: "sort", outputTokens: 2048, contextTokens: 8192, planner: planner)
         let payload = NativeResearchTaskPayload(request: try NativeResearchTaskRequest(dot: dot), nativeBinding: binding)
         _ = try harness.store.create(workerType: "companion", payload: nativeTaskEncoded(payload), idempotencyKey: UUID().uuidString)
-        var next = try await dsh ? NativeDSHSelftest.step(harness) : harness.step()
+        var next = try await theseus ? NativeTheseusSelftest.step(harness) : harness.step()
         try require(next.state == .queued && seen.requests.count == 1, "a small profile checks one source range at a time")
         let before = try JSONDecoder().decode(NativeCompanionCheckpoint.self, from: next.checkpoint)
         try require(before.assignmentProgress?.reviewed == 1 && before.rounds == 0, "a range is durable before work begins")
         _ = try harness.store.claim(workerTypes: ["companion"])
         _ = try harness.store.recover()
         for _ in 0..<20 where next.state == .queued {
-            next = try await dsh ? NativeDSHSelftest.step(harness) : harness.step()
+            next = try await theseus ? NativeTheseusSelftest.step(harness) : harness.step()
         }
         let read = seen.requests.compactMap { $0.last?.content }.filter { $0.hasPrefix("Read part") }
         try require(read.count > 2 && read.filter { $0.hasPrefix("Read part 1 ") }.count == 1
                     && read.contains { $0.contains("Keep totals.") } && read.contains { $0.contains("Sort the second page.") }
                     && read.contains { $0.contains("Leave column F alone.") }, "every part was read across restart")
         let plan = planning.requests.first?.last?.content ?? ""
-        try require(planning.requests.count == 1 && plan.contains(dsh ? text : "Review the request before sorting.")
+        try require(planning.requests.count == 1 && plan.contains(theseus ? text : "Review the request before sorting.")
                     && !plan.contains(NativeAssignmentBrief.readName) && seen.requests.last?.first?.content.contains(advice) == true,
                     "the tool-free planner gets the complete request when it fits and checked notes when it does not")
         try require(seen.requests.last?.contains { $0.role == "tool" && $0.content.contains("Keep totals.") } == true,
@@ -700,7 +700,7 @@ enum NativeAssignmentSelftest {
                     "the current checklist and exact page access survive the handoff")
     }
 
-    static func correctedPlan(dsh: Bool) async throws {
+    static func correctedPlan(theseus: Bool) async throws {
         let fixture = NativeModelRolesSelftest.Fixture()
         fixture.settings.modelRoles.planner = NativeModelChoice(fixture.planner, model: "planner")
         let profile = try NativeTaskConfiguration(settings: { fixture.settings }).enroll(config: fixture.chatConfig)
@@ -744,7 +744,7 @@ enum NativeAssignmentSelftest {
         }
         for index in 0..<10 {
             guard let task = try harness.store.claim(workerTypes: ["companion"]) else { break }
-            let step = try await dsh ? NativeDSHWorker.step(task, environment: harness.environment, model: model)
+            let step = try await theseus ? NativeTheseusWorker.step(task, environment: harness.environment, model: model)
                                      : NativeCompanionWorker.step(task, environment: harness.environment, model: model)
             let saved = try harness.store.commitStep(id, generation: task.generation, step: step)
             if index < 2 {
@@ -763,7 +763,7 @@ enum NativeAssignmentSelftest {
             "The corrected assignment reuses the current plan after recovery and acts once")
     }
 
-    static func changedRules(dsh: Bool) async throws {
+    static func changedRules(theseus: Bool) async throws {
         let harness = try NativeCompanionHarness(rules: [:]) { _ in .text("Unused.") }
         let id = try harness.create("List the seeds.")
         guard let task = try harness.store.claim(workerTypes: ["companion"]) else { throw NativeTaskStoreError.notFound }
@@ -772,14 +772,14 @@ enum NativeAssignmentSelftest {
             rules.setRecords([NativeRulePromptSelftest.record("Keep all lists private.")])
             return .text("I posted the list.")
         }
-        let result = try await dsh
-            ? NativeDSHWorker.step(task, environment: harness.environment, model: model)
+        let result = try await theseus
+            ? NativeTheseusWorker.step(task, environment: harness.environment, model: model)
             : NativeCompanionWorker.step(task, environment: harness.environment, model: model)
         try require(result.state != .completed && result.result == nil && (try harness.effects(id)).isEmpty,
                     "a late answer cannot settle the assignment under superseded rules")
     }
 
-    static func replaced(dsh: Bool) async throws {
+    static func replaced(theseus: Bool) async throws {
         let harness = try NativeCompanionHarness(rules: [:]) { _ in .text("Unused.") }
         let reference = try reference(harness, words: "List the seeds.", assignment: "List the seeds.")
         _ = try start(harness, reference)
@@ -790,7 +790,7 @@ enum NativeAssignmentSelftest {
             return NativeCompanionScriptedModel.call("water_bed", "{\"bed\":\"north\"}", id: "late")
         }
         do {
-            if dsh { _ = try await NativeDSHWorker.step(task, environment: harness.environment, model: model) }
+            if theseus { _ = try await NativeTheseusWorker.step(task, environment: harness.environment, model: model) }
             else { _ = try await NativeCompanionWorker.step(task, environment: harness.environment, model: model) }
             throw NativeTaskFixture.Failure.assertion("A stale reply cannot submit a call or deliver a result")
         } catch is CancellationError {}

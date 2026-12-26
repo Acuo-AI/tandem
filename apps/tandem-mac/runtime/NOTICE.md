@@ -14,4 +14,4 @@ Python wheels are pinned to individual macOS arm64 or platform-independent artif
 
 The bundled Tandem adapter and durable task modules retain the repository's MIT license at `repo/LICENSE`. No user settings, history, credentials, developer environment or installed package directory is copied into this runtime.
 
-DSH libraries are pinned by the committed lock under `services/dsh-runtime`. Their unmodified npm distributions are verified with SHA-512 and retain upstream licenses under `repo/services/dsh-runtime/node_modules`. The manifest records these dependencies separately in `dsh_npm`. The application supplies the tool and model adapters; no global DSH installation or package download is used at launch. Upstream source: https://github.com/deepseek-ai/deepseek-harness.
+Theseus is distributed under Apache-2.0. Tandem pins the compiled archive from https://github.com/Acuo-AI/theseus/releases in services/theseus-runtime/package-lock.json. The runtime contains the archive's LICENSE and THIRD-PARTY-NOTICES.md under repo/services/theseus-runtime/node_modules/@acuo/theseus. The theseus_npm inventory in manifest.json lists the verified dependencies.

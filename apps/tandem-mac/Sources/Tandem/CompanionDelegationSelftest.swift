@@ -19,7 +19,7 @@ enum CompanionDelegationSelftest {
         let environment = relay.environment(database: repository.database)
         let engine = NativeTaskLocalEngine(database: repository.database, pollSeconds: 0.05, workers: { _ in
             ["companion": NativeTaskWorker(timeoutSeconds: 60) { task in
-                try await NativeDSHWorker.step(task, environment: environment) { phase, attempt, ordinal, messages, offered, _ in
+                try await NativeTheseusWorker.step(task, environment: environment) { phase, attempt, ordinal, messages, offered, _ in
                     entered.value = true
                     await gate.wait()
                     return try model.complete(phase, attempt + "-\(ordinal)", messages, offered)
@@ -57,10 +57,10 @@ enum CompanionDelegationSelftest {
             let harness = CompanionAskedWorkFixture.Harness(store: store, repository: repository, transport: transport, threadID: thread, posts: NativeChatRulesCounter())
             let acknowledgment = try await CompanionAskedWorkFixture.send(harness, "Check the garden. Its original setting was 70 percent.")
             try NativeTaskFixture.require(acknowledgment.text == "I'll check that.", "The companion acknowledges the saved handoff")
-            try await CompanionTalkControlFixture.eventually("DSH receives the delegated request") { entered.value }
+            try await CompanionTalkControlFixture.eventually("Theseus receives the delegated request") { entered.value }
             try NativeTaskFixture.require(service.count("garden_status") == 0, "The foreground never runs the service lookup")
             let available = try await CompanionAskedWorkFixture.send(harness, "Are you still here?")
-            try NativeTaskFixture.require(available.text == "Yes, I'm here.", "The companion stays responsive while DSH is running")
+            try NativeTaskFixture.require(available.text == "Yes, I'm here.", "The companion stays responsive while Theseus is running")
             try NativeTaskFixture.require(transport.records.allSatisfy { !$0.tools.contains(where: { $0.name == "garden_status" }) }, "Service tools are absent from the companion's foreground schemas")
             let systems = transport.records.filter { $0.messages.first?.content != NativeCompanionPromise.judgePrompt }
                 .compactMap { $0.messages.first(where: { $0.role == "system" })?.content }
@@ -100,7 +100,7 @@ enum CompanionDelegationSelftest {
                 ((try? repository.messages(conversationID: thread)) ?? []).contains { $0.text.contains("The garden check is complete.") }
             }
             let saved = try repository.messages(conversationID: thread)
-            try NativeTaskFixture.require(service.count("garden_status") == 1, "DSH executes the lookup once")
+            try NativeTaskFixture.require(service.count("garden_status") == 1, "Theseus executes the lookup once")
             try NativeTaskFixture.require(saved.filter { $0.text.contains("The garden check is complete.") }.count == 1, "The result reaches the originating conversation exactly once")
             try NativeTaskFixture.require(model.allRequests.contains { $0.contains { $0.content.contains("confirmed original setting was 70 percent") } }, "Confirmed conversational context reaches delegated work")
             try NativeTaskFixture.require(model.allOffered.contains { $0.contains("garden_status") }, "Delegated work retains the service tools hidden from the companion")

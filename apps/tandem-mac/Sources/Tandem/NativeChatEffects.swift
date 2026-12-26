@@ -80,6 +80,7 @@ final class NativeEffectBoundary: @unchecked Sendable {
 struct NativeChatDecision: Sendable, Equatable {
     let action: NativeActionClass
     let decision: NativeRuleDecision
+    var why: NativeRuleWhy? = nil
 }
 
 struct NativeCardAnswer: Sendable, Equatable {

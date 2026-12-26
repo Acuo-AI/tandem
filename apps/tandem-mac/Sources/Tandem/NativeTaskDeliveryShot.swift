@@ -90,7 +90,7 @@ enum NativeTaskDeliveryShot {
         try? OngoingWorkFixture.reference(conversationID: conversationID, title: "Quiet reading spaces", workerType: "companion", state: "failed",
             result: ["kind": "companion_report", "query": "Quiet reading spaces", "title": "Quiet reading spaces", "report": "", "summary": "",
                      "sources": sources, "shape": NativeCompanionShape.answer],
-            checkpoint: ["failure_reason": NativeDSHWorker.notFinishedReason])
+            checkpoint: ["failure_reason": NativeTheseusWorker.notFinishedReason])
     }
 
     static func seedFailed(_ store: ChatStore, view: String) -> AppSection {

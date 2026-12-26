@@ -2,14 +2,10 @@ import Foundation
 
 extension NativeHostSelftest {
     static func foreground(_ worker: NativeHostWorker) async throws {
-        let compare = NativeChatComparison(arguments: ["Tandem", "--compare-chat"],
-                                           environment: ["TANDEM_COMPARISON_SCRIPT": worker.script.path])
-        let baseline = NativeChatComparison(arguments: ["Tandem"], environment: ["TANDEM_COMPARISON_SCRIPT": worker.script.path])
-        try require(baseline.route == .standard && compare.route == .portable, "Only an explicit comparison changes chat")
-        do {
-            _ = try NativeChatComparison(arguments: ["--compare-chat"], environment: [:]).worker()
-            throw NativeTaskFixture.Failure.assertion("Missing comparison setup must stop the request")
-        } catch NativeChatComparison.Failure.unavailable {}
+        let compare = NativeChatComparison(arguments: ["Tandem", "--compare-chat"])
+        let baseline = NativeChatComparison(arguments: ["Tandem"])
+        try require(try baseline.worker().script == worker.script && compare.worker().script == worker.script,
+                    "Normal and timed launches use the same installed package")
         for place in [Chat.Place.ordinary, .project] {
             try await ReplyClaimPreferenceSelftest.savedStands(place, comparison: compare)
             for config in [baseline, compare] {
@@ -126,6 +122,20 @@ extension NativeHostSelftest {
         let empty = NativeChatStreamSnapshot(content: "", toolCalls: [], finishReason: "stop")
         let partial = NativeChatStreamSnapshot(content: "The last frost", toolCalls: [], finishReason: nil)
         let mixed = NativeChatStreamSnapshot(content: prefix, toolCalls: [read, wrong], finishReason: "tool_calls")
+        let attempts = NativeChatLedgerLog()
+        let tool = SelfTest.chatLedgerFixture(id: "garden", name: "water", action: .networkSends, log: attempts)
+        let write = NativeChatToolCall(id: "water", name: tool.name, arguments: "{}")
+        let blocked = NativeChatStreamSnapshot(content: "", toolCalls: [write, wrong], finishReason: "tool_calls")
+        let adapter = NativeHostChat(run: NativeHostRun(worker), conversation: "garden", turn: "water", attempt: "first",
+                                     input: prompt, ledger: NativeEffectLedgerStore(database: repository.database))
+        let transport = ScriptedNativeToolTransport(rounds: [[blocked], [last]])
+        let safe = NativeToolLoop(transport: transport, registry: .init(definitions: [tool])).comparing(adapter)
+        var activities: [NativeToolActivity] = []
+        for try await update in safe.stream(messages: [.init(role: "user", content: prompt)], model: "local-model", enabledToolIDs: [tool.id]) {
+            activities = update.activities
+        }
+        try require(activities.count == 2 && activities.allSatisfy { $0.state == .failed } && attempts.count("ran:water") == 0,
+                    "A malformed group cannot admit a change")
         let mistakes = (0...NativeToolRepairs.maximumRepairs).map { index in
             [NativeChatStreamSnapshot(content: "", toolCalls: [.init(id: "wrong-\(index)", name: wrong.name, arguments: "{}")], finishReason: "tool_calls")]
         }

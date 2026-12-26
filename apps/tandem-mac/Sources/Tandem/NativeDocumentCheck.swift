@@ -124,7 +124,7 @@ extension LocalChatRepository {
                   task.generation == saved.generation, let original = task.result,
                   let produced = try? JSONDecoder().decode(NativeResearchTaskResult.self, from: original),
                   produced.verification?.map(\.receipt) == checks.map(\.receipt),
-                  let checkpoint = try? NativeDSHWorker.restored(task.checkpoint), let requests = checkpoint.requestedResults,
+                  let checkpoint = try? NativeTheseusWorker.restored(task.checkpoint), let requests = checkpoint.requestedResults,
                   let context = await environment.context(dot.mode), checkpoint.threadID == context.threadID,
                   let latest = try? taskReference(id: item.id), latest == item else { continue }
             let run = NativeCompanionRun(task: task, dot: dot, context: context, environment: environment,

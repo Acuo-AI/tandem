@@ -37,7 +37,7 @@ enum NativeCompanionRelaunchSelftest {
     static func step(_ harness: NativeCompanionHarness, _ requests: NativeCompanionSavedRequests) async throws -> NativeTaskRecord {
         guard let task = try harness.store.claim(workerTypes: ["companion"]) else { throw NativeTaskFixture.Failure.assertion("A step is queued") }
         let model = harness.model
-        let result = try await NativeDSHWorker.step(task, environment: harness.environment) { phase, attempt, ordinal, messages, tools, choice in
+        let result = try await NativeTheseusWorker.step(task, environment: harness.environment) { phase, attempt, ordinal, messages, tools, choice in
             try requests.admit(phase, attempt, ordinal, messages, tools, choice)
             return try model.complete(phase, attempt + "-\(ordinal)", messages, tools)
         }
@@ -116,7 +116,7 @@ enum NativeCompanionRelaunchSelftest {
         last.crashWhen { $0.first?.content.contains(stopsHere) == true }
         try await relaunch(closing, last)
         let closed = try await settle(closing, last)
-        let shown = try NativeDSHSelftest.shown(closing, closed, assignment: "Check the garden")
+        let shown = try NativeTheseusSelftest.shown(closing, closed, assignment: "Check the garden")
         try require(closed.state == .failed && last.conflicts.count == 1 && shown.card.milestone == NativeTaskProjection.couldNotFinish
                     && (shown.snapshot.result?.report ?? "").hasPrefix("I couldn't read the garden."),
                     "A relaunch during the closing request still ends with what the run wrote: \(closed.state) \(last.conflicts) \(shown.snapshot.result?.report ?? "")")

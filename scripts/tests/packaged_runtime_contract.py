@@ -62,13 +62,13 @@ def main() -> None:
 
     module.App = PackagedApp
     checks = []
-    dsh = subprocess.run(prefix + [str(binary), '--selftest'], cwd=output,
-        env={'PATH': '/usr/bin:/bin', 'LANG': 'C.UTF-8', 'TANDEM_NO_UPDATE': '1', 'TANDEM_DSH_SELFTEST': '1', 'TANDEM_PACKAGED_SUITE': 'offline'},
+    theseus = subprocess.run(prefix + [str(binary), '--selftest'], cwd=output,
+        env={'PATH': '/usr/bin:/bin', 'LANG': 'C.UTF-8', 'TANDEM_NO_UPDATE': '1', 'TANDEM_THESEUS_SELFTEST': '1', 'TANDEM_PACKAGED_SUITE': 'offline'},
         capture_output=True, text=True, timeout=600)
-    (output / 'dsh-selftest.log').write_text(dsh.stdout + dsh.stderr)
-    if dsh.returncode != 0 or 'DSH SELFTEST OK' not in dsh.stdout:
+    (output / 'theseus-selftest.log').write_text(theseus.stdout + theseus.stderr)
+    if theseus.returncode != 0 or 'THESEUS SELFTEST OK' not in theseus.stdout or 'Host comparison OK (installed Theseus)' not in theseus.stdout:
         raise AssertionError('Packaged execution checks failed without checkout or global runtime access')
-    checks.append('bundled DSH loop, permissions, pause and crash recovery, full answers, cancellation without checkout, global Node or model access')
+    checks.append('bundled Theseus loop, permissions, pause and crash recovery, full answers, cancellation without checkout, global Node or model access')
     with tempfile.TemporaryDirectory(prefix='workflow-', dir=output) as temporary:
         module.test_actual_app_pi_http_responsiveness_and_restart(Path(temporary))
         checks.append('approval, independent foreground, artifact, one delivery, restart identity, no replay')
@@ -92,13 +92,22 @@ def main() -> None:
             else:
                 instance.close()
                 raise AssertionError('Untrusted runtime was accepted')
-    sidecar = runtime / 'repo/services/dsh-runtime/sidecar.mjs'
-    with tempfile.TemporaryDirectory(prefix='missing-', dir=app.parent) as temporary:
-        held = sidecar.rename(Path(temporary) / sidecar.name)
-        try:
-            refused('missing packaged sidecar refused before runtime or state creation')
-        finally:
-            held.rename(sidecar)
+    service = runtime / 'repo/services/theseus-runtime'
+    package = service / 'node_modules/@acuo/theseus'
+    pin = json.loads((ROOT / 'services/theseus-runtime/package-lock.json').read_text())['packages']['node_modules/@acuo/theseus']
+    installed = json.loads((package / 'package.json').read_text())
+    assert installed['name'] == '@acuo/theseus' and installed['version'] == pin['version']
+    assert installed['license'] == 'Apache-2.0' and (package / 'THIRD-PARTY-NOTICES.md').is_file()
+    records = json.loads(original_manifest)['theseus_npm']
+    assert any(row['path'] == 'node_modules/@acuo/theseus' and row['integrity'] == pin['integrity'] for row in records)
+    checks.append('locked Theseus release, integrity and notices match')
+    for component in [service / 'sidecar.mjs', service / 'host.mjs', package / '.build/engine.js']:
+        with tempfile.TemporaryDirectory(prefix='missing-', dir=app.parent) as temporary:
+            held = component.rename(Path(temporary) / component.name)
+            try:
+                refused(f'missing {component.name} refused before runtime or state creation')
+            finally:
+                held.rename(component)
     try:
         source.write_bytes(original + b'\n')
         refused('changed packaged source refused before runtime or state creation')
@@ -120,7 +129,7 @@ def main() -> None:
             refused('ordinary development executable refuses implicit bundled runtime')
         finally:
             binary.write_bytes(original_binary)
-    result = {'transport': 'app-owned-mock', 'host_comparison': 'separate', 'checkout_denial_verified': True, 'runtime_paths_supplied': False, 'real_keychain_reads': 0, 'real_provider_calls': 0, 'installed_changes': 0, 'checks': checks}
+    result = {'transport': 'app-owned-mock', 'host_comparison': 'installed', 'checkout_denial_verified': True, 'runtime_paths_supplied': False, 'real_keychain_reads': 0, 'real_provider_calls': 0, 'installed_changes': 0, 'checks': checks}
     (output / 'result.json').write_text(json.dumps(result, indent=2) + '\n')
     print(json.dumps(result))
 

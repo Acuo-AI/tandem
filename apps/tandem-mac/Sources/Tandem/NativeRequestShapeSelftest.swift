@@ -485,7 +485,7 @@ extension SelfTest {
 
     private static func wrapUpHandedOff() async throws -> String {
         let require = NativeTaskFixture.require
-        let working = try NativeCompanionHarness(rules: [:], script: NativeDSHSelftest.garden)
+        let working = try NativeCompanionHarness(rules: [:], script: NativeTheseusSelftest.garden)
         _ = try working.create()
         _ = try await working.runUntilSettled()
         let finishing = try NativeCompanionHarness(rules: [:]) { messages in

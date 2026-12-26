@@ -2,6 +2,10 @@
 
 Tandem includes the following third-party material.
 
+## Theseus
+
+Tandem includes [Theseus](https://github.com/Acuo-AI/theseus) under the Apache License, Version 2.0. Its license and third-party notices ship with the compiled package. The [runtime notice](apps/tandem-mac/runtime/NOTICE.md) lists their locations.
+
 ## Apps SDK UI icons
 
 The interface icons in the sidebar, the destination rail and the conversation views come from Apps SDK UI.

@@ -533,7 +533,7 @@ enum CardShot {
         guard let result = try? stopResult(variant, title: title),
               let reference = try? OngoingWorkFixture.reference(conversationID: threadID, title: title, workerType: "companion",
                                                                 state: unwritten ? "failed" : "completed", result: result,
-                                                                checkpoint: unwritten ? ["failure_reason": NativeDSHWorker.notFinishedReason] : [:]),
+                                                                checkpoint: unwritten ? ["failure_reason": NativeTheseusWorker.notFinishedReason] : [:]),
               let display = try? NativeTaskProjection.display(reference: reference, snapshot: reference.snapshot) else { return }
         store.nativeTaskEngine.set(engineURL)
         store.nativeTaskReferences = [reference]

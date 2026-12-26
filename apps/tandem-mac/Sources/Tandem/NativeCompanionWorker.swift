@@ -127,12 +127,12 @@ struct NativeCompanionCheckpoint: Codable, Equatable, Sendable {
     var summaryOnly: Bool?
     var repairs: NativeToolRepairs?
     var failureReason: String?
-    var dshAttempt: String?
+    var modelAttempt: String?
     var portableRevision: String?
-    var dshRevision: String?
-    var dsh: Bool?
+    var historyRevision: String?
+    var usesHistory: Bool?
     var workerReader: NativeWorkerSnapshot.Reader?
-    var dshOpening: String?
+    var previousOpening: String?
     var workPlan: String?
     var assignmentProgress: NativeAssignmentProgress?
     var earlierUndone: Bool?
@@ -146,7 +146,11 @@ struct NativeCompanionCheckpoint: Codable, Equatable, Sendable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case workerReader, portableRevision, assignmentProgress, transcript, rounds, calls, attempt, pending, effects, keep, requestedResults, confirmedCounts, sources, aliases, note, finishing, carriedOn, needsReport, summaryOnly, repairs, dshRevision, dsh, dshAttempt, weatherResult, dshOpening, steps, workPlan, workingNotes
+        case workerReader, portableRevision, assignmentProgress, transcript, rounds, calls, attempt, pending, effects, keep, requestedResults, confirmedCounts, sources, aliases, note, finishing, carriedOn, needsReport, summaryOnly, repairs, weatherResult, steps, workPlan, workingNotes
+        case historyRevision = "dshRevision"
+        case usesHistory = "dsh"
+        case modelAttempt = "dshAttempt"
+        case previousOpening = "dshOpening"
         case earlierUndone = "earlier_undone"
         case failureReason = "failure_reason"
         case refused = "instruction_refused"
@@ -216,7 +220,7 @@ struct NativeCompanionCheckpoint: Codable, Equatable, Sendable {
         let current = (try? workBytes()) ?? Self.checkpointCeiling
         let room = Self.checkpointCeiling - current - reserve(excluding: call.id) - Self.envelopeBytes(call.id) + Self.encodedLength("")
         let answer = NativeTaskGenerationMessage(role: "tool", content: Self.fitted(content, encodedBytes: room), toolCallID: call.id)
-        if dsh == true, let calls = transcript.last(where: { $0.role == "assistant" })?.toolCalls,
+        if usesHistory == true, let calls = transcript.last(where: { $0.role == "assistant" })?.toolCalls,
            let position = calls.firstIndex(where: { $0.id == call.id }) {
             let later = Set(calls.dropFirst(position + 1).map(\.id))
             if let index = transcript.firstIndex(where: { $0.role == "tool" && $0.toolCallID.map(later.contains) == true }) {
@@ -503,13 +507,18 @@ enum NativeCompanionWorker {
         let prior = environment.host == nil ? nil : checkpoint
         func renew() {
             if environment.host == nil { checkpoint.attempt = NativeCompanionCheckpoint.freshAttempt() }
-            else { checkpoint.dshAttempt = NativeCompanionCheckpoint.freshAttempt() }
+            else { checkpoint.modelAttempt = NativeCompanionCheckpoint.freshAttempt() }
         }
         do {
             if let step = try await run.privateSiteResult(checkpoint) { return step }
             if let step = try await run.prepareAssignment(&checkpoint) { return step }
             if let host = environment.host {
                 try host.check(run)
+                if host.importing {
+                    do { try await host.importHistory(run, checkpoint: &checkpoint) }
+                    catch is CancellationError { throw CancellationError() }
+                    catch { throw NativeWorkerSnapshot.Unreadable() }
+                }
                 try await host.run.resumeIfSuspended()
                 _ = try await host.observations(run, checkpoint)
                 let result = try await run.advance(&checkpoint)
@@ -942,7 +951,7 @@ enum NativeCompanionWorker {
         var done = checkpoint
         done.pending = nil
         let effects = checkpoint.effects.map { ["title": cut($0.title, scalars: noteScalars), "outcome": $0.outcome] }
-        let fullReport = checkpoint.dsh == true || checkpoint.portableRevision != nil || NativeCompanionComparison.comparing
+        let fullReport = checkpoint.usesHistory == true || checkpoint.portableRevision != nil || NativeCompanionComparison.comparing
         let resultLimit = fullReport ? NativeTaskStore.maximumResultBytes : NativeTaskStore.maximumJSONBytes
         var room = text.unicodeScalars.count + notices.reduce(0) { $0 + $1.unicodeScalars.count + 2 }
         var lean = false
@@ -972,7 +981,7 @@ enum NativeCompanionWorker {
             }
             let data = try JSONSerialization.data(withJSONObject: result)
             if data.count > resultLimit {
-                if fullReport { throw NativeDSHFailure(code: "report_limit") }
+                if fullReport { throw NativeTheseusFailure(code: "report_limit") }
                 if room > NativeResourcePolicy.companionShortestReportScalars {
                     var over = data.count - resultLimit + NativeResourcePolicy.companionShortestReportScalars / 16
                     var dropped = 0
@@ -1314,8 +1323,8 @@ struct NativeCompanionRun {
             prompt = NativeHostTask.compact(prompt, checkpoint: checkpoint) { trial in
                 guard fits(trial, tools: tools, closing: finishing) else { return false }
                 guard let window = room.contextTokens, window > 0 else { return true }
-                let output = room.outputTokens ?? NativeDSHWorker.defaultOutputTokens(contextTokens: window)
-                return NativeDSHWorker.requestTokens(trial, tools: tools) <= window - output
+                let output = room.outputTokens ?? NativeTheseusWorker.defaultOutputTokens(contextTokens: window)
+                return NativeTheseusWorker.requestTokens(trial, tools: tools) <= window - output
             }
         }
         return addingProgress(progressLines(checkpoint), to: prompt, tools: tools, closing: finishing)
@@ -1333,7 +1342,10 @@ struct NativeCompanionRun {
             let before = checkpoint
             checkpoint.pending = nil
             do {
-                if let early = try await resolve(pending, &checkpoint) { return early }
+                let skipped = try checkpoint.finishing == true && NativeTheseusWorker.unapproved(pending, environment)
+                if !skipped, let early = try await resolve(pending, &checkpoint) {
+                    return checkpoint.finishing == true ? try NativeTheseusWorker.unfinished(early) : early
+                }
             } catch is CancellationError where heldProbe() {
                 checkpoint = before
                 throw CancellationError()
@@ -1347,7 +1359,7 @@ struct NativeCompanionRun {
         }
         if environment.host != nil {
             if !checkpoint.outstandingCalls.isEmpty {
-                if let paused = try await NativeDSHWorker.answerOutstanding(self, &checkpoint) { return paused }
+                if let paused = try await NativeTheseusWorker.answerOutstanding(self, &checkpoint) { return paused }
                 return try progress(checkpoint)
             }
             if task.decisionReply != nil { return try progress(checkpoint) }
@@ -1377,7 +1389,7 @@ struct NativeCompanionRun {
         guard fits(prompt, tools: tools) else { return try ending(&checkpoint) }
         let refresh = refreshing(prompt, finishing: false, stoppedOnRepairs: checkpoint.stoppedOnRepairs, now: now, tools: tools, issued: issued, checkpoint: checkpoint)
         let round = checkpoint.rounds
-        let attempt = environment.host == nil ? checkpoint.attempt : checkpoint.dshAttempt ?? checkpoint.attempt
+        let attempt = environment.host == nil ? checkpoint.attempt : checkpoint.modelAttempt ?? checkpoint.attempt
         let completion = try await NativeTaskRequestPreparation.$prepare.withValue(refresh) {
             if let host = environment.host {
                 return try await host.infer(self, checkpoint, prompt: prompt, now: now) { _ in
@@ -1432,7 +1444,7 @@ struct NativeCompanionRun {
             let refresh = refreshing(prompt, finishing: true, stoppedOnRepairs: checkpoint.stoppedOnRepairs, now: now, tools: tools, issued: issued, checkpoint: checkpoint)
             do {
                 let phase = "work-\(checkpoint.rounds)"
-                let attempt = (environment.host == nil ? checkpoint.attempt : checkpoint.dshAttempt ?? checkpoint.attempt) + "-finish"
+                let attempt = (environment.host == nil ? checkpoint.attempt : checkpoint.modelAttempt ?? checkpoint.attempt) + "-finish"
                 completion = try await NativeTaskRequestPreparation.$prepare.withValue(refresh) {
                     if let host = environment.host {
                         return try await host.infer(self, checkpoint, prompt: prompt, now: now, finishing: true) { _ in
@@ -1460,7 +1472,7 @@ struct NativeCompanionRun {
     }
 
     func unwritten(_ checkpoint: inout NativeCompanionCheckpoint) async throws -> NativeTaskStepResult {
-        try NativeDSHWorker.unfinished(try await conclude(&checkpoint, text: "", notices: false))
+        try NativeTheseusWorker.unfinished(try await conclude(&checkpoint, text: "", notices: false))
     }
 
     func conclude(_ checkpoint: inout NativeCompanionCheckpoint, text: String, stop: NativeTaskStop? = nil, correction: String? = nil,
@@ -1476,20 +1488,22 @@ struct NativeCompanionRun {
         let unresolved = checkpoint.effects.filter { $0.settled != true || $0.reason == NativeCompanionWorker.alreadyHappenedReason }
         var text = text
         var correction = correction
-        if environment.host != nil {
+        if environment.host != nil || checkpoint.usesHistory == true {
             let bare = text.trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters)).lowercased() == "done"
             let missed = unresolved.filter(\.undone).map(\.title)
-            if let outcome = correction ?? (bare && !missed.isEmpty ? NativeReplyMatch.line(missed) : nil) {
-                text = NativeHostAction.corrected(text, outcome: outcome)
-                correction = nil
+            if let correction {
+                text = correction
+            } else if bare && !missed.isEmpty {
+                text = NativeReplyMatch.line(missed)
             }
+            correction = nil
         }
         let remaining = unresolved.filter { note in
-            environment.host == nil || note.outcome != NativeToolRepair.neverRanOutcome || !text.contains(NativeReplyMatch.line([note.title]))
+            note.outcome != NativeToolRepair.neverRanOutcome || !text.contains(NativeReplyMatch.line([note.title]))
         }
         let notices = [NativeReadOnlyRun.undone(unresolved.filter { $0.outcome == NativeReadOnlyRun.outcome }.map(\.title)),
                        NativeCompanionWorker.notRunLine(remaining), correction,
-                       checkpoint.repairs?.askedForUnavailable == true ? NativeDSHWorker.unavailableStepMessage : nil].compactMap { $0 }
+                       checkpoint.repairs?.askedForUnavailable == true ? NativeTheseusWorker.unavailableStepMessage : nil].compactMap { $0 }
         let finished = try NativeCompanionWorker.report(checkpoint, assignment: dot.assignment, text: text, keep: checkpoint.keep, stop: stop, notices: shown ? notices : [],
                                                         usedNoTool: usedNoTool && checkpoint.keep != true, inReply: dot.inReply)
         let standing = authority()
@@ -1591,7 +1605,7 @@ struct NativeCompanionRun {
     }
 
     func closingNotices(_ checkpoint: NativeCompanionCheckpoint) -> [String] {
-        checkpoint.repairs?.askedForUnavailable == true ? [NativeDSHWorker.unavailableStepMessage] : []
+        checkpoint.repairs?.askedForUnavailable == true ? [NativeTheseusWorker.unavailableStepMessage] : []
     }
 
     func documentDeclined(_ checkpoint: NativeCompanionCheckpoint, result: [String: Any]) throws -> NativeTaskStepResult {
@@ -1831,7 +1845,7 @@ struct NativeCompanionRun {
     }
 
     func rejectedIdentity(_ call: NativeTaskGenerationToolCall) -> String {
-        guard environment.host != nil, let tool = definition(named: call.name),
+        guard let tool = definition(named: call.name),
               let raw = try? JSONSerialization.jsonObject(with: Data(call.arguments.utf8)) as? [String: Any],
               let fields = try? raw.mapValues({ try NativeJSONValue(any: $0) }) else { return actionIdentity(call) }
         let strings = fields.mapValues { field -> NativeJSONValue in
@@ -1866,7 +1880,8 @@ struct NativeCompanionRun {
         return nil
     }
 
-    func execute(_ call: NativeTaskGenerationToolCall, _ checkpoint: inout NativeCompanionCheckpoint) async throws -> NativeTaskStepResult? {
+    func execute(_ call: NativeTaskGenerationToolCall, _ checkpoint: inout NativeCompanionCheckpoint,
+                 rejection: NativeToolCallProblem? = nil) async throws -> NativeTaskStepResult? {
         try requireCoverage(checkpoint)
         await readTyped()
         var repairs = checkpoint.repairs ?? NativeToolRepairs()
@@ -1882,9 +1897,13 @@ struct NativeCompanionRun {
         }
         func count(_ problem: NativeToolCallProblem, title: String) {
             let answer = repairs.answer(problem, key: repairKey)
-            if repairs.isClosed(repairKey) || environment.host != nil {
+            if repairs.isClosed(repairKey) || environment.host != nil || checkpoint.usesHistory == true {
                 let key = rejectedIdentity(call)
-                if !checkpoint.effects.contains(where: { $0.action == key && $0.undone }) {
+                if let previous = checkpoint.effects.lastIndex(where: { $0.action == key && $0.undone }) {
+                    if repairs.isClosed(repairKey), checkpoint.effects[previous].outcome == NativeToolRepair.neverRanOutcome {
+                        checkpoint.effects[previous].reason = NativeToolRepair.reason(problem.fault)
+                    }
+                } else {
                     let reason = repairs.isClosed(repairKey) ? NativeToolRepair.reason(problem.fault) : "The request was invalid."
                     let display = environment.host == nil ? title : definition(named: call.name)?.title ?? NativeToolRepair.unknownStep
                     checkpoint.note(action: key, kind: kind(call), display, NativeToolRepair.neverRanOutcome, reason: reason)
@@ -1897,7 +1916,8 @@ struct NativeCompanionRun {
                   title: NativeToolRepair.unknownStep)
             return nil
         }
-        if let problem = await environment.host?.run.repairs[call.id] {
+        let repair = await environment.host?.run.repairs[call.id]
+        if let problem = rejection ?? repair {
             checkpoint.calls += 1
             if problem.fault == nil {
                 checkpoint.note(action: actionIdentity(call), kind: kind(call), definition.title, NativeToolRepair.neverRanOutcome,

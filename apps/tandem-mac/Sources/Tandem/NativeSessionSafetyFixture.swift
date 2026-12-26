@@ -3,6 +3,11 @@ import Foundation
 final class NativeSessionReadFailureRepository: ChatRepository, NativeConversationTurnRepository, @unchecked Sendable {
     let base: LocalChatRepository
     let lock = NSLock()
+
+    func turnLedger(now: @escaping @Sendable () -> Date) -> NativeEffectLedgerStore {
+        base.turnLedger(now: now)
+    }
+
     var failReads = false
     var failReadsAfterAcceptance = true
     var failTurnWrites = false
