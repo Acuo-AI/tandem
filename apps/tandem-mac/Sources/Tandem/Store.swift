@@ -3038,6 +3038,19 @@ final class ChatStore: ObservableObject {
         { [weak self] work in await self?.decideOnItsOwn(turn, said: said, work: work) ?? false }
     }
 
+    func deliveredLookup(_ turn: NativeConversationTurn, previous: [NativeTaskReference]) -> UUID? {
+        guard previous.count == 1, let work = previous.first, work.replacedBy == nil, work.snapshot?.state == .completed,
+              work.origin.conversationID == turn.conversationID, work.origin.userMessageID == turn.userMessageID,
+              work.origin.assistantMessageID == turn.assistantMessageID, work.request.dot?.inReply == true,
+              let messages = try? repository?.messages(conversationID: turn.conversationID),
+              let user = messages.first(where: { $0.id == turn.userMessageID && $0.role == .user }),
+              work.request.dot?.said == user.text, messages.contains(where: {
+                  guard let delivery = $0.delivery else { return false }
+                  return delivery.referenceID == work.id.uuidString && delivery.isResult && delivery.finished && !$0.text.isEmpty
+              }) else { return nil }
+        return work.id
+    }
+
     func turnToolRegistry(for turn: NativeConversationTurn, typed: NativeTypedWords, grantsAvailable: Bool,
                           includeTasks: Bool, prepareTasks: Bool, restrictions: NativeRestrictionCheck? = nil,
                           profileGate: NativeCompanionProfileGate? = nil) -> (registry: NativeToolRegistry, profileTool: NativeToolDefinition?) {
@@ -3062,6 +3075,8 @@ final class ChatStore: ObservableObject {
                 let documentRules = nativeRuleSource
                 let documentSaid = typed.said
                 let stoppedKinds = NativeTaskRestartCheck.stoppedKinds(nativeTaskReferences, conversationID: id, current: turn.userMessageID)
+                let previous = nativeTaskReferences.filter { $0.origin.userMessageID == turn.userMessageID && $0.origin.conversationID == id }
+                let priorCalls = turnLocation(turn).map { conversations[$0.conversation].messages[$0.reply].toolActivities } ?? []
                 turnRegistry = NativeToolRegistry(definitions: sharedDefinitions + [
                     NativeTaskRestartCheck.checked(NativeTaskTools.definition(service: service, origin: origin, profile: profile,
                         searchAvailable: nativeSearchAvailable, allowedWorkerTypes: { workerTypes },
@@ -3085,6 +3100,7 @@ final class ChatStore: ObservableObject {
                             await self?.draftToReplace(turn, said: typed.said, work: work)
                         },
                         said: typed.current,
+                        previous: previous, priorCalls: priorCalls, delivered: deliveredLookup(turn, previous: previous),
                         didSave: { [weak self] reference in
                             await self?.reloadNativeTaskReferences()
                             await self?.linkDocumentHold(reference)
@@ -3166,14 +3182,16 @@ final class ChatStore: ObservableObject {
                          remembered: NativeRememberedHeld? = nil, progress: [String] = [],
                          timing: NativeChatTiming? = nil, portable: Bool = false) -> NativeCompanionPromiseCheck? {
         guard turn.companionEvent == nil else { return nil }
-        let started = (try? nativeTaskRepository?.taskReferences(conversationID: turn.conversationID))??
-            .contains { $0.origin.userMessageID == turn.userMessageID } ?? false
-        guard !started else { return nil }
+        let previous = (try? nativeTaskRepository?.taskReferences(conversationID: turn.conversationID))??
+            .filter { $0.origin.userMessageID == turn.userMessageID } ?? []
+        let retry = NativeReplyMatch.RetryWork(previous, delivered: deliveredLookup(turn, previous: previous))
+        guard previous.isEmpty || retry != nil else { return nil }
         let judge = NativeRequestAuthorizer.chat(transport: transport, model: model)
         var check = NativeCompanionPromiseCheck(assignment: said, judge: NativeChatTiming.recording(timing, .grounding, judge))
         check.readingJudge = NativeChatTiming.recording(timing, .grounding, NativeRequestAuthorizer.quiet(transport: transport, model: model))
         check.requiresVerifiedOutcome = portable
-        check.startsWork = isCompanionThread(turn.conversationID)
+        check.retryWork = retry
+        check.startsWork = previous.isEmpty && isCompanionThread(turn.conversationID)
         let references = nativeTaskReferences
         check.earlier = turnLocation(turn).map { location in
             let before = Array(conversations[location.conversation].messages.prefix(location.user ?? location.reply))

@@ -226,9 +226,9 @@ enum CompanionTalkControlFixture {
         await harness.engine.stop()
     }
 
-    static func start(_ harness: Harness, _ assignment: String) async throws -> NativeTaskReference {
+    static func start(_ harness: Harness, _ assignment: String, typed: Bool = false) async throws -> NativeTaskReference {
         let before = Set(try harness.repository.taskReferences(conversationID: nil).map(\.id))
-        _ = try await send(harness, CompanionTalkTransport.startLead + assignment, typed: false)
+        _ = try await send(harness, CompanionTalkTransport.startLead + assignment, typed: typed)
         guard let made = try harness.repository.taskReferences(conversationID: nil).first(where: { !before.contains($0.id) }) else {
             throw NativeTaskFixture.Failure.assertion("The work starts: \(assignment)")
         }

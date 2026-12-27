@@ -219,7 +219,17 @@ struct NativeHostChat: Sendable {
                         (promise == nil && !record.notDone.isEmpty) || (bare && refusedRead) {
                         let known = skipped.count <= record.notDone.count
                         let actions = attempts(activities, record: record, failures: failures)
-                        let outcome = NativeHostAction.report(actions, skipped: (known ? record.notRun : skipped) + uncorrected, uncertain: record.unconfirmed)
+                        let retryOutcome: String?
+                        if promise?.retryWork != nil, actions.isEmpty, record.unconfirmed.isEmpty,
+                           activities.allSatisfy({ $0.toolID == NativeTaskTools.toolID }) {
+                            retryOutcome = NativeTaskTranscript.requestOutcome(activities.filter {
+                                $0.state != .failed || NativeToolActivityText.isDeclined($0)
+                            }, retry: true)
+                        } else {
+                            retryOutcome = nil
+                        }
+                        let outcome = retryOutcome ?? NativeHostAction.report(actions, skipped: (known ? record.notRun : skipped) + uncorrected,
+                                                                             uncertain: record.unconfirmed)
                         let unsuccessful = actions.filter { $0.1 }.map { $0.0 + " failed" }
                         let match = promise.map { judge in
                             NativeReplyMatch(asked: judge.assignment, done: record.did, notDone: record.notDone + unsuccessful + uncorrected,

@@ -115,7 +115,7 @@ enum CompanionAskedWorkFixture {
 
     static func harness(name: String? = nil, enabled: Set<String> = [NativeWebTools.researchToolID, notesToolID],
                         search: Bool = true, extra: [NativeToolDefinition] = [], client given: NativeTaskClient? = nil,
-                        reply: @escaping CompanionAskedWorkTransport.Reply) throws -> Harness {
+                        onCreate: (@Sendable () async -> Void)? = nil, reply: @escaping CompanionAskedWorkTransport.Reply) throws -> Harness {
         let repository = try LocalChatRepository(inMemory: true)
         let transport = CompanionAskedWorkTransport(reply)
         let posts = NativeChatRulesCounter()
@@ -123,6 +123,7 @@ enum CompanionAskedWorkFixture {
             posts.hit()
             guard method == "POST", url.lastPathComponent == "tasks", let body,
                   let request = try JSONSerialization.jsonObject(with: body) as? [String: Any] else { throw NativeTaskHTTPError.invalidResponse }
+            await onCreate?()
             return (try JSONSerialization.data(withJSONObject: ["id": UUID().uuidString, "worker_type": request["worker_type"] ?? "research",
                 "payload": request["payload"] ?? [:], "state": "running", "checkpoint": [:], "cancel_requested": false,
                 "generation": 1, "updated_at": 1.0]), 201)
@@ -518,19 +519,25 @@ enum CompanionAskedWorkFixture {
                     "A typed message the saved request can't hold starts the work with nothing typed instead of failing")
     }
 
-    static func retriedReply() async throws {
+    static func retriedReply(reordered: Bool = false) async throws {
         let require = NativeTaskFixture.require
         let ask = "Please research lunar ice in the background, and sort the seed packets."
         let research = CompanionAskedWorkTransport.call(NativeTaskTools.toolName, ["worker_type": .string("research"), "objective": .string("Research lunar ice"), NativeTaskTools.placeKey: .string(NativeTaskTools.asDocument),
-                                                                                    "deliverables": .array([.string("Three findings")])])
+                                                                                    "title": .string("Lunar ice"), "deliverables": .array([.string("Three findings")])])
         let missing = CompanionAskedWorkTransport.call(NativeTaskTools.toolName, ["worker_type": .string("research"),
                                                                                    "deliverables": .array([.string("Three findings")])])
         let attempts = NativeChatRulesCounter()
-        let harness = try harness { _, messages, _ in
+        let creations = NativeChatRulesCounter()
+        let harness = try harness(onCreate: { creations.hit() }) { _, messages, _ in
+            if NativeCompanionClaim.isJudge(messages.first?.content) { return CompanionAskedWorkTransport.say(NativeRequestAuthorizer.plainClaim(messages)) }
             if messages.last?.role == "user" {
                 attempts.hit()
+                if reordered && attempts.count > 1 {
+                    return CompanionAskedWorkTransport.hand([CompanionAskedWorkTransport.general(seeds), research])
+                }
                 return CompanionAskedWorkTransport.hand([attempts.count == 1 ? missing : research, CompanionAskedWorkTransport.general(seeds)])
             }
+            if reordered && attempts.count > 1 { return CompanionAskedWorkTransport.say("The research started. Sorting the seeds stayed stopped.") }
             return attempts.count == 1 ? nil : CompanionAskedWorkTransport.say("I'll do both.")
         }
         defer { harness.store.conversationTurnLoop?.cancel() }
@@ -544,9 +551,14 @@ enum CompanionAskedWorkFixture {
         }
         try require(original.request.workerType == "companion" && original.origin.index == 1,
                     "The rejected call kept its place, so the general work is second")
-        harness.store.stopAnswer(turn.assistantMessageID)
+        harness.store.stopAnswer(turn.assistantMessageID, by: reordered ? .person : .app)
         try await NativeSessionFixture.eventually("The answer stops") {
             harness.store.conversationTurns.first { $0.id == turn.id }?.state == .stopped
+        }
+        if reordered, let remote = original.remoteTaskID {
+            let stopped = try NativeTaskDeliverySelftest.snapshot(original, remote: remote, state: "canceled", canceled: true)
+            _ = try harness.repository.acknowledgeTaskCancellation(id: original.id, snapshot: stopped)
+            harness.store.reloadNativeTaskReferences()
         }
         harness.store.retryAnswer(turn.assistantMessageID)
         try await NativeSessionFixture.eventually("The retried answer completes") {
@@ -558,6 +570,20 @@ enum CompanionAskedWorkFixture {
         try require(attempts.count == 2 && all.count == 2 && all.filter { $0.request.workerType == "research" }.count == 1
                     && all.filter { $0.request.workerType == "companion" }.map(\.id) == [original.id],
                     "Retrying the reply starts the research once and gets back the same general work: \(all.map { ($0.request.workerType, $0.origin.index ?? 0) })")
+        if reordered {
+            guard let saved = try harness.repository.messages(conversationID: harness.threadID).first(where: { $0.id == turn.assistantMessageID }),
+                  let live = harness.store.conversations.first(where: { $0.id == harness.threadID })?.messages.first(where: { $0.id == saved.id }) else {
+                throw NativeTaskFixture.Failure.assertion("The reordered reply is saved")
+            }
+            try require(creations.count == 2 && all.first { $0.id == original.id }?.snapshot?.state == .canceled &&
+                        all.first { $0.request.workerType == "research" }?.snapshot?.state == .running,
+                        "The corrected research starts exactly once while the seed request stays stopped")
+            for message in [saved, live] {
+                let rows = ReplyWorkModel.rows(message.toolActivities).map(\.line)
+                try require(rows.count == 2 && rows[0].hasPrefix("Request stopped") && rows[1].hasPrefix("Started work") &&
+                            rows[1].contains("Lunar ice"), "Each lookup keeps its own result after reordering: \(rows)")
+            }
+        }
     }
 
     static func stoppedDuringHandOff() async throws {

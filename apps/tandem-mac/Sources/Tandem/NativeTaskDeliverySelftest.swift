@@ -89,6 +89,7 @@ enum NativeTaskDeliverySelftest {
 
     static func run() async throws {
         try await NativeTaskRestartCheckSelftest.correctedDraft()
+        try await NativeTaskRestartCheckSelftest.retryStatuses()
         try await correctionDuringApproval()
         try await referenceFlow()
         try needsAnswer()
@@ -1704,7 +1705,7 @@ enum NativeTaskDeliverySelftest {
             try snapshotText("failed", ["sources": [sources[0]]]),
             NativeTaskTools.acknowledged, NativeTaskTools.startTheRest, NativeTaskTools.searchUnavailable, NativeTaskDelivery.notePrompt,
             NativeTaskDelivery.modelLead, NativeTaskDelivery.modelTail,
-            "This message's request was stopped earlier. Say so in one short sentence.",
+            NativeTaskTools.stoppedEarlier, NativeTaskTools.stopping,
             "This message's result was already sent in this conversation. Say so in one short sentence.",
             "This message's request is waiting on the person. Say so in one short sentence.",
             "This couldn't be started.", "Scheduled runs aren't available right now.",

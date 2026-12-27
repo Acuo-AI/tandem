@@ -26,13 +26,33 @@ enum NativeTaskTranscript {
 
     static let unfinishedRequest = "This request didn't finish."
     static let stoppedRequest = "That request was stopped."
+    static let stopRequested = "You asked to stop that request. The stop isn’t confirmed yet."
     static let workingRequest = "Working on your request."
+    static let startedRequest = "That request started."
+
+    static func requestOutcome(_ activities: [NativeToolActivity], retry: Bool = false) -> String? {
+        guard let call = activities.first, let outcome = NativeTaskTools.outcome(call),
+              activities.allSatisfy({ $0.name == NativeTaskTools.toolName && NativeTaskTools.outcome($0) == outcome }) else { return nil }
+        switch outcome {
+        case .stopped: return stoppedRequest
+        case .stopping: return stopRequested
+        case .declined: return "You declined that request."
+        case .started where retry: return startedRequest
+        case .inProgress where retry: return NativeTaskTools.inProgress
+        case .paused where retry: return NativeTaskTools.paused
+        case .completed where retry: return NativeTaskTools.completed
+        case .answered where retry: return NativeTaskTools.answered
+        case .saved where retry: return "That request was saved."
+        default: return nil
+        }
+    }
 
     static func companionStatus(in message: Message, awaitingDecision: Bool) -> String? {
         guard ToolCallParser.parse(message.text).clean.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
               !awaitingDecision, message.state != .interrupted, visibleBlocks(in: message, companionThread: true).isEmpty,
               message.artifacts.isEmpty, message.attachments.isEmpty, message.ask == nil else { return nil }
         if message.toolActivities.contains(where: { $0.state == .pending }) { return workingRequest }
+        if let outcome = requestOutcome(message.toolActivities) { return outcome }
         if message.toolActivities.contains(where: { $0.state == .failed }) { return unfinishedRequest }
         for block in message.displayBlocks {
             if case .commandRun(let run) = block {

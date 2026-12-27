@@ -1,4 +1,5 @@
 import Foundation
+import NaturalLanguage
 
 enum NativeTaskTools {
     static let toolID = "background-research"
@@ -13,6 +14,17 @@ enum NativeTaskTools {
 
     static func createsDocument(_ arguments: [String: NativeJSONValue]) -> Bool {
         arguments["worker_type"] == .string("document") && arguments[placeKey] == .string(asDocument)
+    }
+
+    static func resolved(_ arguments: [String: NativeJSONValue], said: String?) -> [String: NativeJSONValue] {
+        guard arguments["worker_type"] == .string("document") else { return arguments }
+        if let supplied = arguments["length"] {
+            guard case .string(let length) = supplied, length.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return arguments }
+        }
+        guard let length = said.flatMap(NativeDocumentLength.stated(in:)) else { return arguments }
+        var result = arguments
+        result["length"] = .string(length)
+        return result
     }
 
     static func startsDocument(_ definition: NativeToolDefinition, _ arguments: [String: NativeJSONValue]) -> Bool {
@@ -58,6 +70,44 @@ enum NativeTaskTools {
 
     static let acknowledged = "Saved. Reply with one short first-person sentence saying what you'll do, then end your turn."
     static let startTheRest = "Saved. If the message asks for anything this call didn't start, start that now, and never start the same thing twice. Otherwise reply with one short first-person sentence saying what you'll do, then end your turn."
+    static let stoppedEarlier = "This message's request was stopped earlier. Say so in one short sentence."
+    static let stopping = "This message's request was told to stop. It has not confirmed that it stopped. Nothing new was started."
+    static let inProgress = "That request is already in progress."
+    static let paused = "That request is still set aside."
+    static let completed = "That request already finished."
+    static let answered = "I already sent the answer in this conversation."
+    static let earlierAnswer = "The original answer is in this conversation. No new lookup started."
+    static let savedEarlier = "That request was already saved."
+
+    enum Outcome {
+        case pending, started, saved, inProgress, paused, completed, answered, stopped, stopping, declined, notStarted, unconfirmed
+    }
+
+    static func outcome(_ activity: NativeToolActivity) -> Outcome? {
+        guard activity.toolID == toolID else { return nil }
+        if activity.unconfirmed == true { return .unconfirmed }
+        switch activity.state {
+        case .pending: return .pending
+        case .canceled: return .stopped
+        case .failed: return NativeToolActivityText.isDeclined(activity) ? .declined : .notStarted
+        case .succeeded:
+            guard let result = activity.result, let fields = NativeToolActivityText.fields(result) else { return .unconfirmed }
+            if fields["status"] == .string("stopped") { return .stopped }
+            if fields["status"] == .string("stop requested") { return .stopping }
+            if fields["started"] == .bool(true) { return .started }
+            guard fields["started"] == .bool(false) else { return .unconfirmed }
+            switch fields["message"] {
+            case .string(stoppedEarlier): return .stopped
+            case .string(stopping): return .stopping
+            case .string(inProgress): return .inProgress
+            case .string(paused): return .paused
+            case .string(completed): return .completed
+            case .string(answered): return .answered
+            case .string(acknowledged), .string(startTheRest), .string(savedEarlier): return .saved
+            default: return .notStarted
+            }
+        }
+    }
 
     static let generalWorkerType = "general"
     static let generalDescription = "Starts work while you keep the conversation available. Use worker_type general for every lookup or action the person requests, including a single service call, a quick web search, reading a file or changing a device. Use research for a multi-source cited report and document for a written piece to save. " + whereWritingGoes + " Answer directly only when no lookup or action is needed. Set asked_for_in to where the person asked for the result, reply or document. " + NativeCompanionReach.descriptionSentence + " Include the specific request, relevant prior facts and confirmed results in objective. This work cannot see the conversation. For a single current reading or status question, copy the person's whole question verbatim as the first line of objective. Add only the context needed to identify the device or service on the next line. Do not add measurements, history or other devices they didn't ask about. Leave your reply text empty when starting that lookup. " + onlyTheRequest + " If a previous state is unknown, ask it to verify rather than guess. " + everythingNow + " " + inOrder + " A successful result means the work was saved and started, not completed. Once everything the message asks for has been handed off, give one short natural acknowledgment and end your turn. Results arrive automatically. Never expose internal identifiers, tool names or execution details. If it did not start, say so plainly."
@@ -89,9 +139,17 @@ enum NativeTaskTools {
                            documents: (@Sendable () -> (outcome: NativeSpokenAskOutcome, why: NativeRuleWhy?))? = nil,
                            correcting: (@Sendable (String) async -> UUID?)? = nil,
                            said: String? = nil,
+                           previous: [NativeTaskReference] = [],
+                           priorCalls: [NativeToolActivity] = [],
+                           delivered: UUID? = nil,
                            didSave: @escaping @Sendable (NativeTaskReference) async -> Void) -> NativeToolDefinition {
         let ledger = NativeTaskCallLedger()
         let budget = Duration.seconds(10)
+        @Sendable func savedPosition(_ arguments: [String: NativeJSONValue]) -> Int? {
+            guard let ordinal = NativeToolCallContext.sameToolOrdinal else { return nil }
+            guard general != nil, !previous.isEmpty else { return ordinal }
+            return ledger.position(ordinal, arguments: arguments, previous: previous, calls: priorCalls, said: said ?? "")
+        }
         @Sendable func lookup(_ position: Int?) async -> NativeTaskReference?? {
             let seconds = Double(budget.components.seconds) + Double(budget.components.attoseconds) / 1e18
             do {
@@ -106,23 +164,42 @@ enum NativeTaskTools {
             if general != nil, let position, position > 0 { placed.index = position }
             return placed
         }
-        @Sendable func answer(_ reference: NativeTaskReference) -> NativeJSONValue {
+        @Sendable func answer(_ reference: NativeTaskReference, for arguments: [String: NativeJSONValue]) -> NativeJSONValue {
             let message: String
             switch reference.deliveryState {
             case .accepted, .pending: message = general != nil ? startTheRest : acknowledged
             case .rejected: message = reference.lastDeliveryError ?? "This couldn't be started."
             }
-            if reference.snapshot?.state == .completed {
-                return .object(["message": .string("This message's result was already sent in this conversation. Say so in one short sentence."), "started": .bool(false)])
+            let reused = previous.contains(where: { $0.id == reference.id })
+            let sent = delivered == reference.id && reference.snapshot?.state == .completed && reference.replacedBy == nil
+            if reused, NativeTaskCallLedger.match(arguments, in: [reference]) == nil {
+                guard previous.count == 1, NativeInterruptedHistory.later(reference) != nil else {
+                    let note = sent ? earlierAnswer : "No new work started for this request."
+                    return .object(["message": .string(note), "started": .bool(false)])
+                }
             }
-            if reference.cancelRequested || reference.snapshot?.state == .canceled {
-                return .object(["message": .string("This message's request was stopped earlier. Say so in one short sentence."), "started": .bool(false)])
+            if reference.snapshot?.state == .canceled {
+                return .object(["message": .string(stoppedEarlier), "started": .bool(false)])
+            }
+            if reference.cancelRequested && reference.snapshot?.state.isTerminal != true {
+                return .object(["message": .string(stopping), "started": .bool(false)])
+            }
+            if reused, reference.snapshot?.state == .paused {
+                return .object(["message": .string(paused), "started": .bool(false)])
+            }
+            if reference.snapshot?.state == .completed {
+                if reused { return .object(["message": .string(sent ? answered : completed), "started": .bool(false)]) }
+                return .object(["message": .string("This message's result was already sent in this conversation. Say so in one short sentence."), "started": .bool(false)])
             }
             if let state = reference.snapshot?.state, [.blocked, .needsDecision, .failed].contains(state) {
                 return .object(["message": .string("This message's request is waiting on the person. Say so in one short sentence."), "started": .bool(false)])
             }
             if reference.deliveryState == .rejected {
                 return .object(["error": .string(message), "started": .bool(false)])
+            }
+            if reused {
+                let known = reference.snapshot?.state == .running ? inProgress : savedEarlier
+                return .object(["message": .string(known), "started": .bool(false)])
             }
             return .object(["message": .string(message), "started": .bool(reference.deliveryState == .accepted)])
         }
@@ -148,8 +225,9 @@ enum NativeTaskTools {
                         "description": .string("For research, the things the report must cover; for a document, the facts, notes or requirements to include. Any number of items of any length, or none. The objective and all items together can be about \(NativeTaskInputSize.grouped(NativeResearchTaskRequest.inputBytes)) characters. Long material is condensed in steps so the work fits the model."),
                         "items": .object(["type": .string("string")])]),
                 ]),
-            ]), confirmation: .none, timeout: budget, effect: .read, isAvailable: { true }, execute: { arguments in
-                let position = NativeToolCallContext.sameToolOrdinal
+            ]), confirmation: .none, timeout: budget, effect: .read, isAvailable: { true }, execute: { supplied in
+                let arguments = resolved(supplied, said: said)
+                let position = savedPosition(arguments)
                 if general != nil, position == nil { throw NativeToolError.failed(notStarted) }
                 if let earlier = ledger.entry(arguments) {
                     guard let found = await lookup(earlier.position) else { throw NativeTaskUnconfirmed() }
@@ -157,7 +235,7 @@ enum NativeTaskTools {
                         NativeToolCallContext.repeats?.reuse(confirming: earlier.unconfirmed ? earlier.activity : nil)
                         ledger.record(arguments, position: earlier.position, unconfirmed: false, activity: earlier.activity)
                         await didSave(existing)
-                        return answer(existing)
+                        return answer(existing, for: arguments)
                     }
                     if earlier.unconfirmed { throw NativeTaskUnconfirmed() }
                 }
@@ -217,10 +295,6 @@ enum NativeTaskTools {
                         guard case .string(let text) = raw else { throw NativeToolError.invalidArguments("The length must be text.") }
                         length = text
                     }
-                    if workerType == "document", length?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true,
-                       let stated = said.flatMap(NativeDocumentLength.stated(in:)) {
-                        length = stated
-                    }
                     let deliverables = try values.map { value -> String in
                         guard case .string(let text) = value else {
                             throw NativeToolError.invalidArguments("Each deliverable must be text.")
@@ -255,10 +329,11 @@ enum NativeTaskTools {
                 let reference = try await service.submit(origin: from, request: request, profile: sized)
                 ledger.recordIfAbsent(arguments, position: position, activity: NativeToolCallContext.activityID)
                 await didSave(reference)
-                return answer(reference)
+                return answer(reference, for: arguments)
             })
-        built.settledAfterTimeout = { arguments, settled in
-            let position = NativeToolCallContext.sameToolOrdinal
+        built.settledAfterTimeout = { supplied, settled in
+            let arguments = resolved(supplied, said: said)
+            let position = savedPosition(arguments)
             if general != nil, position == nil { throw NativeToolError.failed(notStarted) }
             guard let recorded = await lookup(position) else {
                 ledger.record(arguments, position: position, unconfirmed: true, activity: NativeToolCallContext.activityID)
@@ -267,7 +342,7 @@ enum NativeTaskTools {
             if let recorded {
                 ledger.record(arguments, position: position, unconfirmed: false, activity: NativeToolCallContext.activityID)
                 await didSave(recorded)
-                return answer(recorded)
+                return answer(recorded, for: arguments)
             }
             guard let settled else {
                 ledger.record(arguments, position: position, unconfirmed: true, activity: NativeToolCallContext.activityID)
@@ -326,6 +401,21 @@ enum NativeTaskTools {
 }
 
 final class NativeTaskCallLedger: @unchecked Sendable {
+    struct Request: Sendable {
+        let ordinal: Int
+        let arguments: [String: NativeJSONValue]
+    }
+
+    @TaskLocal static var batch: [Request] = []
+
+    static func requests(_ calls: [NativeChatToolCall], starting: Int, definition: NativeToolDefinition?) -> [Request] {
+        guard let definition else { return [] }
+        return calls.filter { $0.name == definition.name }.enumerated().compactMap { offset, call in
+            guard let arguments = try? definition.validatedArguments(call.arguments), !NativeTaskTools.writtenInReply(arguments) else { return nil }
+            return Request(ordinal: starting + offset, arguments: arguments)
+        }
+    }
+
     struct Entry: Sendable {
         let position: Int?
         let unconfirmed: Bool
@@ -337,9 +427,192 @@ final class NativeTaskCallLedger: @unchecked Sendable {
         let workerType: NativeJSONValue?
         let objective: String?
         let deliverables: [String]
+        let length: String?
+
+        static func contents(_ items: [String]) -> [String] {
+            items.map(NativeTaskCallLedger.wording).filter { !$0.isEmpty }.sorted()
+        }
+
+        static func size(_ text: String) -> String {
+            if let pages = NativeDocumentLength.pages(text) { return "\(pages) pages" }
+            if let words = NativeDocumentLength.words(text) { return "\(words) words" }
+            return NativeTaskCallLedger.wording(text)
+        }
+
+        var identity: Key {
+            let items = workerType == .string(NativeTaskTools.generalWorkerType) ? [] : Self.contents(deliverables)
+            return Key(workerType: workerType, objective: objective.map(NativeTaskCallLedger.wording),
+                       deliverables: items, length: length)
+        }
+
+        func accepts(_ other: Key, allowingOmissions: Bool = false) -> Bool {
+            guard workerType == other.workerType || allowingOmissions else { return false }
+            if let length, let earlier = other.length, length != earlier { return false }
+            if allowingOmissions && (other.deliverables.isEmpty || deliverables.isEmpty) { return true }
+            return deliverables == other.deliverables
+        }
+    }
+
+    private struct RequestedWork {
+        let clauses: [Set<String>]
+        let phrases: [[String]]
+
+        static func subjects(_ text: String) -> Set<String> {
+            let tagger = NLTagger(tagSchemes: [.lexicalClass])
+            tagger.string = text
+            let tags = tagger.tags(in: text.startIndex..<text.endIndex, unit: .word, scheme: .lexicalClass,
+                                   options: [.omitPunctuation, .omitWhitespace])
+            return Set(tags.compactMap { tag, range in
+                switch tag {
+                case .verb, .pronoun, .determiner, .conjunction, .preposition, .particle: return nil
+                default: return text[range].lowercased()
+                }
+            })
+        }
+
+        init(_ said: String) {
+            let subjects = Self.subjects(said)
+            phrases = said.split { $0.isNewline || ".?!;,&".contains($0) }.flatMap { phrase in
+                NativeOnItsOwn.tokens(String(phrase)).split { $0 == "and" || $0 == "then" }.map(Array.init)
+            }
+            let parts = phrases.map { subjects.intersection($0) }
+            var shared = Set<String>()
+            var seen = Set<String>()
+            for part in parts {
+                shared.formUnion(seen.intersection(part))
+                seen.formUnion(part)
+            }
+            clauses = parts.map { part in
+                let distinct = part.subtracting(shared)
+                return distinct.isEmpty ? part : distinct
+            }
+        }
+
+        func covered(by objective: String) -> Set<Int> {
+            let tokens = NativeOnItsOwn.tokens(objective)
+            let explicit = Set(phrases.indices.filter { phrases[$0] == tokens })
+            guard explicit.isEmpty else { return explicit }
+            let words = Self.subjects(objective)
+            let whole = Set(clauses.indices.filter { !clauses[$0].isEmpty && clauses[$0].isSubset(of: words) })
+            guard whole.isEmpty else { return whole }
+            let overlap = clauses.map { $0.intersection(words).count }
+            guard let best = overlap.max(), best > 0 else { return [] }
+            return Set(overlap.indices.filter { overlap[$0] == best })
+        }
     }
 
     private var entries: [Key: Entry] = [:]
+    private var positions: [Int: Int] = [:]
+    private var identities: [Int: Key] = [:]
+
+    static func wording(_ text: String) -> String {
+        let words = text.split(whereSeparator: \.isWhitespace).joined(separator: " ").lowercased()
+        guard let end = words.last, words.count > 1, ".?!".contains(end) else { return words }
+        return String(words.dropLast())
+    }
+
+    func position(_ ordinal: Int, arguments: [String: NativeJSONValue], previous: [NativeTaskReference], calls: [NativeToolActivity], said: String) -> Int {
+        lock.withLock {
+            if let position = positions[ordinal] { return position }
+            var batch = Self.batch.map { Request(ordinal: $0.ordinal, arguments: NativeTaskTools.resolved($0.arguments, said: said)) }
+            if !batch.contains(where: { $0.ordinal == ordinal }) { batch.append(Request(ordinal: ordinal, arguments: arguments)) }
+            assign(batch, previous: previous, calls: calls, said: said)
+            return positions[ordinal] ?? ordinal
+        }
+    }
+
+    private func assign(_ batch: [Request], previous: [NativeTaskReference], calls: [NativeToolActivity], said: String) {
+        let occupied = Set(previous.map { $0.origin.index ?? 0 })
+        for work in previous {
+            identities[work.origin.index ?? 0] = Self.key(work)
+        }
+        let slots = calls.filter { $0.toolID == NativeTaskTools.toolID }
+        let missing = slots.indices.compactMap { index -> (index: Int, key: Key)? in
+            let call = slots[index]
+            guard call.state == .failed, !occupied.contains(index), let raw = NativeToolActivityText.fields(call.request) else { return nil }
+            let fields = NativeTaskTools.resolved(raw, said: said)
+            guard Self.match(fields, in: previous) == nil else { return nil }
+            return (index, Self.key(fields).identity)
+        }
+        let corrections = Set(missing.map(\.key))
+        func matchingPosition(_ identity: Key) -> Int? {
+            if let exact = identities.compactMap({ index, saved in saved == identity ? index : nil }).min() { return exact }
+            guard !corrections.contains(identity) else { return nil }
+            let matches = identities.filter { _, saved in
+                saved.objective == identity.objective && identity.accepts(saved, allowingOmissions: true)
+            }
+            return matches.count == 1 ? matches.keys.first : nil
+        }
+        for call in batch {
+            let identity = Self.key(call.arguments).identity
+            positions[call.ordinal] = matchingPosition(identity)
+        }
+        let pending = batch.filter { positions[$0.ordinal] == nil }.map { (ordinal: $0.ordinal, identity: Self.key($0.arguments).identity) }
+        guard !pending.isEmpty else { return }
+        let ordered = pending.filter { corrections.contains($0.identity) } + pending.filter { !corrections.contains($0.identity) }
+        let requestedCount = Set(positions.values).count + Set(pending.map(\.identity)).count
+        let requested = RequestedWork(said)
+        for call in ordered {
+            let identity = call.identity
+            if let repeated = matchingPosition(identity) {
+                positions[call.ordinal] = repeated
+                continue
+            }
+            guard case .string(let kind)? = identity.workerType, let goal = identity.objective else { continue }
+            let available = missing.filter { slot in
+                guard !positions.values.contains(slot.index) else { return false }
+                guard case .string(let type)? = slot.key.workerType, type == NativeTaskTools.generalWorkerType ||
+                        NativeResearchTaskRequest.chatWorkerTypes.contains(type) else { return true }
+                return type == kind
+            }
+            let coverage = requested.covered(by: goal)
+            let repair = available.first(where: { $0.key == identity }) ?? available.first(where: { $0.key.objective == goal })
+            let remaining = identities.keys.filter { !positions.values.contains($0) }.sorted()
+            let related = identities.filter { _, prior in
+                guard identity.accepts(prior, allowingOmissions: repair == nil), let original = prior.objective else { return false }
+                if original == goal { return true }
+                let earlier = requested.covered(by: original)
+                if coverage.isEmpty || earlier.isEmpty {
+                    return available.isEmpty || (repair == nil && prior.workerType == identity.workerType)
+                }
+                return coverage == earlier
+            }.keys.sorted()
+            let position: Int
+            if let saved = related.first(where: { identities[$0]?.objective == goal }) {
+                position = saved
+            } else if available.isEmpty, requestedCount <= occupied.count || missing.isEmpty,
+               let saved = remaining.first(where: { $0 == call.ordinal }) ?? remaining.first {
+                position = saved
+            } else if let saved = related.first(where: { $0 == call.ordinal }) ?? related.first(where: { !positions.values.contains($0) }) ?? related.first {
+                position = saved
+            } else if let fixed = repair ?? available.first(where: { $0.index == call.ordinal }) ?? available.first {
+                position = fixed.index
+            } else if occupied.contains(call.ordinal) || positions.values.contains(call.ordinal) {
+                position = max(slots.count, (occupied.max() ?? -1) + 1, (positions.values.max() ?? -1) + 1)
+            } else {
+                position = call.ordinal
+            }
+            positions[call.ordinal] = position
+            if identities[position] == nil { identities[position] = identity }
+        }
+    }
+
+    static func match(_ arguments: [String: NativeJSONValue], in previous: [NativeTaskReference]) -> NativeTaskReference? {
+        guard !previous.isEmpty else { return nil }
+        let value = key(arguments)
+        guard let objective = value.objective else { return nil }
+        let identity = value.identity
+        let candidates = previous.filter { identity.accepts(key($0)) }
+        if let exact = candidates.first(where: { $0.request.objective == objective }) { return exact }
+        let normalized = wording(objective)
+        return candidates.first { wording($0.request.objective) == normalized }
+    }
+
+    static func key(_ reference: NativeTaskReference) -> Key {
+        let work = reference.request
+        let kind = work.workerType == "companion" ? NativeTaskTools.generalWorkerType : work.workerType
+        return Key(workerType: .string(kind), objective: work.objective, deliverables: work.deliverables, length: work.length.map(Key.size)).identity
+    }
 
     static func key(_ arguments: [String: NativeJSONValue]) -> Key {
         func trimmed(_ value: NativeJSONValue?) -> String? {
@@ -348,7 +621,9 @@ final class NativeTaskCallLedger: @unchecked Sendable {
         }
         var deliverables: [String] = []
         if case .array(let items)? = arguments["deliverables"] { deliverables = items.compactMap { trimmed($0) } }
-        return Key(workerType: arguments["worker_type"], objective: trimmed(arguments["objective"]), deliverables: deliverables)
+        let length = arguments["worker_type"] == .string("document") ? trimmed(arguments["length"]) : nil
+        return Key(workerType: arguments["worker_type"], objective: trimmed(arguments["objective"]), deliverables: deliverables,
+                   length: length?.isEmpty == false ? length.map(Key.size) : nil)
     }
 
     func entry(_ arguments: [String: NativeJSONValue]) -> Entry? { lock.withLock { entries[Self.key(arguments)] } }

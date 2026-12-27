@@ -1241,8 +1241,8 @@ enum CompanionWorkAsideFixture {
                     "The long first request is carried whole")
     }
 
-    static func stoppedOld(_ harness: Talk.Harness, _ assignment: String) async throws -> NativeTaskReference {
-        let old = try await Talk.start(harness, assignment)
+    static func stoppedOld(_ harness: Talk.Harness, _ assignment: String, typed: Bool = false) async throws -> NativeTaskReference {
+        let old = try await Talk.start(harness, assignment, typed: typed)
         try await Talk.settle(harness, old, .going)
         guard let tracker = harness.store.nativeTaskTracker else { throw NativeTaskFixture.Failure.assertion("The store tracks work") }
         await tracker.cancel(old.id)
@@ -1305,7 +1305,15 @@ enum CompanionWorkAsideFixture {
         let harness = try await asideHarness(released: released, client: barrier.wrap) { _, _, _ in CompanionAskedWorkTransport.say("Fine.") }
         defer { Task { barrier.release(); await finishAside(harness, released) } }
         let first = try await stoppedOld(harness, Talk.libraries)
-        let second = try await stoppedOld(harness, Talk.seeds)
+        harness.store.reloadNativeTaskReferences()
+        let checked = harness.veto.calls.count
+        let second = try await stoppedOld(harness, Talk.seeds, typed: true)
+        let message = CompanionTalkTransport.startLead + Talk.seeds
+        let proposed = NativeActionDescription.handOff(NativeTaskTools.generalWorkerType, objective: nil)
+        try require(harness.veto.calls.dropFirst(checked).contains { $0.said == message && $0.about == proposed },
+                    "The new request after Stop is checked against the typed seed request")
+        let assignment = second.request.dot?.assignment.components(separatedBy: "\n\n").first
+        try require(second.request.dot?.said == message && assignment == Talk.seeds, "The separate request starts the work the person asked for")
         harness.store.setDotState(.paused)
         barrier.watch([north, south])
         let changes = [north: (first, try saveChange(harness, on: first, work: north)), south: (second, try saveChange(harness, on: second, work: south))]

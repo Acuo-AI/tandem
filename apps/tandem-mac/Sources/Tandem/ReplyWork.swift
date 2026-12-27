@@ -40,8 +40,19 @@ enum ReplyWorkModel {
     static let working = "Working"
     static let separator = "\n\n"
 
-    static func counted(_ message: Message) -> [NativeToolActivity] {
-        message.toolActivities.filter { $0.toolID != CompanionTalkTools.toolID }
+    static func counted(_ message: Message, references: () -> [NativeTaskReference]) -> [NativeToolActivity] {
+        var activities = message.toolActivities.filter { $0.toolID != CompanionTalkTools.toolID }
+        guard message.state == .streaming || message.state == .interrupted else { return activities }
+        let calls = activities.indices.filter { activities[$0].toolID == NativeTaskTools.toolID }
+        guard !calls.isEmpty else { return activities }
+        let previous = references().filter { $0.origin.assistantMessageID == message.id }
+        for (ordinal, index) in calls.enumerated() {
+            let call = activities[index]
+            guard call.state == .succeeded, NativeInterruptedHistory.startedWork(call.result) else { continue }
+            let saved = NativeTaskCallLedger.match(arguments(call), in: previous) ?? previous.first { ($0.origin.index ?? 0) == ordinal }
+            if let saved, let status = NativeInterruptedHistory.later(saved) { activities[index].result = status }
+        }
+        return activities
     }
 
     static let unplaced = -1
@@ -83,8 +94,8 @@ enum ReplyWorkModel {
         return offsets
     }
 
-    static func work(_ message: Message, running: Bool = false) -> ReplyWork? {
-        let activities = counted(message)
+    static func work(_ message: Message, running: Bool = false, references: @autoclosure () -> [NativeTaskReference] = []) -> ReplyWork? {
+        let activities = counted(message, references: references)
         guard message.role == .assistant, message.delivery == nil, !activities.isEmpty else { return nil }
         let seconds: TimeInterval? = {
             guard let last = activities.compactMap(\.until).max(), last >= message.createdAt else { return nil }
@@ -151,8 +162,29 @@ enum ReplyWorkModel {
         return line.unicodeScalars.count > limit ? NativeCompanionWorker.cut(line, scalars: limit - 3) + "..." : line
     }
 
+    static func taskPhrase(_ activity: NativeToolActivity) -> String? {
+        guard let outcome = NativeTaskTools.outcome(activity) else { return nil }
+        switch outcome {
+        case .pending: return "checking request"
+        case .started: return "started work"
+        case .saved: return "request saved"
+        case .inProgress: return "already in progress"
+        case .paused: return "still set aside"
+        case .completed: return "already finished"
+        case .answered: return "answer already sent"
+        case .stopped: return "request stopped"
+        case .stopping: return "stop requested"
+        case .declined: return "declined"
+        case .notStarted: return "no new work started"
+        case .unconfirmed: return "start unconfirmed"
+        }
+    }
+
     static func step(_ activity: NativeToolActivity) -> NativeRunStep {
         let values = arguments(activity)
+        if let phrase = taskPhrase(activity) {
+            return NativeRunStep(tool: activity.toolID, line: phrase.prefix(1).uppercased() + phrase.dropFirst(), subject: NativeCompanionWorker.subject(values))
+        }
         if activity.toolID == NativeCommandTools.toolID, case .string(let command)? = values["command"] {
             return NativeRunStep(tool: activity.toolID, line: "Ran " + cut(command))
         }
@@ -207,7 +239,6 @@ enum ReplyWorkModel {
         case NativeWebTools.fetchToolID: return (live ? "reading " : "read ") + (count == 1 ? "a page" : "\(count) pages")
         case NativeWebTools.researchToolID: return live ? "researching" : "researched"
         case NativeImageTools.toolID: return (live ? "making " : "made ") + (count == 1 ? "a picture" : "\(count) pictures")
-        case NativeTaskTools.toolID: return live ? "starting work" : "started work"
         default: return nil
         }
     }
@@ -219,9 +250,9 @@ enum ReplyWorkModel {
         var services: [String] = []
         var named: [String: String] = [:]
         for activity in activities {
-            if activity.toolID == NativeTaskTools.toolID && NativeToolActivityText.isDeclined(activity) {
-                if !order.contains("declined") { order.append("declined") }
-                named["declined"] = "declined"
+            if let phrase = taskPhrase(activity) {
+                if !order.contains(phrase) { order.append(phrase) }
+                named[phrase] = phrase
                 continue
             }
             if let service = service(activity) {

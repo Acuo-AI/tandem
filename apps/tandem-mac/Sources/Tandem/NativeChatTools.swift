@@ -967,8 +967,9 @@ struct NativeToolLoop: Sendable {
                         companion && (rejectedStart || NativeCompanionHandoff.failedStart(activities, excluding: recordedRefusals))
                     }
                     var canDelegate = false
+                    let retryingStop = promise?.retryWork != nil
                     func canShowDraft() -> Bool {
-                        !canDelegate && waitingForResult.isEmpty && unsettledChange() == nil
+                        !retryingStop && !canDelegate && waitingForResult.isEmpty && unsettledChange() == nil
                     }
                     func working(_ text: String, _ shown: [NativeToolActivity]) -> NativeToolTurnSnapshot {
                         NativeToolTurnSnapshot(content: canShowDraft() ? evidence.shown(text, activities: shown) : "", activities: shown)
@@ -979,6 +980,10 @@ struct NativeToolLoop: Sendable {
                         await promise.settle(nil)
                     }
                     func matched(_ text: String) async throws -> String {
+                        if retryingStop, let promise {
+                            let verified = try await promise.checkedRetry(text, activities: activities, record: turnRecord)
+                            return try await NativeCompanionHandoff.checked(verified, pending: waitingForResult, failedStart: failedStart(), promise: promise)
+                        }
                         if companion {
                             let verified: String
                             if !recordedRefusals.isEmpty, NativeCompanionPromiseCheck.holdsDocument(text), var match = promise?.match(turnRecord) {
@@ -995,7 +1000,7 @@ struct NativeToolLoop: Sendable {
                         return try await match.reconciled(text, rejected: rejected)
                     }
                     func interrupted(_ prefix: String, notice: String) async throws -> String {
-                        let kept = prefix.isEmpty || (waitingForResult.isEmpty && recordedRefusals.isEmpty && !failedStart()) ? prefix : try await matched(prefix)
+                        let kept = prefix.isEmpty || (!retryingStop && waitingForResult.isEmpty && recordedRefusals.isEmpty && !failedStart()) ? prefix : try await matched(prefix)
                         return Self.join(kept, notice)
                     }
                     func unfulfilled(_ text: String, drafts: [Artifact]) async throws -> String? {
@@ -1008,7 +1013,7 @@ struct NativeToolLoop: Sendable {
                             try Task.checkCancellation()
                             return NativeToolTurnSnapshot(content: written, activities: activities, isPartial: true, retainsDraft: true)
                         }
-                        let result = partial ? text : try await matched(text)
+                        let result = partial && !retryingStop ? text : try await matched(text)
                         return NativeToolTurnSnapshot(content: evidence.shown(result, activities: activities), activities: activities, isPartial: partial)
                     }
                     var correctingAnswer = false
@@ -1186,7 +1191,10 @@ struct NativeToolLoop: Sendable {
                             }
                             var startForThem = false
                             let drafts = Artifact.parse(content).artifacts
-                            if !drafts.isEmpty {
+                            if retryingStop {
+                                content = try await matched(content)
+                                try Task.checkCancellation()
+                            } else if !drafts.isEmpty {
                                 await release(content)
                                 var checkedProse = false
                                 if !companion, !unfinished, !turnRecord.notDone.isEmpty, !claimRetried, round < Self.maximumRounds, let promise {
@@ -1404,6 +1412,8 @@ struct NativeToolLoop: Sendable {
                         issuedCallIDs.formUnion(ids)
                         history.append(NativeChatMessage(role: "assistant", content: last.content, toolCalls: last.toolCalls))
                         var stopped = false
+                        let requestedWork = retryingStop ? NativeTaskCallLedger.requests(last.toolCalls,
+                            starting: toolOrdinals[NativeTaskTools.toolID] ?? 0, definition: definitions[NativeTaskTools.toolName]) : []
                         for call in last.toolCalls {
                             let replyOrdinal = replyCallCount
                             replyCallCount += 1
@@ -1656,7 +1666,7 @@ struct NativeToolLoop: Sendable {
                                                 try await NativeToolCallContext.$sameToolOrdinal.withValue(ordinal) {
                                                     try await NativeToolCallContext.$instructionHolder.withValue(holding) {
                                                         try await NativeToolCallContext.$replyCallOrdinal.withValue(replyOrdinal) {
-                                                            try await run()
+                                                            try await NativeTaskCallLedger.$batch.withValue(requestedWork) { try await run() }
                                                         }
                                                     }
                                                 }
@@ -1771,7 +1781,8 @@ struct NativeToolLoop: Sendable {
                                 state = .failed
                             }
                             timing?.mark(.tool)
-                            if let index = activities.firstIndex(where: { $0.id == call.id }) {
+                            let finished = activities.firstIndex(where: { $0.id == call.id })
+                            if let index = finished {
                                 activities[index].result = result
                                 activities[index].state = state
                                 activities[index].progress = nil
@@ -1780,7 +1791,10 @@ struct NativeToolLoop: Sendable {
                                 if !companion { activities[index].unconfirmed = turnRecord.unsureOf.contains { $0.id == call.id } ? true : nil }
                             }
                             if let askedKey, let described {
-                                if state == .succeeded {
+                                if let finished, state == .succeeded, let outcome = NativeTaskTools.outcome(activities[finished]),
+                                   outcome == .stopped || outcome == .stopping || (retryingStop && outcome != .started) {
+                                    turnRecord.refused(askedKey, described, shown: NativeReplyMatch.shown(call, definitions[call.name]))
+                                } else if state == .succeeded {
                                     turnRecord.did(askedKey, described)
                                 } else if !unsuccessful, refused || (!companion && definitions[call.name]?.effect == .write) {
                                     if companion, promise != nil, call.name == NativeTaskTools.toolName { recordedRefusals.insert(call.id) }
@@ -1794,6 +1808,11 @@ struct NativeToolLoop: Sendable {
                             try Task.checkCancellation()
                             history.append(NativeChatMessage(role: "tool", content: result, toolCallID: call.id))
                             continuation.yield(working(content, activities))
+                        }
+                        if retryingStop, let result = promise?.settledLookup(content, activities: activities, atHandoff: true) {
+                            continuation.yield(NativeToolTurnSnapshot(content: result, activities: activities))
+                            continuation.finish()
+                            return
                         }
                         if stopped || repairsSpent || (webSearchCount > 0 && webSearchCount >= maximumWebSearchCalls) || callCount >= Self.maximumCalls || round == roundLimit {
                             if let settled = unsettledChange() {

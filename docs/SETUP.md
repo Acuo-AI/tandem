@@ -118,6 +118,8 @@ The first time you open the companion conversation, it introduces itself and ask
 
 While work is going, you can ask in the companion conversation how something is going, answer a question it's waiting on, or stop it, in your own words. Approvals still use their buttons. If the work isn't scheduled, you can ask your companion to put it aside. It stays where it got to until you ask for it again, with no reminder or schedule. Ask to pick it back up or tell it what to change. Tandem saves the correction as it stops the old work. It keeps what was already found and checks which actions have already happened before continuing, even after a restart. Put aside and Pick back up are also buttons for that work in your companion's profile.
 
+**Retry** under a stopped reply tries the answer again. If the original request stays stopped, Tandem says so even if you clicked **Allow**. Send a new message to make a separate request.
+
 For scheduled work, choose **Stop** on the current run. The next run stays on the calendar. To pause future runs, choose **Pause** on the schedule in **Scheduled**. The current run can finish. When you open Tandem, it stops any single scheduled run you put aside in an older version. Your messages and saved work stay in place.
 
 In an ordinary chat, you can ask Tandem to change a document while it's still being written. Name the draft and say what to change. Once approved, the revision replaces the unfinished draft. Declining the change leaves the original running. To keep both, ask for a separate document.
