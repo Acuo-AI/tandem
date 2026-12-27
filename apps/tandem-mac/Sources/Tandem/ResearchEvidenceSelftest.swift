@@ -10,6 +10,7 @@ enum ResearchEvidenceSelftest {
         let require = NativeTaskFixture.require
         try SourcesShownOnceSelftest.row()
         try recoveryContract()
+        try measurementAttribution()
         try await interruption(stop: true)
         try await interruption(stop: false)
         let repository = try LocalChatRepository(inMemory: true)
@@ -57,6 +58,57 @@ enum ResearchEvidenceSelftest {
                     "Repeated claims keep their citations without repeating full links in the delivered text")
         try require(messages.first.map { AssistantBody.listedSources($0).map(\.n) } == [2, 3],
                     "Only cited pages are listed after loading the delivered research message")
+    }
+
+    static func measurementAttribution() throws {
+        let require = NativeTaskFixture.require
+        let request = "Compare the diameters of Orchid and Iris in metres. Cite ALPHA and BETA sources."
+        let evidence = NativeResearchEvidence(publishers: [.init(name: "ALPHA", domain: "alpha.test"),
+                                                            .init(name: "BETA", domain: "beta.test")], adaptive: true)
+        let pages = [
+            NativeResearchSource(n: 1, title: "Orchid and Iris", url: "https://alpha.test/iris-orchid",
+                                 content: "Iris measures 3.6 meters (11.8 feet) across. In comparison, Orchid measures 1.2 meters. Iris spans 3.6 meters."),
+            NativeResearchSource(n: 2, title: "From Orchid to Iris", url: "https://beta.test/orchid-iris",
+                                 content: "Orchid Scope\n\nIris Scope\n\nThird Scope\n\nNorth\n\nSouth\n\nEast\n\n1.2-metre-diameter mirror\n\n3.5-metre primary mirror\n\n9.9-metre mirror"),
+            NativeResearchSource(n: 3, title: "Iris data", url: "https://beta.test/iris",
+                                 content: "Iris succeeds Orchid. It has a 3.5-metre mirror that collects more light than Orchid.")
+        ]
+        func check(_ draft: String) -> NativeResearchClaims {
+            NativeResearchClaims(draft, request: request, evidence: evidence, sources: pages)
+        }
+        let table = """
+        | Comparison | ALPHA value | BETA value |
+        |---|---|---|
+        | Orchid | 1.2 m [1](https://alpha.test/iris-orchid) | 1.2 m [2](https://beta.test/orchid-iris) |
+        | Iris | 3.6 m [1](https://alpha.test/iris-orchid) | 3.5 m [2][3] |
+        """
+        let checked = check(table)
+        try require(!checked.needsCorrection && checked.report.contains("| Orchid | 1.2 m [1] | 1.2 m [2] |") &&
+                    checked.report.contains("| Iris | 3.6 m [1] | 3.5 m [2][3] |") && !checked.report.contains("https://"),
+                    "A comparison keeps both publishers and each supported measurement without treating link destinations as claims")
+        for valid in [
+            "ALPHA gives Orchid as 1.2 m and Iris as 3.6 m (11.8 feet) [1]. BETA gives Orchid as 1.2 metres and Iris as 3.5 metres [2].",
+            "ALPHA and BETA both give Orchid as 1.2 metres [1][2]. For Iris, ALPHA reports 3.6 m while BETA reports 3.5 m [1][3].",
+            "ALPHA’s “1.2 meters” for Orchid and “3.6 meters” for Iris [1]. BETA lists a 3.5-metre Iris mirror [2]."
+        ] {
+            try require(!check(valid).needsCorrection, "Measurements can repeat, precede the subject or use a shared comparison page")
+        }
+        for wrong in [
+            "Orchid has a 3.6-metre mirror [1].",
+            "Orchid has a 3.5-metre mirror [2][3].",
+            "Iris has a 9.9-metre mirror [2].",
+            "Iris spans 3.6 m, Orchid spans 1.2 m and Iris spans 1.2 m [1].",
+            "ALPHA gives Iris as 3.5 m and BETA gives Iris as 3.6 m [1][2].",
+            "ALPHA gives Orchid as 1.2 m [1] and Iris as 3.5 m [2]."
+        ] {
+            try require(!check(wrong).report.contains(wrong), "A valid number cannot move to another subject or publisher")
+        }
+        let shared = table.replacingOccurrences(of: "3.6 m [1](https://alpha.test/iris-orchid) | 3.5 m [2][3]", with: "3.6 m | 3.5 m [1][2]")
+        try require(!check(shared).needsCorrection && check(shared.replacingOccurrences(of: "3.6 m | 3.5 m", with: "3.5 m | 3.6 m")).needsCorrection,
+                    "A shared set of references still has to support each publisher column")
+        let swapped = check(table.replacingOccurrences(of: "3.6 m [1](https://alpha.test/iris-orchid) | 3.5 m [2][3]", with: "3.5 m [2] | 3.6 m [1]"))
+        try require(swapped.needsCorrection && !swapped.report.contains("3.5 m [2]") && swapped.report.contains("| Orchid |"),
+                    "Publisher columns cannot trade values even if the citation travels with the number")
     }
 
     static func interruption(stop: Bool) async throws {
