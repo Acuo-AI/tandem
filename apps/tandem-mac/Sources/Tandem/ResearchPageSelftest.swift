@@ -1,0 +1,260 @@
+import Foundation
+
+extension ResearchEvidenceSelftest {
+    static let comparison = "Compare Orchid and Iris for observing dust. Give their primary mirror diameters, the wavelengths each observes and one limit. Link an actual ALPHA source and an actual BETA source."
+    static let mirrors = """
+    Iris uses a primary mirror 21 feet (6.5 meters) across, assembled from 18 segments. In contrast, Orchid has a single eight-foot (2.4 meter) primary mirror.
+    """
+    static let distractor = "Iris also carries a folding shield that measures 21 meters."
+    static let sourceURL = "https://data.alpha.test/comparison"
+
+    static func pagePassages() async throws {
+        try pageClaims()
+        try await storedPassages()
+        try await unavailablePage(instruction: "Do not open more than one page.", configured: 2, expected: 1)
+        try await unavailablePage(instruction: "Do not open any of the links.", configured: 2, expected: 0)
+        try await unavailablePage(instruction: "Search once.", configured: 0, expected: 0)
+        try await latePage(stop: true)
+        try await latePage(stop: false)
+    }
+
+    static func storedPassages() async throws {
+        let require = NativeTaskFixture.require
+        let payload = NativeResearchTaskPayload(request: try NativeResearchTaskRequest(objective: comparison, deliverables: []))
+        let policy = NativeResourcePolicy(nil)
+        let counter = NativeTaskEngineCounter()
+        let link = sourceURL
+        let text = mirrors
+        let search = NativeResearchSearch.live(base: { URL(string: "https://search.test") }, searchClient: NativeWebSearchClient { _, _ in
+            await counter.bump("lookup")
+            let results = [["url": link, "title": "Iris and Orchid", "content": text],
+                           ["url": "https://beta.test/story", "content": "Optical observatories."]]
+            return (try JSONSerialization.data(withJSONObject: ["results": results]), 200)
+        }, fetchClient: NativePageFetchClient { url, _, _ in
+            await counter.bump("read")
+            let same = url.absoluteString == link
+            let content = same ? "A maintenance notice." : "Iris spans 9.9 m."
+            return NativePageResponse(status: 200, contentType: "text/plain", body: Data(content.utf8), truncated: false,
+                                      finalURL: same ? url : URL(string: "https://other.test/story")!)
+        })
+        var checkpoint = NativeResearchCheckpoint()
+        checkpoint.evidence = NativeResearchEvidence.make(plan, payload: payload, identity: NativeWorkerIdentity())
+        checkpoint.sources = [.init(n: 1, title: "Iris and Orchid", url: link, content: "Iris observes dust.", snippetOnly: true)]
+        for _ in 0...1 {
+            let result = try await search.gather("Comparison", payload: payload, checkpoint: &checkpoint, identity: NativeWorkerIdentity(),
+                                                policy: policy, checking: {})
+            try require(result == nil, "Search and the first page finish as separate steps")
+            checkpoint = try JSONDecoder().decode(NativeResearchCheckpoint.self, from: checkpoint.encoded())
+        }
+        let finished = try await search.gather("Comparison", payload: payload, checkpoint: &checkpoint, identity: NativeWorkerIdentity(),
+                                               policy: policy, checking: {})
+        let searches = await counter.count("lookup")
+        let reads = await counter.count("read")
+        try require(searches == 1 && reads == 2 && checkpoint.pendingPages == nil && checkpoint.pagesRead == 2,
+                    "Reloading a saved search and first page does not repeat either request")
+        try require(finished?.first?.content.contains(text) == true && finished?.first?.content.contains("Iris observes dust.") == true,
+                    "A complete excerpt and earlier evidence survive an unrelated page body")
+        try require(finished?.last?.url == "https://other.test/story" && finished?[1].content.contains("9.9") == false,
+                    "A redirect must not attribute a different publisher's content to the search result")
+        let limited = NativeResearchTaskPayload(request: try NativeResearchTaskRequest(
+            objective: comparison + " Do not open more than one page.", deliverables: []))
+        var restricted = NativeResearchCheckpoint()
+        restricted.evidence = checkpoint.evidence
+        for query in ["First comparison", "Second comparison"] {
+            while try await search.gather(query, payload: limited, checkpoint: &restricted, identity: NativeWorkerIdentity(),
+                                          policy: policy, checking: {}) == nil {
+                restricted = try JSONDecoder().decode(NativeResearchCheckpoint.self, from: restricted.encoded())
+            }
+            restricted = try JSONDecoder().decode(NativeResearchCheckpoint.self, from: restricted.encoded())
+        }
+        let finalReads = await counter.count("read")
+        try require(finalReads == reads + 1 && restricted.pagesRead == 1, "One page limit applies across searches and after restart")
+    }
+
+    static func pageClaims() throws {
+        let require = NativeTaskFixture.require
+        let publisher = NativeResearchEvidence.Publisher(name: "ALPHA", domain: "alpha.test")
+        let evidence = NativeResearchEvidence(publishers: [publisher], adaptive: true)
+        var source = NativeResearchSource(n: 9, title: "Iris and Orchid", url: sourceURL, content: mirrors + " " + distractor)
+        func claims(_ draft: String) -> NativeResearchClaims {
+            NativeResearchClaims(draft, request: comparison, evidence: evidence, sources: [source])
+        }
+        let good = "Orchid has a 2.4 m mirror [9]. Iris has a 6.5 m mirror [9]."
+        try require(!claims(good).needsCorrection, "Both parenthetical metric values belong to the same subjects as the imperial measurements")
+        for wrong in ["Iris has a 21 m mirror [9].", "Iris has a diameter of 21 m [9].", "Iris measures 21 m [9].",
+                      "Orchid has a 6.5 m mirror [9].", "Iris has a 2.4 m mirror [9].", "Iris has a 6.5 ft mirror [9]."] {
+            try require(!claims(wrong).report.contains(wrong), "Neither a different component, another subject nor the wrong unit can establish a claim")
+        }
+        let shield = claims("Orchid has a 2.4 m mirror [9]. The shield on Iris measures 21 m [9].")
+        try require(shield.needsCorrection && shield.report.contains("shield on Iris measures 21 m") && shield.report.contains("for Iris from the available excerpts"),
+                    "A supported measurement of another component is useful but does not complete the requested comparison")
+        try require(!claims("## Diameters\nOrchid 2.4 m [9].\nIris 21 m [9].").report.contains("21 m"), "A heading cannot make an unrelated value the diameter")
+        source.content = "Orchid has a 2.4 m primary mirror. " + distractor
+        let incomplete = claims("Orchid has a 2.4 m mirror [9]. Iris has a 21 m mirror [9].")
+        try require(incomplete.needsCorrection && incomplete.report.contains("2.4 m mirror [9]") && !incomplete.report.contains("21 m"),
+                    "The shield cannot stand in for a measurement missing from the available text")
+        source.content = "Orchid spans 2.4 m. Iris spans 6.5 m."
+        try require(!claims(good).needsCorrection, "Plain measurements without a different component still support their subjects")
+        source.content = "Orchid and Iris observe dust."
+        source.snippetOnly = true
+        for wrong in ["The page does not contain the diameters [9].", "ALPHA did not provide either figure [9].", "The diameters are not listed in the article [9].",
+                      "The ALPHA page gives no diameters [9].", "Neither source provides the diameters [9].", "No diameters are given on the ALPHA page [9]."] {
+            let result = claims("Both observe dust [9]. " + wrong)
+            try require(result.needsCorrection && !result.report.contains(wrong) && result.report.contains("available excerpts") &&
+                        result.report.contains("Both observe dust [9]."), "A partial excerpt can establish a finding but never the absence of a fact on the full page")
+        }
+        try require(NativeResearchPages.limits("Read only one page per search.").perQuery == 1 &&
+                    NativeResearchPages.limits("Open at most one page.").total == 1 &&
+                    NativeResearchPages.limits("Don't open any web pages.").total == 0 &&
+                    NativeResearchPages.limits("Use only search results.").total == 0 &&
+                    NativeResearchPages.limits("Read zero pages.").total == 0 &&
+                    NativeResearchPages.limits("Write only one page with no links.").total == nil, "A report length does not change the reading limit")
+    }
+
+    static func unavailablePage(instruction: String, configured: Int, expected: Int) async throws {
+        let require = NativeTaskFixture.require
+        let counter = NativeTaskEngineCounter()
+        let plan = Self.plan
+        let link = sourceURL
+        let search = NativeResearchSearch.live(base: { URL(string: "https://search.test") }, searchClient: NativeWebSearchClient { _, _ in
+            await counter.bump("search")
+            let results = [
+                ["url": "https://alpha.test/hours", "content": "Our office hours and phone numbers."],
+                ["url": link, "content": "Orchid has a 2.4 m primary mirror. Iris observes dust."],
+                ["url": "https://beta.test/iris", "content": "Iris observes dust."]
+            ]
+            return (try JSONSerialization.data(withJSONObject: ["results": results]), 200)
+        }, fetchClient: NativePageFetchClient { url, _, _ in
+            await counter.bump("read")
+            if url.absoluteString == link { await counter.bump("comparison") }
+            return NativePageResponse(status: 503, contentType: nil, body: Data(), truncated: false, finalURL: url)
+        })
+        let repository = try LocalChatRepository(inMemory: true)
+        let harness = try NativeTaskEngineHarness.make(repository: repository, counter: counter, search: search) { job in
+            if job.phase == "plan" { return plan }
+            if job.phase == "review" { return #"{"missing":[]}"# }
+            return "Orchid has a 2.4 m mirror [2]. Iris observes dust [3]. The ALPHA page gives no diameters [2]."
+        }
+        let service = NativeTaskHandoffService(repository: repository, client: harness.engine.client,
+            researchOptions: NativeTaskResearchOptions(subquestions: 4, pagesPerQuestion: configured),
+            configuredBase: { NativeTaskLocalEngine.identity.base })
+        try await harness.start()
+        let request = try NativeResearchTaskRequest(objective: comparison + " " + instruction, deliverables: [])
+        let ref = try await service.submit(origin: NativeTaskFixture.origin(repository), request: request, profile: harness.profile)
+        let finished = try await harness.wait {
+            let state = try harness.state(ref)
+            return state == .completed || state == .failed || state == .needsDecision
+        }
+        await harness.stop()
+        let total = await counter.count("read")
+        let relevant = await counter.count("comparison")
+        let searches = await counter.count("search")
+        let saved = try repository.taskProjection(id: ref.id)?.snapshot
+        let report = saved?.result?.report ?? ""
+        try require(finished && saved?.state == .completed && total == expected && relevant == expected && searches == (configured == 0 ? 1 : 4),
+                    "The most relevant result gets the sole read, a failed read counts and zero or snippets only prevents every read")
+        try require(report.contains("2.4 m mirror [2]") && report.contains("for Iris from the available excerpts") &&
+                    !report.contains("gives no diameters"), "An inaccessible page preserves a supported snippet without claiming the other diameter is absent")
+    }
+
+    static func latePage(stop: Bool) async throws {
+        let require = NativeTaskFixture.require
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let file = folder.appendingPathComponent("research.sqlite")
+        let counter = NativeTaskEngineCounter()
+        let recorder = NativeTaskJobRecorder()
+        let link = sourceURL
+        let plan = Self.plan
+        let body = "<article><p>" + String(repeating: "Read about the workshop. ", count: 130)
+            + "</p><p>" + mirrors + "</p><p>" + distractor + "</p></article>"
+        let search = NativeResearchSearch.live(base: { URL(string: "https://search.test") }, searchClient: NativeWebSearchClient { url, _ in
+            await counter.bump("search")
+            let index = await counter.count("search")
+            let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "q" }?.value ?? ""
+            await counter.bump(query.hasPrefix("site:beta.test ") ? "beta" : "other")
+            let articles = (1...8).map { ["url": "https://news.test/article\($0)", "content": "An introduction to dust."] }
+            var entries = [[String: String]]()
+            if index == 1 { entries = Array(articles.prefix(4)) }
+            if index == 3 { entries = Array(articles.suffix(4)) }
+            if index == 5 {
+                entries = Array(articles.prefix(3)) + [["url": link, "title": "Iris and Orchid", "content": "Two telescopes that observe dust."]]
+            }
+            return (try JSONSerialization.data(withJSONObject: ["results": entries]), 200)
+        }, fetchClient: NativePageFetchClient { url, _, _ in
+            await counter.bump("page")
+            if url.absoluteString == link {
+                await counter.bump("original")
+                if stop { while await counter.count("release") == 0 { try await Task.sleep(for: .milliseconds(10)) } }
+                return NativePageResponse(status: 200, contentType: "text/html", body: Data(body.utf8), truncated: false, finalURL: url)
+            }
+            return NativePageResponse(status: 503, contentType: nil, body: Data(), truncated: false, finalURL: url)
+        })
+        func open() throws -> NativeTaskEngineHarness {
+            try NativeTaskEngineHarness.make(repository: LocalChatRepository(url: file), counter: counter, search: search) { job in
+                await recorder.record(job)
+                if job.phase == "plan" { return plan }
+                if job.phase == "review" { return #"{"missing":["alpha.test","beta.test"]}"# }
+                if await counter.count("generate:synthesize") == 1 { try await Task.sleep(for: .seconds(60)) }
+                return "Orchid’s primary mirror is 2.4 m [9]. Iris has a 6.5 m primary mirror [9]."
+            }
+        }
+        let first = try open()
+        try await first.start()
+        let ref = try await first.submit(comparison)
+        let started = try await first.waitAsync(seconds: 12) {
+            if await counter.count("original") > 0 && stop { return true }
+            return await counter.count("generate:synthesize") > 0
+        }
+        let original = await counter.count("original")
+        guard started && original == 1 else {
+            await first.stop()
+            throw NativeTaskFixture.Failure.assertion("A requested publisher late in the results gets a page read within the existing allowance")
+        }
+        if stop {
+            await first.tracker.cancel(ref.id)
+            await counter.bump("release")
+            try require(try await first.wait { try first.state(ref) == .canceled }, "Stop cancels a publisher page read")
+            await first.stop()
+            let queries = await counter.count("search")
+            try require(queries == 5 && (try RuntimeBehaviorFixture.results(first.repository, ref)).isEmpty, "No more searches or delivery after Stop")
+            return
+        }
+        let record = try first.engine.store.get(ref.remoteTaskID!)
+        let saved = try JSONDecoder().decode(NativeResearchCheckpoint.self, from: record.checkpoint)
+        let page = saved.sources.last
+        try require(page?.n == 9 && page?.url == link && page?.content.contains("21 feet (6.5 meters)") == true &&
+                    page?.content.contains("eight-foot (2.4 meter)") == true &&
+                    (page?.content.count ?? Int.max) <= NativeResearchWorker.perSourceCharacters,
+                    "The original keeps both measurements with their names, units and source number inside the legacy allowance")
+        let calls = await recorder.all()
+        let input = calls.last?.messages.last?.content ?? ""
+        try require(input.contains("21 feet (6.5 meters)") && input.contains("eight-foot (2.4 meter)"), "The synthesis gets the actual comparison passage")
+        await first.crash()
+        let resumed = try open()
+        try await resumed.start()
+        let finished = try await resumed.wait {
+            let state = try resumed.state(ref)
+            return state == .completed || state == .needsDecision || state == .failed
+        }
+        if try resumed.state(ref) == .needsDecision {
+            await resumed.tracker.retry(ref.id)
+            try require(try await resumed.wait { try resumed.state(ref) == .completed }, "Retry the interrupted draft")
+        }
+        await resumed.stop()
+        let lookups = await counter.count("search")
+        let beta = await counter.count("beta")
+        let reads = await counter.count("original")
+        let total = await counter.count("page")
+        try require(finished && lookups == 6 && beta == 2 && reads == 1 && total <= 6,
+                    "Restart keeps the completed page, two empty publisher searches and one recovery pass")
+        _ = try resumed.repository.deliverTaskMessages(id: ref.id)
+        let reopened = try LocalChatRepository(url: file)
+        _ = try reopened.deliverTaskMessages(id: ref.id)
+        let messages = try reopened.messages(conversationID: ref.origin.conversationID).filter { $0.text.contains("2.4 m") }
+        let result = try reopened.taskProjection(id: ref.id)?.snapshot?.result
+        try require(messages.count == 1 && messages.first?.text == result?.report && messages.first?.text.contains("6.5 m primary mirror [9]") == true &&
+                    messages.first?.text.contains("BETA directly") == true && messages.first.map { AssistantBody.listedSources($0).map(\.url) } == [link],
+                    "Both claims keep the same citation and the missing publisher stays separate after one delivery and reopening")
+    }
+}

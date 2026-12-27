@@ -36,10 +36,21 @@ struct NativeResearchClaims {
         }.sorted { $0.1 < $1.1 }.map(\.0)
     }
 
+    private static var measurement: Regex<(Substring, Substring, Substring?, Substring, Substring?)> {
+        /(?i)\b(\d+(?:\.\d+)?)\s*[-‐‑]?\s*(square\s+)?(km|mm|cm|m|kg|mg|g|ft|inches|inch|feet|foot|mi|miles?|(?:kilo|centi|milli)?met(?:er|re)s?|kilograms?|grams?)(²|\^2)?(?![\p{L}\d])/
+    }
+
+    static func hasMeasurement(_ text: String) -> Bool { text.firstMatch(of: measurement) != nil }
+
+    static func component(_ request: String) -> String? {
+        guard let name = request.firstMatch(of: /(?i)\b([\p{L}\d-]+)\s+(?:diameters?|lengths?|widths?|heights?|weights?|sizes?)\b/)?.1 else { return nil }
+        let word = name.lowercased()
+        return NativeMemoryRetrievalLimits.commonWords.contains(word) ? nil : word
+    }
+
     private static func readings(_ text: String, subjects: [String], fallback: String? = nil,
                                  publishers: [String] = []) -> [(reading: Reading, owners: [String], refs: Set<Int>)] {
-        let pattern = /(?i)\b(\d+(?:\.\d+)?)\s*[-‐‑]?\s*(square\s+)?(km|mm|cm|m|kg|mg|g|ft|inches|inch|feet|foot|mi|miles?|(?:kilo|centi|milli)?met(?:er|re)s?|kilograms?|grams?)(²|\^2)?(?![\p{L}\d])/
-        let matches = text.matches(of: pattern)
+        let matches = text.matches(of: measurement)
         var subject = fallback
         var owners = [String]()
         return matches.enumerated().map { index, match in
@@ -75,12 +86,38 @@ struct NativeResearchClaims {
         }
     }
 
-    private static func facts(_ page: NativeResearchSource, subjects: [String]) -> Set<Reading> {
+    private struct Facts {
+        var all = Set<Reading>()
+        var specific = Set<Reading>()
+        var context = [Reading: Set<String>]()
+
+        static func terms(_ text: String, subjects: [String]) -> Set<String> {
+            let wording = text.replacing(measurement, with: "").replacing(/\[\d+\]/, with: "")
+            return Set(NativeChatLookBack.words(wording)).subtracting(NativeMemoryRetrievalLimits.commonWords)
+                .subtracting(subjects.map { $0.lowercased() })
+                .subtracting(["measure", "measures", "measuring", "measured", "spans", "span", "across", "wide", "long", "diameter", "diameters"])
+        }
+
+        func requested(_ reading: Reading) -> Bool {
+            specific.contains(reading) || (context[reading]?.isEmpty != false && !specific.contains { $0.subject == reading.subject })
+        }
+
+        func supports(_ reading: Reading, claim: String, component: String?, subjects: [String]) -> Bool {
+            let matches = all.filter { $0.value == reading.value && (reading.subject == nil || $0.subject == reading.subject) }
+            guard !matches.isEmpty else { return false }
+            guard let component, !matches.contains(where: requested) else { return true }
+            guard !claim.localizedCaseInsensitiveContains(component) else { return false }
+            let terms = Self.terms(claim, subjects: subjects)
+            return matches.contains { context[$0]?.isDisjoint(with: terms) == false }
+        }
+    }
+
+    private static func facts(_ page: NativeResearchSource, subjects: [String], component: String?) -> Facts {
         let content = plain(page.content).replacingOccurrences(of: #"([.!?])\s+(?=[\p{Lu}])"#, with: "$1\n", options: .regularExpression)
         let title = names(page.title, among: subjects)
         let fallback = title.count == 1 ? title.first : nil
         let lines = content.components(separatedBy: .newlines).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
-        var facts = Set<Reading>()
+        var facts = Facts()
         var headers = [String?]()
         var columns = [String?]()
         var row = [Reading]()
@@ -88,7 +125,7 @@ struct NativeResearchClaims {
             if row.count >= 2, columns.count.isMultiple(of: row.count),
                columns.prefix(row.count).compactMap({ $0 }).count >= 2, columns.dropFirst(row.count).allSatisfy({ $0 == nil }) {
                 for (name, item) in zip(columns, row) {
-                    if let name { facts.insert(Reading(value: item.value, subject: name)) }
+                    if let name { facts.all.insert(Reading(value: item.value, subject: name)) }
                 }
             }
             row.removeAll()
@@ -102,15 +139,33 @@ struct NativeResearchClaims {
                 headers.removeAll()
             }
             let items = readings(line, subjects: subjects, fallback: fallback).map(\.reading)
+            if let component, !items.isEmpty {
+                if line.localizedCaseInsensitiveContains(component) { facts.specific.formUnion(items) }
+                else {
+                    let terms = Facts.terms(line, subjects: subjects)
+                    for item in items { facts.context[item, default: []].formUnion(terms) }
+                }
+            }
             if !columns.isEmpty && named.isEmpty && items.count == 1 {
                 row.append(items[0])
             } else {
                 finishRow()
             }
-            if columns.isEmpty || !named.isEmpty || items.count != 1 { facts.formUnion(items) }
+            if columns.isEmpty || !named.isEmpty || items.count != 1 { facts.all.formUnion(items) }
         }
         finishRow()
         return facts
+    }
+
+    private static func claimsAbsence(_ text: String, publisher: Bool) -> Bool {
+        let source = #"\b(?:pages?|articles?|sites?|sources?|reports?|publications?)\b"#
+        let excerpt = #"\b(?:excerpts?|snippets?|passages?|available text)\b"#
+        let words = text.lowercased()
+        guard publisher || words.range(of: source, options: .regularExpression) != nil,
+              words.range(of: excerpt, options: .regularExpression) == nil else { return false }
+        let verb = #"(?:contain|mention|state|give|specif|list|include|provid|report|show|appear|publish|disclose|offer|found|present|availabl)"#
+        let absence = #"\b(?:(?:does|do|did|is|are|was|were|has|have)(?: not|n['’]t)\s+(?:explicitly\s+)?\#(verb)|lacks?\b|omits?\b|missing (?:from|on|in)\b|(?:\#(verb)\w*|has|have|had)\s+(?:no|neither)\b|(?:no|neither|none|nothing)\b[^.!?]*\b\#(verb))"#
+        return words.range(of: absence, options: .regularExpression) != nil
     }
 
     private static func withoutEmptySections(_ lines: [String]) -> [String] {
@@ -134,10 +189,11 @@ struct NativeResearchClaims {
 
     init(_ draft: String, request: String, evidence: NativeResearchEvidence, sources: [NativeResearchSource]) {
         let subjects = Self.subjects(request, publishers: evidence.publishers)
+        let component = Self.component(request)
         let provided = sources.map { PulseSource(n: $0.n, title: $0.title, url: $0.url) }
         let publisherNames = evidence.publishers.map(\.name)
         let pages = sources.map { page in
-            (page: page, facts: Self.facts(page, subjects: subjects), owner: evidence.publishers.first(where: { $0.owns(page) })?.name)
+            (page: page, facts: Self.facts(page, subjects: subjects, component: component), owner: evidence.publishers.first(where: { $0.owns(page) })?.name)
         }
         let body = CitationResolver.withoutWrittenList(draft, sources: provided)
             .replacingOccurrences(of: #"\[(\d+)\]\(https?://[^\s)]+\)"#, with: "[$1]", options: .regularExpression)
@@ -155,6 +211,10 @@ struct NativeResearchClaims {
                 let refs = NativeResearchWorker.citations(in: plain).numbers
                 let cited = pages.filter { refs.contains($0.page.n) }
                 let attribution = Self.names(plain, among: publisherNames)
+                if Self.claimsAbsence(plain, publisher: !attribution.isEmpty) {
+                    rejected = true
+                    return nil
+                }
                 var items = Self.readings(plain, subjects: subjects, publishers: publisherNames)
                 if table && !items.isEmpty && headers != cells && headers.count == cells.count {
                     let subject = Self.names(Self.plain(cells.dropFirst().first ?? ""), among: subjects)
@@ -186,15 +246,15 @@ struct NativeResearchClaims {
                 for item in items {
                     let matching = cited.filter { source in
                         guard item.refs.contains(source.page.n) else { return false }
-                        if item.reading.subject != nil { return source.facts.contains(item.reading) }
-                        return source.facts.contains { $0.value == item.reading.value }
+                        return source.facts.supports(item.reading, claim: plain, component: component, subjects: subjects)
                     }
                     if matching.isEmpty || item.owners.contains(where: { name in !matching.contains { $0.owner == name } }) {
                         rejected = true
                         return nil
                     }
                     if matching.contains(where: { $0.owner != nil }) {
-                        if let subject = item.reading.subject, !item.reading.value.hasSuffix("²") { supported.insert(subject) }
+                        if let subject = item.reading.subject, !item.reading.value.hasSuffix("²"),
+                           matching.contains(where: { $0.owner != nil && $0.facts.requested(item.reading) }) { supported.insert(subject) }
                     } else { secondary = true }
                 }
                 verified.formUnion(supported)
@@ -207,12 +267,12 @@ struct NativeResearchClaims {
         let missing = subjects.filter { !verified.contains($0) }
         var gaps = [String]()
         if let gap = evidence.gap(retained, sources: sources) { gaps.append(gap) }
-        if !missing.isEmpty { gaps.append("I couldn’t verify the requested measurements for " + missing.joined(separator: " and ") + ".") }
-        if rejected && gaps.isEmpty { gaps.append("I left out details I couldn’t verify in the cited pages.") }
+        if !missing.isEmpty { gaps.append("I couldn’t verify the requested measurements for " + missing.joined(separator: " and ") + " from the available excerpts.") }
+        if rejected && gaps.isEmpty { gaps.append("I left out details I couldn’t verify in the available excerpts.") }
         unresolved = missing.count + gaps.count + (rejected ? 1 : 0)
         needsCorrection = unresolved > 0
         let references = rejected && NativeResearchWorker.citations(in: retained).numbers.isEmpty
-            ? "Pages checked: " + sources.map { "[\($0.n)]" }.joined(separator: " ") : ""
+            ? "Available sources: " + sources.map { "[\($0.n)]" }.joined(separator: " ") : ""
         report = (gaps + [retained, references]).filter { !$0.isEmpty }.joined(separator: "\n\n")
     }
 }

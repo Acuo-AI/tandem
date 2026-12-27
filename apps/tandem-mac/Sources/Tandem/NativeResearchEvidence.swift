@@ -139,12 +139,14 @@ struct NativeResearchEvidence: Codable, Equatable, Sendable {
 
     func gap(_ report: String, sources: [NativeResearchSource]) -> String? {
         let cited = NativeResearchWorker.citations(in: report).numbers
-        let missing = publishers.filter { publisher in
-            !sources.contains { publisher.owns($0) && cited.contains($0.n) }
+        let missing = publishers.filter { publisher in !sources.contains(where: publisher.owns) }
+        let partial = publishers.filter { publisher in
+            !missing.contains(publisher) && !sources.contains { publisher.owns($0) && cited.contains($0.n) }
         }
-        guard !missing.isEmpty else { return nil }
-        let names = missing.map(\.name).joined(separator: ", ")
-        return "I couldn’t verify the requested information from \(names) directly."
+        var gaps = [String]()
+        if !missing.isEmpty { gaps.append("I couldn’t verify the requested information from \(missing.map(\.name).joined(separator: ", ")) directly.") }
+        if !partial.isEmpty { gaps.append("I couldn’t verify the requested details from the available \(partial.map(\.name).joined(separator: ", ")) excerpts.") }
+        return gaps.isEmpty ? nil : gaps.joined(separator: " ")
     }
 
     func guidance(_ sources: [NativeResearchSource]) -> String {
@@ -153,7 +155,7 @@ struct NativeResearchEvidence: Codable, Equatable, Sendable {
             return publisher.name + " (" + publisher.domain + "): " + (numbers.isEmpty ? "no matching pages" : numbers.joined(separator: " "))
         }
         return "\n\nRequested publishers and actual page locations:\n" + coverage.joined(separator: "\n") +
-            "\nA matching address alone does not establish a fact. Verify each requested item and measurement against the cited text. State exactly what is missing. Do not substitute an article mentioning a publisher for that publisher's own material. Keep supported findings, clearly distinguish secondary evidence and omit a separate URL list. The app links citations."
+            "\nThese are excerpts. Never claim the full page omits a fact, even when the excerpt lacks it. Distinguish a missing publisher from a measurement you could not verify in the available text. A matching address alone does not establish a fact. Verify each measurement against the correct subject, component, unit and cited text. Keep parenthetical units with the same measurement. Do not substitute an article mentioning a publisher for that publisher's own material. Keep supported findings, clearly distinguish secondary evidence and omit a separate URL list. The app links citations."
     }
 
     mutating func followUp(_ checkpoint: inout NativeResearchCheckpoint, review: String?, cap: Int) -> Bool {

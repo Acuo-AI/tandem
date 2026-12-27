@@ -12,6 +12,7 @@ enum ResearchEvidenceSelftest {
         try recoveryContract()
         try measurementAttribution()
         try publisherLocation()
+        try await pagePassages()
         try await interruption(stop: true)
         try await interruption(stop: false)
         let repository = try LocalChatRepository(inMemory: true)
