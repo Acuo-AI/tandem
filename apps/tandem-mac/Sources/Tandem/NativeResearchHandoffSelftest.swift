@@ -1,0 +1,294 @@
+import Foundation
+import GRDB
+
+@MainActor
+enum NativeResearchHandoffSelftest {
+    typealias Chat = CompanionAskedWorkFixture
+    typealias Talk = CompanionAskedWorkTransport
+    typealias Delivery = NativeTaskDeliverySelftest
+    typealias Calls = NativeBoundedToolFixture
+
+    static let require = NativeTaskFixture.require
+    nonisolated static let request = "@Research Compare quiet reading spaces in three public libraries. Use at most two searches. Give me a short report here with links to their websites. Don't save a file."
+    nonisolated static let question = "What color is the fictional moon?"
+    nonisolated static let answer = "The fictional moon is blue."
+    nonisolated static let objective = "Find quiet reading rooms at three public libraries and cite the libraries' own websites."
+    nonisolated static let duplicate = "Here is my own report about reading spaces."
+
+    nonisolated static func research() -> NativeChatToolCall {
+        Talk.call(NativeTaskTools.toolName, ["worker_type": .string("research"), "objective": .string(objective),
+            "deliverables": .array([.string("A brief comparison with links")]), NativeTaskTools.placeKey: .string(NativeTaskTools.inReply)])
+    }
+
+    nonisolated static func missingPlace() -> NativeChatToolCall {
+        Talk.call(NativeTaskTools.toolName, ["worker_type": .string("research"), "objective": .string(objective)])
+    }
+
+    static func searchTool(_ searches: NativeBoundedToolLedger) -> NativeToolDefinition {
+        var search = Calls.definition(searches)
+        search.effect = .read
+        return search
+    }
+
+    static func run() async throws {
+        try await oneReport()
+        try await batchedAndRepaired()
+        try await interruptedDraft()
+        try await rejectedDraft()
+        try await separateQuestion()
+        try await missingStart()
+        try await decision()
+        try await stopped()
+        try receipts()
+    }
+
+    static func oneReport() async throws {
+        let searches = NativeBoundedToolLedger()
+        let harness = try Chat.harness(enabled: [NativeWebTools.researchToolID, NativeWebTools.searchToolID],
+                                       extra: [searchTool(searches)]) { _, messages, tools in
+            if tools.isEmpty && messages.first?.content == NativeResearchHandoff.scopePrompt { return Talk.say(#"{"covered":true}"#) }
+            switch messages.filter({ $0.role == "tool" }).count {
+            case 0: return Talk.hand([research()])
+            case 1: return Talk.hand([Calls.call("one", query: "library study rooms"), Calls.call("two", query: "library quiet spaces")])
+            default: return Talk.say(duplicate)
+            }
+        }
+        defer { harness.store.conversationTurnLoop?.cancel() }
+        let id = try ReplyClaimEveryChatSelftest.chat(harness, .ordinary)
+        let saved = try await Chat.send(harness, request, conversationID: id, typed: true)
+        let starts = try Chat.references(harness)
+        let count = await searches.started
+        let shown = harness.store.selected?.messages.first { $0.id == saved.id }
+        try require(count == 0 && saved.toolActivities.map(\.name) == [NativeTaskTools.toolName] &&
+                    !harness.transport.records.contains { Talk.answered($0.messages) },
+                    "Chat must end without doing any of the research. Got \(count) searches and \(saved.text)")
+        try require(starts.count == 1 && harness.posts.count == 1 && starts.first?.origin.conversationID == id &&
+                    starts.first?.request.objective == objective, "One research request starts in the right conversation")
+        try require(shown?.text == saved.text && saved.text == "I’ve started the research." &&
+                    saved.sources.isEmpty && Chat.results(saved).first?.contains("\"started\":true") == true,
+                    "Only the confirmed start is shown and saved: \(saved.text)")
+        let checked = harness.transport.records.filter { $0.tools.isEmpty && $0.user.contains(objective) }
+        try require(checked.count == 1 && checked[0].user.contains(request), "The check compares the original request with what was started")
+        guard let reference = starts.first, let remote = reference.remoteTaskID else {
+            throw NativeTaskFixture.Failure.assertion("The research is saved")
+        }
+        let work = Delivery.Work(reference: reference, remote: remote)
+        if let update = try Delivery.save(harness.repository, work, Delivery.snapshot(reference, remote: remote, state: "running")) {
+            harness.store.applyNativeTaskUpdates([update])
+        }
+        try require(Delivery.card(try Delivery.replyMessage(harness.repository, work))?.canCancel == true,
+                    "The running research keeps Stop on its original reply")
+        if let update = try Delivery.save(harness.repository, work, Delivery.research(work)) {
+            harness.store.applyNativeTaskUpdates([update, update])
+        }
+        let delivered = try Delivery.delivered(harness.repository, id)
+        try require(delivered.count == 1 && delivered[0].text.contains("Bates Hall") &&
+                    harness.store.selected?.messages.filter { $0.delivery != nil }.map(\.id) == delivered.map(\.id),
+                    "One linked report arrives")
+        let directory = try Delivery.libraryScratch()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let url = directory.appendingPathComponent("chat.sqlite")
+        try harness.repository.database.backup(to: LocalChatRepository(url: url).database)
+        let reopened = try LocalChatRepository(url: url)
+        let again = try reopened.deliverTaskMessages(id: reference.id)
+        let replies = try reopened.messages(conversationID: id).filter { $0.role == .assistant }
+        try require(again.isEmpty && replies.map(\.text) == [saved.text, delivered[0].text],
+                    "Reopening keeps one acknowledgement and one result")
+    }
+
+    static func batchedAndRepaired() async throws {
+        for index in 0...3 {
+            let repair = index == 3
+            let searches = NativeBoundedToolLedger()
+            let harness = try Chat.harness(enabled: [NativeWebTools.researchToolID, NativeWebTools.searchToolID],
+                                           extra: [searchTool(searches)]) { _, messages, tools in
+                if tools.isEmpty { return Talk.say("unreadable") }
+                let count = messages.filter { $0.role == "tool" }.count
+                if repair && count == 0 { return Calls.round([missingPlace()], content: "I’ve started the research.") }
+                let pending = [Calls.call("one", query: "library study rooms"), Calls.call("two", query: "library quiet spaces")]
+                if count == (repair ? 1 : 0) {
+                    var batch = repair ? [] : pending
+                    batch.insert(research(), at: index == 1 ? 1 : 0)
+                    if index == 2 { batch.insert(research(), at: 1) }
+                    return Talk.hand(batch)
+                }
+                return count == 2 ? Talk.hand(pending) : Talk.say(duplicate)
+            }
+            if repair {
+                harness.transport.failAfterStreaming { $0.first?.content == NativeResearchHandoff.scopePrompt ||
+                    $0.first?.content == NativeResearchHandoff.separatePrompt }
+            }
+            defer { harness.store.conversationTurnLoop?.cancel() }
+            let id = try ReplyClaimEveryChatSelftest.chat(harness, .ordinary)
+            let reply = try await Chat.send(harness, request, conversationID: id, typed: true)
+            let count = await searches.started
+            try require(count == 0 && reply.toolActivities.map(\.state) == (repair ? [.failed, .succeeded] : [.succeeded]) &&
+                        reply.text == "I’ve started the research." && harness.posts.count == 1 &&
+                        (try Chat.references(harness)).count == 1, "Only confirmed research runs, even after a repair or with extra calls: \(reply.text)")
+        }
+    }
+
+    static func interruptedDraft() async throws {
+        let fact = "The telescope launched in 2021."
+        let story = "I started school in 2018."
+        for (asked, draft, expected) in [(request, "I’ve started the research.", ""),
+                                        (request, "Your new assignment is running.", ""),
+                                        ("Write a first-person memoir.", story, story),
+                                        ("When was the telescope launched?", fact, fact),
+                                        ("What did the researchers say?", fact, fact),
+                                        (request, fact + " I’ve started the research.", fact)] {
+            let harness = try Chat.harness { _, _, _ in nil }
+            defer { harness.store.conversationTurnLoop?.cancel() }
+            harness.transport.streamBeforeHold(draft)
+            let id = try ReplyClaimEveryChatSelftest.chat(harness, .ordinary)
+            try require(harness.store.sendText(asked, conversationID: id, fromComposer: true), "The question sends")
+            try await NativeSessionFixture.eventually("The first words arrived") {
+                harness.transport.holding && harness.store.turnExecutions.values.first?.written != nil
+            }
+            guard let reply = harness.store.selected?.messages.last else { throw NativeTaskFixture.Failure.assertion("The reply exists") }
+            try require(reply.text == expected, "Keep the answer while a start is unconfirmed: \(reply.text)")
+            harness.store.stopAnswer(reply.id, by: .person)
+            try await NativeSessionFixture.eventually("Stop finishes") { harness.store.turnExecutions.isEmpty }
+            let saved = try harness.repository.messages(conversationID: id).last
+            try require(try Chat.references(harness).isEmpty && saved?.state == .interrupted && saved?.text == expected,
+                        "Stop keeps the answer without claiming a start: \(saved?.text ?? "")")
+        }
+    }
+
+    static func rejectedDraft() async throws {
+        let harness = try Chat.harness { _, messages, _ in
+            if messages.first?.content == NativeReplyMatch.claimPrompt {
+                return Talk.say(messages.last?.content.contains("I’ve started") == true ? #"{"claims":true}"# : #"{"claims":false}"#)
+            }
+            if messages.first?.content == NativeReplyMatch.sentencesPrompt { return Talk.say(#"{"unsupported":[0],"supported":[1]}"#) }
+            if messages.contains(where: { $0.role == "tool" }) { return Talk.say("The research didn’t start.") }
+            return Calls.round([missingPlace()], content: "I’ve started the research.")
+        }
+        harness.transport.scriptJudge()
+        defer { harness.store.conversationTurnLoop?.cancel() }
+        let id = try ReplyClaimEveryChatSelftest.chat(harness, .ordinary)
+        let reply = try await Chat.send(harness, request, conversationID: id, typed: true)
+        try require(try Chat.references(harness).isEmpty && reply.toolActivities.first?.state == .failed &&
+                    !reply.text.contains("I’ve started") && harness.store.selected?.messages.last?.text == reply.text,
+                    "A rejected proposal cannot leave its introduction in the answer: \(reply.text)")
+    }
+
+    static func separateQuestion() async throws {
+        for verdict in [#"{"covered":false}"#, #"{"covered":"true"}"#, "unknown", "unreadable", "related", nil] {
+            let mixed = verdict != nil
+            let related = verdict == "related"
+            let batch = verdict == "unknown" || related
+            let searches = NativeBoundedToolLedger()
+            let harness = try Chat.harness(enabled: [NativeWebTools.researchToolID, NativeWebTools.searchToolID],
+                                           extra: [searchTool(searches)]) { _, messages, tools in
+                if tools.isEmpty && messages.first?.content == NativeResearchHandoff.scopePrompt { return Talk.say(verdict ?? "") }
+                if tools.isEmpty && messages.first?.content == NativeResearchHandoff.separatePrompt {
+                    return Talk.say(verdict == #"{"covered":"true"}"# ? #"{"separate":"What color is the fictional moon?"}"# : "unreadable")
+                }
+                let count = messages.filter { $0.role == "tool" }.count
+                let lookup = Calls.call("separate", query: related ? "public library opening hours" : "fictional moon color")
+                if mixed && count == 0 { return Talk.hand(batch ? [research(), lookup] : [research()]) }
+                if count == (mixed ? 1 : 0) { return Talk.hand([lookup]) }
+                return Talk.say(related ? "The libraries open at ten." : answer)
+            }
+            defer { harness.store.conversationTurnLoop?.cancel() }
+            let id = try ReplyClaimEveryChatSelftest.chat(harness, .project)
+            let lookup = batch ? " Look this up now. " : " Also search the web now. "
+            let extra = related ? " Separately, look up the opening hours of those libraries now." : lookup + question
+            let text = mixed ? request + extra : question
+            let reply = try await Chat.send(harness, text, conversationID: id, typed: true)
+            let checks = harness.transport.records.filter { $0.messages.first?.content == NativeResearchHandoff.scopePrompt }
+            try require(checks.count == (mixed ? 1 : 0), "A quick lookup needs no scope check")
+            let searchesMade = await searches.started
+            try require(searchesMade == 1 && reply.text.contains(related ? "open at ten" : answer) && (try Chat.references(harness)).count == (mixed ? 1 : 0),
+                        "A separate lookup still works with or without a handoff: \(reply.text)")
+        }
+    }
+
+    static func missingStart() async throws {
+        let harness = try Chat.harness(search: false) { _, messages, _ in
+            if messages.first?.content == NativeReplyMatch.claimPrompt { return Talk.say(#"{"claims":true}"#) }
+            if messages.contains(where: { $0.role == "tool" }) { return Talk.say("I’ve started the research.") }
+            return Talk.hand([research()])
+        }
+        harness.transport.scriptJudge()
+        defer { harness.store.conversationTurnLoop?.cancel() }
+        let id = try ReplyClaimEveryChatSelftest.chat(harness, .ordinary)
+        let reply = try await Chat.send(harness, request, conversationID: id, typed: true)
+        try require(try Chat.references(harness).isEmpty && reply.toolActivities.first?.state == .failed &&
+                    !reply.text.contains("I’ve started"), "A failed start cannot be reported as a success: \(reply.text)")
+    }
+
+    static func decision() async throws {
+        let harness = try Chat.harness { _, messages, _ in
+            if messages.first?.content == NativeReplyMatch.claimPrompt { return Talk.say(#"{"claims":true}"#) }
+            if messages.contains(where: { $0.role == "tool" }) { return Talk.say("I’ve started the research.") }
+            return Calls.round([research()], content: "I’ve started the research.")
+        }
+        harness.transport.scriptJudge()
+        harness.store.nativeTurnToolTransform = { tool in
+            var copy = tool
+            if tool.id == NativeTaskTools.toolID { copy.confirmationFor = { _ in true } }
+            return copy
+        }
+        defer { harness.store.conversationTurnLoop?.cancel() }
+        let id = try ReplyClaimEveryChatSelftest.chat(harness, .ordinary)
+        try require(harness.store.sendText(request, conversationID: id, fromComposer: true), "The request sends")
+        try await NativeSessionFixture.eventually("The permission card appears") { !harness.store.turnConfirmations.isEmpty }
+        guard let (reply, card) = harness.store.turnConfirmations.first else {
+            throw NativeTaskFixture.Failure.assertion("The permission is pending")
+        }
+        try require(try Chat.references(harness).isEmpty && harness.store.selected?.messages.last?.text == "",
+                    "A pending permission cannot claim the research started")
+        harness.store.resolveTurnConfirmation(reply, approved: false, requestID: card.id)
+        try await NativeSessionFixture.eventually("The declined turn completes") { harness.store.turnExecutions.isEmpty }
+        let saved = try harness.repository.messages(conversationID: id).last
+        try require(try Chat.references(harness).isEmpty && saved?.toolActivities.first?.state == .failed &&
+                    saved?.text.contains("I’ve started") == false && harness.store.selected?.messages.last?.text == saved?.text,
+                    "A decline cannot be reported as a start: \(saved?.text ?? "")")
+    }
+
+    static func stopped() async throws {
+        let harness = try Chat.harness { _, messages, _ in
+            if messages.first?.content == NativeResearchHandoff.scopePrompt { return nil }
+            return Talk.hand([research()])
+        }
+        defer { harness.store.conversationTurnLoop?.cancel() }
+        let id = try ReplyClaimEveryChatSelftest.chat(harness, .ordinary)
+        try require(harness.store.sendText(request, conversationID: id, fromComposer: true), "The request sends")
+        try await NativeSessionFixture.eventually("The scope check waits") { harness.transport.holding }
+        guard let started = try Chat.references(harness).first else { throw NativeTaskFixture.Failure.assertion("The research start was recorded") }
+        harness.store.stopAnswer(started.origin.assistantMessageID, by: .person)
+        try await NativeSessionFixture.eventually("Stop reaches the research") {
+            ((try? harness.repository.taskReference(id: started.id)) ?? nil)?.cancelRequested == true
+        }
+        let stopped = try harness.repository.messages(conversationID: id).last
+        try require(stopped?.state == .interrupted && stopped?.text.contains("I’ve started") == false,
+                    "Stopping during the check cannot produce a late acknowledgement")
+    }
+
+    static func receipts() throws {
+        try require(!NativeResearchHandoff.accountedFor(request + " Remind me to return my book at noon.", by: objective) &&
+                    !NativeResearchHandoff.accountedFor(request + " Remind me to visit the public libraries at noon.", by: objective) &&
+                    !NativeResearchHandoff.accountedFor("@Research Compare public libraries and remind me to call a friend at noon.", by: objective) &&
+                    !NativeResearchHandoff.accountedFor(request + " " + question, by: objective) &&
+                    NativeResearchHandoff.accountedFor(request, by: objective), "Only requests covered by the research can end here")
+        let call = research()
+        let result = try NativeToolLoop.serializedResult(.object(["started": .bool(true), "message": .string(NativeTaskTools.acknowledged)]))
+        var item = NativeToolActivity(id: call.id, toolID: NativeTaskTools.toolID, name: call.name, title: NativeTaskTools.title,
+                                      round: 1, request: call.arguments, result: result, state: .succeeded, confirmationRequired: false)
+        try require(NativeResearchHandoff.confirmed(item), "The app's own receipt confirms the start")
+        for state in [NativeToolActivityState.pending, .failed, .canceled] {
+            item.state = state
+            try require(!NativeResearchHandoff.confirmed(item), "Only a successful call can confirm the start")
+        }
+        item.state = .succeeded
+        item.unconfirmed = true
+        try require(!NativeResearchHandoff.confirmed(item), "An uncertain start stays uncertain")
+        item.unconfirmed = nil
+        for field in [NativeJSONValue.bool(false), .null, .number(1), .string("true")] {
+            item.result = try NativeToolLoop.serializedResult(.object(["started": field, "message": .string(NativeTaskTools.acknowledged)]))
+            try require(!NativeResearchHandoff.confirmed(item), "Saved text alone cannot confirm a start")
+        }
+    }
+}

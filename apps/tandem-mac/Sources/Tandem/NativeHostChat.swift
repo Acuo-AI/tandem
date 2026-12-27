@@ -197,7 +197,8 @@ struct NativeHostChat: Sendable {
                     if !reply.toolCalls.isEmpty, !text.isEmpty {
                         let proposed = reply.toolCalls.compactMap { call -> String? in
                             guard let tool = offered.first(where: { $0.name == call.name }) else { return call.name }
-                            guard tool.effect != .read else { return nil }
+                            guard tool.effect != .read ||
+                                NativeResearchHandoff.proposed(toolID: tool.id, name: call.name, request: call.arguments) else { return nil }
                             return NativeReplyMatch.named(tool.title, argumentsJSON: call.arguments)
                         }
                         let unsuccessful = activities.filter { failures.contains($0.id) }.map { $0.title + " failed" }

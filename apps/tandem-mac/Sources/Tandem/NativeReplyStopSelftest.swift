@@ -105,7 +105,7 @@ enum NativeReplyStopSelftest {
                 return Chat.say(#"{"denies":false,"beyond":"promise"}"#)
             }
             if NativeRequestAuthorizer.asksClaim(messages) { return Chat.say(NativeRequestAuthorizer.plainClaim(messages)) }
-            if Chat.answered(messages) { return nil }
+            if Chat.answered(messages) || messages.first?.content == NativeResearchHandoff.scopePrompt { return nil }
             guard user == request, tools.contains(where: { $0.name == NativeTaskTools.toolName }) else { return Chat.say(answer) }
             attempts.value += 1
             if guideFirst && attempts.value == 1 {

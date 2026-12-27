@@ -218,10 +218,12 @@ final class NativeTurnAuthorityTransport: NativeChatTransport, @unchecked Sendab
         let current = messages.last(where: { $0.role == "user" })?.content ?? ""
         return AsyncThrowingStream { continuation in
             let task = Task {
-                if current == NativeTurnAuthorityFixture.first && messages.last?.role == "tool" {
-                    lock.withLock { waiting = true }
-                    await gate.wait()
-                    continuation.yield(.init(content: "Research has started.", toolCalls: [], finishReason: "stop"))
+                if messages.first?.content == NativeResearchHandoff.scopePrompt, tools.isEmpty {
+                    if NativeToolActivityText.fields(current)?["message"] == .string(NativeTurnAuthorityFixture.first) {
+                        lock.withLock { waiting = true }
+                        await gate.wait()
+                    }
+                    continuation.yield(.init(content: #"{"covered":true}"#, toolCalls: [], finishReason: "stop"))
                 } else if current.contains("What did I ask") {
                     continuation.yield(.init(content: "You asked for NASA sources about lunar water ice.", toolCalls: [], finishReason: "stop"))
                 } else if messages.last?.role == "user" {

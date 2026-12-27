@@ -15,6 +15,7 @@ enum NativeAskedRequestSelftest {
     nonisolated static let contextTokens = 32_768
 
     static func run() async throws {
+        try await NativeResearchHandoffSelftest.run()
         try savedShape()
         try await lookup()
         for kind in ["research", "document"] {
