@@ -1026,6 +1026,8 @@ struct NativeToolLoop: Sendable {
                         var last = NativeChatStreamSnapshot(content: "", toolCalls: [], finishReason: nil)
                         let group = activities.allSatisfy { $0.reads == true && $0.state == .succeeded }
                             ? try await evidence.groupCall(offered: offered, promise: promise) : nil
+                        let handedOff = companion && round == 2 && !waitingForResult.isEmpty && !failedStart() && recordedRefusals.isEmpty &&
+                            NativeCompanionHandoff.completeQuestion(activities, asked: promise?.assignment ?? "", content: content)
                         var refreshes = 0
                         while true {
                             let schemas = offered.map(NativeToolAdapter.schema)
@@ -1041,7 +1043,8 @@ struct NativeToolLoop: Sendable {
                                 budget(presented($0), schemas: schemas, rules: ruleBytes, window: served)
                             }
                             history = NativeToolResultBudget.fitted(refreshed.history, budget: measure(refreshed.history))
-                            if let compaction, let shorter = try await compaction(history, measure) {
+                            let deferSummary = companion && !waitingForResult.isEmpty && NativeCompanionHandoff.hasRoom(measure(history), receiptOnly: handedOff)
+                            if let compaction, !deferSummary, let shorter = try await compaction(history, measure) {
                                 history = NativeToolResultBudget.fitted(shorter, budget: measure(shorter))
                             }
                             let standing = beside?() ?? []
@@ -1061,11 +1064,17 @@ struct NativeToolLoop: Sendable {
                                     try await unchanged(used)
                                 }
                                 let validate: @Sendable () async throws -> Void = { try await check(false) }
-                                if group != nil { try await validate() }
+                                if group != nil || handedOff { try await validate() }
                                 let recovering = refreshes > 0 || activities.last?.state == .failed
                                 let reason: NativeChatTiming.Event = correctingAnswer ? .correction : recovering ? .recovery :
                                     (activities.isEmpty ? .answer : .grounding)
                                 let requestStream: @Sendable () -> AsyncThrowingStream<NativeChatStreamSnapshot, Error> = {
+                                    if handedOff {
+                                        return AsyncThrowingStream {
+                                            $0.yield(NativeChatStreamSnapshot(content: NativeCompanionHandoff.progress, toolCalls: [], finishReason: "stop"))
+                                            $0.finish()
+                                        }
+                                    }
                                     if let group {
                                         return AsyncThrowingStream {
                                             $0.yield(NativeChatStreamSnapshot(content: "", toolCalls: [group], finishReason: "tool_calls"))
@@ -1139,6 +1148,11 @@ struct NativeToolLoop: Sendable {
                         try Task.checkCancellation()
                         if let host, await host.run.cancelled {
                             try Task.checkCancellation()
+                            continuation.yield(NativeToolTurnSnapshot(content: last.content, activities: activities))
+                            continuation.finish()
+                            return
+                        }
+                        if handedOff, last.toolCalls.isEmpty, last.finishReason == "stop", last.content == NativeCompanionHandoff.progress {
                             continuation.yield(NativeToolTurnSnapshot(content: last.content, activities: activities))
                             continuation.finish()
                             return

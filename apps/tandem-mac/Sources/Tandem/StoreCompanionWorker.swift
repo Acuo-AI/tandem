@@ -34,6 +34,7 @@ final class NativeCompanionWorkerRelay: @unchecked Sendable {
         var environment = NativeCompanionWorkerEnvironment(
             context: { [weak self] _ in
                 guard let store = self?.lock.withLock({ self?.store }) else { return nil }
+                await store.nativeMCP?.waitForOpening()
                 return await MainActor.run { store.companionWorkerContext() }
             },
             unattendedHeld: { [weak self] in

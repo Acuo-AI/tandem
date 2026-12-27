@@ -161,9 +161,13 @@ enum NativeMCPLaunchSelftest {
     }
 
     static func scheduled() async throws {
-        let disk = Disk(["native_mcp_servers": [row.merging(["stays_connected": true]) { $1 }]]), house = House()
+        var legacy = row
+        legacy.removeValue(forKey: "scopes")
+        let disk = Disk(["native_mcp_servers": [legacy.merging(["stays_connected": true]) { $1 }]]), house = House()
         house.set(delay: .milliseconds(80))
         let (manager, config) = launch(disk, house)
+        await manager.waitForOpening()
+        try check(manager.authority.definitions(scope: unattended).count == 1 && house.count == 1, "A resumed companion sees the opening service without a second connection")
         await manager.settleReconnects(scope: unattended)
         try check(manager.authority.definitions(scope: unattended).count == 1, "A run at launch waits for the reconnect")
         house.set(down: true)
@@ -171,6 +175,9 @@ enum NativeMCPLaunchSelftest {
         let (waiting, waitingConfig) = launch(disk, house, delays: [.zero, .seconds(300)])
         try await wait("The first try fails") { house.count >= 3 && !waiting.servers[0].connecting && waiting.reconnects(waiting.servers[0]) }
         try await Task.sleep(for: .milliseconds(40))
+        let attempts = house.count
+        await waiting.waitForOpening()
+        try check(house.count == attempts && !connected(waiting), "An unavailable service keeps its retry schedule")
         house.set()
         let started = ContinuousClock.now
         await waiting.settleReconnects(scope: unattended)

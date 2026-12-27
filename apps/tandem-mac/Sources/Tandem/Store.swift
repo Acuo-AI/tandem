@@ -3171,6 +3171,7 @@ final class ChatStore: ObservableObject {
         guard !started else { return nil }
         let judge = NativeRequestAuthorizer.chat(transport: transport, model: model)
         var check = NativeCompanionPromiseCheck(assignment: said, judge: NativeChatTiming.recording(timing, .grounding, judge))
+        check.readingJudge = NativeChatTiming.recording(timing, .grounding, NativeRequestAuthorizer.quiet(transport: transport, model: model))
         check.requiresVerifiedOutcome = portable
         check.startsWork = isCompanionThread(turn.conversationID)
         let references = nativeTaskReferences

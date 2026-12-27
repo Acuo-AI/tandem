@@ -18,6 +18,20 @@ extension NativeHostSelftest {
         var activity = NativeToolActivity(id: "check", toolID: NativeTaskTools.toolID, name: NativeTaskTools.toolName,
                                           title: NativeTaskTools.title, round: 1, request: request,
                                           result: #"{"started":true}"#, state: .succeeded, confirmationRequired: false)
+        let ordinary = NativeChatBudget.measure([.init(role: "user", content: "Read the lights.")], window: .reported(8192), outputTokens: 256)
+        let full = NativeChatBudget.measure([.init(role: "user", content: String(repeating: "data", count: 8192))], window: .reported(8192), outputTokens: 256)
+        try require(NativeCompanionHandoff.hasRoom(ordinary) && !NativeCompanionHandoff.hasRoom(full), "A handoff never skips required compaction")
+        let asked = "Are the studio lights on?"
+        var accepted = activity
+        accepted.request = #"{"worker_type":"general","asked_for_in":"reply","objective":"Are the studio lights on?\nLook in the studio."}"#
+        accepted.result = try NativeToolLoop.serializedResult(.object(["started": .bool(true), "message": .string(NativeTaskTools.startTheRest)]))
+        try require(NativeCompanionHandoff.completeQuestion([accepted], asked: asked, content: "") &&
+                    !NativeCompanionHandoff.completeQuestion([accepted], asked: asked, content: "Here is the draft.") &&
+                    !NativeCompanionHandoff.completeQuestion([accepted], asked: asked + " What about the hall?", content: "") &&
+                    !NativeCompanionHandoff.completeQuestion([accepted, activity], asked: asked, content: ""),
+                    "Only the complete, accepted question can end the handoff without another model request")
+        accepted.result = try NativeToolLoop.serializedResult(.object(["started": .bool(false), "message": .string(NativeTaskTools.startTheRest)]))
+        try require(!NativeCompanionHandoff.completeQuestion([accepted], asked: asked, content: ""), "An earlier request is not a new start")
         let pending = NativeCompanionHandoff.pending([activity])
         let prompt = NativeCompanionPromiseCheck(assignment: "What about the one for the rest of the house?", judge: { messages in
             if messages.first?.content == NativeReplyMatch.sentencesPrompt { return #"{"supported":[0],"unsupported":[1]}"# }
@@ -25,6 +39,8 @@ extension NativeHostSelftest {
         })
         let initial = "I’ll check the house thermostat."
         let progress = try await NativeCompanionHandoff.checked(initial, pending: pending, promise: prompt)
+        let repeated = try await NativeCompanionHandoff.checked(initial + "\n\n\n\n" + initial, pending: pending, promise: prompt)
+        try require(repeated == initial, "The same progress line before and after one lookup appears once")
         let falseReading = try await NativeCompanionHandoff.checked("It reads 72 degrees.", pending: pending, promise: prompt)
         let mixed = try await NativeCompanionHandoff.checked("Seven plus five is twelve. It reads 72 degrees.", pending: pending, promise: prompt)
         try require(progress == initial && falseReading == NativeCompanionHandoff.progress &&
@@ -81,6 +97,21 @@ extension NativeHostSelftest {
                         "An invalid batch yields neither a reading nor a promise")
         }
         let spoken = "What does the house thermostat read?"
+        let single = try CompanionAskedWorkFixture.harness { _, messages, _ in
+            if CompanionAskedWorkTransport.answered(messages) { return CompanionAskedWorkTransport.say("Another generation") }
+            let call = CompanionAskedWorkTransport.general(spoken, place: NativeTaskTools.inReply)
+            return NativeChatStreamSnapshot(content: "", toolCalls: [call], finishReason: "tool_calls")
+        }
+        let compactions = NativeChatRulesCounter()
+        single.store.compactionPolicy = NativeChatCompactionPolicy { input in
+            if input.replying { compactions.hit() }
+            return nil
+        }
+        let receipt = try await CompanionAskedWorkFixture.send(single, spoken)
+        let startedWork = try CompanionAskedWorkFixture.references(single)
+        try require(receipt.text == NativeCompanionHandoff.progress && startedWork.count == 1 &&
+                    !single.transport.records.contains { CompanionAskedWorkTransport.answered($0.messages) } && compactions.count == 0,
+                    "One accepted question frees the model for the lookup without a second generation or summary: \(receipt.text), starts \(startedWork.count), compactions \(compactions.count), requests \(single.transport.records.map { $0.messages.last?.role ?? "" })")
         let reported = "I checked. It reads 72 degrees."
         let automatic = CompanionAskedWorkTransport { _, messages, _ in
             CompanionAskedWorkTransport.answered(messages) ? finish : CompanionAskedWorkTransport.say(reported)

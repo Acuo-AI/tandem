@@ -1,5 +1,6 @@
 import Foundation
 import CryptoKit
+import os
 
 struct NativeTheseusStart: Encodable, Sendable {
     let type = "start"
@@ -378,6 +379,7 @@ enum NativeTheseusWorker {
             let ordinal = NativeTheseusOrdinal()
             let beforeReply = checkpoint
             try run.requireCoverage(checkpoint)
+            let delivered = OSAllocatedUnfairLock<NativeServiceDisplay?>(initialState: nil)
             let data = try await driver(nativeTaskEncoded(start)) { raw in
                 try run.checkAssignment()
                 let request = try JSONDecoder().decode(NativeTheseusModelRequest.self, from: raw)
@@ -416,6 +418,10 @@ enum NativeTheseusWorker {
                 try run.checkReply(issued, draft: !compaction && result.toolCalls.isEmpty ? beforeReply : nil)
                 guard result.finishReason != "length" else { throw NativeTheseusFailure(code: "response_cut_short") }
                 guard ["stop", "tool_calls"].contains(result.finishReason) else { throw NativeTheseusFailure(code: "incomplete") }
+                if !compaction, result.toolCalls.isEmpty {
+                    let display = NativeServiceDisplay.received(request: run.typedRequest, messages: messages, tools: run.context.tools)
+                    delivered.withLock { $0 = display }
+                }
                 return try nativeTaskEncoded(NativeTheseusModelResult(id: request.id, content: result.content,
                     tool_calls: result.toolCalls, finish_reason: result.finishReason))
             }
@@ -437,7 +443,9 @@ enum NativeTheseusWorker {
             var next = checkpoint
             next.rounds += 1
             next.automaticRetryRound = nil
-            let reply = calls.isEmpty ? NativeOutputCheck.corrected(boundary.content ?? "", rules: environment.outputRules()) : ""
+            let original = boundary.content ?? ""
+            let shown = delivered.withLock { $0 }?.shown(original, activities: []) ?? original
+            let reply = calls.isEmpty ? NativeOutputCheck.corrected(shown, rules: environment.outputRules()) : ""
             if boundary.type == "final", let result = try await run.scheduledProgress(&next, text: reply) { return result }
             do {
                 next.historyRevision = try states.append(boundary.snapshot, task: task, previous: checkpoint.historyRevision,
