@@ -295,10 +295,14 @@ actor NativeTaskTracker {
     }
 
     func cancel(_ id: UUID) async {
-        guard (try? repository.requestTaskCancellation(id: id)) != nil,
-              let reference = try? repository.taskReference(id: id) else { return }
+        guard (try? repository.requestTaskCancellation(id: id)) != nil else { return }
+        await deliverCancellation(id)
+    }
+
+    func deliverCancellation(_ id: UUID) async {
+        guard let reference = try? repository.taskReference(id: id), reference.cancelRequested else { return }
         let lease = try? actionSession(for: reference)
-        let owned = actions.insert(id).inserted
+        let owned = !reference.isLocalChatDocument && actions.insert(id).inserted
         defer { if owned { actions.remove(id) } }
         if let remote = reference.remoteTaskID { states[remote]?.invalidate() }
         defer { if let remote = reference.remoteTaskID { states[remote]?.invalidate() } }
@@ -307,7 +311,7 @@ actor NativeTaskTracker {
         if let update = try? repository.projectTask(id: id, snapshot: nil, cursor: 0,
             connectionNote: note, lease: lease, generation: nil) { await onUpdate([update]) }
         if let lease, !current(lease) { return }
-        _ = try? await service.requestCancellation(id)
+        _ = try? await service.deliver(id)
     }
 
     func fresh(_ id: UUID) async -> NativeTaskSnapshot? {

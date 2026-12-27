@@ -299,7 +299,7 @@ extension ChatStore {
         if let nativeTaskTracker {
             let presses = nativeTaskStopPresses
             presses.insert(id)
-            await nativeTaskTracker.cancel(id)
+            await nativeTaskTracker.deliverCancellation(id)
             presses.remove(id)
         }
         let deadline = ContinuousClock.now.advanced(by: waiting)

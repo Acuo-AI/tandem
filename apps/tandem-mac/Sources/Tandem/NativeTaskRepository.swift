@@ -267,8 +267,9 @@ extension LocalChatRepository: NativeTaskRepository {
     func acknowledgeTaskCancellation(id: UUID, snapshot: NativeTaskSnapshot) throws -> NativeTaskReference {
         try mutateTaskReference(id) { reference in
             guard reference.remoteTaskID == snapshot.id,
-                  reference.createRequest.payload == snapshot.payload,
-                  snapshot.cancelRequested || snapshot.state.isTerminal else { throw NativeTaskError.invalidResponse }
+                  reference.createRequest.payload == snapshot.payload else { throw NativeTaskError.invalidResponse }
+            if reference.isLocalChatDocument, !reference.cancelRequested { return }
+            guard snapshot.cancelRequested || snapshot.state.isTerminal else { throw NativeTaskError.invalidResponse }
             if NativeTaskReference.older(snapshot, than: reference.snapshot) { return }
             if reference.snapshot?.state.isTerminal == true {
                 reference.cancelDelivered = true

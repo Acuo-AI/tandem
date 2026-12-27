@@ -159,7 +159,7 @@ extension ChatStore {
         let presses = nativeTaskStopPresses
         presses.insert(id)
         Task {
-            await nativeTaskTracker.cancel(id)
+            await nativeTaskTracker.deliverCancellation(id)
             presses.remove(id)
         }
     }

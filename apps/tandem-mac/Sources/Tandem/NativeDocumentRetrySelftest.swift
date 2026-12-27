@@ -12,6 +12,8 @@ enum NativeDocumentRetrySelftest {
     }
 
     static func run() async throws {
+        try await retryDuringStop(throughTracker: true)
+        try await retryDuringStop(throughTracker: false)
         try await stoppedThenRelaunchedThenRetried()
         try await editCrossesTheFinish()
         try gate()
@@ -48,7 +50,7 @@ enum NativeDocumentRetrySelftest {
         return reference
     }
 
-    static func finish(_ rig: Rig, _ reference: NativeTaskReference, stale: NativeTaskSnapshot? = nil) async throws {
+    static func finish(_ rig: Rig, _ reference: NativeTaskReference, stale: NativeTaskSnapshot? = nil, newerEdit: Bool = false) async throws {
         rig.gate[NativeWorkStopSelftest.finish] = true
         rig.store.retryNativeTask(reference.id.uuidString)
         rig.store.retryNativeTask(reference.id.uuidString)
@@ -70,12 +72,62 @@ enum NativeDocumentRetrySelftest {
                 && (try rig.repository.taskResultDeliveries())[reference.id] != nil
         }
         try require(done, "Retry finishes the document, posts its result and saves it: \(String(describing: try rig.engineState(reference)))")
+        let results = try rig.repository.messages(conversationID: rig.conversationID).filter {
+            $0.delivery?.referenceID == reference.id.uuidString && $0.delivery?.isResult == true
+        }
+        let delivery = results.first?.delivery
+        try require(results.count == 1 && delivery?.document == true && delivery?.finished == !newerEdit
+                    && (delivery?.needsReview == true) == newerEdit,
+                    "The original conversation gets one document, marked for review only when a newer edit exists: \(results.count), \(String(describing: delivery))")
         try require(try rig.eventKinds(reference).filter { $0 == NativeTaskStore.reopenedEvent }.count == 1,
                     "Two Retry presses reopen the work once: \(try rig.eventKinds(reference))")
         guard let ended = try rig.saved(reference) else { throw NativeTaskFixture.Failure.assertion("Document retry: the work is still saved") }
         try require(!NativeTaskProjection.reopens(reference: ended, snapshot: (try rig.repository.taskProjection(id: reference.id))?.snapshot)
                     && !OngoingWork.item(ended).retries && !TasksActions.offered(TasksList.row(ended, order: 0)).contains(.retry),
                     "A finished document offers no Retry, on its card, in the panel or in the work list")
+    }
+
+    static func retryDuringStop(throughTracker: Bool) async throws {
+        let url = try NativeWorkStopSelftest.savedFile()
+        defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+        let before = try Rig(saved: url)
+        let reference = try await stopPartway(before)
+        let partial = try versions(before)
+        let confirmed = try await before.harness.wait(seconds: 20) { try before.saved(reference)?.cancelDelivered == true }
+        try require(confirmed, "The first Stop finishes before replaying its delivery")
+        await before.stop()
+        var retried = false
+        let rig = try Rig(saved: url, reopening: before) { tracker in
+            guard !retried else { return }
+            retried = true
+            await tracker.retry(reference.id)
+            await tracker.retry(reference.id)
+        }
+        _ = try rig.repository.mutateTaskReference(reference.id) { $0.cancelDelivered = false }
+        if throughTracker { await rig.tracker.deliverCancellation(reference.id) }
+        else { await rig.service.recoverPending() }
+        await rig.tracker.deliverCancellation(reference.id)
+        let events = try rig.eventKinds(reference)
+        try require(retried && events.last == NativeTaskStore.reopenedEvent && events.filter { $0 == NativeTaskStore.reopenedEvent }.count == 1
+                    && (try rig.engineState(reference)) == "queued", "Two retries during a delayed Stop reopen the document once: \(events)")
+        try require(try rig.saved(reference)?.cancelRequested == false && rig.saved(reference)?.lastDeliveryError == nil
+                    && rig.repository.taskProjection(id: reference.id)?.snapshot?.state == .queued,
+                    "The late Stop leaves the reopened card and saved request alone")
+        try await rig.start()
+        let writing = try await rig.harness.wait(seconds: 20) {
+            try rig.gate[NativeWorkStopSelftest.drafting] && rig.engineState(reference) == "running" && rig.card()?.canCancel == true
+        }
+        try require(writing, "The reopened document continues writing")
+        rig.store.cancelNativeTask(reference.id.uuidString)
+        let stopped = try await rig.harness.wait(seconds: 20) {
+            try rig.engineState(reference) == "canceled" && rig.card()?.status == .stopped && rig.card()?.canRetry == true
+        }
+        try require(stopped && (try rig.eventKinds(reference)).filter { $0 == "canceled" }.count == 2,
+                    "A new Stop still stops the reopened document")
+        try require(try versions(rig).first?.id == partial.first?.id && text(rig, partial.first).contains(first)
+                    && rig.repository.taskResultDeliveries()[reference.id] == nil,
+                    "Stopping again keeps the original partial version without a finished delivery")
+        await rig.stop()
     }
 
     static func stoppedThenRelaunchedThenRetried() async throws {
@@ -126,7 +178,7 @@ enum NativeDocumentRetrySelftest {
         guard case .saved = try rig.repository.saveDocumentEdit(artifactID: record.id, text: own, from: partial.id, force: false) else {
             throw NativeTaskFixture.Failure.assertion("Document retry: his edit saves")
         }
-        try await finish(rig, reference)
+        try await finish(rig, reference, newerEdit: true)
         let kept = try versions(rig)
         try require(kept.count == 3 && text(rig, kept.last) == own && kept.last?.sourceKey != partial.sourceKey,
                     "His edit stays the current version when the finish lands after it")
