@@ -10,6 +10,8 @@ enum ResearchEvidenceSelftest {
         let require = NativeTaskFixture.require
         try SourcesShownOnceSelftest.row()
         try recoveryContract()
+        try measurementAttribution()
+        try publisherLocation()
         try await interruption(stop: true)
         try await interruption(stop: false)
         let repository = try LocalChatRepository(inMemory: true)
@@ -57,6 +59,108 @@ enum ResearchEvidenceSelftest {
                     "Repeated claims keep their citations without repeating full links in the delivered text")
         try require(messages.first.map { AssistantBody.listedSources($0).map(\.n) } == [2, 3],
                     "Only cited pages are listed after loading the delivered research message")
+    }
+
+    static func publisherLocation() throws {
+        let require = NativeTaskFixture.require
+        let proposed = plan.replacingOccurrences(of: "beta.test", with: "info.beta.test")
+            .replacingOccurrences(of: #""publishers":["#, with: #""publishers":[{"name":"EXTRA","domain":"extra.test"},"#)
+        let original = NativeResearchTaskPayload(request: try NativeResearchTaskRequest(
+            objective: "Compare Orchid and Iris. Cite original ALPHA and BETA sources.", deliverables: ["Comparison"]))
+        func scenario(_ identity: NativeWorkerIdentity, host: String, allowSibling: Bool) throws {
+            let payload = identity.typed == nil ? original : NativeResearchTaskPayload(request: try NativeResearchTaskRequest(
+                objective: "Compare the two scopes. Cite original ALPHA and BETA sources.",
+                deliverables: ["Official BETA sources (info.beta.test, beta.test, or data.beta.test) with BETA Orchid and EXTRA pages."]))
+            guard var evidence = NativeResearchEvidence.make(proposed, payload: payload, identity: identity),
+                  let publisher = evidence.publishers.first(where: { $0.name == "BETA" }),
+                  let ordered = NativeResearchWorker.parsePlan(proposed, cap: 4, evidence: evidence) else {
+                throw NativeTaskFixture.Failure.assertion("The requested publishers remain in the plan")
+            }
+            try require(evidence.publishers.map(\.name) == ["ALPHA", "BETA"], "Only the publishers the person requested can trigger searches")
+            var checkpoint = NativeResearchCheckpoint()
+            checkpoint.queries = ordered.map(\.query)
+            checkpoint.subquestions = ordered.map(\.question)
+            checkpoint.sources = [NativeResearchSource(n: 1, title: "First", url: "https://alpha.test/first", content: "Original")]
+            var complete = checkpoint
+            complete.sources.append(NativeResearchSource(n: 2, title: "Second", url: "https://\(host)/second", content: "Original"))
+            try require(!evidence.followUp(&complete, review: nil, cap: 4) && complete.queries.count == 4,
+                        "Generated assignments and planner suggestions cannot add a publisher when all requested pages were found")
+            try require(checkpoint.queries.count == 4 && checkpoint.queries[1].hasPrefix("site:\(host) ") &&
+                        evidence.followUp(&checkpoint, review: nil, cap: 4) && checkpoint.queries.count == 5 &&
+                        checkpoint.queries[4].hasPrefix("site:\(host) "), "Initial and recovery lookups use the requested publisher scope")
+            checkpoint.evidence = evidence
+            let loaded = try JSONDecoder().decode(NativeResearchCheckpoint.self, from: checkpoint.encoded())
+            var saved = loaded.evidence
+            try require(saved?.publishers.contains(publisher) == true && saved?.followUp(&checkpoint, review: nil, cap: 4) == false,
+                        "The publisher scope survives resume without another pass")
+            func accepts(_ address: String) -> Bool {
+                publisher.owns(NativeResearchSource(n: 2, title: "Second", url: "https://\(address)/result", content: "Comparison"))
+            }
+            try require(accepts(host) && accepts("science.beta.test") == allowSibling && !accepts("beta.test.example"),
+                        "A sibling is eligible only for an unrestricted publisher request, and a lookalike never qualifies")
+        }
+        try scenario(NativeWorkerIdentity(), host: "beta.test", allowSibling: true)
+        try scenario(NativeWorkerIdentity(typed: "Compare Orchid and Iris. Cite original ALPHA and BETA sources."), host: "beta.test", allowSibling: true)
+        try scenario(NativeWorkerIdentity(typed: "Cite ALPHA and BETA. Use BETA sources only from archive.beta.test."), host: "archive.beta.test", allowSibling: false)
+        try scenario(NativeWorkerIdentity(typed: "Cite ALPHA and BETA. Avoid old.beta.test, use archive.beta.test."), host: "archive.beta.test", allowSibling: false)
+        try scenario(NativeWorkerIdentity(typed: "Cite ALPHA and BETA. Use site:www.beta.test for BETA."), host: "www.beta.test", allowSibling: false)
+    }
+
+    static func measurementAttribution() throws {
+        let require = NativeTaskFixture.require
+        let request = "Compare the diameters of Orchid and Iris in metres. Cite ALPHA and BETA sources."
+        let evidence = NativeResearchEvidence(publishers: [.init(name: "ALPHA", domain: "alpha.test"),
+                                                            .init(name: "BETA", domain: "beta.test")], adaptive: true)
+        let pages = [
+            NativeResearchSource(n: 1, title: "Orchid and Iris", url: "https://alpha.test/iris-orchid",
+                                 content: "Iris measures 3.6 meters (11.8 feet) across. In comparison, Orchid measures 1.2 meters. Iris spans 3.6 meters."),
+            NativeResearchSource(n: 2, title: "From Orchid to Iris", url: "https://beta.test/orchid-iris",
+                                 content: "Orchid Scope\n\nIris Scope\n\nThird Scope\n\nNorth\n\nSouth\n\nEast\n\n1.2-metre-diameter mirror\n\n3.5-metre primary mirror\n\n9.9-metre mirror"),
+            NativeResearchSource(n: 3, title: "Iris data", url: "https://beta.test/iris",
+                                 content: "Iris succeeds Orchid. It has a 3.5-metre mirror that collects more light than Orchid.")
+        ]
+        func check(_ draft: String) -> NativeResearchClaims {
+            NativeResearchClaims(draft, request: request, evidence: evidence, sources: pages)
+        }
+        let table = """
+        | Comparison | ALPHA value | BETA value |
+        |---|---|---|
+        | Orchid | 1.2 m [1](https://alpha.test/iris-orchid) | 1.2 m [2](https://beta.test/orchid-iris) |
+        | Iris | 3.6 m [1](https://alpha.test/iris-orchid) | 3.5 m [2][3] |
+        """
+        let emphasized = check("### Summary\n**Orchid measures 1.2 m [1].**\nIris measures 8.6 m [2].")
+        try require(emphasized.report.contains("**Orchid measures 1.2 m [1].**") && emphasized.report.contains("### Summary") &&
+                    !emphasized.report.contains("8.6 m"), "A supported bold claim stays with its citation when a different claim fails")
+        let sections = check("### Summary\n\nOrchid measures 8.6 m [2].\n\n### Findings\n\n" + table + "\n\n**Notes**\n\nIris measures 8.6 m [1].")
+        try require(!sections.report.contains("### Summary") && sections.report.contains("### Findings") &&
+                    sections.report.contains("| Iris |") && !sections.report.contains("**Notes**"), "Rejected claims do not leave empty headings")
+        let checked = check(table)
+        try require(!checked.needsCorrection && checked.report.contains("| Orchid | 1.2 m [1] | 1.2 m [2] |") &&
+                    checked.report.contains("| Iris | 3.6 m [1] | 3.5 m [2][3] |") && !checked.report.contains("https://"),
+                    "A comparison keeps both publishers and each supported measurement without treating link destinations as claims")
+        for valid in [
+            "ALPHA gives Orchid as 1.2 m and Iris as 3.6 m (11.8 feet) [1]. BETA gives Orchid as 1.2 metres and Iris as 3.5 metres [2].",
+            "ALPHA and BETA both give Orchid as 1.2 metres [1][2]. For Iris, ALPHA reports 3.6 m while BETA reports 3.5 m [1][3].",
+            "ALPHA’s “1.2 meters” for Orchid and “3.6 meters” for Iris [1]. BETA lists a 3.5-metre Iris mirror [2]."
+        ] {
+            try require(!check(valid).needsCorrection, "Measurements can repeat, precede the subject or use a shared comparison page")
+        }
+        for wrong in [
+            "Orchid has a 3.6-metre mirror [1].",
+            "Orchid has a 3.5-metre mirror [2][3].",
+            "Iris has a 9.9-metre mirror [2].",
+            "Iris spans 3.6 m, Orchid spans 1.2 m and Iris spans 1.2 m [1].",
+            "ALPHA gives Iris as 3.5 m and BETA gives Iris as 3.6 m [1][2].",
+            "ALPHA gives Orchid as 1.2 m [1] and Iris as 3.5 m [2]."
+        ] {
+            try require(!check(wrong).report.contains(wrong), "A valid number cannot move to another subject or publisher")
+        }
+        let shared = table.replacingOccurrences(of: "3.6 m [1](https://alpha.test/iris-orchid) | 3.5 m [2][3]", with: "3.6 m | 3.5 m [1][2]")
+        try require(!check(shared).needsCorrection && check(shared.replacingOccurrences(of: "3.6 m | 3.5 m", with: "3.5 m | 3.6 m")).needsCorrection,
+                    "A shared set of references still has to support each publisher column")
+        let swapped = check(table.replacingOccurrences(of: "3.6 m [1](https://alpha.test/iris-orchid) | 3.5 m [2][3]", with: "3.5 m [2] | 3.6 m [1]"))
+        try require(swapped.needsCorrection && !swapped.report.contains("3.5 m [2]") && swapped.report.contains("| Orchid |"),
+                    "Publisher columns cannot trade values even if the citation travels with the number")
     }
 
     static func interruption(stop: Bool) async throws {
@@ -133,6 +237,9 @@ enum ResearchEvidenceSelftest {
         empty.nextQuery = ordered.count
         var limitedIdentity = identity
         limitedIdentity.typed = "Use only four searches."
+        try require(NativeResearchEvidence.make(plan, payload: payload, identity: limitedIdentity) == nil,
+                    "A generated request for sources is not permission to recover a publisher the person never named")
+        limitedIdentity.typed = "Cite ALPHA and BETA. Use only four searches."
         let limited = NativeResearchEvidence.make(plan, payload: payload, identity: limitedIdentity)
         try require(limited?.adaptive == false && NativeResearchEvidence.searchLimit("Use at most two searches.") == 2 &&
                     NativeResearchEvidence.searchLimit("Search only once") == 1 && NativeResearchEvidence.searchLimit("Search twice") == 2,
