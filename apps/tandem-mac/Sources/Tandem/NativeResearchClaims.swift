@@ -18,13 +18,36 @@ struct NativeResearchClaims {
     }
 
     struct Reading: Hashable {
+        enum Bound { case minimum, maximum }
         let value: String
         let subject: String?
+        var lower: String?
+        var bound: Bound?
+
+        func covers(_ claim: Reading) -> Bool {
+            guard claim.subject == nil || subject == claim.subject else { return false }
+            if let start = claim.lower { return lower == start && value == claim.value }
+            if let direction = claim.bound {
+                if let lower { return (direction == .minimum ? lower : value) == claim.value }
+                if let bound, bound != direction { return false }
+            }
+            return value == claim.value || lower == claim.value
+        }
+
+        static func bound(_ before: String, _ after: String) -> Bound? {
+            if before.contains(/(?i)\b(?:up to|maximum|upper (?:bound|limit)|as high as|ends? at|no more than)(?:\s+(?:of|is|at))?\s*$/) ||
+                after.contains(/(?i)^\s*(?:maximum|at most|upper (?:bound|limit))\b/) { return .maximum }
+            if before.contains(/(?i)\b(?:down to|minimum|lower (?:bound|limit)|as low as|starts? at|no less than|from)(?:\s+(?:of|is|at))?\s*$/) ||
+                after.contains(/(?i)^\s*(?:minimum|at least|lower (?:bound|limit))\b/) { return .minimum }
+            return nil
+        }
     }
 
     private static func plain(_ text: String) -> String {
         text.replacingOccurrences(of: #"https?://[^\s)]+"#, with: "", options: .regularExpression)
             .filter { !"*_~`".contains($0) }
+            .replacingOccurrences(of: #"(?i)\b(\d+(?:\.\d+)?)\s*([\p{L}]+)\s*(?:[-‐‑–]|to|through)\s*(\d+(?:\.\d+)?)\s*\2\b"#,
+                                  with: "$1–$3 $2", options: .regularExpression)
     }
 
     private static func names(_ text: String, among names: [String]) -> [String] {
@@ -36,11 +59,30 @@ struct NativeResearchClaims {
         }.sorted { $0.1 < $1.1 }.map(\.0)
     }
 
-    private static var measurement: Regex<(Substring, Substring, Substring?, Substring, Substring?)> {
-        /(?i)\b(\d+(?:\.\d+)?)\s*[-‐‑]?\s*(square\s+)?(km|mm|cm|m|kg|mg|g|ft|inches|inch|feet|foot|mi|miles?|(?:kilo|centi|milli)?met(?:er|re)s?|kilograms?|grams?)(²|\^2)?(?![\p{L}\d])/
+    private static var measurement: Regex<(Substring, Substring?, Substring, Substring?, Substring, Substring?)> {
+        /(?i)\b(?:(\d+(?:\.\d+)?)\s*(?:[-‐‑–]|to|through)\s*)?(\d+(?:\.\d+)?)\s*[-‐‑]?\s*(square\s+)?(km|mm|cm|m|nm|[μµu]m|microns?|kg|mg|g|ft|inches|inch|feet|foot|mi|miles?|(?:kilo|centi|milli|micro|nano)?met(?:er|re)s?|kilograms?|grams?)(²|\^2)?(?![\p{L}\d])/
     }
 
     static func hasMeasurement(_ text: String) -> Bool { text.firstMatch(of: measurement) != nil }
+
+    private static func measurementPhrases(_ text: String) -> [String] {
+        let matches = text.matches(of: measurement)
+        var phrases = [String]()
+        var start = text.startIndex
+        for (index, match) in matches.enumerated() {
+            let end: String.Index
+            if index + 1 < matches.count {
+                let between = text[match.range.upperBound..<matches[index + 1].range.lowerBound]
+                guard let split = between.firstMatch(of: /(?i)[,;|]|\b(?:and|but|while|with|whereas|plus|alongside)\b/) else { continue }
+                end = split.range.lowerBound
+            } else {
+                end = text.endIndex
+            }
+            phrases += repeatElement(String(text[start..<end]), count: index + 1 - phrases.count)
+            start = end
+        }
+        return phrases
+    }
 
     static func component(_ request: String) -> String? {
         guard let name = request.firstMatch(of: /(?i)\b([\p{L}\d-]+)\s+(?:diameters?|lengths?|widths?|heights?|weights?|sizes?)\b/)?.1 else { return nil }
@@ -75,14 +117,17 @@ struct NativeResearchClaims {
                 let joint = attributed.count > 1 && before.range(of: "(?i)" + pair + #"[^:;]*$"#, options: .regularExpression) != nil
                 owners = joint ? attributed : [last]
             }
-            let unit = String(match.3).lowercased().replacingOccurrences(of: "metre", with: "meter")
+            let unit = String(match.4).lowercased().replacingOccurrences(of: "metre", with: "meter")
             let aliases = ["meters": "m", "meter": "m", "kilometers": "km", "kilometer": "km", "millimeters": "mm",
                            "millimeter": "mm", "centimeters": "cm", "centimeter": "cm", "kilograms": "kg", "kilogram": "kg",
+                           "micron": "µm", "microns": "µm", "micrometer": "µm", "micrometers": "µm", "μm": "µm", "um": "µm",
+                           "nanometer": "nm", "nanometers": "nm",
                            "grams": "g", "gram": "g", "feet": "ft", "foot": "ft", "inches": "inch", "miles": "mi"]
-            let square = match.2 != nil || match.4 != nil
-            let value = String(match.1) + (aliases[unit] ?? unit) + (square ? "²" : "")
+            let suffix = (aliases[unit] ?? unit) + (match.3 != nil || match.5 != nil ? "²" : "")
+            let reading = Reading(value: String(match.2) + suffix, subject: subject, lower: match.1.map { String($0) + suffix },
+                                  bound: match.1 == nil ? Reading.bound(before, after) : nil)
             let firstGroup = publishers.isEmpty ? nil : text[match.range.upperBound...].firstMatch(of: /(?:\[\d+\][ \t]*)+/)
-            return (Reading(value: value, subject: subject), owners, firstGroup.map { NativeResearchWorker.citations(in: String($0.0)).numbers } ?? [])
+            return (reading, owners, firstGroup.map { NativeResearchWorker.citations(in: String($0.0)).numbers } ?? [])
         }
     }
 
@@ -103,12 +148,15 @@ struct NativeResearchClaims {
         }
 
         func supports(_ reading: Reading, claim: String, component: String?, subjects: [String]) -> Bool {
-            let matches = all.filter { $0.value == reading.value && (reading.subject == nil || $0.subject == reading.subject) }
+            let matches = all.filter { $0.covers(reading) }
             guard !matches.isEmpty else { return false }
             guard let component, !matches.contains(where: requested) else { return true }
             guard !claim.localizedCaseInsensitiveContains(component) else { return false }
+            if reading.lower != nil { return true }
             let terms = Self.terms(claim, subjects: subjects)
-            return matches.contains { context[$0]?.isDisjoint(with: terms) == false }
+            return matches.contains { item in
+                context[item]?.contains { word in terms.contains { NativeMemoryRetrieval.sameWord(word, $0) } } == true
+            }
         }
     }
 
@@ -125,7 +173,7 @@ struct NativeResearchClaims {
             if row.count >= 2, columns.count.isMultiple(of: row.count),
                columns.prefix(row.count).compactMap({ $0 }).count >= 2, columns.dropFirst(row.count).allSatisfy({ $0 == nil }) {
                 for (name, item) in zip(columns, row) {
-                    if let name { facts.all.insert(Reading(value: item.value, subject: name)) }
+                    if let name { facts.all.insert(Reading(value: item.value, subject: name, lower: item.lower, bound: item.bound)) }
                 }
             }
             row.removeAll()
@@ -140,10 +188,13 @@ struct NativeResearchClaims {
             }
             let items = readings(line, subjects: subjects, fallback: fallback).map(\.reading)
             if let component, !items.isEmpty {
-                if line.localizedCaseInsensitiveContains(component) { facts.specific.formUnion(items) }
-                else {
-                    let terms = Facts.terms(line, subjects: subjects)
-                    for item in items { facts.context[item, default: []].formUnion(terms) }
+                for (item, phrase) in zip(items, measurementPhrases(line)) {
+                    if phrase.localizedCaseInsensitiveContains(component) {
+                        facts.specific.insert(item)
+                    } else {
+                        let context = item.lower == nil ? phrase : page.title + "\n" + phrase
+                        facts.context[item, default: []].formUnion(Facts.terms(context, subjects: subjects))
+                    }
                 }
             }
             if !columns.isEmpty && named.isEmpty && items.count == 1 {
@@ -155,6 +206,33 @@ struct NativeResearchClaims {
         }
         finishRow()
         return facts
+    }
+
+    static func contributes(_ page: NativeResearchSource, request: String, publishers: [NativeResearchEvidence.Publisher]) -> Bool {
+        let subjects = subjects(request, publishers: publishers)
+        let component = component(request)
+        let readings = facts(page, subjects: subjects, component: component)
+        if readings.all.contains(where: { item in
+            (item.subject != nil || subjects.isEmpty && readings.specific.contains(item)) &&
+                !item.value.hasSuffix("²") && readings.requested(item)
+        }) { return true }
+        let body = plain(page.content)
+        guard subjects.isEmpty || !names(page.title + "\n" + body, among: subjects).isEmpty else { return false }
+        let labels = publishers.flatMap { NativeChatLookBack.words($0.name + " " + $0.domain) }
+        let topics = Facts.terms(request, subjects: subjects).subtracting(labels)
+            .subtracting(["research", "start", "report", "compare", "comparison", "cite", "link", "links", "source", "sources",
+                          "actual", "original", "official", "primary", "short", "write", "search", "file", "create", "limit"])
+            .subtracting([component].compactMap { $0 })
+        func relevant(_ words: Set<String>) -> Bool {
+            topics.contains { topic in words.contains { NativeMemoryRetrieval.sameWord(topic, $0) } }
+        }
+        if readings.all.contains(where: { $0.subject != nil && $0.lower != nil && relevant(readings.context[$0] ?? []) }) { return true }
+        let lines = body.replacingOccurrences(of: #"([.!?])\s+(?=[\p{Lu}])"#, with: "$1\n", options: .regularExpression)
+        return lines.components(separatedBy: .newlines).contains { line in
+            let words = Facts.terms(line, subjects: subjects).subtracting(labels)
+            guard !words.isSubset(of: topics), !claimsAbsence(line, publisher: true) else { return false }
+            return relevant(words)
+        }
     }
 
     private static func claimsAbsence(_ text: String, publisher: Bool) -> Bool {
@@ -243,10 +321,10 @@ struct NativeResearchClaims {
                 guard !items.isEmpty else { return part }
                 var supported = Set<String>()
                 var secondary = false
-                for item in items {
+                for (item, phrase) in zip(items, Self.measurementPhrases(plain)) {
                     let matching = cited.filter { source in
                         guard item.refs.contains(source.page.n) else { return false }
-                        return source.facts.supports(item.reading, claim: plain, component: component, subjects: subjects)
+                        return source.facts.supports(item.reading, claim: phrase, component: component, subjects: subjects)
                     }
                     if matching.isEmpty || item.owners.contains(where: { name in !matching.contains { $0.owner == name } }) {
                         rejected = true
@@ -254,7 +332,9 @@ struct NativeResearchClaims {
                     }
                     if matching.contains(where: { $0.owner != nil }) {
                         if let subject = item.reading.subject, !item.reading.value.hasSuffix("²"),
-                           matching.contains(where: { $0.owner != nil && $0.facts.requested(item.reading) }) { supported.insert(subject) }
+                           matching.contains(where: { source in
+                               source.owner != nil && source.facts.all.contains { $0.covers(item.reading) && source.facts.requested($0) }
+                           }) { supported.insert(subject) }
                     } else { secondary = true }
                 }
                 verified.formUnion(supported)

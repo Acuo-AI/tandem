@@ -38,13 +38,14 @@ struct NativeResearchEvidence: Codable, Equatable, Sendable {
         return typed.isEmpty ? ([payload.query] + payload.material).joined(separator: "\n") : typed
     }
 
+    static func affirmative(_ value: String) -> String {
+        value.replacingOccurrences(of: #"(?i)\b(?:do not|don't|don’t|avoid|exclude|never|not|except|without)\b(?:[^,\n.;!?]|\.(?=\S))*"#, with: "", options: .regularExpression)
+    }
+
     static func make(_ response: String, payload: NativeResearchTaskPayload, identity: NativeWorkerIdentity) -> Self? {
         let request = ([payload.query] + payload.material).joined(separator: "\n")
         let object = NativeResearchWorker.planObject(response)
         let entries = object?["publishers"] as? [[String: String]] ?? []
-        func affirmative(_ value: String) -> String {
-            value.replacingOccurrences(of: #"(?i)\b(?:do not|don't|don’t|avoid|exclude|never|not|except|without)\b(?:[^,\n.;!?]|\.(?=\S))*"#, with: "", options: .regularExpression)
-        }
         let sourceWords = #"(?i)\b(?:site(?=:)|sources?|cite|citations?|publishers?|according to|from|published by|official pages?)\b"#
         let positive = affirmative(requestedText(payload, identity: identity))
         guard positive.range(of: sourceWords, options: .regularExpression) != nil else { return nil }
@@ -158,11 +159,16 @@ struct NativeResearchEvidence: Codable, Equatable, Sendable {
             "\nThese are excerpts. Never claim the full page omits a fact, even when the excerpt lacks it. Distinguish a missing publisher from a measurement you could not verify in the available text. A matching address alone does not establish a fact. Verify each measurement against the correct subject, component, unit and cited text. Keep parenthetical units with the same measurement. Do not substitute an article mentioning a publisher for that publisher's own material. Keep supported findings, clearly distinguish secondary evidence and omit a separate URL list. The app links citations."
     }
 
-    mutating func followUp(_ checkpoint: inout NativeResearchCheckpoint, review: String?, cap: Int) -> Bool {
+    mutating func followUp(_ checkpoint: inout NativeResearchCheckpoint, review: String?, request: String? = nil, cap: Int) -> Bool {
         guard adaptive, !followedUp, !checkpoint.queries.isEmpty, !checkpoint.subquestions.isEmpty, cap > 0 else { return false }
         let gaps = NativeResearchWorker.planObject(review ?? "")?["missing"] as? [String] ?? []
+        let question = Self.affirmative(request ?? checkpoint.question ?? checkpoint.subquestions.joined(separator: "\n"))
         let needed = publishers.filter { publisher in
-            !checkpoint.sources.contains(where: publisher.owns) || gaps.contains(publisher.domain)
+            let pages = checkpoint.sources.filter(publisher.owns)
+            if pages.isEmpty { return true }
+            return gaps.contains(publisher.domain) && !pages.contains { page in
+                NativeResearchClaims.contributes(page, request: question, publishers: publishers)
+            }
         }
         guard !needed.isEmpty else { return false }
         let original = checkpoint.queries

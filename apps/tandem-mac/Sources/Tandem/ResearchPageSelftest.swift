@@ -10,12 +10,89 @@ extension ResearchEvidenceSelftest {
 
     static func pagePassages() async throws {
         try pageClaims()
+        try await firstPass(.complete)
+        try await firstPass(.ranges)
+        try await firstPass(.repeatedUnits)
+        try await firstPass(.absent)
+        try await firstPass(.unrelated)
         try await storedPassages()
         try await unavailablePage(instruction: "Do not open more than one page.", configured: 2, expected: 1)
         try await unavailablePage(instruction: "Do not open any of the links.", configured: 2, expected: 0)
         try await unavailablePage(instruction: "Search once.", configured: 0, expected: 0)
         try await latePage(stop: true)
         try await latePage(stop: false)
+    }
+
+    enum SecondPublisher { case complete, ranges, repeatedUnits, absent, unrelated }
+
+    static func firstPass(_ second: SecondPublisher) async throws {
+        let require = NativeTaskFixture.require
+        let repository = try LocalChatRepository(inMemory: true)
+        let counter = NativeTaskEngineCounter()
+        let recorder = NativeTaskJobRecorder()
+        let plan = Self.plan
+        let mirror = NativeResearchSource(n: 0, title: "Comparison", url: sourceURL, content: """
+        Iris carries a primary mirror consisting of eighteen segments that unfold together in space and span 21 feet (6.5 meters) across when aligned and focused on a common target.
+        Orchid uses a single primary mirror cast as one piece and ground to its final eight-foot (2.4 meter) diameter before shipment to the integration facility.
+        """, snippetOnly: false)
+        let text = switch second {
+        case .ranges: "Iris: 0.6–28 microns. Orchid: 0.1–2.5 microns."
+        case .repeatedUnits: "Iris observes 0.6 microns to 28 microns. Orchid observes 0.1 microns to 2.5 microns."
+        default: "Iris observes 0.6–28 microns in the infrared. By comparison, Orchid observes 0.1–2.5 microns."
+        }
+        let title = second == .ranges || second == .repeatedUnits ? "Wavelength ranges" : "Observing guide"
+        let bands = NativeResearchSource(n: 0, title: title, url: "https://beta.test/bands", content: text, snippetOnly: false)
+        let unrelated = NativeResearchSource(n: 0, title: "Iris and Orchid", url: "https://beta.test/contacts",
+            content: "Contact the Iris and Orchid visitor office to reserve a parking space.", snippetOnly: true)
+        let search = NativeResearchSearch { query, _ in
+            await counter.bump("search")
+            let index = await counter.count("search")
+            if index > 4 {
+                await counter.bump("extra:" + query)
+                return [bands]
+            }
+            if index <= 2 {
+                return (1...4).map { NativeResearchSource(n: 0, title: "News", url: "https://news.test/\(index)/\($0)", content: "Commentary.") }
+            }
+            guard index == 4 else { return [] }
+            switch second {
+            case .complete, .ranges, .repeatedUnits: return [mirror, bands]
+            case .absent: return [mirror]
+            case .unrelated: return [mirror, unrelated]
+            }
+        }
+        let expected = second == .unrelated ? 11 : 10
+        let claim = second == .repeatedUnits ? "from 0.6 to 28 microns" : "up to 28 microns"
+        let report = "Orchid has a 2.4 m mirror [9]. Iris has a 6.5 m mirror [9]. Iris observes wavelengths \(claim) [\(expected)]."
+        let harness = try NativeTaskEngineHarness.make(repository: repository, counter: counter, search: search) { job in
+            await recorder.record(job)
+            if job.phase == "plan" { return plan }
+            if job.phase == "review" { return #"{"missing":["alpha.test","beta.test"]}"# }
+            return report
+        }
+        try await harness.start()
+        let ref = try await harness.submit(comparison + " Do not create files or contact anyone.")
+        let finished = try await harness.wait {
+            let state = try harness.state(ref)
+            return state == .completed || state == .failed || state == .needsDecision
+        }
+        await harness.stop()
+        let total = await counter.count("search")
+        let targeted = await counter.count(prefix: "extra:site:beta.test ")
+        let extra = second == .absent || second == .unrelated ? 1 : 0
+        try require(total == 4 + extra && targeted == extra,
+                    "A mistaken review never repeats useful publisher searches and only recovers the missing or unrelated publisher")
+        let calls = await recorder.all()
+        let review = calls.first { $0.phase == "review" }?.messages.last?.content ?? ""
+        let full = calls.last { $0.phase == "synthesize" }?.messages.last?.content ?? ""
+        try require(!review.contains("2.4 meter") && full.contains("2.4 meter") && full.contains("6.5 meters"),
+                    "The report uses the full saved evidence even when a measurement falls outside the short review")
+        let record = try harness.engine.store.get(ref.remoteTaskID!)
+        let checkpoint = try JSONDecoder().decode(NativeResearchCheckpoint.self, from: record.checkpoint)
+        let saved = try repository.taskProjection(id: ref.id)?.snapshot
+        try require(finished && saved?.state == .completed && saved?.result?.report == report &&
+                    saved?.result?.sources.last?.url == bands.url && checkpoint.reviewed &&
+                    checkpoint.evidence?.followedUp == (extra == 1), "The saved review decision and both citations survive the result")
     }
 
     static func storedPassages() async throws {
@@ -76,11 +153,32 @@ extension ResearchEvidenceSelftest {
         let publisher = NativeResearchEvidence.Publisher(name: "ALPHA", domain: "alpha.test")
         let evidence = NativeResearchEvidence(publishers: [publisher], adaptive: true)
         var source = NativeResearchSource(n: 9, title: "Iris and Orchid", url: sourceURL, content: mirrors + " " + distractor)
+        for text in [distractor, "Iris and Orchid wavelengths are not available.", "Orchid and Iris mirror diameters"] {
+            var unrelated = source
+            unrelated.content = text
+            try require(!NativeResearchClaims.contributes(unrelated, request: comparison, publishers: [publisher]),
+                        "Headings, unavailable data and measurements of other components still need a search")
+        }
         func claims(_ draft: String) -> NativeResearchClaims {
             NativeResearchClaims(draft, request: comparison, evidence: evidence, sources: [source])
         }
         let good = "Orchid has a 2.4 m mirror [9]. Iris has a 6.5 m mirror [9]."
         try require(!claims(good).needsCorrection, "Both parenthetical metric values belong to the same subjects as the imperial measurements")
+        let bands = NativeResearchSource(n: 10, title: "Wavelength ranges", url: "https://data.alpha.test/bands",
+                                         content: "Iris: 0.6–28 microns. Orchid: 0.1–2.5 microns.")
+        func ranges(_ text: String) -> NativeResearchClaims {
+            NativeResearchClaims(good + "\n" + text, request: comparison, evidence: evidence, sources: [source, bands])
+        }
+        let both = "Orchid observes wavelengths from 0.1 to 2.5 µm [10]. Iris observes wavelengths from 0.6 to 28 micrometres [10]."
+        let short = "Orchid: 0.1–2.5 μm [10]. Iris: 0.6–28 μm [10]."
+        try require(ranges(both).report.contains(both) && !ranges(both).needsCorrection && ranges(short).report.contains(short),
+                    "Equivalent units and compact labels preserve both ranges")
+        for wrong in ["Iris observes wavelengths up to 280 microns [10].", "Iris observes wavelengths from 0.1 to 28 microns [10].",
+                      "Iris observes wavelengths up to 0.6 microns [10].", "Orchid observes wavelengths down to 2.5 microns [10].",
+                      "Orchid observes wavelengths from 0.6 to 28 microns [10].", "Iris observes wavelengths up to 28 microns [9].",
+                      "Iris has a 28 micron mirror [10]."] {
+            try require(!ranges(wrong).report.contains(wrong), "The unit, range endpoints, subject and source must all agree")
+        }
         for wrong in ["Iris has a 21 m mirror [9].", "Iris has a diameter of 21 m [9].", "Iris measures 21 m [9].",
                       "Orchid has a 6.5 m mirror [9].", "Iris has a 2.4 m mirror [9].", "Iris has a 6.5 ft mirror [9]."] {
             try require(!claims(wrong).report.contains(wrong), "Neither a different component, another subject nor the wrong unit can establish a claim")
@@ -89,6 +187,9 @@ extension ResearchEvidenceSelftest {
         try require(shield.needsCorrection && shield.report.contains("shield on Iris measures 21 m") && shield.report.contains("for Iris from the available excerpts"),
                     "A supported measurement of another component is useful but does not complete the requested comparison")
         try require(!claims("## Diameters\nOrchid 2.4 m [9].\nIris 21 m [9].").report.contains("21 m"), "A heading cannot make an unrelated value the diameter")
+        source.content = "Orchid has a 2.4 m primary mirror. Iris carries a 6.5 m primary mirror and a 21 m shield."
+        try require(!claims(good).needsCorrection && !claims("Iris has a 21 m mirror [9].").report.contains("21 m"),
+                    "Measurements of two different components in one sentence stay separate")
         source.content = "Orchid has a 2.4 m primary mirror. " + distractor
         let incomplete = claims("Orchid has a 2.4 m mirror [9]. Iris has a 21 m mirror [9].")
         try require(incomplete.needsCorrection && incomplete.report.contains("2.4 m mirror [9]") && !incomplete.report.contains("21 m"),
