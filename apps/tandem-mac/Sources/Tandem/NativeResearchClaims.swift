@@ -113,6 +113,25 @@ struct NativeResearchClaims {
         return facts
     }
 
+    private static func withoutEmptySections(_ lines: [String]) -> [String] {
+        var kept = [String]()
+        var depth: Int?
+        for line in lines.reversed() {
+            let text = line.trimmingCharacters(in: .whitespaces)
+            let level = text.prefix(while: { $0 == "#" }).count
+            let label = (level > 0 && text.dropFirst(level).first == " ") || text.wholeMatch(of: /\*\*[^*]+\*\*/) != nil
+            if label && NativeResearchWorker.citations(in: text).numbers.isEmpty {
+                let heading = level == 0 ? 1 : level
+                guard let next = depth, next > heading else { continue }
+                depth = heading
+            } else if !text.isEmpty {
+                depth = Int.max
+            }
+            if !text.isEmpty || kept.last?.isEmpty == false { kept.append(line) }
+        }
+        return kept.reversed()
+    }
+
     init(_ draft: String, request: String, evidence: NativeResearchEvidence, sources: [NativeResearchSource]) {
         let subjects = Self.subjects(request, publishers: evidence.publishers)
         let provided = sources.map { PulseSource(n: $0.n, title: $0.title, url: $0.url) }
@@ -179,11 +198,12 @@ struct NativeResearchClaims {
                     } else { secondary = true }
                 }
                 verified.formUnion(supported)
-                return secondary ? "Secondary evidence: " + part : part
+                if secondary && !plain.localizedCaseInsensitiveContains("secondary evidence") { return "Secondary evidence: " + part }
+                return part
             }
             return kept.isEmpty ? nil : kept.joined(separator: " ")
         }
-        let retained = lines.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+        let retained = (rejected ? Self.withoutEmptySections(lines) : lines).joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
         let missing = subjects.filter { !verified.contains($0) }
         var gaps = [String]()
         if let gap = evidence.gap(retained, sources: sources) { gaps.append(gap) }

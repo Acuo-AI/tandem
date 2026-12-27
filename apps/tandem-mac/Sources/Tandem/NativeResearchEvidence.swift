@@ -45,11 +45,12 @@ struct NativeResearchEvidence: Codable, Equatable, Sendable {
         func affirmative(_ value: String) -> String {
             value.replacingOccurrences(of: #"(?i)\b(?:do not|don't|don’t|avoid|exclude|never|not|except|without)\b(?:[^,\n.;!?]|\.(?=\S))*"#, with: "", options: .regularExpression)
         }
-        let sourceWords = #"(?i)\b(?:sources?|cite|citations?|publishers?|according to|from|published by|official pages?)\b"#
-        let locations = affirmative(requestedText(payload, identity: identity))
-        let positive = affirmative(request)
+        let sourceWords = #"(?i)\b(?:site(?=:)|sources?|cite|citations?|publishers?|according to|from|published by|official pages?)\b"#
+        let positive = affirmative(requestedText(payload, identity: identity))
         guard positive.range(of: sourceWords, options: .regularExpression) != nil else { return nil }
-        let tokens = locations.lowercased().split { !$0.isLetter && !$0.isNumber && $0 != "." && $0 != "-" }
+        let tokens = positive.lowercased().split { !$0.isLetter && !$0.isNumber && $0 != "." && $0 != "-" }
+        let sourceClauses = positive.replacingOccurrences(of: #"[.!?](?=\s|$)"#, with: "\n", options: .regularExpression)
+            .components(separatedBy: .newlines).filter { $0.range(of: sourceWords, options: .regularExpression) != nil }
         let hosts = tokens.map { $0.trimmingCharacters(in: CharacterSet(charactersIn: ".")) }.filter(validHost)
         var publishers: [Publisher] = []
         func include(_ name: String, proposed: String? = nil) {
@@ -73,7 +74,11 @@ struct NativeResearchEvidence: Codable, Equatable, Sendable {
             if !publishers.contains(where: { $0.domain == host }) { publishers.append(Publisher(name: name, domain: host)) }
         }
         for entry in entries {
-            if let name = entry["name"] { include(name, proposed: entry["domain"]) }
+            guard let name = entry["name"], !name.isEmpty, name.count <= NativeResourcePolicy.searchQueryCharacters else { continue }
+            let pattern = #"(?i)(?<![\p{L}\d])"# + NSRegularExpression.escapedPattern(for: name) + #"(?![\p{L}\d])"#
+            if sourceClauses.contains(where: { $0.range(of: pattern, options: .regularExpression) != nil }) {
+                include(name, proposed: entry["domain"])
+            }
         }
         let names = #"([A-Z][A-Z0-9-]+(?:\s*(?:,|and|&)\s*[A-Z][A-Z0-9-]+)*)\b"#
         let patterns = [
@@ -88,7 +93,7 @@ struct NativeResearchEvidence: Codable, Equatable, Sendable {
                 for word in words where word != "and" { include(String(word)) }
             }
         }
-        for host in hosts where ["site:", "from ", "cite "].contains(where: { locations.localizedCaseInsensitiveContains($0 + host) }) {
+        for host in hosts where ["site:", "from ", "cite "].contains(where: { positive.localizedCaseInsensitiveContains($0 + host) }) {
             include(host)
         }
         guard !publishers.isEmpty else { return nil }
