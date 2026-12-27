@@ -21,6 +21,25 @@ enum NativeCompanionHandoff {
         }
     }
 
+    static func hasRoom(_ budget: NativeChatBudget, receiptOnly: Bool = false) -> Bool {
+        guard let room = budget.room, room > 0 else { return receiptOnly }
+        return budget.used * 100 < room * NativeChatCompactionPolicy.backstopPercent
+    }
+
+    static func completeQuestion(_ activities: [NativeToolActivity], asked: String, content: String) -> Bool {
+        let question = asked.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard activities.count == 1, let item = activities.first, item.round == 1,
+              item.toolID == NativeTaskTools.toolID, item.name == NativeTaskTools.toolName, item.state == .succeeded,
+              content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              question.last == "?", !question.dropLast().contains("?"), !question.contains(where: \.isNewline),
+              let result = item.result, let receipt = try? NativeTaskStore.object(Data(result.utf8)),
+              receipt["started"] as? Bool == true, receipt["message"] as? String == NativeTaskTools.startTheRest,
+              let request = try? NativeTaskStore.object(Data(item.request.utf8)),
+              request["worker_type"] as? String == NativeTaskTools.generalWorkerType,
+              request[NativeTaskTools.placeKey] as? String == NativeTaskTools.inReply, let objective = request["objective"] as? String else { return false }
+        return objective.split(whereSeparator: \.isNewline).first?.trimmingCharacters(in: .whitespaces) == question
+    }
+
     static func checked(_ text: String, pending: [String], failedStart: Bool = false, promise: NativeCompanionPromiseCheck?) async throws -> String {
         guard failedStart || !pending.isEmpty else { return text }
         let started = !pending.isEmpty
@@ -33,6 +52,9 @@ enum NativeCompanionHandoff {
         let check = NativeReplyMatch(asked: promise.assignment, done: started ? ["The request was handed off for a later reply."] : [],
                                      notDone: missing, line: line, ask: { try await promise.asked($0) },
                                      requiresVerifiedOutcome: true)
-        return try await check.reconciled(text, rejected: nil)
+        let checked = try await check.reconciled(text, rejected: nil)
+        guard pending.count == 1, !failedStart, !NativeCompanionPromiseCheck.holdsDocument(checked) else { return checked }
+        let lines = checked.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        return lines.count == 2 && lines.first == lines.last ? lines[0] : checked
     }
 }

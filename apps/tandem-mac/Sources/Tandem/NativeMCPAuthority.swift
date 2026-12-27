@@ -857,6 +857,11 @@ final class NativeMCPManager: ObservableObject {
         }
         await open(server, token: token, saving: false)
     }
+    func waitForOpening() async {
+        let opening = servers.filter { !$0.connected }.compactMap { keeper.openingAttempt($0.id) }
+        for attempt in opening { await attempt.value }
+    }
+
     func settleReconnects(scope: String) async {
         refresh()
         let waiting = servers.filter { reconnects($0) || $0.configuration.locked }.map(\.id)

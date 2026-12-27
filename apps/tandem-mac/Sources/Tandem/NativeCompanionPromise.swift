@@ -56,6 +56,7 @@ struct NativeCompanionPromiseCheck: Sendable {
 
     let assignment: String
     let judge: NativeRequestAuthorizer.Transport
+    var readingJudge: NativeRequestAuthorizer.Transport?
     var choices: [NativeActionClass: NativeRuleChoice] = [:]
     var startsWork = true
     var requiresVerifiedOutcome = false
@@ -123,8 +124,8 @@ struct NativeCompanionPromiseCheck: Sendable {
         }
     }
 
-    func asked(_ messages: [NativeChatMessage]) async throws -> String? {
-        let judge = judge
+    func asked(_ messages: [NativeChatMessage], checkingReadings: Bool = false) async throws -> String? {
+        let judge = checkingReadings ? readingJudge ?? judge : judge
         do {
             return try await NativeInferenceDeadline.run(seconds: NativeCompanionPromise.judgeSeconds) { try await judge(messages) }
         } catch is CancellationError {

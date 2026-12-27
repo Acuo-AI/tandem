@@ -2,6 +2,40 @@ import Foundation
 
 struct NativeServiceDisplay {
     private var names: [String: String] = [:]
+    var request = ""
+
+    static func asksForIdentifiers(_ request: String) -> Bool {
+        let term = #"\b(?:(?:device|entity|service|internal|raw|technical)[ _-]?)?(?:ids?|identifiers?)\b"#
+        let negative = #"\b(?:no|without|omit|exclude|skip|hide|leave out|not|never|don't|do not|don’t)\b(?:\s+\w+){0,4}\s+"# + term
+        let explicit = #"\b(?:what(?:'s|’s)?|which|show|include|list|return|get|give|display|provide|with|keep|use|print|send|tell|need|want|like|including)\b[^.!?\n]*?"# + term
+        let wanted = request.lowercased().replacingOccurrences(of: negative, with: "", options: .regularExpression)
+        return wanted.range(of: explicit, options: .regularExpression) != nil ||
+            wanted.range(of: term + #"\s*(?:only|please|\?)"#, options: .regularExpression) != nil
+    }
+
+    static func received(request: String, messages: [NativeTaskGenerationMessage], tools: [NativeToolDefinition]) -> Self? {
+        let services = tools.filter { $0.effect == .read && NativeMCPServerConfiguration.isServiceTool($0.id) }
+        let reads = Dictionary(services.map { ($0.name, $0) }, uniquingKeysWith: { first, _ in first })
+        let present = Set(tools.map(\.name))
+        var display = Self()
+        display.request = request
+        var pending = [String: NativeChatToolCall]()
+        for message in messages {
+            if message.role == "assistant" {
+                pending.removeAll()
+                for call in message.toolCalls ?? [] { pending[call.id] = call }
+            }
+            guard message.role == "tool", let id = message.toolCallID, let call = pending.removeValue(forKey: id) else { continue }
+            let retired = !present.contains(call.name) && NativeToolNames.toolPart(call.name) != nil
+            guard reads[call.name] != nil || retired else { continue }
+            let arguments = NativeToolActivityText.fields(call.arguments) ?? [:]
+            display.rememberEntities(arguments)
+            guard let value = try? NativeJSONValue.readJSON(Data(message.content.utf8), maximumBytes: NativeMCPSDKConnection.responseBytes) else { continue }
+            let direct = reads[call.name].flatMap { NativeServiceEvidence.directID($0, arguments: arguments) }
+            for record in NativeServiceEvidence.Entity.records(value, direct: direct) { display.observe(record) }
+        }
+        return display.names.isEmpty ? nil : display
+    }
 
     static func identifier(_ value: String) -> Bool {
         value.range(of: #"^[A-Za-z_][A-Za-z0-9_]*\.[A-Za-z0-9_]+$"#, options: .regularExpression) != nil
@@ -31,7 +65,7 @@ struct NativeServiceDisplay {
         guard Self.identifier(row.id) else { return }
         let name = NativeToolRepair.plain(row.name ?? "")
         let safe = !name.isEmpty && name.allSatisfy { $0.isLetter || $0.isNumber || " '-".contains($0) }
-        names[row.id] = safe ? name : Self.label(row.id)
+        names[row.id] = safe ? name : names[row.id] ?? Self.label(row.id)
     }
 
     static func subject(_ value: String?) -> String? {
@@ -44,7 +78,10 @@ struct NativeServiceDisplay {
         let title = Self.action(raw, service: service)
         names[name] = title
         if title != raw { names[raw] = title }
-        let fields = NativeToolActivityText.fields(arguments) ?? [:]
+        rememberEntities(NativeToolActivityText.fields(arguments) ?? [:])
+    }
+
+    private mutating func rememberEntities(_ fields: [String: NativeJSONValue]) {
         for field in ["entity_id", "entity_ids"] {
             guard let value = fields[field] else { continue }
             for id in (value.arrayValue ?? [value]).compactMap(\.stringValue) where Self.identifier(id) && names[id] == nil {
@@ -60,7 +97,11 @@ struct NativeServiceDisplay {
             guard let service = ReplyWorkModel.service(activity) else { continue }
             display.remember(activity.name, raw: service.tool, service: service.name, arguments: activity.request)
         }
-        return display.names.isEmpty ? text : Self.clean(text, names: display.names, marked: Self.literals(text))
+        guard !display.names.isEmpty else { return text }
+        if Self.asksForIdentifiers(request) {
+            display.names = display.names.filter { !Self.identifier($0.key) }
+        }
+        return Self.clean(text, names: display.names, marked: Self.literals(text))
     }
 
     private static let host = #"\[[a-f0-9:%]+\]|[a-f0-9]*:[a-f0-9:]*:[a-f0-9:]+|[\w-]+(?:\.[\w-]+)*"#

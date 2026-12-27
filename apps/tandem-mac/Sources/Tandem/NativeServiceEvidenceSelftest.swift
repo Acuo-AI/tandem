@@ -68,7 +68,7 @@ enum NativeServiceEvidenceSelftest {
             return Fixture.text(bulkResponse)
         }
         let server = try NativeMCPServerConfiguration(id: Fixture.serverID, name: "Device Studio", endpoint: Fixture.endpoint,
-                                                       readTools: Set(tools.map(\.name)), actTools: [], scopes: ["focused"])
+                                                       readTools: Set(tools.map(\.name)), actTools: [], scopes: ["focused", IntegrationsText.ownWorkScope])
         let manager = NativeMCPManager(servers: [server], enabled: Set(tools.map { server.toolID($0.name) }), factory: { _ in connection })
         await manager.connect(server.id)
         try require(manager.authority.definitions(scope: "focused").count == tools.count, "All fixture reads are enabled")
@@ -92,6 +92,7 @@ enum NativeServiceEvidenceSelftest {
     }
 
     static func run() async throws {
+        try await currentReadings()
         try await updateAnswers()
         try await textAnswers()
         try await combinedReadings()
@@ -101,6 +102,75 @@ enum NativeServiceEvidenceSelftest {
         try await status()
         try await limits()
         try await declined()
+    }
+
+    static func currentReadings() async throws {
+        let reading = #"{"data":{"entity_id":"climate.west","state":"idle","attributes":{"friendly_name":"Studio","current_temperature":21.6,"temperature":19,"temperature_unit":"°C","unrelated":"Private"}}}"#
+        let (manager, _) = try await service(reading)
+        let tools = manager.authority.definitions(scope: "focused")
+        guard let find = tools.first(where: { $0.name.hasSuffix(search) }) else { throw NativeTaskFixture.Failure.assertion("Missing service lookup") }
+        guard let direct = tools.first(where: { $0.name.hasSuffix(bulk) }) else { throw NativeTaskFixture.Failure.assertion("Missing state read") }
+        let arguments: [String: NativeJSONValue] = ["entity_id": .string("climate.west")]
+        let fields = #"{"content":{"content":[{"type":"text","text":"{\"data\":{\"state\":\"heat\",\"attributes\":{\"current_temperature\":21.6}}}"}]}}"#
+        let observation = try NativeJSONValue.readJSON(Data(fields.utf8), maximumBytes: NativeMCPSDKConnection.responseBytes)
+        let measured = NativeServiceEvidence.Entity.records(observation, direct: NativeServiceEvidence.directID(direct, arguments: arguments))
+        try require(measured.count == 1 && measured.first?.id == "climate.west" && measured.first?.readings["current_temperature"] == .number(21.6) &&
+                    NativeServiceEvidence.directID(find, arguments: arguments) == nil && NativeServiceEvidence.Entity.records(observation).isEmpty,
+                    "A field-filtered state belongs to the exact device requested from a direct read")
+        let failed = #"{"success":false,"data":{"state":"heat","attributes":{"current_temperature":21.6}}}"#
+        let missing = try NativeJSONValue.readJSON(Data(failed.utf8), maximumBytes: NativeMCPSDKConnection.responseBytes)
+        try require(NativeServiceEvidence.Entity.records(missing, direct: "climate.west").isEmpty, "A failed response is not a fresh reading")
+        let identified = #"{"success":false,"data":{"entity_id":"climate.west","state":"heat","attributes":{"current_temperature":21.6}}}"#
+        let identifiedFailure = try NativeJSONValue.readJSON(Data(identified.utf8), maximumBytes: NativeMCPSDKConnection.responseBytes)
+        let partial = #"{"success":false,"data":{"states":{"climate.west":{"state":"heat"},"climate.east":{"success":false,"state":"idle"}}}}"#
+        let keyed = try NativeJSONValue.readJSON(Data(partial.utf8), maximumBytes: NativeMCPSDKConnection.responseBytes)
+        try require(NativeServiceEvidence.Entity.records(identifiedFailure, direct: "climate.west").isEmpty &&
+                    NativeServiceEvidence.Entity.records(keyed).map(\.id) == ["climate.west"], "Only successful rows contribute readings from a partial response")
+        let temperatures = #"{"success":true,"data":{"attributes":{"current_temperature":21.6}}}"#
+        let projected = try NativeJSONValue.readJSON(Data(temperatures.utf8), maximumBytes: NativeMCPSDKConnection.responseBytes)
+        let values = NativeServiceEvidence.Entity.records(projected, direct: "climate.west")
+        try require(values.count == 1 && values[0].hasReading && values[0].state == nil && values[0].readings["current_temperature"] == .number(21.6),
+                    "A measured temperature needs no inferred mode")
+        let delegated = manager.authority.definitions(scope: IntegrationsText.ownWorkScope)
+        let lookup = NativeChatToolCall(id: "filter", name: direct.name, arguments: #"{"entity_id":"climate.west"}"#)
+        let pair: [NativeTaskGenerationMessage] = [.init(role: "assistant", content: "", toolCalls: [lookup]), .init(role: "tool", content: fields, toolCallID: lookup.id)]
+        let device = NativeServiceDisplay.received(request: "What does the thermostat read?", messages: pair, tools: delegated)
+        try require(device?.shown("climate.west reads 21.6°C", activities: []) == "West reads 21.6°C", "A delegated direct read can identify a filtered result")
+        for error in [failed, "Read failed"] {
+            let attempts: [NativeTaskGenerationMessage] = [pair[0], .init(role: "tool", content: error, toolCallID: lookup.id)]
+            for catalog in [delegated, []] {
+                let unavailable = NativeServiceDisplay.received(request: "What does the thermostat read?", messages: attempts, tools: catalog)
+                try require(unavailable?.shown("I couldn’t read climate.west.", activities: []) == "I couldn’t read West.", "Name failed reads even after disconnect without treating them as observations")
+            }
+        }
+        try require(NativeServiceDisplay.asksForIdentifiers("I’d like the entity ID for the light.") &&
+                    !NativeServiceDisplay.asksForIdentifiers("Tell me which lights are on, but leave out device IDs."), "Respect explicit identifier choices")
+        let groupCall = NativeChatToolCall(id: "group", name: find.name, arguments: "{}")
+        let members = NativeChatToolCall(id: "members", name: direct.name, arguments: #"{"entity_ids":["light.first","light.second"]}"#)
+        let interrupted: [NativeTaskGenerationMessage] = [
+            .init(role: "assistant", content: "", toolCalls: [groupCall]), .init(role: "tool", content: group, toolCallID: groupCall.id),
+            .init(role: "assistant", content: "", toolCalls: [members]), .init(role: "tool", content: "Disconnected", toolCallID: members.id)
+        ]
+        let disconnected = NativeServiceDisplay.received(request: memberQuestion, messages: interrupted, tools: [])
+        try require(disconnected?.shown("I couldn’t check the members of light.gallery.", activities: []) == "I couldn’t check the members of Gallery.",
+                    "A disconnect preserves the name from the previous successful lookup")
+        let ask = "What does the studio thermostat read?"
+        let raw = "`climate.west` reads 21.6°C."
+        let clean = "Studio reads 21.6°C."
+        for (question, expected) in [(ask, clean), (ask + " No device IDs.", clean), (ask + " Include the entity IDs please.", raw),
+                                     ("Can I get the entity ID for the studio thermostat?", raw), ("Tell me the readings, but not their IDs.", clean)] {
+            let (last, model) = try await runLoop(manager, question: question, rounds: [Calls.step([("current", search, "{}")]), Calls.say(raw)]) { messages in
+                let check = messages.last?.content ?? ""
+                return check.contains("current_temperature") && check.contains("21.6") && check.contains("°C") && !check.contains("Private") ? "no" : "yes"
+            }
+            try require(last.content == expected && model.histories.count == 2, "Check the measured temperature and honor explicit requests for IDs")
+            guard let result = last.activities.first?.result else { throw NativeTaskFixture.Failure.assertion("Missing saved reading") }
+            let call = NativeChatToolCall(id: "current", name: find.name, arguments: "{}")
+            let messages: [NativeTaskGenerationMessage] = [.init(role: "assistant", content: "", toolCalls: [call]), .init(role: "tool", content: result, toolCallID: call.id)]
+            let display = NativeServiceDisplay.received(request: question, messages: messages, tools: delegated)
+            try require(display?.shown(raw, activities: []) == expected && result.contains("climate.west"), "Both answers use the same name without modifying the receipt")
+            try require(NativeServiceDisplay.received(request: question, messages: Array(messages.suffix(1)), tools: tools) == nil, "Ignore unmatched observations")
+        }
     }
 
     static func textAnswers() async throws {

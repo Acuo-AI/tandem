@@ -149,6 +149,10 @@ final class NativeMCPTokenKeeper {
         return task
     }
 
+    func openingAttempt(_ id: String) -> Task<Void, Never>? {
+        attempts[id] == 1 ? retries[id] : inFlight(id)
+    }
+
     func inFlight(_ id: String) -> Task<Void, Never>? { attempting[id] == nil ? nil : retries[id] }
 
     private func run(_ id: String, after delay: Duration, attempt: @escaping @MainActor () async -> Void, then: @escaping @MainActor () -> Void) -> Task<Void, Never> {
