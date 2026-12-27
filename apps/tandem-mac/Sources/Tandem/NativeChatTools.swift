@@ -1017,13 +1017,16 @@ struct NativeToolLoop: Sendable {
                         return NativeToolTurnSnapshot(content: evidence.shown(result, activities: activities), activities: activities, isPartial: partial)
                     }
                     var correctingAnswer = false
+                    let assignment = request?.text ?? promise?.assignment ?? messages.last(where: { $0.role == "user" })?.content ?? ""
+                    let researchIntent = !companion && request.map { NativeResearchHandoff.researchIntent($0.text) } == true
                     for round in 1...(Self.maximumRounds + 1) {
                         guard round <= roundLimit else { break }
                         try await checkAuthorization()
                         let active = registry.active(enabledIDs: enabledToolIDs)
                         let offered = NativeToolAdapter.carried(active, for: .chat).definitions.filter { !startedForThem || $0.id != NativeTaskTools.toolID }
                         let definitions = Dictionary(offered.map { ($0.name, $0) }, uniquingKeysWith: { first, _ in first })
-                        if companion, definitions[NativeTaskTools.toolName] != nil { canDelegate = true }
+                        let offersTasks = definitions[NativeTaskTools.toolName]?.id == NativeTaskTools.toolID
+                        if companion, offersTasks { canDelegate = true }
                         if round == 1 { history = evidence.prepare(history, offered: offered) }
                         var sentSchemas: [NativeToolSchema] = []
                         let served = await window()
@@ -1031,6 +1034,7 @@ struct NativeToolLoop: Sendable {
                         var last = NativeChatStreamSnapshot(content: "", toolCalls: [], finishReason: nil)
                         let group = activities.allSatisfy { $0.reads == true && $0.state == .succeeded }
                             ? try await evidence.groupCall(offered: offered, promise: promise) : nil
+                        let research = !companion && activities.contains(where: NativeResearchHandoff.confirmed)
                         let handedOff = companion && round == 2 && !waitingForResult.isEmpty && !failedStart() && recordedRefusals.isEmpty &&
                             NativeCompanionHandoff.completeQuestion(activities, asked: promise?.assignment ?? "", content: content)
                         var refreshes = 0
@@ -1039,7 +1043,8 @@ struct NativeToolLoop: Sendable {
                             sentSchemas = schemas
                             let refreshed = try await current(history, base: &systemBase)
                             let allowance = schemas.isEmpty || group != nil ? nil : NativeToolAllowance(round: round, limit: roundLimit, used: callCount)
-                            let guidance = [evidence.updateGuidance, allowance?.instruction].compactMap { $0 }.joined(separator: "\n\n")
+                            let researchNote = research ? NativeResearchHandoff.guidance : nil
+                            let guidance = [evidence.updateGuidance, allowance?.instruction, researchNote].compactMap { $0 }.joined(separator: "\n\n")
                             let presented: @Sendable ([NativeChatMessage]) -> [NativeChatMessage] = { messages in
                                 guidance.isEmpty ? messages : NativeRequestShape.withOpeningInstruction(messages, guidance)
                             }
@@ -1116,6 +1121,7 @@ struct NativeToolLoop: Sendable {
                                             state: .pending,
                                             confirmationRequired: definition?.confirmation == .required,
                                             reads: NativeToolNames.reads(definition))
+                                        if NativeResearchHandoff.requested(activity) { canDelegate = true }
                                         if let index = activities.firstIndex(where: { $0.id == call.id }) {
                                             if activities[index].state == .pending { activities[index] = activity }
                                         } else {
@@ -1125,7 +1131,8 @@ struct NativeToolLoop: Sendable {
                                     if !turnRecord.notDone.isEmpty && snapshot.toolCalls.isEmpty { continue }
                                     let arrived = appending(Self.arrived("", snapshot, turn: NativeCallTranscript.Turn(offered: offered.map(\.name), activities: activities)))
                                     await release(arrived)
-                                    continuation.yield(working(arrived, activities))
+                                    let draft = offersTasks && researchIntent ? NativeResearchHandoff.visibleDraft(arrived) : arrived
+                                    continuation.yield(working(draft, activities))
                                 }
                                 last = NativeChatWindowReach.marked(last, window: served)
                                 break
@@ -1146,7 +1153,8 @@ struct NativeToolLoop: Sendable {
                                     continuation.finish()
                                     return
                                 }
-                                continuation.yield(working(content, activities))
+                                let draft = offersTasks && researchIntent ? NativeResearchHandoff.visibleDraft(content) : content
+                                continuation.yield(working(draft, activities))
                                 throw error
                             }
                         }
@@ -1165,7 +1173,8 @@ struct NativeToolLoop: Sendable {
                         let whole = !last.toolCalls.isEmpty || last.finishReason == nil || last.finishReason == "stop"
                         let written = NativeCallTranscript.Turn(offered: offered.map(\.name), activities: activities)
                         last = NativeChatStreamSnapshot(content: NativeCallTranscript.removed(NativeStrayCall.removed(last.content, arriving: !whole), arriving: !whole, turn: written),
-                                                        toolCalls: last.toolCalls, finishReason: last.finishReason)
+                                                        toolCalls: companion ? last.toolCalls : NativeResearchHandoff.ordered(last.toolCalls, activities: activities),
+                                                        finishReason: last.finishReason)
                         let earlier = content
                         let incoming = whole ? Artifact.closed(last.content) : Artifact.arriving(last.content)
                         content = appending(incoming)
@@ -1268,7 +1277,7 @@ struct NativeToolLoop: Sendable {
                                     let withdrawn = history + [NativeChatMessage(role: "assistant", content: last.content)]
                                     history = NativeRequestShape.withOpeningInstruction(correction.work ? history : withdrawn, correction.note)
                                     content = earlier
-                                    continuation.yield(NativeToolTurnSnapshot(content: content, activities: activities))
+                                    continuation.yield(working(content, activities))
                                     continue
                                 }
                                 if !empty, !unfinished, claimRetried || round >= Self.maximumRounds {
@@ -1789,6 +1798,11 @@ struct NativeToolLoop: Sendable {
                                 activities[index].why = why
                                 activities[index].ranBecause = state == .succeeded && reasonSink.value == .instruction ? .instruction : nil
                                 if !companion { activities[index].unconfirmed = turnRecord.unsureOf.contains { $0.id == call.id } ? true : nil }
+                                if !companion, NativeResearchHandoff.requested(activities[index]), !NativeResearchHandoff.confirmed(activities[index]) {
+                                    let attempted = described ?? NativeReplyMatch.named(activities[index].title, argumentsJSON: call.arguments)
+                                    turnRecord.refused(askedKey ?? Data(call.id.utf8), attempted, shown: "Starting the research", uncertain: askedKey != nil && !refused)
+                                    described = nil
+                                }
                             }
                             if let askedKey, let described {
                                 if let finished, state == .succeeded, let outcome = NativeTaskTools.outcome(activities[finished]),
@@ -1803,6 +1817,17 @@ struct NativeToolLoop: Sendable {
                             }
                             if companion, call.name == NativeTaskTools.toolName {
                                 waitingForResult = NativeCompanionHandoff.pending(activities)
+                            }
+                            if !companion, call.name == NativeTaskTools.toolName, state == .succeeded,
+                               let item = activities.first(where: { $0.id == call.id }), NativeResearchHandoff.confirmed(item) {
+                                continuation.yield(working(content, activities))
+                                if try await NativeResearchHandoff.coversRequest(item, activities: activities, assignment: assignment, content: content, promise: promise) {
+                                    try await checkAuthorization()
+                                    let finished = activities.filter { $0.state != .pending }
+                                    continuation.yield(NativeToolTurnSnapshot(content: NativeResearchHandoff.acknowledgement, activities: finished))
+                                    continuation.finish()
+                                    return
+                                }
                             }
                             if usesStart { otherToolRan = true }
                             try Task.checkCancellation()

@@ -7,6 +7,7 @@ final class CompanionAskedWorkTransport: NativeChatTransport, @unchecked Sendabl
     private let lock = NSLock()
     private var captured: [Record] = []
     private var held = false
+    private var draft: String?
     private var restrictionAnswer: @Sendable (String) -> String = { _ in NativeRequestAuthorizer.noRestrictions }
     private var refusalCheckAnswer = NativeRequestAuthorizer.refusalCheckReply(.ruledOut)
     private var judgeScripted = false
@@ -22,6 +23,8 @@ final class CompanionAskedWorkTransport: NativeChatTransport, @unchecked Sendabl
     func answerRestrictions(_ answer: @escaping @Sendable (String) -> String) { lock.withLock { restrictionAnswer = answer } }
 
     func answerRefusalChecks(_ answer: String) { lock.withLock { refusalCheckAnswer = answer } }
+
+    func streamBeforeHold(_ text: String) { lock.withLock { draft = text } }
 
     func scriptJudge() { lock.withLock { judgeScripted = true } }
 
@@ -45,8 +48,9 @@ final class CompanionAskedWorkTransport: NativeChatTransport, @unchecked Sendabl
         let user = NativePreferenceBeside.said(messages.last(where: { $0.role == "user" })?.content ?? "")
         lock.withLock { captured.append(Record(user: user, messages: messages, tools: tools)) }
         guard let snapshot = reply(user, messages, tools) else {
-            lock.withLock { held = true }
+            let prefix = lock.withLock { held = true; return draft }
             return AsyncThrowingStream { continuation in
+                if let prefix { continuation.yield(NativeChatStreamSnapshot(content: prefix, toolCalls: [], finishReason: nil)) }
                 let task = Task {
                     while !Task.isCancelled { try? await Task.sleep(for: .milliseconds(20)) }
                     continuation.finish(throwing: CancellationError())
