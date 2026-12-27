@@ -18,9 +18,10 @@ struct NativeDeliveredMessage: Codable, Equatable, Hashable, Sendable {
     var document: Bool = false
     var unseen: String? = nil
     var needsReview: Bool?
+    var compactCitations: Bool?
 
     private enum CodingKeys: String, CodingKey {
-        case kind, title, finished, document, unseen, needsReview
+        case kind, title, finished, document, unseen, needsReview, compactCitations
         case referenceID = "reference_id"
     }
 
@@ -42,6 +43,7 @@ struct NativeDeliveredMessage: Codable, Equatable, Hashable, Sendable {
         document = try container.decodeIfPresent(Bool.self, forKey: .document) ?? false
         unseen = try container.decodeIfPresent(String.self, forKey: .unseen)
         needsReview = try container.decodeIfPresent(Bool.self, forKey: .needsReview)
+        compactCitations = try container.decodeIfPresent(Bool.self, forKey: .compactCitations)
     }
 
     func modelWords(shown text: String) -> String {
@@ -227,7 +229,11 @@ enum NativeTaskDelivery {
                 report: result.report, sources: sources, kind: "document", scheduled: reference.request.scheduleID != nil ? true : nil))]
             return message
         }
-        let body = result.verificationNote ?? linked(result.report, sources: sources)
+        let references = workerType == "research" && result.verificationNote == nil ? NativeResearchReportSafety.sources(sources) : []
+        let report = CitationResolver.withoutMatchingList(result.report, sources: references)
+        let markers = report.matches(of: /\[([0-9]{1,3})\]/).compactMap { Int($0.1) }
+        let compact = !references.isEmpty && Set(markers).count < markers.count
+        let body = result.verificationNote ?? (compact ? report : linked(result.report, sources: sources))
         let text: String
         if let title, !scheduled, !opensWithOwnLine(result.report) {
             text = "**" + escapedTitle(title) + "**\n\n" + body
@@ -237,6 +243,10 @@ enum NativeTaskDelivery {
         var message = delivered(text: text, kind: NativeDeliveredMessage.result,
                                 delivery: NativeDeliveredMessage(referenceID: id, kind: NativeDeliveredMessage.result,
                                                                  title: title ?? "", finished: NativeTaskOutcome.shown(snapshot) == .finished), now: now)
+        if compact {
+            message.sources = references
+            message.delivery?.compactCitations = true
+        }
         if workerType == "companion", let weather = result.weatherResult {
             message.toolActivities = [NativeToolActivity(id: id + "-weather", toolID: NativeWeatherTools.toolID,
                 name: NativeWeatherTools.toolName, title: "Check the weather", round: 1, request: "{}", result: weather,

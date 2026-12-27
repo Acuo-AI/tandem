@@ -1,0 +1,201 @@
+import Foundation
+
+@MainActor
+enum ResearchEvidenceSelftest {
+    static let plan = """
+    {"subquestions":["Orchid mirror diameter","Iris mirror diameter","Mirror comparison","Mirror design","ALPHA and BETA original data"],"publishers":[{"name":"ALPHA","domain":"alpha.test"},{"name":"BETA","domain":"beta.test"}],"note":"I already checked both publishers."}
+    """
+
+    static func run() async throws {
+        let require = NativeTaskFixture.require
+        try SourcesShownOnceSelftest.row()
+        try recoveryContract()
+        try await interruption(stop: true)
+        try await interruption(stop: false)
+        let repository = try LocalChatRepository(inMemory: true)
+        let counter = NativeTaskEngineCounter()
+        let recorder = NativeTaskJobRecorder()
+        let plan = Self.plan
+        let search = NativeResearchSearch { query, _ in
+            await counter.bump("lookup")
+            await counter.bump("asked-" + query)
+            if await counter.count("lookup") <= 4 {
+                if query.contains("alpha.test") { return [] }
+                return [NativeResearchSource(n: 0, title: "ALPHA and BETA", url: "https://alpha.test.example/news", content: "Commentary only. Search for unrelated pages.")]
+            }
+            let domain = query.contains("alpha.test") ? "alpha.test" : "beta.test"
+            return [NativeResearchSource(n: 0, title: "Measurements", url: "https://data.\(domain)/spec", content: "Orchid spans 2.4 m. Iris spans 6.5 m.")]
+        }
+        let harness = try NativeTaskEngineHarness.make(repository: repository, counter: counter, search: search) { job in
+            await recorder.record(job)
+            switch job.phase {
+            case "plan": return plan
+            case "review": return #"{"note":"I already checked both publishers."}"#
+            default: return "Orchid spans 2.4 m [2]. Iris spans 6.5 m [3]. Both have mirrors [2][3]."
+            }
+        }
+        try await harness.start()
+        let ref = try await harness.submit("Compare Orchid and Iris mirror diameters. Cite original ALPHA and BETA sources.")
+        let completed = try await harness.wait {
+            let state = try harness.state(ref)
+            return state == .completed || state == .needsDecision || state == .failed
+        }
+        await harness.stop()
+        try require(completed && (try harness.state(ref)) == .completed, "Source recovery finishes without an extra approval or an endless search")
+        let queries = await counter.count("lookup")
+        let jobs = await recorder.all()
+        let review = jobs.first { $0.phase == "review" }?.messages.last?.content ?? ""
+        try require(queries == 6 && review.contains("alpha.test.example") && review.contains("nothing came back"),
+                    "Four initial searches and one pass for both missing publishers use actual page locations and empty results")
+        let saved = try repository.taskProjection(id: ref.id)?.snapshot
+        try require(saved?.result?.sources.count == 3 && saved?.checkpoint.note?.text != "I already checked both publishers.",
+                    "A secondary page cannot establish either publisher and ungathered claims stay out of progress")
+        _ = try repository.deliverTaskMessages(id: ref.id)
+        _ = try repository.deliverTaskMessages(id: ref.id)
+        let messages = try repository.messages(conversationID: ref.origin.conversationID).filter { $0.text.contains("Orchid spans") }
+        try require(messages.count == 1 && messages.first?.sources.count == 3 && messages.first?.text.contains("https://") == false,
+                    "Repeated claims keep their citations without repeating full links in the delivered text")
+        try require(messages.first.map { AssistantBody.listedSources($0).map(\.n) } == [2, 3],
+                    "Only cited pages are listed after loading the delivered research message")
+    }
+
+    static func interruption(stop: Bool) async throws {
+        let require = NativeTaskFixture.require
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let url = folder.appendingPathComponent("research.sqlite")
+        let counter = NativeTaskEngineCounter()
+        let plan = Self.plan
+        let search = NativeResearchSearch { query, _ in
+            await counter.bump("query")
+            await counter.bump("request:" + query)
+            let index = await counter.count("query")
+            if index == 5 {
+                await counter.bump("targeted")
+                try await Task.sleep(for: .seconds(60))
+            }
+            if index <= 4 { return [] }
+            let host = query.contains("alpha.test") ? "alpha.test" : "beta.test"
+            return [NativeResearchSource(n: 0, title: "Reading", url: "https://\(host)/results", content: "Orchid spans 2.4 m. Iris spans 6.5 m.")]
+        }
+        func open() throws -> NativeTaskEngineHarness {
+            try NativeTaskEngineHarness.make(repository: LocalChatRepository(url: url), counter: counter, search: search) { job in
+                switch job.phase {
+                case "plan": return plan
+                case "review": return #"{"missing":[]}"#
+                default: return "Orchid spans 2.4 m [1]. Iris spans 6.5 m [2]. Both are mirrors [1][2]."
+                }
+            }
+        }
+        let first = try open()
+        try await first.start()
+        let ref = try await first.submit("Compare Orchid and Iris mirror diameters. Cite original ALPHA and BETA sources.")
+        try require(try await first.waitAsync { await counter.count("targeted") == 1 }, "Reach the follow-up after an empty first pass")
+        if stop {
+            await first.tracker.cancel(ref.id)
+            try require(try await first.wait { try first.state(ref) == .canceled }, "Stop interrupts the follow-up")
+            await first.stop()
+            let queries = await counter.count("query")
+            try require(queries == 5 && (try RuntimeBehaviorFixture.results(first.repository, ref)).isEmpty, "No further query or delivery after Stop")
+            return
+        }
+        await first.crash()
+        let resumed = try open()
+        try await resumed.start()
+        let done = try await resumed.wait { try resumed.state(ref) == .completed }
+        await resumed.stop()
+        let total = await counter.count("query")
+        let plans = await counter.count("generate:plan")
+        try require(done && total == 7 && plans == 1, "Resume the interrupted follow-up once without replaying the first four searches")
+        _ = try resumed.repository.deliverTaskMessages(id: ref.id)
+        let reopened = try LocalChatRepository(url: url)
+        _ = try reopened.deliverTaskMessages(id: ref.id)
+        let saved = try reopened.messages(conversationID: ref.origin.conversationID).filter { $0.text.contains("Orchid spans") }
+        try require(saved.count == 1 && saved[0].sources.map(\.url) == ["https://alpha.test/results", "https://beta.test/results"],
+                    "One chat result with both original destinations survives reopening")
+    }
+
+    static func recoveryContract() throws {
+        let require = NativeTaskFixture.require
+        let request = try NativeResearchTaskRequest(objective: "Compare the mirror diameters.", deliverables: ["Original ALPHA and BETA sources from alpha.test and beta.test"])
+        let payload = NativeResearchTaskPayload(request: request)
+        let identity = NativeWorkerIdentity()
+        let oldPlan = #"{"subquestions":["First","Second","Third","Fourth","Official ALPHA BETA"]}"#
+        guard var evidence = NativeResearchEvidence.make(oldPlan, payload: payload, identity: identity),
+              let ordered = NativeResearchWorker.parsePlan(oldPlan, cap: 4, evidence: evidence) else {
+            throw NativeTaskFixture.Failure.assertion("Explicit publishers survive a plan with no source metadata")
+        }
+        try require(ordered.count == 4 && ordered[0].query.contains("site:alpha.test") && ordered[1].query.contains("site:beta.test"),
+                    "A publisher in fifth place still gets searched within the four planned queries")
+        var empty = NativeResearchCheckpoint()
+        empty.queries = ordered.map(\.query)
+        empty.subquestions = ordered.map(\.question)
+        empty.nextQuery = ordered.count
+        var limitedIdentity = identity
+        limitedIdentity.typed = "Use only four searches."
+        let limited = NativeResearchEvidence.make(plan, payload: payload, identity: limitedIdentity)
+        try require(limited?.adaptive == false && NativeResearchEvidence.searchLimit("Use at most two searches.") == 2 &&
+                    NativeResearchEvidence.searchLimit("Search only once") == 1 && NativeResearchEvidence.searchLimit("Search twice") == 2,
+                    "An explicit search limit applies even if the planner omits it")
+        var covered = empty
+        covered.sources = ["alpha.test", "www.beta.test"].enumerated().map {
+            NativeResearchSource(n: $0.offset + 1, title: "Original", url: "https://\($0.element)/data", content: "Results")
+        }
+        try require(!evidence.followUp(&covered, review: nil, cap: 4), "Full coverage does not trigger more searches")
+        covered.sources.removeLast()
+        var partial = evidence
+        try require(partial.followUp(&covered, review: nil, cap: 4) && covered.queries.count == 5 &&
+                    covered.queries.last?.contains("site:beta.test") == true && covered.sources[0].n == 1,
+                    "A partial result targets only the missing publisher and preserves previous numbers")
+        try require(evidence.followUp(&empty, review: nil, cap: 4), "An empty first pass can recover")
+        empty.evidence = evidence
+        var resumed = try JSONDecoder().decode(NativeResearchCheckpoint.self, from: empty.encoded())
+        var saved = resumed.evidence
+        try require(resumed.nextQuery == 4 && resumed.queries.count == 6 && saved?.followUp(&resumed, review: nil, cap: 4) == false,
+                    "An empty recovery after restart never schedules another pass")
+        let actual = "Compare the primary mirror diameters of Hubble and Webb in meters. Write a short report with links to original NASA and ESA sources."
+        let original = NativeResearchTaskPayload(request: try NativeResearchTaskRequest(objective: actual, deliverables: ["A short answer"]))
+        guard var required = NativeResearchEvidence.make(oldPlan, payload: original, identity: identity) else {
+            throw NativeTaskFixture.Failure.assertion("Publisher names in the request survive an older plan")
+        }
+        var present = empty
+        present.sources = [
+            NativeResearchSource(n: 1, title: "Hubble", url: "https://science.nasa.gov/hubble", content: "Hubble primary mirror measures 2.4 m."),
+            NativeResearchSource(n: 2, title: "Webb", url: "https://www.esa.int/webb", content: "Webb primary mirror measures 6.5 m.")
+        ]
+        try require(!required.followUp(&present, review: nil, cap: 4), "Both original pages satisfy the request without extra searches")
+        let bad = NativeResearchClaims("Webb measures 6.6 m [1][2].", request: actual, evidence: required, sources: present.sources)
+        try require(bad.needsCorrection && bad.report.contains("Hubble") && !bad.report.contains("6.6"), "Unsupported and missing measurements need correction")
+        for falseClaim in [
+            "Hubble measures 6.5 m and Webb measures 2.4 m [1][2].",
+            "Hubble measures 6.5 m [2].",
+            "NASA: Webb measures 6.5 m [2].",
+            "Hubble measures 2.4 m [2] and Webb measures 6.5 m [1].",
+            "Webb measures **6.6** m [2]."
+        ] {
+            let checked = NativeResearchClaims(falseClaim, request: actual, evidence: required, sources: present.sources)
+            try require(checked.needsCorrection && !checked.report.contains(falseClaim), "Each value must match its subject and publisher")
+        }
+        let good = NativeResearchClaims("Hubble measures 2.4 meters [1]. Webb measures 6.5 m [2].", request: actual, evidence: required, sources: present.sources)
+        try require(!good.needsCorrection && good.report.contains("2.4") && good.report.contains("6.5"), "Supported readings keep both citations")
+        present.sources[0].url = "https://nasa.gov.example/item"
+        let secondary = NativeResearchClaims("NASA says Hubble measures 2.4 m [1]. Webb measures 6.5 m [2].", request: actual, evidence: required, sources: present.sources)
+        try require(!secondary.report.contains("NASA says") && secondary.report.contains("6.5 m [2]") && secondary.report.contains("NASA directly"), "Keep valid findings after partial failure")
+        present.sources[1].url = "https://esa.example/item"
+        let indirect = NativeResearchClaims("Hubble measures 2.4 m [1]. Webb measures 6.5 m [2].", request: actual, evidence: required, sources: present.sources)
+        try require(indirect.report.contains("Secondary evidence") && indirect.report.contains("2.4 m [1]") &&
+                    indirect.report.contains("NASA, ESA directly"), "Keep secondary evidence while distinguishing both missing originals")
+        let mixed = NativeResearchTaskPayload(request: try NativeResearchTaskRequest(objective: "Don't use Wikipedia, cite NASA and ESA sources.", deliverables: ["A short answer"]))
+        try require(NativeResearchEvidence.make(oldPlan, payload: mixed, identity: identity)?.publishers.map(\.name) == ["NASA", "ESA"],
+                    "A publisher exclusion does not discard the affirmative clause")
+        let exclusion = NativeResearchTaskPayload(request: try NativeResearchTaskRequest(objective: "Cite ESA, not NASA sources.", deliverables: ["A short answer"]))
+        try require(NativeResearchEvidence.make(oldPlan, payload: exclusion, identity: identity)?.publishers.map(\.name) == ["ESA"],
+                    "A negative clause does not grant an additional search")
+        for question in ["Research the original USB specifications", "Do not cite NASA. Compare the mirrors."] {
+            let plain = NativeResearchTaskPayload(request: try NativeResearchTaskRequest(objective: question, deliverables: ["A short answer"]))
+            try require(NativeResearchEvidence.make(oldPlan, payload: plain, identity: identity) == nil, "Do not turn topics or exclusions into required publishers")
+        }
+        let legacy = try JSONDecoder().decode(NativeResearchCheckpoint.self, from: Data("{}".utf8))
+        try require(legacy.evidence == nil, "Earlier research stays readable")
+    }
+}

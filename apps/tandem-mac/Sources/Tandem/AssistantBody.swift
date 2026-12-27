@@ -52,7 +52,7 @@ struct AssistantBody: View {
     private func replyCitations(_ clean: String) -> ReplyCitations? { Self.replyCitations(clean, of: message, whole: whole) }
 
     private nonisolated static func replyCitations(_ clean: String, of message: Message, whole: Message? = nil) -> ReplyCitations? {
-        if message.delivery != nil { return nil }
+        if let delivery = message.delivery, delivery.compactCitations != true || message.sources.isEmpty { return nil }
         if !message.sources.isEmpty {
             let arriving = message.state == .streaming
             let all = whole.map { ToolCallParser.parse(writtenText($0)).clean } ?? clean
