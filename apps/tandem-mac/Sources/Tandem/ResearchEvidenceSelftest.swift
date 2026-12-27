@@ -11,6 +11,7 @@ enum ResearchEvidenceSelftest {
         try SourcesShownOnceSelftest.row()
         try recoveryContract()
         try measurementAttribution()
+        try publisherLocation()
         try await interruption(stop: true)
         try await interruption(stop: false)
         let repository = try LocalChatRepository(inMemory: true)
@@ -58,6 +59,45 @@ enum ResearchEvidenceSelftest {
                     "Repeated claims keep their citations without repeating full links in the delivered text")
         try require(messages.first.map { AssistantBody.listedSources($0).map(\.n) } == [2, 3],
                     "Only cited pages are listed after loading the delivered research message")
+    }
+
+    static func publisherLocation() throws {
+        let require = NativeTaskFixture.require
+        let proposed = plan.replacingOccurrences(of: "beta.test", with: "info.beta.test")
+        let original = NativeResearchTaskPayload(request: try NativeResearchTaskRequest(
+            objective: "Compare Orchid and Iris. Cite original ALPHA and BETA sources.", deliverables: ["Comparison"]))
+        func scenario(_ identity: NativeWorkerIdentity, host: String, allowSibling: Bool) throws {
+            let payload = identity.typed == nil ? original : NativeResearchTaskPayload(request: try NativeResearchTaskRequest(
+                objective: "Compare the two scopes. Cite original ALPHA and BETA sources.",
+                deliverables: ["Official BETA sources (info.beta.test, beta.test, or data.beta.test) where EXTRA and Orchid appear."]))
+            guard var evidence = NativeResearchEvidence.make(proposed, payload: payload, identity: identity),
+                  let publisher = evidence.publishers.first(where: { $0.name == "BETA" }),
+                  let ordered = NativeResearchWorker.parsePlan(proposed, cap: 4, evidence: evidence) else {
+                throw NativeTaskFixture.Failure.assertion("The requested publishers remain in the plan")
+            }
+            var checkpoint = NativeResearchCheckpoint()
+            checkpoint.queries = ordered.map(\.query)
+            checkpoint.subquestions = ordered.map(\.question)
+            checkpoint.sources = [NativeResearchSource(n: 1, title: "First", url: "https://alpha.test/first", content: "Original")]
+            try require(checkpoint.queries.count == 4 && checkpoint.queries[1].hasPrefix("site:\(host) ") &&
+                        evidence.followUp(&checkpoint, review: nil, cap: 4) && checkpoint.queries.count == 5 &&
+                        checkpoint.queries[4].hasPrefix("site:\(host) "), "Initial and recovery lookups use the requested publisher scope")
+            checkpoint.evidence = evidence
+            let loaded = try JSONDecoder().decode(NativeResearchCheckpoint.self, from: checkpoint.encoded())
+            var saved = loaded.evidence
+            try require(saved?.publishers.contains(publisher) == true && saved?.followUp(&checkpoint, review: nil, cap: 4) == false,
+                        "The publisher scope survives resume without another pass")
+            func accepts(_ address: String) -> Bool {
+                publisher.owns(NativeResearchSource(n: 2, title: "Second", url: "https://\(address)/result", content: "Comparison"))
+            }
+            try require(accepts(host) && accepts("science.beta.test") == allowSibling && !accepts("beta.test.example"),
+                        "A sibling is eligible only for an unrestricted publisher request, and a lookalike never qualifies")
+        }
+        try scenario(NativeWorkerIdentity(), host: "beta.test", allowSibling: true)
+        try scenario(NativeWorkerIdentity(typed: "Compare Orchid and Iris. Cite original ALPHA and BETA sources."), host: "beta.test", allowSibling: true)
+        try scenario(NativeWorkerIdentity(typed: "Use BETA sources only from archive.beta.test."), host: "archive.beta.test", allowSibling: false)
+        try scenario(NativeWorkerIdentity(typed: "Avoid old.beta.test, use archive.beta.test."), host: "archive.beta.test", allowSibling: false)
+        try scenario(NativeWorkerIdentity(typed: "Use site:www.beta.test for BETA."), host: "www.beta.test", allowSibling: false)
     }
 
     static func measurementAttribution() throws {

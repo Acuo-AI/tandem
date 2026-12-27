@@ -825,7 +825,7 @@ enum NativeResearchWorker {
             let draftReport = NativeOutputCheck.corrected(written, rules: identity.outputRules())
             var report = draftReport
             if let evidence = checkpoint.evidence {
-                let request = ([payload.query] + payload.material).joined(separator: "\n")
+                let request = NativeResearchEvidence.requestedText(payload, identity: identity)
                 let checked = NativeResearchClaims(draftReport, request: request, evidence: evidence, sources: checkpoint.sources)
                 report = checked.report
                 if checked.needsCorrection {
