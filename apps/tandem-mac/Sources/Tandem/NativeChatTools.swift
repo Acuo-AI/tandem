@@ -1036,7 +1036,8 @@ struct NativeToolLoop: Sendable {
                             ? try await evidence.groupCall(offered: offered, promise: promise) : nil
                         let research = !companion && activities.contains(where: NativeResearchHandoff.confirmed)
                         let handedOff = companion && round == 2 && !waitingForResult.isEmpty && !failedStart() && recordedRefusals.isEmpty &&
-                            NativeCompanionHandoff.completeQuestion(activities, asked: promise?.assignment ?? "", content: content)
+                            NativeCompanionHandoff.completeQuestion(activities, asked: promise?.assignment ?? "", content: content,
+                                                                    startedForThem: startedForThem && kept == nil)
                         var refreshes = 0
                         while true {
                             let schemas = offered.map(NativeToolAdapter.schema)
