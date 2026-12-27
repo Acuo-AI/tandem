@@ -1,3 +1,4 @@
+import ApplicationServices
 import Foundation
 import os
 
@@ -11,7 +12,23 @@ enum WindowControlSelftest {
         return [NativeChatStreamSnapshot(content: "", toolCalls: [call], finishReason: "tool_calls")]
     }
 
+    static func checkBackdrop() throws {
+        let path = URL(fileURLWithPath: "/System/Library/CoreServices").appendingPathComponent("NotificationCenter.app").path
+        let screen = CGRect(x: -1280, y: 0, width: 1280, height: 720)
+        let app = WindowInput.Element(ref: AXUIElementCreateApplication(getpid()))
+        let other = WindowInput.Element(ref: AXUIElementCreateSystemWide())
+        func passes(_ path: String?, _ bounds: CGRect, _ actual: WindowInput.Element?) -> Bool {
+            WindowInput.notificationBackdrop(path, frame: bounds, display: screen, hit: app) { actual }
+        }
+        try Fixture.check(passes(path, screen, app), "The system and app agree on the element under the backdrop")
+        try Fixture.check(!passes(path, screen, nil) && !passes(path, screen, other), "An uncertain or different hit blocks input")
+        try Fixture.check(!passes(path, screen.insetBy(dx: 1, dy: 1), app), "A notification panel blocks input")
+        try Fixture.check(!passes(nil, screen, app) && !passes("/Applications/NotificationCenter.app", screen, app),
+                          "Other covering windows still block input")
+    }
+
     static func run() async throws {
+        try checkBackdrop()
         let check = Fixture.check
         let target = WindowGuideTarget(x: 0.25, y: 0.25, width: 0.25, height: 0.25)
         for text in [#"{"kind":"done","approved":true}"#, #"{"kind":"click"}"#,
@@ -21,8 +38,10 @@ enum WindowControlSelftest {
         }
         let before = WindowInputTarget(pid: 1, window: 5, bounds: CGRect(x: 1, y: 1, width: 50, height: 60), observation: UUID(), session: UUID())
         let moved = WindowInputTarget(pid: 1, window: 5, bounds: before.bounds.offsetBy(dx: 20, dy: 0), observation: before.observation, session: before.session)
+        let replacement = WindowInputTarget(pid: 1, window: 6, bounds: before.bounds, observation: before.observation, session: before.session)
         try before.validate(before, permission: true, front: 1)
-        for (next, access, front) in [(Optional(moved), true, 1), (before, false, 1), (before, true, 2), (nil, true, 1)] {
+        for (next, access, front) in [(Optional(moved), true, 1), (replacement, true, 1), (before, false, 1),
+                                      (before, true, 2), (nil, true, 1)] {
             try check((try? before.validate(next, permission: access, front: pid_t(front))) == nil, "Access and destination are checked together")
         }
         var events = [String]()

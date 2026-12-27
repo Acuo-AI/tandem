@@ -3,6 +3,8 @@ import ApplicationServices
 
 @MainActor
 final class WindowInputWalkthrough: NSObject, NSTextFieldDelegate {
+    nonisolated static let move = Data("move".utf8)
+    static let offset: CGFloat = 32
     let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 520, height: 390), styleMask: [.titled, .closable], backing: .buffered, defer: false)
     let heading = NSTextField(frame: NSRect(x: 32, y: 318, width: 450, height: 32))
     let amount = NSTextField(frame: NSRect(x: 230, y: 8, width: 120, height: 28))
@@ -76,6 +78,13 @@ final class WindowInputWalkthrough: NSObject, NSTextFieldDelegate {
         let app = NSApplication.shared
         app.setActivationPolicy(.regular)
         let fixture = WindowInputWalkthrough()
+        FileHandle.standardInput.readabilityHandler = { handle in
+            handle.readabilityHandler = nil
+            guard handle.availableData == move else { return }
+            DispatchQueue.main.async {
+                fixture.window.setFrameOrigin(fixture.window.frame.offsetBy(dx: offset, dy: 0).origin)
+            }
+        }
         DispatchQueue.main.async { fixture.show() }
         _ = Timer.scheduledTimer(withTimeInterval: 50, repeats: false) { _ in exit(0) }
         withExtendedLifetime(fixture) { app.run() }
@@ -89,6 +98,8 @@ final class WindowInputWalkthrough: NSObject, NSTextFieldDelegate {
         editor.executableURL = executable
         editor.arguments = ["--selftest", "--disposable-editor"]
         let pipe = Pipe()
+        let commands = Pipe()
+        editor.standardInput = commands
         editor.standardOutput = pipe
         try editor.run()
         defer { if editor.isRunning { editor.terminate() } }
@@ -145,6 +156,17 @@ final class WindowInputWalkthrough: NSObject, NSTextFieldDelegate {
             let changed = try await prepared.verify(probe)
             try WindowGuidanceSelftest.check(changed, "The disposable window did not confirm \(step.kind)")
             print("Verified \(step.result(label: prepared.label))")
+        }
+        let stale = try device.prepare(session, steps[0], probe)
+        try commands.fileHandleForWriting.write(contentsOf: move)
+        try await WindowGuidanceSelftest.ready {
+            WindowInput.bounds(pid, id) == frame.offsetBy(dx: offset, dy: 0)
+        }
+        do {
+            try stale.execute(probe)
+            throw NativeTaskFixture.Failure.assertion("An input was delivered after the editor moved")
+        } catch WindowInputError.moved {
+            print("Verified that moving the editor stopped pending input.")
         }
         let pending = try device.prepare(session, steps[0], probe)
         let interrupted = ContinuousClock.now

@@ -21,6 +21,13 @@ struct WindowInput {
             return Self(ref: value as! AXUIElement)
         }
 
+        func hit(at point: CGPoint) -> Self? {
+            var value: AXUIElement?
+            guard AXUIElementCopyElementAtPosition(ref, Float(point.x), Float(point.y), &value) == .success,
+                  let value else { return nil }
+            return Self(ref: value)
+        }
+
         var frame: CGRect? {
             guard let location = attribute(kAXPositionAttribute), let size = attribute(kAXSizeAttribute),
                   CFGetTypeID(location) == AXValueGetTypeID(), CFGetTypeID(size) == AXValueGetTypeID() else { return nil }
@@ -65,7 +72,16 @@ struct WindowInput {
         }
     }
 
-    static func bounds(_ pid: pid_t, _ window: CGWindowID, at point: CGPoint? = nil) -> CGRect? {
+    static let notificationCenterPath = FileManager.default.urls(for: .libraryDirectory, in: .systemDomainMask).first?
+        .appendingPathComponent("CoreServices/NotificationCenter.app", isDirectory: true).path
+
+    static func notificationBackdrop(_ path: String?, frame: CGRect, display: CGRect, hit: Element, systemHit: () -> Element?) -> Bool {
+        guard let path, path == notificationCenterPath, frame == display,
+              let actual = systemHit() else { return false }
+        return CFEqual(hit.ref, actual.ref)
+    }
+
+    static func bounds(_ pid: pid_t, _ window: CGWindowID, at target: (point: CGPoint, hit: Element)? = nil) -> CGRect? {
         guard let list = CGWindowListCopyWindowInfo(.optionOnScreenOnly, kCGNullWindowID) as? [[String: Any]] else { return nil }
         for item in list {
             guard let dictionary = item[kCGWindowBounds as String] as? [String: Any],
@@ -73,7 +89,16 @@ struct WindowInput {
             if item[kCGWindowNumber as String] as? CGWindowID == window {
                 return item[kCGWindowOwnerPID as String] as? pid_t == pid ? frame : nil
             }
-            if let point, frame.contains(point), (item[kCGWindowAlpha as String] as? Double ?? 1) > 0 { return nil }
+            guard let target, frame.contains(target.point), (item[kCGWindowAlpha as String] as? Double ?? 1) > 0 else { continue }
+            var display = CGDirectDisplayID()
+            var count: UInt32 = 0
+            guard let owner = item[kCGWindowOwnerPID as String] as? pid_t,
+                  CGGetDisplaysWithPoint(target.point, 1, &display, &count) == .success, count == 1 else { return nil }
+            let path = NSRunningApplication(processIdentifier: owner)?.bundleURL?.path
+            let backdrop = notificationBackdrop(path, frame: frame, display: CGDisplayBounds(display), hit: target.hit) {
+                Element(ref: AXUIElementCreateSystemWide()).hit(at: target.point)
+            }
+            guard backdrop else { return nil }
         }
         return nil
     }
@@ -87,20 +112,19 @@ struct WindowInput {
         try validate(current)
         guard let rect = step.target?.rect(in: target.bounds) else { throw WindowStep.invalid }
         let point = CGPoint(x: rect.midX, y: rect.midY)
-        guard Self.bounds(target.pid, target.window, at: point) == target.bounds else { throw WindowInputError.moved }
         let app = Element(ref: AXUIElementCreateApplication(target.pid))
-        guard let window = app.element(kAXFocusedWindowAttribute), window.frame == target.bounds else { throw WindowInputError.moved }
-        var hit: AXUIElement?
-        guard AXUIElementCopyElementAtPosition(app.ref, Float(point.x), Float(point.y), &hit) == .success,
-              let hit else { throw WindowInputError.moved }
+        guard let window = app.element(kAXFocusedWindowAttribute), window.frame == target.bounds,
+              let hit = app.hit(at: point), Self.bounds(target.pid, target.window, at: (point, hit)) == target.bounds else {
+            throw WindowInputError.moved
+        }
         let element: Element
         if step.kind == .key || step.kind == .type {
-            guard let focused = app.element(kAXFocusedUIElementAttribute), CFEqual(focused.ref, hit) else {
+            guard let focused = app.element(kAXFocusedUIElementAttribute), CFEqual(focused.ref, hit.ref) else {
                 throw WindowInputError.moved
             }
             element = focused
         } else {
-            element = Element(ref: hit)
+            element = hit
         }
         guard let owner = element.element(kAXWindowAttribute), CFEqual(owner.ref, window.ref),
               let frame = element.frame, frame.contains(point), !frame.isEmpty else { throw WindowInputError.moved }
