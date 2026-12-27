@@ -105,14 +105,14 @@ enum NativeWritingSelftest {
         let counter = NativeTaskEngineCounter()
         let search = NativeResearchSearch { query, _ in
             await counter.bump(query)
-            if query == "Webb", await counter.count("Webb") == 1 { try await Task.sleep(for: .seconds(60)) }
-            let first = query == "Hubble"
+            if query == "site:esa.test Webb", await counter.count("site:esa.test Webb") == 1 { try await Task.sleep(for: .seconds(60)) }
+            let first = query == "site:nasa.test Hubble"
             return [NativeResearchSource(n: 0, title: query, url: first ? "https://nasa.test/hubble" : "https://esa.test/webb",
                                          content: first ? "Hubble primary mirror measures 2.4 m." : "Webb primary mirror measures 6.5 m.")]
         }
         func open() throws -> NativeTaskEngineHarness {
             try NativeTaskEngineHarness.make(repository: LocalChatRepository(url: url), counter: counter, search: search, writing: writing) { job in
-                if job.phase == "plan" { return #"{"subquestions":[{"question":"Hubble mirror","query":"Hubble"},{"question":"Webb mirror","query":"Webb"}]}"# }
+                if job.phase == "plan" { return #"{"publishers":[{"name":"NASA","domain":"nasa.test"},{"name":"ESA","domain":"esa.test"}],"subquestions":[{"question":"Hubble mirror","query":"Hubble"},{"question":"Webb mirror","query":"Webb"}]}"# }
                 if job.phase == "review" { return "Both sources present." }
                 let input = job.messages.last?.content ?? ""
                 try NativeTaskFixture.require(input.contains("2.4 m") && input.contains("6.5 m"), "The resumed synthesis receives both source excerpts")
@@ -122,7 +122,7 @@ enum NativeWritingSelftest {
         let first = try open()
         try await first.start()
         let ref = try await first.submit("Compare Hubble and Webb mirror sizes while I keep chatting. Cite NASA and ESA.")
-        let started = try await first.waitAsync(seconds: 15) { await counter.count("Webb") == 1 }
+        let started = try await first.waitAsync(seconds: 15) { await counter.count("site:esa.test Webb") == 1 }
         await first.crash()
         try require(started && ref.remoteTaskID != nil, "A trackable research job reaches its second source")
         let next = try open()
@@ -133,8 +133,9 @@ enum NativeWritingSelftest {
             throw NativeTaskFixture.Failure.assertion("Research resumes after reopening")
         }
         let urls = result.sources.map(\.url)
-        let searches = await counter.count("Hubble")
-        try require(searches == 1 && urls == ["https://nasa.test/hubble", "https://esa.test/webb"] &&
+        let searches = await counter.count("site:nasa.test Hubble")
+        let resumedSearches = await counter.count("site:esa.test Webb")
+        try require(searches == 1 && resumedSearches == 2 && !result.report.contains("couldn’t verify") && urls == ["https://nasa.test/hubble", "https://esa.test/webb"] &&
                     result.report.contains("[1]") && result.report.contains("[2]"), "Keep prior sources and cite the two saved URLs")
         _ = try next.repository.deliverTaskMessages(id: ref.id)
         _ = try next.repository.deliverTaskMessages(id: ref.id)

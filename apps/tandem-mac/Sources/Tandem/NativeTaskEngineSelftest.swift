@@ -193,6 +193,7 @@ extension SelfTest {
         try await taskExchangeContract()
         try await taskRouterContract()
         try await taskEndToEnd()
+        try await ResearchEvidenceSelftest.run()
         try await taskGatherRelaunch()
         try await taskDocumentEndToEnd()
         try await taskDocumentAutomaticRetry()
