@@ -62,7 +62,7 @@ final class NativeOtherAppKeychain: @unchecked Sendable {
 
     func list(_ name: String) -> Set<String> {
         guard let value = items[name], let ids = try? JSONDecoder().decode(Set<String>.self, from: Data(value.utf8)) else { return [] }
-        return ids
+        return Set(ids.compactMap { $0.split(separator: ":").last.map(String.init) })
     }
 }
 
@@ -138,8 +138,8 @@ enum NativeMCPKeychainApprovalSelftest {
         try config.addNativeMCPServer(row())
         try check(keychain.asked.contains(NativeMCPAddressBook.holders), "Installing lets macOS ask about the saved list")
         try check(keychain.items[NativeMCPAddressBook.account(id)] == address, "After approval the address is saved in the keychain")
-        try check(keychain.list(NativeMCPAddressBook.holders) == [id] && earlier.allSatisfy { keychain.items[NativeMCPAddressBook.account($0)] == nil },
-                  "The saved list holds the new service, and addresses of services that are gone are cleared as after any change")
+        try check(keychain.list(NativeMCPAddressBook.holders) == Set(earlier + [id]) && earlier.allSatisfy { keychain.items[NativeMCPAddressBook.account($0)] == before[NativeMCPAddressBook.account($0)] },
+                  "Installing preserves earlier addresses whose settings folder is unknown")
         try check(keychain.list(NativeMCPTokenKeeper.holders) == Set(earlier), "Installing leaves the token list alone")
         let saved = NativeMCPAddressBookSelftest.saved(disk)
         try check(saved["url"] as? String == "http://house.local" && saved["address_saved"] as? Bool == true && disk.contents["other"] as? String == "kept",

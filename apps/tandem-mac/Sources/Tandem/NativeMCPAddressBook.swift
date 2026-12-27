@@ -7,9 +7,13 @@ final class NativeMCPAddressBook {
     static let unsaved = "A service's address couldn't be saved in your keychain, so nothing was changed. Unlock your keychain and try again."
     static let unmoved = "This service's address couldn't be moved to your keychain, so it's still in Tandem's settings file. Unlock your keychain and reopen Tandem."
     private let store: any NativeCredentialStore
+    private let index: NativeMCPServiceIndex
     private(set) var known: [String: String] = [:]
 
-    init(store: any NativeCredentialStore) { self.store = store }
+    init(store: any NativeCredentialStore, folder: String = AppLocations.current.serviceFolderID) {
+        self.store = store
+        index = NativeMCPServiceIndex(store: store, list: Self.holders, folder: folder)
+    }
 
     nonisolated static func account(_ id: String) -> String { "connected-service-address." + id }
 
@@ -46,18 +50,23 @@ final class NativeMCPAddressBook {
         }
     }
 
-    func saveAddresses(_ rows: [[String: Any]]) throws -> [String: String?] {
-        var replaced: [String: String?] = [:]
+    struct Change {
+        let previous: String?
+        let added: Bool
+        let written: Bool
+    }
+
+    func saveAddresses(_ rows: [[String: Any]]) throws -> [String: Change] {
+        var replaced: [String: Change] = [:]
         do {
             for row in rows where Self.hides(row) {
                 let id = Self.identity(row)
                 guard let address = row["url"] as? String, known[id] != address else { continue }
                 let before = try store.readForStartup(for: Self.account(id))
-                if before != address {
-                    try remember(id)
-                    try store.set(address, for: Self.account(id))
-                    replaced.updateValue(before, forKey: id)
+                let added = try index.remember(id) {
+                    if before != address { try store.set(address, for: Self.account(id)) }
                 }
+                replaced[id] = Change(previous: before, added: added, written: before != address)
                 known[id] = address
             }
         } catch {
@@ -68,7 +77,11 @@ final class NativeMCPAddressBook {
     }
 
     func saveEach(_ rows: [[String: Any]]) {
-        for row in rows { _ = try? saveAddresses([row]) }
+        for row in rows {
+            let id = Self.identity(row)
+            if known[id] != nil { _ = try? index.remember(id) }
+            _ = try? saveAddresses([row])
+        }
     }
 
     func exposed(_ rows: [[String: Any]]) -> Set<String> {
@@ -76,6 +89,11 @@ final class NativeMCPAddressBook {
     }
 
     func checked(_ raw: [String: Any], over current: [String: Any]) throws -> [String: Any] {
+        if NativeMCPServerConfiguration.load(raw).1 != nil {
+            var unchanged = raw
+            unchanged["native_mcp_servers"] = current["native_mcp_servers"]
+            return unchanged
+        }
         let rows = raw["native_mcp_servers"] as? [[String: Any]] ?? []
         saveEach(rows)
         let left = exposed(rows)
@@ -87,10 +105,13 @@ final class NativeMCPAddressBook {
         return stripped(raw)
     }
 
-    func undo(_ replaced: [String: String?]) {
-        for (id, address) in replaced {
-            if let address { if (try? store.set(address, for: Self.account(id))) != nil { known[id] = address } }
-            else { forget(id) }
+    func undo(_ replaced: [String: Change]) {
+        for (id, change) in replaced {
+            if change.written {
+                do { try store.set(change.previous, for: Self.account(id)) } catch { continue }
+            }
+            known[id] = change.added ? nil : change.previous
+            if change.added { index.withdraw(id) }
         }
     }
 
@@ -107,31 +128,19 @@ final class NativeMCPAddressBook {
         return raw
     }
 
-    func prune(_ rows: [[String: Any]]) {
+    func prune(_ rows: [[String: Any]], removing: Set<String> = []) {
         let kept = Set(rows.filter { Self.hides($0) || Self.unresolved($0) }.map(Self.identity))
-        guard let ids = try? held() else { return }
-        for id in ids.subtracting(kept) { forget(id) }
+        for id in removing.subtracting(kept) { forget(id) }
+        index.prune(keeping: kept) { id in
+            try store.set(nil, for: Self.account(id))
+            known.removeValue(forKey: id)
+        }
     }
 
     private func forget(_ id: String) {
         guard (try? store.set(nil, for: Self.account(id))) != nil else { return }
         known.removeValue(forKey: id)
-        if let ids = try? held(), ids.contains(id) { try? hold(ids.subtracting([id])) }
-    }
-
-    private func held() throws -> Set<String> {
-        guard let value = try store.readForStartup(for: Self.holders) else { return [] }
-        return try JSONDecoder().decode(Set<String>.self, from: Data(value.utf8))
-    }
-
-    private func hold(_ ids: Set<String>) throws {
-        let data = try JSONEncoder().encode(ids.sorted())
-        try store.set(ids.isEmpty ? nil : String(decoding: data, as: UTF8.self), for: Self.holders)
-    }
-
-    private func remember(_ id: String) throws {
-        let ids = try held()
-        if !ids.contains(id) { try hold(ids.union([id])) }
+        index.forget(id)
     }
 }
 

@@ -103,6 +103,7 @@ enum NativeCredentialLifecycleFixture {
         try migration()
         try keychainOperations()
         try startupInteraction()
+        try NativeMCPAddressBookSelftest.folderCleanup()
         print("NATIVE CREDENTIAL LIFECYCLE FIXTURE OK")
     }
 

@@ -63,6 +63,8 @@ Tandem keeps `config.json`, `tandem.sqlite` and `tools.d` in `~/.tandem`. It kee
 
 Set `TANDEM_CONFIG_DIR` to use a separate folder for `config.json`, `tandem.sqlite` and `tools.d`. Tandem keeps the other files in a `data` subfolder. Pointing it at `~/.tandem` uses the standard Application Support folder. A normal launch still shares Keychain entries and app preferences. [Selftests and screenshots](../CONTRIBUTING.md#running-tests) use their own credentials and preferences.
 
+Opening a different settings folder leaves other folders’ saved service addresses and tokens in place. If you copy a connection, editing or disconnecting it in Plugins can still affect the original. To remove an older saved connection, use Plugins in the folder where you set it up. If a private address is already missing, enter the full address again under Manage.
+
 Use `TANDEM_MODEL_BASE` for a manually configured chat endpoint. Native chat builds its completions URL from that address. Leave `TANDEM_COMPLETIONS_URL` unset for live tool evaluations.
 
 ### Stable signing for local builds

@@ -679,7 +679,7 @@ final class NativeMCPManager: ObservableObject {
     var keepsConnection: ((String, Bool) -> Bool)?
     private let keeper: NativeMCPTokenKeeper
     let asking: NativeCredentialAsking
-    init(servers: [NativeMCPServerConfiguration], enabled: Set<String> = [], configurationError: String? = nil, factory: NativeMCPAuthority.Factory? = nil, authenticatedFactory: NativeMCPAuthority.AuthenticatedFactory? = nil, oauthTransport: any NativeMCPOAuthTransport = NativeMCPOAuthHTTPTransport(), oauthBrowserFactory: @escaping @MainActor () -> any NativeMCPOAuthBrowser = { NativeMCPOAuthSystemBrowser() }, oauthLifetimeForFixture: TimeInterval? = nil, tokens: any NativeCredentialStore = NativeCredentialFixtureStore(), asking: NativeCredentialAsking? = nil, prunesTokens: Bool = false, reconnectDelays: [Duration] = [.zero, .seconds(5), .seconds(15), .seconds(60), .seconds(300)]) {
+    init(servers: [NativeMCPServerConfiguration], enabled: Set<String> = [], configurationError: String? = nil, factory: NativeMCPAuthority.Factory? = nil, authenticatedFactory: NativeMCPAuthority.AuthenticatedFactory? = nil, oauthTransport: any NativeMCPOAuthTransport = NativeMCPOAuthHTTPTransport(), oauthBrowserFactory: @escaping @MainActor () -> any NativeMCPOAuthBrowser = { NativeMCPOAuthSystemBrowser() }, oauthLifetimeForFixture: TimeInterval? = nil, tokens: any NativeCredentialStore = NativeCredentialFixtureStore(), asking: NativeCredentialAsking? = nil, prunesTokens: Bool = false, serviceFolder: String = AppLocations.current.serviceFolderID, reconnectDelays: [Duration] = [.zero, .seconds(5), .seconds(15), .seconds(60), .seconds(300)]) {
         self.oauthTransport = oauthTransport
         self.oauthBrowserFactory = oauthBrowserFactory
         self.oauthLifetimeForFixture = oauthLifetimeForFixture
@@ -687,7 +687,7 @@ final class NativeMCPManager: ObservableObject {
         self.reconnectDelays = reconnectDelays
         let asking = asking ?? NativeCredentialAsking()
         self.asking = asking
-        keeper = NativeMCPTokenKeeper(store: NativeAskingCredentialStore(base: tokens, asking: asking))
+        keeper = NativeMCPTokenKeeper(store: NativeAskingCredentialStore(base: tokens, asking: asking), folder: serviceFolder)
         keeper.load(servers, prunes: prunesTokens)
         savedTokens = keeper.saved
         Self.markUnremoved(keeper, authority.access)
@@ -696,9 +696,9 @@ final class NativeMCPManager: ObservableObject {
         authority.access.observe { [weak self] in Task { @MainActor in self?.refresh() } }
         keepConnected()
     }
-    convenience init(raw: [String: Any], enabled: Set<String>, tokens: any NativeCredentialStore, asking: NativeCredentialAsking? = nil) {
+    convenience init(raw: [String: Any], enabled: Set<String>, tokens: any NativeCredentialStore, asking: NativeCredentialAsking? = nil, serviceFolder: String) {
         let (servers, failure) = NativeMCPServerConfiguration.load(raw)
-        self.init(servers: servers, enabled: enabled, configurationError: failure, tokens: tokens, asking: asking, prunesTokens: failure == nil && !raw.isEmpty)
+        self.init(servers: servers, enabled: enabled, configurationError: failure, tokens: tokens, asking: asking, prunesTokens: failure == nil && !raw.isEmpty, serviceFolder: serviceFolder)
     }
     func refresh() {
         markLocked()
@@ -781,13 +781,14 @@ final class NativeMCPManager: ObservableObject {
         do { try asking.during { try keeper.save(token, server: server) }; savedTokens = keeper.saved }
         catch { await authority.disconnect(server.id, status: Self.tokenUnsaved) }
     }
-    func forgetTokens(leaving servers: [NativeMCPServerConfiguration]) throws {
+    func forgetTokens(leaving servers: [NativeMCPServerConfiguration], keepingIndex: Bool = false) throws {
         defer { savedTokens = keeper.saved }
         for state in authority.access.snapshot() where state.configuration.authentication == .bearer {
             let kept = servers.contains { $0.id == state.id && ($0.endpoint == state.configuration.endpoint || $0.locked || state.configuration.locked) && $0.authentication == .bearer }
-            if !kept { try keeper.forget(state.id) }
+            if !kept { try keeper.forget(state.id, keepingIndex: keepingIndex) }
         }
     }
+    func finishTokenRemoval(_ ids: Set<String>) { keeper.finishRemoval(ids) }
     func restoreTokens(_ tokens: [String: String]) -> Bool {
         let restored = keeper.restore(tokens)
         savedTokens = keeper.saved

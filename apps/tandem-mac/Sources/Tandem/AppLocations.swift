@@ -30,6 +30,13 @@ struct AppLocations: Equatable, Sendable {
     var dataLocations: [URL] { [attachments, projects, artifactsIndex, assistant, reports] }
     var usesStandardLocations: Bool { situation == .plain }
 
+    var serviceFolderID: String {
+        guard case .setting = situation else { return "standard" }
+        let resolved = Self.canonicalPath(configDirectory).precomposedStringWithCanonicalMapping
+        let path = Self.isCaseInsensitiveVolume(configDirectory) ? resolved.lowercased() : resolved
+        return nativeSHA256(Data(path.utf8))
+    }
+
     nonisolated(unsafe) private(set) static var headlessRoot: URL?
     nonisolated(unsafe) private static var settled: AppLocations?
 
