@@ -1138,7 +1138,7 @@ struct MessageRow: View {
                             ReplyWorkSaid(text: line)
                         }
                     }
-                    let work = ReplyWorkModel.work(drawn, running: drawn.state == .streaming)
+                    let work = ReplyWorkModel.work(drawn, running: drawn.state == .streaming, references: store.nativeTaskReferences)
                     if let work {
                         ReplyWorkLine(work: work, icon: { store.scheduledStepIcon($0) }, startsOpen: shownSteps > 0, stepsStartOpen: shownSteps > 1,
                                       onStop: nativeActions && message.toolActivities.contains(where: \.isCancelableRun) ? { store.cancelToolRun(message.id) } : nil) {

@@ -59,6 +59,7 @@ struct NativeCompanionPromiseCheck: Sendable {
     var readingJudge: NativeRequestAuthorizer.Transport?
     var choices: [NativeActionClass: NativeRuleChoice] = [:]
     var startsWork = true
+    var retryWork: NativeReplyMatch.RetryWork?
     var requiresVerifiedOutcome = false
     var settle: @Sendable (String?) async -> Void = { _ in }
     var kept: @Sendable () async -> String? = { nil }
