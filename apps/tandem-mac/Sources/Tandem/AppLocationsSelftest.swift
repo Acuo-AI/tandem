@@ -246,6 +246,7 @@ enum AppLocationsSelftest {
                     "In a headless run every data location is inside the run's scratch folder")
 
         guard let root = AppLocations.headlessRoot else { throw NativeTaskFixture.Failure.assertion("This check runs inside a headless run") }
+        try require(inside(AppLocations.serviceLockFile, root), "Only the headless run coordinates its private credential store")
         let current = AppLocations.current
         switch current.situation {
         case .setting(let configured):

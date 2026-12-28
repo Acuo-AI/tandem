@@ -182,22 +182,25 @@ final class ConfigStore: ObservableObject {
         for key in Self.retiredKeys { cleaned.removeValue(forKey: key) }
         let migratedMemoryEndpoint = NativeChatSettings.needsMemoryEndpointMigration(loaded) && settings.memoryEndpoint.isConfigured
         if cleaned.count != loaded.count && cleansRetiredKeys { try? writeConfiguration(cleaned) }
-        if let rows = cleaned["native_mcp_servers"] as? [[String: Any]] {
-            let resolved = book.resolved(rows)
-            cleaned["native_mcp_servers"] = resolved
-            if cleansRetiredKeys, NativeMCPServerConfiguration.load(cleaned).1 == nil {
-                book.saveEach(resolved)
-                let stripped = book.stripped(cleaned)
-                if !NSDictionary(dictionary: stripped).isEqual(to: loaded) { try? writeConfiguration(stripped) }
-                book.prune(resolved)
+        func openServices(migrate: Bool) -> NativeMCPManager {
+            if let rows = cleaned["native_mcp_servers"] as? [[String: Any]] {
+                let resolved = book.resolved(rows)
+                cleaned["native_mcp_servers"] = resolved
+                if migrate, NativeMCPServerConfiguration.load(cleaned).1 == nil {
+                    let saved: Void? = try? book.persist(cleaned, over: loaded) { stripped in
+                        if !NSDictionary(dictionary: stripped).isEqual(to: loaded) { try writeConfiguration(stripped) }
+                    }
+                    if saved != nil { book.prune(resolved) }
+                }
+            } else if migrate, !loaded.isEmpty, loaded["native_mcp_servers"] == nil {
+                book.prune([])
             }
-        } else if cleansRetiredKeys, !loaded.isEmpty, loaded["native_mcp_servers"] == nil {
-            book.prune([])
+            return injectedMCP ?? NativeMCPManager(raw: cleaned, enabled: settings.enabledToolIDs, tokens: credentialStore, asking: asking, serviceFolder: serviceFolder)
         }
+        nativeMCP = (try? NativeMCPServiceIndex.coordinated { openServices(migrate: cleansRetiredKeys) }) ?? openServices(migrate: false)
         raw = cleaned
         nativeMCPListRead = loaded["native_mcp_servers"] is [[String: Any]]
         nativeMCPListAbsent = !loaded.isEmpty && loaded["native_mcp_servers"] == nil
-        nativeMCP = injectedMCP ?? NativeMCPManager(raw: cleaned, enabled: settings.enabledToolIDs, tokens: credentialStore, asking: asking, serviceFolder: serviceFolder)
         nativeSettings = settings
         nativeAPIKeys = keys
         savedCredentials = keys
@@ -210,7 +213,10 @@ final class ConfigStore: ObservableObject {
         capabilityTools = NativeCapabilityTools.catalog(reservedNames: ChatStore.builtInToolNames)
         self.credentialStore = credentialStore
         self.writeConfiguration = { value in
-            try writeConfiguration(book.checked(value, over: readConfiguration()))
+            guard value["native_mcp_servers"] != nil else { return try writeConfiguration(value) }
+            try NativeMCPServiceIndex.coordinated {
+                try book.persist(value, over: readConfiguration(), write: writeConfiguration)
+            }
         }
         credentialError = unavailable.isEmpty ? nil : NativeCredentialError.read.localizedDescription
         showOnboarding = settings.shouldOfferSetup(environment: ProcessInfo.processInfo.environment)
@@ -246,6 +252,10 @@ final class ConfigStore: ObservableObject {
     var nativeMCPServerRows: [[String: Any]] { raw["native_mcp_servers"] as? [[String: Any]] ?? [] }
 
     func unlockNativeMCP(_ id: String) -> Bool {
+        (try? NativeMCPServiceIndex.coordinated { resolveNativeMCP(id) }) ?? false
+    }
+
+    private func resolveNativeMCP(_ id: String) -> Bool {
         let rows = nativeMCPServerRows
         guard let index = rows.firstIndex(where: { NativeMCPAddressBook.identity($0) == id.lowercased() }), NativeMCPAddressBook.unresolved(rows[index]) else { return true }
         var resolved = rows
@@ -351,6 +361,10 @@ final class ConfigStore: ObservableObject {
     }
 
     private func commitNativeMCPServers(_ rows: [[String: Any]], pruning stale: Set<String>) throws {
+        try NativeMCPServiceIndex.coordinated { try saveNativeMCPServers(rows, pruning: stale) }
+    }
+
+    private func saveNativeMCPServers(_ rows: [[String: Any]], pruning stale: Set<String>) throws {
         let rows = rows.map { row -> [String: Any] in
             guard let asks = row["asks_tools"] as? [String] else { return row }
             var row = row

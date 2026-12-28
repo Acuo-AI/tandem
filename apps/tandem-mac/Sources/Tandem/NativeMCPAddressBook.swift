@@ -52,6 +52,7 @@ final class NativeMCPAddressBook {
 
     struct Change {
         let previous: String?
+        let cached: String?
         let added: Bool
         let written: Bool
     }
@@ -66,7 +67,7 @@ final class NativeMCPAddressBook {
                 let added = try index.remember(id) {
                     if before != address { try store.set(address, for: Self.account(id)) }
                 }
-                replaced[id] = Change(previous: before, added: added, written: before != address)
+                replaced[id] = Change(previous: before, cached: known[id], added: added, written: before != address)
                 known[id] = address
             }
         } catch {
@@ -76,33 +77,46 @@ final class NativeMCPAddressBook {
         return replaced
     }
 
-    func saveEach(_ rows: [[String: Any]]) {
+    @discardableResult
+    func saveEach(_ rows: [[String: Any]]) -> [String: Change] {
+        var changes: [String: Change] = [:]
         for row in rows {
             let id = Self.identity(row)
-            if known[id] != nil { _ = try? index.remember(id) }
-            _ = try? saveAddresses([row])
+            if let cached = known[id], cached == row["url"] as? String {
+                if (try? index.remember(id)) == true {
+                    changes[id] = Change(previous: cached, cached: cached, added: true, written: false)
+                }
+            } else if let change = try? saveAddresses([row])[id] {
+                changes[id] = change
+            }
         }
+        return changes
     }
 
     func exposed(_ rows: [[String: Any]]) -> Set<String> {
         Set(rows.filter { Self.hides($0) && known[Self.identity($0)] != $0["url"] as? String }.map(Self.identity))
     }
 
-    func checked(_ raw: [String: Any], over current: [String: Any]) throws -> [String: Any] {
+    func persist(_ raw: [String: Any], over current: [String: Any], write: ([String: Any]) throws -> Void) throws {
         if NativeMCPServerConfiguration.load(raw).1 != nil {
             var unchanged = raw
             unchanged["native_mcp_servers"] = current["native_mcp_servers"]
-            return unchanged
+            return try write(unchanged)
         }
         let rows = raw["native_mcp_servers"] as? [[String: Any]] ?? []
-        saveEach(rows)
-        let left = exposed(rows)
-        let held = current["native_mcp_servers"] as? [[String: Any]] ?? []
-        for row in rows where left.contains(Self.identity(row)) {
-            let already = held.contains { Self.identity($0) == Self.identity(row) && $0["url"] as? String == row["url"] as? String }
-            guard already else { throw NativeToolError.failed(Self.unsaved) }
+        let changes = saveEach(rows)
+        do {
+            let left = exposed(rows)
+            let held = current["native_mcp_servers"] as? [[String: Any]] ?? []
+            for row in rows where left.contains(Self.identity(row)) {
+                let already = held.contains { Self.identity($0) == Self.identity(row) && $0["url"] as? String == row["url"] as? String }
+                guard already else { throw NativeToolError.failed(Self.unsaved) }
+            }
+            try write(stripped(raw))
+        } catch {
+            undo(changes)
+            throw error
         }
-        return stripped(raw)
     }
 
     func undo(_ replaced: [String: Change]) {
@@ -110,7 +124,7 @@ final class NativeMCPAddressBook {
             if change.written {
                 do { try store.set(change.previous, for: Self.account(id)) } catch { continue }
             }
-            known[id] = change.added ? nil : change.previous
+            known[id] = change.cached
             if change.added { index.withdraw(id) }
         }
     }

@@ -42,6 +42,11 @@ struct AppLocations: Equatable, Sendable {
 
     static var isHeadless: Bool { headlessRoot != nil }
 
+    static var serviceLockFile: URL {
+        let root = headlessRoot ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        return root.appendingPathComponent(KeychainNativeCredentialStore.standardService + ".lock")
+    }
+
     static var chromeMessagingDirectory: URL? {
         guard !isHeadless else { return nil }
         return FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?

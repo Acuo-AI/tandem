@@ -1,10 +1,31 @@
 import Foundation
+import Darwin
 
 @MainActor
 struct NativeMCPServiceIndex {
     let store: any NativeCredentialStore
     let list: String
     let folder: String
+    private static var holdingLock = false
+
+    static func coordinated<T>(_ action: () throws -> T) throws -> T {
+        if holdingLock { return try action() }
+        let descriptor = open(AppLocations.serviceLockFile.path, O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0o600)
+        guard descriptor >= 0 else { throw NativeCredentialError.write }
+        defer { close(descriptor) }
+        var info = stat()
+        guard fstat(descriptor, &info) == 0, info.st_uid == geteuid(), info.st_nlink == 1,
+              info.st_mode & S_IFMT == S_IFREG, info.st_mode & 0o077 == 0 else { throw NativeCredentialError.write }
+        while flock(descriptor, LOCK_EX) != 0 {
+            guard errno == EINTR else { throw NativeCredentialError.write }
+        }
+        holdingLock = true
+        defer {
+            holdingLock = false
+            flock(descriptor, LOCK_UN)
+        }
+        return try action()
+    }
 
     private func entries() throws -> Set<String> {
         guard let value = try store.readForStartup(for: list) else { return [] }
