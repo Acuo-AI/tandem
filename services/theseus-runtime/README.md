@@ -18,6 +18,8 @@ Theseus manages the run, checkpoints, tool proposals and continuation after a re
 
 The foreground worker reads a command and any saved state from standard input. It uses the Theseus engine and returns events to Tandem. A tool proposal also carries the engine checkpoint. Tandem verifies each event against the request and binds the checkpoint to the same run and revision before saving it. Research and document work use the same interface with no tools.
 
+Each checkpoint includes every offered tool’s schema, even when the model uses just one tool. The Mac tests pair image generation with history and research to catch a seed bound that breaks unrelated calls. They also check that a measurement keeps all 17 significant digits when Swift and Node exchange a receipt. Connected services keep their own number checks.
+
 The delegated worker accepts the current assignment, host tools, model budget and last saved batch. The app keeps the complete event log and sends the active history. Each result must correspond to the saved call in order. Large histories can be summarized without discarding the original receipts. Older saved batches can be restored from their checked proposals without contacting a model or replaying an action.
 
 ## Updating Theseus

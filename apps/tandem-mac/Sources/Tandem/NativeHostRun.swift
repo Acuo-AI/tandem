@@ -26,7 +26,8 @@ actor NativeHostRun {
 
         init(_ call: NativeChatToolCall, definition: NativeToolDefinition) throws {
             let raw = Data(call.arguments.utf8)
-            try NativeMCPWireJSON.validate(raw, maximumBytes: NativeHostProcess.limit)
+            let image = definition.id == NativeImageTools.toolID && definition.name == NativeImageTools.toolName
+            try NativeMCPWireJSON.validate(raw, maximumBytes: NativeHostProcess.limit, using: image ? .host : .service)
             let value = try NativeJSONValue.readJSON(raw, maximumBytes: NativeHostProcess.limit)
             guard case .object(let fields) = value, NativeTaskGenerationJob.validCall(call),
                   !call.id.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw Failure.invalid }

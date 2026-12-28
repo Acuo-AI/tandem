@@ -94,12 +94,12 @@ final class NativeHostProcess: @unchecked Sendable {
                         try input.fileHandleForWriting.write(contentsOf: data + Data([10]))
                         for expected in frames {
                             let frame = try next()
-                            try NativeMCPWireJSON.validate(frame, maximumBytes: Self.limit)
+                            try NativeMCPWireJSON.validate(frame, maximumBytes: Self.limit, using: .host)
                             let value = try JSONDecoder().decode(NativeTaskPlainJSON.self, from: frame)
                             guard try nativeTaskEncoded(value) == expected else { throw NativeHostRun.Failure.invalid }
                         }
                         let saved = saving ? try next() : nil
-                        if let saved { try NativeMCPWireJSON.validate(saved, maximumBytes: Self.limit) }
+                        if let saved { try NativeMCPWireJSON.validate(saved, maximumBytes: Self.limit, using: .host) }
                         if last {
                             try input.fileHandleForWriting.close()
                             guard buffered.isEmpty, (try output.fileHandleForReading.read(upToCount: 1))?.isEmpty != false else {
