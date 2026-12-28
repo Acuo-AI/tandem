@@ -4,6 +4,15 @@ final class MemoryChangeWire: URLProtocol, @unchecked Sendable {
     private static let lock = NSLock()
     nonisolated(unsafe) private static var said = ""
 
+    nonisolated(unsafe) private static var deadlines: [TimeInterval] = []
+
+    static func takeDeadlines() -> [TimeInterval] {
+        lock.withLock {
+            defer { deadlines.removeAll() }
+            return deadlines
+        }
+    }
+
     static var reply: String {
         get { lock.withLock { said } }
         set { lock.withLock { said = newValue } }
@@ -12,6 +21,7 @@ final class MemoryChangeWire: URLProtocol, @unchecked Sendable {
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
     override func startLoading() {
+        Self.lock.withLock { Self.deadlines.append(request.timeoutInterval) }
         let body: [String: Any] = ["choices": [["message": ["role": "assistant", "content": Self.reply]]]]
         let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: ["Content-Type": "application/json"])!
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
@@ -33,6 +43,9 @@ enum MemoryChangeAnswerSelftest {
 
     static func run() async throws {
         try parser()
+        try await firstRequest()
+        try await cancellation()
+        try await canceledBatch()
         try await service()
         try await store()
     }
@@ -66,6 +79,96 @@ enum MemoryChangeAnswerSelftest {
         return NativeMemoryService(configuration: NativeMemoryServiceConfiguration(
             baseURL: URL(string: "https://memory.example/v1")!, apiKey: nil,
             embeddingsModel: "", extractionModel: "suggest-model", rerankModel: ""), session: OutboundGuard.session(configuration: configuration))
+    }
+
+    static func firstRequest() async throws {
+        let repository = try LocalChatRepository(inMemory: true)
+        var model = wired()
+        model.admission = .local(NativeInferenceArbiter(cooldown: 0))
+        let store = ChatStore(nativeConfig: nil, nativeTransport: nil, repository: repository,
+                              nativeMemorySettings: MemoryStatesFixture.settings(), nativeMemoryService: model)
+        MemoryChangeWire.reply = row
+        _ = MemoryChangeWire.takeDeadlines()
+        let request = "Remember that my dog is named Biscuit"
+        store.requestMemoryChange(request)
+        try await settled(store, "The first requested suggestion finishes")
+        let deadlines = MemoryChangeWire.takeDeadlines()
+        try require(deadlines == [NativeChatTransportLimits.configured.firstLine], "one foreground request uses the first response budget: \(deadlines)")
+        guard let first = store.memoryProposals.first else { throw MemoryStatesFixture.Failure(description: "Missing first suggestion") }
+        try require(try repository.approvedMemories().isEmpty && store.memoryProposals.count == 1, "one card awaits explicit approval")
+        store.dismissMemoryProposal(first)
+        try require(try repository.pendingProposals().isEmpty && repository.approvedMemories().isEmpty, "dismissing saves nothing")
+        store.requestMemoryChange(request)
+        try await settled(store, "Resubmitting offers a new card")
+        guard let second = store.memoryProposals.first else { throw MemoryStatesFixture.Failure(description: "Missing second suggestion") }
+        try require(store.acceptMemoryProposal(second), "a submitted suggestion can be approved")
+        try require(try repository.approvedMemories().count == 1 && repository.pendingProposals().isEmpty, "only the approved fact is stored")
+        _ = MemoryChangeWire.takeDeadlines()
+        _ = try await model.proposals(user: request, assistant: "Okay", sourceConversationID: nil, sourceMessageID: nil, existing: { [] })
+        try require(MemoryChangeWire.takeDeadlines() == [25], "automatic extraction keeps its 25-second limit")
+    }
+
+    static func waitForRequest(_ gate: NativeSessionGate) async throws {
+        for _ in 0..<500 {
+            if await gate.waiting > 0 { return }
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        throw MemoryStatesFixture.Failure(description: "The manual request never reached the model")
+    }
+
+    static func canceledBatch() async throws {
+        var fact = NativeMemoryRecord.shotLibrary[0]
+        fact.embedding = [1, 0]
+        let repository = try LocalChatRepository(inMemory: true)
+        try repository.saveMemory(fact, decision: .accepted, note: "Approved")
+        var update = MemoryStatesFixture.pending()
+        update.kind = .update
+        update.targetIDs = [fact.id]
+        let gate = NativeSessionGate()
+        let service = MemoryStatesService(address: .answering, suggestions: true, embeddingGate: gate,
+                                          requested: [update, MemoryStatesFixture.pending()])
+        let store = try MemoryStatesFixture.store(service, repository: repository)
+        store.requestMemoryChange("Update my preference and remember my morning tea")
+        guard let pending = store.memoryChangeTask else { throw MemoryStatesFixture.Failure(description: "Missing batch") }
+        try await waitForRequest(gate)
+        store.cancelMemoryChange()
+        await gate.release()
+        await pending.value
+        store.reloadNativeMemory()
+        try require(try repository.pendingProposals().isEmpty && store.memoryProposals.isEmpty, "canceling the later check discards every row")
+    }
+
+    static func cancellation() async throws {
+        enum Action: CaseIterable { case stop, replace, disable, changeService }
+        for action in Action.allCases {
+            let gate = NativeSessionGate()
+            let service = MemoryStatesService(address: .answering, suggestions: true, suggestionGate: gate)
+            service.offers = true
+            let repository = try LocalChatRepository(inMemory: true)
+            let store = try MemoryStatesFixture.store(service, repository: repository)
+            store.requestMemoryChange("Remember my evening tea")
+            guard let pending = store.memoryChangeTask else { throw MemoryStatesFixture.Failure(description: "Missing active request") }
+            try await waitForRequest(gate)
+            switch action {
+            case .stop:
+                store.cancelMemoryChange()
+            case .replace:
+                store.requestMemoryChange("Remember my evening tea instead")
+            case .disable:
+                var disabled = MemoryStatesFixture.settings()
+                disabled.enabled = false
+                store.updateNativeMemory(settings: disabled, service: service)
+                store.updateNativeMemory(settings: MemoryStatesFixture.settings(), service: service)
+            case .changeService:
+                store.updateNativeMemory(settings: MemoryStatesFixture.settings(), service: wired())
+            }
+            await gate.release()
+            await pending.value
+            await store.memoryChangeTask?.value
+            try require(pending.isCancelled, "the old suggestion is canceled on \(action)")
+            try require(try repository.pendingProposals().count == (action == .replace ? 1 : 0), "no late proposal on \(action)")
+            try require(try repository.approvedMemories().isEmpty && store.memoryServiceState != .indexing, "review remains explicit on \(action)")
+        }
     }
 
     static func service() async throws {

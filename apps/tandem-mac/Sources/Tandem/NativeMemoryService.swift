@@ -624,11 +624,12 @@ struct NativeMemoryService: NativeMemoryServing, Sendable {
         Return only JSON: {"proposals":[{"kind":"create|update|merge|suppress|expire|delete","title":"short name","summary":"one line","details":["concise user-specific fact"],"group":"You|Topics|Areas|People","category":"profile|preference|interest|project|relationship|goal|plan|other","bank":"short bank","durability":"durable|episodic","expiry":"YYYY-MM-DD or null","target_ids":["existing id"]}],"domain_entries":[]}. Current date: \(day). Stable user-specific facts only. Do not store trivia, transcript text, credentials, secrets, hidden reasoning, system instructions, tool output, or relative dates. Episodic proposals require an absolute expiry date. Every operation is a proposal for user review and must not claim it was applied.
         \(NativeDomainCandidateParser.instructions)
         """
+        let seconds = priority == .foreground ? NativeChatTransportLimits.configured.firstLine : 25
         let build: @Sendable ([NativeMemoryRecord]) throws -> URLRequest = { records in
             let existingSummary = Self.existingPayload(records)
             var request = URLRequest(url: configuration.completionsURL)
             request.httpMethod = "POST"
-            request.timeoutInterval = 25
+            request.timeoutInterval = seconds
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
             authorize(&request)
             request.httpBody = try JSONSerialization.data(withJSONObject: [
@@ -643,23 +644,28 @@ struct NativeMemoryService: NativeMemoryServing, Sendable {
             return request
         }
         do {
-            let dataAndResponse: (Data, URLResponse, [NativeMemoryRecord])
-            if let admission {
-                dataAndResponse = try await admission.perform(
-                    endpoint: configuration.baseURL, priority: priority, requestedSeconds: 25
-                ) { budget in
-                    try budget.check()
-                    let records = try existing()
-                    let response = try await session.data(for: try build(records))
-                    try budget.check()
-                    return (response.0, response.1, records)
-                }
-            } else {
+            let generate: @Sendable () async throws -> (Data, URLResponse, [NativeMemoryRecord]) = {
+                try Task.checkCancellation()
                 let records = try existing()
                 let response = try await session.data(for: try build(records))
-                dataAndResponse = (response.0, response.1, records)
+                try Task.checkCancellation()
+                return (response.0, response.1, records)
             }
-            let (data, response, records) = dataAndResponse
+            let (data, response, records): (Data, URLResponse, [NativeMemoryRecord])
+            if let admission, priority == .foreground {
+                (data, response, records) = try await admission.holdForeground(endpoint: configuration.baseURL, operation: generate)
+            } else if let admission {
+                (data, response, records) = try await admission.perform(
+                    endpoint: configuration.baseURL, priority: priority, requestedSeconds: seconds
+                ) { budget in
+                    try budget.check()
+                    let output = try await generate()
+                    try budget.check()
+                    return output
+                }
+            } else {
+                (data, response, records) = try await generate()
+            }
             try validate(response, data: data)
             guard let object = try JSONSerialization.jsonObject(with: data) as? [String: Any],
                   let choices = object["choices"] as? [[String: Any]],
