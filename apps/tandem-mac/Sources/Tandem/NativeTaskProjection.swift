@@ -15,8 +15,8 @@ enum NativeTaskProjection {
                                             "profile_changed", "progress_too_large", "plan_too_large", "result_too_large"]
 
     static func reopens(reference: NativeTaskReference, snapshot: NativeTaskSnapshot?) -> Bool {
-        guard let snapshot, reference.createRequest.workerType == "document", reference.request.scheduleID == nil,
-              reference.revoked != true, reference.replacedBy == nil, reference.pendingChange == nil, reference.engine == NativeTaskLocalEngine.identity,
+        guard let snapshot, reference.isLocalChatDocument,
+              reference.revoked != true, reference.replacedBy == nil, reference.pendingChange == nil,
               reference.remoteTaskID == snapshot.id, WorkDocument.writtenSections(snapshot.checkpoint) > 0 else { return false }
         switch snapshot.state {
         case .canceled: return true

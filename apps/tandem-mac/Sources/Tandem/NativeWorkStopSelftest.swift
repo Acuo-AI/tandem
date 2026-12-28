@@ -44,7 +44,8 @@ enum NativeWorkStopSelftest {
         private var tracking: Task<Void, Never>?
 
         init(origins count: Int = 1, saved url: URL? = nil, reopening earlier: Rig? = nil,
-             transport: (any NativeChatTransport)? = nil, research: Bool = false, writing: NativeWritingComparison = .standard) throws {
+             transport: (any NativeChatTransport)? = nil, research: Bool = false, writing: NativeWritingComparison = .standard,
+             beforeCancel: (@MainActor @Sendable (NativeTaskTracker) async -> Void)? = nil) throws {
             let repository = try url.map { try LocalChatRepository(url: $0, artifactDirectory: Delivery.scratch) } ?? Delivery.memoryRepository()
             self.repository = repository
             conversationID = earlier?.conversationID ?? UUID().uuidString
@@ -70,16 +71,19 @@ enum NativeWorkStopSelftest {
             }
             origins = made
             let inner = harness.engine.client
+            let box = self.box
             let client = NativeTaskClient { method, url, body, timeout in
                 if gate[NativeWorkStopSelftest.down] { throw NativeTaskHTTPError.unavailable }
                 if url.path.hasSuffix("/pause"), gate.pauseSeconds > 0 { try await Task.sleep(for: .seconds(gate.pauseSeconds)) }
+                if url.lastPathComponent == "cancel", let beforeCancel, let tracker = await box.store?.nativeTaskTracker {
+                    await beforeCancel(tracker)
+                }
                 return try await inner.request(method, url, body, timeout)
             }
             let base: @Sendable () -> URL? = {
                 gate[NativeWorkStopSelftest.otherEngine] ? URL(string: "http://localhost/elsewhere") : NativeTaskLocalEngine.identity.base
             }
             service = NativeTaskHandoffService(repository: repository, client: client, configuredBase: base)
-            let box = self.box
             tracker = NativeTaskTracker(repository: repository, client: client, service: service, transport: harness.engine.transport,
                                         configuredBase: base, onUpdate: { updates in box.store?.applyNativeTaskUpdates(updates) })
             let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)

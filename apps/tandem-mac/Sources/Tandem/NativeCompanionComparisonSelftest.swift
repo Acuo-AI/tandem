@@ -30,6 +30,39 @@ extension NativeHostSelftest {
                     !NativeCompanionHandoff.completeQuestion([accepted], asked: asked + " What about the hall?", content: "") &&
                     !NativeCompanionHandoff.completeQuestion([accepted, activity], asked: asked, content: ""),
                     "Only the complete, accepted question can end the handoff without another model request")
+        var automatic = NativeToolActivity(id: "app-start-1", toolID: NativeTaskTools.toolID, name: NativeTaskTools.toolName,
+                                           title: NativeTaskTools.title, round: 1, request: CompanionAskedWorkTransport.general(asked).arguments,
+                                           result: accepted.result, state: .succeeded, confirmationRequired: true)
+        try require(NativeCompanionHandoff.completeQuestion([automatic], asked: asked, content: "", startedForThem: true) &&
+                    !NativeCompanionHandoff.completeQuestion([automatic], asked: asked, content: "") &&
+                    !NativeCompanionHandoff.completeQuestion([automatic], asked: asked, content: "Here is the draft.", startedForThem: true) &&
+                    !NativeCompanionHandoff.completeQuestion([automatic, activity], asked: asked, content: "", startedForThem: true),
+                    "A call ID alone cannot identify an app start or set aside a draft or another call")
+        for other in ["Are the lights on and is the door open?", "Check the door. Are the lights on?", "Lights?\nDoor?", "Check the lights",
+                      "Are the lights on while you draft the note?", "Can you make a document?", "What about a draft of my report?",
+                      "Is?", "What was my previous question + are the kitchen lights on?"] {
+            var mixed = automatic
+            mixed.request = CompanionAskedWorkTransport.general(other).arguments
+            try require(!NativeCompanionHandoff.completeQuestion([mixed], asked: other, content: "", startedForThem: true),
+                        "Keep the foreground turn for a mixed or incomplete question")
+        }
+        for other in [CompanionAskedWorkTransport.general("Are the lights on?"), CompanionAskedWorkTransport.general(asked + "\nDo something else."),
+                      CompanionAskedWorkTransport.call(NativeTaskTools.toolName, ["worker_type": .string("document"),
+                          NativeTaskTools.placeKey: .string(NativeTaskTools.asDocument), "objective": .string(asked)])] {
+            var different = automatic
+            different.request = other.arguments
+            try require(!NativeCompanionHandoff.completeQuestion([different], asked: asked, content: "", startedForThem: true),
+                        "The default destination only qualifies for the app’s exact general assignment")
+        }
+        for state in [NativeToolActivityState.pending, .failed, .canceled] {
+            var incomplete = automatic
+            incomplete.state = state
+            try require(!NativeCompanionHandoff.completeQuestion([incomplete], asked: asked, content: "", startedForThem: true),
+                        "The start must have succeeded")
+        }
+        automatic.unconfirmed = true
+        try require(!NativeCompanionHandoff.completeQuestion([automatic], asked: asked, content: "", startedForThem: true),
+                    "An unconfirmed start cannot promise progress")
         accepted.result = try NativeToolLoop.serializedResult(.object(["started": .bool(false), "message": .string(NativeTaskTools.startTheRest)]))
         try require(!NativeCompanionHandoff.completeQuestion([accepted], asked: asked, content: ""), "An earlier request is not a new start")
         let pending = NativeCompanionHandoff.pending([activity])
@@ -50,7 +83,48 @@ extension NativeHostSelftest {
     }
 
     @MainActor
+    static func automaticQuestionHandoff(_ question: String, quote: Bool = false) async throws {
+        let earlier = "What temperature does the office thermostat show right now?"
+        let unsupported = "I checked. It reads 72 degrees."
+        let rig = try CompanionAskedWorkFixture.harness { user, messages, _ in
+            if NativeCompanionClaim.isJudge(messages.first?.content) {
+                if messages.first?.content == NativeCompanionClaim.judgePrompt, messages.last?.content.contains(unsupported) == true {
+                    return CompanionAskedWorkTransport.say(#"{"kind":"work"}"#)
+                }
+                return CompanionAskedWorkTransport.say(NativeRequestAuthorizer.plainClaim(messages))
+            }
+            if CompanionAskedWorkTransport.answered(messages) {
+                return CompanionAskedWorkTransport.say(quote ? "You asked “\(earlier)” I’ll check the lights." : "I’ll check.")
+            }
+            return CompanionAskedWorkTransport.say(user == earlier ? "The office thermostat shows 21.5 degrees." : unsupported)
+        }
+        defer { rig.store.conversationTurnLoop?.cancel() }
+        rig.transport.scriptJudge()
+        _ = try await CompanionAskedWorkFixture.send(rig, earlier, typed: true)
+        let before = rig.transport.records.count
+        let reply = try await CompanionAskedWorkFixture.send(rig, question, typed: true)
+        let work = try CompanionAskedWorkFixture.references(rig)
+        let requests = rig.transport.records.dropFirst(before)
+        try require(work.count == 1 && work.first?.request.dot?.assignment == question && work.first?.origin.assistantMessageID == reply.id &&
+                    work.first?.request.dot?.said == question && work.first?.request.dot?.inReply == false &&
+                    reply.toolActivities.count == 1 && NativeTaskTools.outcome(reply.toolActivities[0]) == .started,
+                    "The app starts the complete follow-up once with its original destination")
+        try require(requests.first?.messages.contains { $0.content.contains(earlier) } == true && !reply.text.contains(unsupported),
+                    "The foreground has the earlier conversation and never saves the invented reading")
+        if quote {
+            try require(requests.contains { CompanionAskedWorkTransport.answered($0.messages) } && reply.text.contains(earlier),
+                        "The foreground can still answer the part that needs the previous conversation")
+        } else {
+            try require(requests.count == 2 && requests.last?.messages.first?.content == NativeCompanionClaim.judgePrompt &&
+                        reply.text == NativeCompanionHandoff.progress,
+                        "After checking the unsupported answer, an accepted follow-up needs no more foreground requests. Got \(requests.count) and \(reply.text)")
+        }
+    }
+
+    @MainActor
     static func interruptedHandoff() async throws {
+        try await automaticQuestionHandoff("What about the one for the rest of the house?")
+        try await automaticQuestionHandoff("Can you quote my previous message here while you check the kitchen lights?", quote: true)
         let call = CompanionAskedWorkTransport.general("Read the house thermostat")
         let start = NativeChatStreamSnapshot(content: "It reads 72 degrees.", toolCalls: [call], finishReason: "tool_calls")
         let finish = CompanionAskedWorkTransport.say("I’ll check.")

@@ -26,18 +26,31 @@ enum NativeCompanionHandoff {
         return budget.used * 100 < room * NativeChatCompactionPolicy.backstopPercent
     }
 
-    static func completeQuestion(_ activities: [NativeToolActivity], asked: String, content: String) -> Bool {
+    static func completeQuestion(_ activities: [NativeToolActivity], asked: String, content: String, startedForThem: Bool = false) -> Bool {
         let question = asked.trimmingCharacters(in: .whitespacesAndNewlines)
         guard activities.count == 1, let item = activities.first, item.round == 1,
-              item.toolID == NativeTaskTools.toolID, item.name == NativeTaskTools.toolName, item.state == .succeeded,
+              item.name == NativeTaskTools.toolName, NativeTaskTools.outcome(item) == .started,
               content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
               question.last == "?", !question.dropLast().contains("?"), !question.contains(where: \.isNewline),
-              let result = item.result, let receipt = try? NativeTaskStore.object(Data(result.utf8)),
-              receipt["started"] as? Bool == true, receipt["message"] as? String == NativeTaskTools.startTheRest,
-              let request = try? NativeTaskStore.object(Data(item.request.utf8)),
-              request["worker_type"] as? String == NativeTaskTools.generalWorkerType,
-              request[NativeTaskTools.placeKey] as? String == NativeTaskTools.inReply, let objective = request["objective"] as? String else { return false }
-        return objective.split(whereSeparator: \.isNewline).first?.trimmingCharacters(in: .whitespaces) == question
+              let result = item.result, NativeToolActivityText.fields(result)?["message"] == .string(NativeTaskTools.startTheRest),
+              let request = NativeToolActivityText.fields(item.request), request["worker_type"] == .string(NativeTaskTools.generalWorkerType),
+              case .string(let objective)? = request["objective"] else { return false }
+        if request[NativeTaskTools.placeKey] == .string(NativeTaskTools.inReply) {
+            return objective.split(whereSeparator: \.isNewline).first?.trimmingCharacters(in: .whitespaces) == question
+        }
+        return startedForThem && request[NativeTaskTools.placeKey] == .string(NativeTaskTools.asDocument) &&
+            objective == asked && singleLookup(question)
+    }
+
+    private static func singleLookup(_ question: String) -> Bool {
+        let body = question.dropLast()
+        guard body.allSatisfy({ $0.isLetter || $0.isNumber || $0.isWhitespace || $0 == "'" || $0 == "’" }) else { return false }
+        let words = NativeOnItsOwn.tokens(body.replacingOccurrences(of: "’", with: "'"))
+        let openings: Set<String> = ["what", "what's", "which", "how", "where", "when", "who", "is", "are", "was", "were", "do", "does", "did", "has", "have"]
+        let separate: Set<String> = ["and", "then", "also", "plus", "or", "but", "while", "before", "after", "meanwhile", "separately", "you",
+                                     "write", "draft", "save", "document", "report"]
+        guard words.count > 1, let first = words.first, openings.contains(first) else { return false }
+        return separate.isDisjoint(with: words)
     }
 
     static func checked(_ text: String, pending: [String], failedStart: Bool = false, promise: NativeCompanionPromiseCheck?) async throws -> String {

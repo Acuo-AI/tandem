@@ -33,6 +33,10 @@ extension LocalChatRepository {
 
 
 extension NativeTaskReference {
+    var isLocalChatDocument: Bool {
+        engine == NativeTaskLocalEngine.identity && createRequest.workerType == "document" && request.scheduleID == nil
+    }
+
     static func older(_ snapshot: NativeTaskSnapshot, than held: NativeTaskSnapshot?) -> Bool {
         guard let held, held.id == snapshot.id else { return false }
         if snapshot.generation != held.generation { return snapshot.generation < held.generation }
