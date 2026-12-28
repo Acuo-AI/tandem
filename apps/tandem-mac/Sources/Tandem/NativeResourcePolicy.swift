@@ -78,7 +78,7 @@ struct NativeResourcePolicy: Equatable, Hashable, Sendable {
         "legacyMaximumSources": "Research started before this policy keeps the source count it started with.",
         "searchResultsPerQuestion": "How many search results are read for each sub-question. This sets how widely research looks, not how much it can write.",
         "pageCharacters": "How much of one fetched page is kept as a source, so a single long page doesn't crowd out the rest.",
-        "reviewCharacters": "The short look over gathered pages before the write-up only reads the start of each source.",
+        "reviewCharacters": "The review before writing reads a short excerpt from each source.",
         "urlBytes": "A source address longer than this is not a usable link.",
         "noteLineCharacters": "A troubleshooting note about one step is one short line.",
         "keptNoteLines": "Only the latest troubleshooting notes are kept with the work.",
