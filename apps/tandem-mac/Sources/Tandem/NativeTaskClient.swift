@@ -119,8 +119,15 @@ struct NativeTaskClient: Sendable {
         return snapshot
     }
 
+    struct Cancellation: Codable {
+        let referenceID: UUID?
+    }
+
     func cancel(_ reference: NativeTaskReference) async throws -> NativeTaskSnapshot {
-        try await act("cancel", reference)
+        if reference.isLocalChatDocument, reference.cancelRequested {
+            return try await act("cancel", reference, body: nativeTaskEncoded(Cancellation(referenceID: reference.id)))
+        }
+        return try await act("cancel", reference)
     }
 
     func pause(_ reference: NativeTaskReference) async throws -> NativeTaskSnapshot {
@@ -131,13 +138,13 @@ struct NativeTaskClient: Sendable {
         try await act("resume", reference)
     }
 
-    private func act(_ verb: String, _ reference: NativeTaskReference) async throws -> NativeTaskSnapshot {
+    private func act(_ verb: String, _ reference: NativeTaskReference, body: Data = NativeTaskStore.emptyObject) async throws -> NativeTaskSnapshot {
         guard let id = reference.remoteTaskID, UUID(uuidString: id) != nil else {
             throw NativeTaskHTTPError.invalidResponse
         }
         let (data, status) = try await request(
             "POST", reference.engine.base.appendingPathComponent("tasks").appendingPathComponent(id)
-                .appendingPathComponent(verb), Data("{}".utf8), 5)
+                .appendingPathComponent(verb), body, 5)
         guard (200..<300).contains(status) else { throw NativeTaskHTTPError.status(status) }
         try NativeTaskJSON.validate(data, maximumBytes: NativeTaskStore.maximumSnapshotBytes)
         guard data.count <= NativeTaskStore.maximumSnapshotBytes,

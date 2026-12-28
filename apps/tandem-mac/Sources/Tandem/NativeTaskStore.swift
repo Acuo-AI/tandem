@@ -555,8 +555,15 @@ final class NativeTaskStore: Sendable {
         return try fetch(db, id)
     }
 
-    func cancel(_ id: String) throws -> NativeTaskRecord {
-        try database.write { db in try Self.cancel(db, id, revoked: false) }
+    func cancel(_ id: String, requestedBy referenceID: UUID? = nil) throws -> NativeTaskRecord {
+        try database.write { db in
+            if let referenceID {
+                guard let reference = try LocalChatRepository.readTaskReference(db, id: referenceID),
+                      reference.remoteTaskID == id else { throw NativeTaskStoreError.notFound }
+                guard reference.cancelRequested else { return try Self.fetch(db, id) }
+            }
+            return try Self.cancel(db, id, revoked: false)
+        }
     }
 
     func respond(_ id: String, decisionID: String, replyKey: String, reply: Data) throws -> NativeTaskRecord {

@@ -332,7 +332,8 @@ final class NativeTaskLocalEngine: Sendable {
         case ("GET", 2, let id?, _):
             return (try store.get(id).snapshotJSON(), 200)
         case ("POST", 3, let id?, "cancel"):
-            return (try store.cancel(id).snapshotJSON(), 200)
+            let request = try decode(NativeTaskClient.Cancellation.self, body ?? NativeTaskStore.emptyObject)
+            return (try store.cancel(id, requestedBy: request.referenceID).snapshotJSON(), 200)
         case ("POST", 3, let id?, "pause"):
             return (try store.pause(id).snapshotJSON(), 200)
         case ("POST", 3, let id?, "resume"):
