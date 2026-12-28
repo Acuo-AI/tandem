@@ -246,6 +246,7 @@ enum AppLocationsSelftest {
                     "In a headless run every data location is inside the run's scratch folder")
 
         guard let root = AppLocations.headlessRoot else { throw NativeTaskFixture.Failure.assertion("This check runs inside a headless run") }
+        try require(inside(AppLocations.serviceLockFile, root), "Only the headless run coordinates its private credential store")
         let current = AppLocations.current
         switch current.situation {
         case .setting(let configured):
@@ -342,6 +343,15 @@ enum AppLocationsSelftest {
             AppLocations.resolve(environment: [AppLocations.settingName: raw], home: home, applicationSupport: support, headlessRoot: nil).dataLocations
         }
         try require(dataFor(link.path) == plain.dataLocations, "A symbolic link to the standard folder keeps the standard data folders")
+        func services(_ raw: String) -> String {
+            AppLocations.resolve(environment: [AppLocations.settingName: raw], home: home, applicationSupport: support, headlessRoot: nil).serviceFolderID
+        }
+        try require(services(link.path) == plain.serviceFolderID && services(standard.path) == plain.serviceFolderID, "The standard folder keeps its saved services through aliases")
+        let alternate = root.appendingPathComponent("alternate", isDirectory: true)
+        try FileManager.default.createDirectory(at: alternate, withIntermediateDirectories: true)
+        let alias = root.appendingPathComponent("alias", isDirectory: true)
+        try FileManager.default.createSymbolicLink(at: alias, withDestinationURL: alternate)
+        try require(services(alias.path) == services(alternate.path) && services(alias.path) != plain.serviceFolderID, "A separate folder and its alias share their own cleanup list")
         try require(dataFor(standard.path + "/") == plain.dataLocations, "A trailing slash keeps the standard data folders")
         try require(dataFor(home.path + "/other/../.tandem") == plain.dataLocations, "Dot segments keep the standard data folders")
         let probe = root.appendingPathComponent("case-probe")

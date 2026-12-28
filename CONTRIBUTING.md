@@ -230,7 +230,7 @@ Window guidance and control pass an observation reference to Theseus. Tandem kee
 
 For dictation, use `--view composer-sharing-dictation-bridge-narrow`. Run `TANDEM_WINDOW_GUIDANCE_SELFTEST=1 .build/debug/Tandem --selftest --exercise-window-dictation` to check an interrupted action, a spoken correction, a typed save and loss of microphone access. This uses generated audio buffers and scripted recognition without opening a microphone. In the installed app, share a test window, start a change, dictate a correction before approval, then finish by typing. Check that the original change never runs and that ending dictation leaves sharing available.
 
-Credential lifecycle checks inject both Keychain operations and configuration I/O. Run `TANDEM_CREDENTIAL_SELFTEST=1 .build/debug/Tandem --selftest` from `apps/tandem-mac` for the focused mock suite. It covers unchanged saves, denied reads, explicit edits/removal, retry after failure, and guarded legacy migration without accessing real credentials or configuration.
+Credential lifecycle checks inject both Keychain operations and configuration I/O. Run `TANDEM_CREDENTIAL_SELFTEST=1 .build/debug/Tandem --selftest` from `apps/tandem-mac` for the focused mock suite. It covers separate settings folders sharing a Keychain, unchanged saves, denied reads, explicit edits and removal, retry after failure and guarded legacy migration without accessing real credentials or configuration.
 
 Native MCP changes must pass `mise run native-mcp-test` and `mise run check`. Tests use synthetic loopback servers. Live service setup, credential grants and built-in adapter removal require their own qualification and parity evidence.
 

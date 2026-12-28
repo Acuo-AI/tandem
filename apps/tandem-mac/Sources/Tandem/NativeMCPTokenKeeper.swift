@@ -7,6 +7,7 @@ final class NativeMCPTokenKeeper {
         let token: String
     }
     private let store: any NativeCredentialStore
+    private let index: NativeMCPServiceIndex
     private(set) var saved: Set<String> = []
     private(set) var unremoved: Set<String> = []
     private var paused: Set<String> = []
@@ -16,27 +17,39 @@ final class NativeMCPTokenKeeper {
     private var attempts: [String: Int] = [:]
     private var attempting: [String: UUID] = [:]
 
-    init(store: any NativeCredentialStore) { self.store = store }
+    init(store: any NativeCredentialStore, folder: String = AppLocations.current.serviceFolderID) {
+        self.store = store
+        index = NativeMCPServiceIndex(store: store, list: Self.holders, folder: folder)
+    }
 
     static func account(_ id: String) -> String { "connected-service." + id }
 
     nonisolated static let holders = "connected-services"
 
     func load(_ servers: [NativeMCPServerConfiguration], prunes: Bool) {
-        if prunes { forgetStrays(Set(servers.filter { $0.authentication == .bearer }.map(\.id))) }
+        guard prunes || servers.contains(where: { $0.authentication == .bearer }) else { return }
+        try? NativeMCPServiceIndex.coordinated { loadTokens(servers, prunes: prunes) }
+    }
+
+    private func loadTokens(_ servers: [NativeMCPServerConfiguration], prunes: Bool) {
+        if prunes {
+            let kept = Set(servers.filter { $0.authentication == .bearer }.map(\.id))
+            index.prune(keeping: kept) { try store.set(nil, for: Self.account($0)) }
+        }
         for server in servers where server.authentication == .bearer {
             do {
                 guard let value = try store.readForStartup(for: Self.account(server.id)) else { continue }
                 saved.insert(server.id)
-                try? remember(server.id)
-                if !server.locked, Self.token(value, for: server) == nil { discard(server.id) }
+                guard !server.locked else { continue }
+                if Self.token(value, for: server) == nil { discard(server.id) }
+                else { _ = try? index.remember(server.id) }
             } catch { saved.insert(server.id) }
         }
     }
 
     func read(_ server: NativeMCPServerConfiguration) -> String? {
         guard saved.contains(server.id) else { return nil }
-        do {
+        return try? NativeMCPServiceIndex.coordinated {
             guard let value = try store.readForStartup(for: Self.account(server.id)) else {
                 saved.remove(server.id)
                 return nil
@@ -45,34 +58,16 @@ final class NativeMCPTokenKeeper {
                 discard(server.id)
                 return nil
             }
+            _ = try? index.remember(server.id)
             return token
-        } catch { return nil }
-    }
-
-    private func held() throws -> Set<String> {
-        guard let value = try store.readForStartup(for: Self.holders) else { return [] }
-        return try JSONDecoder().decode(Set<String>.self, from: Data(value.utf8))
-    }
-
-    private func hold(_ ids: Set<String>) throws {
-        let data = try JSONEncoder().encode(ids.sorted())
-        try store.set(ids.isEmpty ? nil : String(decoding: data, as: UTF8.self), for: Self.holders)
-    }
-
-    private func remember(_ id: String) throws {
-        let ids = try held()
-        if !ids.contains(id) { try hold(ids.union([id])) }
-    }
-
-    private func forgetStrays(_ kept: Set<String>) {
-        guard let ids = try? held(), !ids.isEmpty else { return }
-        var left = ids
-        for id in ids.subtracting(kept) where (try? store.set(nil, for: Self.account(id))) != nil { left.remove(id) }
-        if left != ids { try? hold(left) }
+        }
     }
 
     private func discard(_ id: String) {
-        do { try forget(id) } catch { unremoved.insert(id) }
+        do {
+            if try index.release(id) { try forget(id) }
+            else { saved.remove(id) }
+        } catch { unremoved.insert(id) }
     }
 
     func raw(_ id: String) throws -> String? { try store.readForStartup(for: Self.account(id)) }
@@ -81,7 +76,6 @@ final class NativeMCPTokenKeeper {
         var restored = true
         for (id, value) in values {
             do {
-                try remember(id)
                 try store.set(value, for: Self.account(id))
                 saved.insert(id)
                 paused.remove(id)
@@ -92,18 +86,27 @@ final class NativeMCPTokenKeeper {
 
     func save(_ token: String, server: NativeMCPServerConfiguration) throws {
         let value = try JSONEncoder().encode(Saved(endpoint: server.endpoint.absoluteString, token: token))
-        try remember(server.id)
-        try store.set(String(decoding: value, as: UTF8.self), for: Self.account(server.id))
-        saved.insert(server.id)
+        try NativeMCPServiceIndex.coordinated {
+            try index.remember(server.id) {
+                try store.set(String(decoding: value, as: UTF8.self), for: Self.account(server.id))
+            }
+            saved.insert(server.id)
+        }
     }
 
-    func forget(_ id: String) throws {
+    func forget(_ id: String, keepingIndex: Bool = false) throws {
         pause(id)
         guard saved.contains(id) else { return }
-        try store.set(nil, for: Self.account(id))
-        if let ids = try? held(), ids.contains(id) { try? hold(ids.subtracting([id])) }
+        try NativeMCPServiceIndex.coordinated {
+            try store.set(nil, for: Self.account(id))
+            if !keepingIndex { index.forget(id) }
+        }
         saved.remove(id)
         unremoved.remove(id)
+    }
+
+    func finishRemoval(_ ids: Set<String>) {
+        for id in ids where !saved.contains(id) { index.forget(id) }
     }
 
     @discardableResult

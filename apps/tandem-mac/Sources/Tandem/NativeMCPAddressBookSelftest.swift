@@ -1,4 +1,5 @@
 import Foundation
+import Darwin
 
 @MainActor
 enum NativeMCPAddressBookSelftest {
@@ -42,6 +43,204 @@ enum NativeMCPAddressBookSelftest {
         try await handEdits()
         try await echoes()
         print("NATIVE MCP ADDRESS BOOK SELFTEST OK")
+    }
+
+    static func folderCleanup() throws {
+        try competingFolders()
+        let keys = NativeCredentialFixtureStore()
+        let legacy = NativeMCPKeychainApprovalSelftest.installed().1.items
+        keys.values = legacy
+        let other = Disk(["appearance": "dark"])
+        let alternate = ConfigStore(credentialStore: keys, readConfiguration: { other.contents },
+                                    cleansRetiredKeys: true, writeConfiguration: { other.contents = $0 })
+        try check(keys.values == legacy, "Opening settings with no services keeps the other folder's address and token")
+        let second = UUID().uuidString.lowercased()
+        try alternate.addNativeMCPServer(row("https://example.org/service", ["id": second]))
+        try check(legacy.allSatisfy { keys.values[$0.key] == $0.value || $0.key == NativeMCPAddressBook.holders },
+                  "Adding a service leaves earlier connections in place")
+        try alternate.removeNativeMCPServer(id: second)
+        try check(keys.values == legacy, "Removing a new service leaves earlier connections intact")
+
+        func start(_ disk: Disk, _ folder: String) -> ConfigStore {
+            ConfigStore(credentialStore: keys, readConfiguration: { disk.contents },
+                        cleansRetiredKeys: true, serviceFolder: folder, writeConfiguration: { value in
+                            if disk.broken { throw NativeMCPTransportError.network }
+                            disk.contents = value
+                        })
+        }
+
+        keys.values = [:]
+        let first = Disk(["native_mcp_servers": [row()]])
+        let another = Disk(["native_mcp_servers": [[String: Any]]()])
+        _ = start(first, "first")
+        let addressKey = NativeMCPAddressBook.account(id)
+        try check(keys.values[addressKey] == address, "The first folder saves its address")
+        let initial = keys.values
+        let stale = row("http://house.local:9583/private_old5Copy")
+        let failed = Disk(["native_mcp_servers": [stale]])
+        failed.broken = true
+        _ = start(failed, "second")
+        try check(keys.values == initial, "A failed startup migration keeps the original address and its owners")
+        keys.denied = [addressKey]
+        let retry = start(failed, "second")
+        keys.denied = []
+        retry["appearance"] = "dark"
+        do { try retry.save(); throw NativeToolError.failed("The broken file accepted a write") }
+        catch NativeMCPTransportError.network {}
+        try check(keys.values == initial && saved(failed)["url"] as? String == stale["url"] as? String,
+                  "An unrelated save that fails after unlock cannot replace a shared address")
+        try check(start(first, "first").nativeMCPServerRows.first?["url"] as? String == address, "The original folder still opens its own endpoint")
+        failed.broken = false
+        try retry.save()
+        try check(saved(failed)["address_saved"] as? Bool == true && keys.values[addressKey] == stale["url"] as? String,
+                  "A subsequent successful save can still migrate a hand edit")
+        keys.values = initial
+        let empty = start(another, "second")
+        try check(keys.values == initial, "An empty service list cannot remove another folder's address")
+        try empty.addNativeMCPServer(row("https://example.org/service", ["id": second]))
+        let both = keys.values
+        let reopened = start(first, "first")
+        try check(reopened.nativeMCP.servers.first?.configuration.endpoint.absoluteString == address && keys.values == both,
+                  "Reopening the original folder resolves its own service and keeps the second")
+        let copy = Disk(first.contents)
+        keys.denied = [addressKey]
+        let locked = start(copy, "locked")
+        keys.denied = []
+        try check(keys.values == both, "A locked address stays put")
+        try check(locked.unlockNativeMCP(id), "The copied folder can open the address after unlock")
+        let existing = Disk(["native_mcp_servers": [row()]])
+        _ = start(existing, "existing")
+        try check(saved(existing)["address_saved"] as? Bool == true, "Another full address is stored once")
+        let shared = keys.values
+        let invalid = Disk(["native_mcp_servers": [["id": id, "url": "https://example.org/changed"]]])
+        let invalidConfig = start(invalid, "second")
+        invalidConfig["appearance"] = "dark"
+        try invalidConfig.save()
+        try check(invalid.contents["appearance"] as? String == "dark" && saved(invalid)["url"] as? String == "https://example.org/changed", "Saving appearance leaves invalid service rows alone")
+        try check(shared == keys.values, "Invalid settings keep both saved addresses")
+        first.contents = ["appearance": "dark"]
+        _ = start(first, "first")
+        let owners = try JSONDecoder().decode(Set<String>.self, from: Data((keys.values[NativeMCPAddressBook.holders] ?? "").utf8))
+        try check(keys.values[addressKey] == address && owners.contains("locked:" + id) && owners.contains("existing:" + id), "Both the unlocked copy and the migrated copy own the address")
+        copy.contents = ["native_mcp_servers": [[String: Any]]()]
+        _ = start(copy, "locked")
+        try check(keys.values[addressKey] == address, "The migrated copy still uses the address")
+        _ = start(copy, "existing")
+        try check(keys.values[addressKey] == nil && keys.values[NativeMCPAddressBook.account(second)] != nil, "Hand removal in the last folder clears only its own address")
+        another.broken = true
+        do { try empty.removeNativeMCPServer(id: second); throw NativeMCPTransportError.network }
+        catch is NativeToolError {}
+        try check(keys.values[NativeMCPAddressBook.account(second)] != nil, "A failed configuration save cannot release an address")
+        another.broken = false
+        try empty.removeNativeMCPServer(id: second)
+        try check(keys.values.isEmpty, "Removing the last service clears the remaining address and list")
+
+        let config = try NativeMCPServerConfiguration(id: id, name: "House", endpoint: URL(string: address)!, readTools: ["lookup"], authentication: .bearer)
+        let bearerKey = NativeMCPTokenKeeper.account(id)
+        let owner = NativeMCPTokenKeeper(store: keys, folder: "first")
+        keys.refused = [addressKey, bearerKey]
+        _ = start(Disk(["native_mcp_servers": [row()]]), "first")
+        do { try owner.save(token, server: config); throw NativeMCPTransportError.network }
+        catch NativeCredentialError.write {}
+        try check(keys.values.isEmpty, "A refused save cannot assign ownership of a token or address")
+        keys.refused = []
+        try owner.save(token, server: config)
+        let credential = keys.values
+        _ = start(another, "second")
+        try check(keys.values == credential, "The second folder cannot remove a saved token")
+        let otherKeeper = NativeMCPTokenKeeper(store: keys, folder: "second")
+        let moved = try NativeMCPServerConfiguration(id: id, name: "House", endpoint: URL(string: "https://example.org/service")!, readTools: ["lookup"], authentication: .bearer)
+        otherKeeper.load([moved], prunes: true)
+        try check(otherKeeper.read(moved) == nil && keys.values == credential, "A different endpoint can neither use nor discard the original token")
+        otherKeeper.load([config], prunes: true)
+        try check(otherKeeper.read(config) == token, "The same service can still use its saved token")
+        try failedRemoval(keys, config)
+        _ = start(first, "first")
+        try check(keys.values[bearerKey] != nil, "Another folder still needs the token")
+        _ = start(copy, "second")
+        try check(keys.values.isEmpty, "Removing the last matching service cleans up its own token")
+
+        keys.values = legacy
+        try failedRemoval(keys, config)
+        _ = start(copy, "second")
+        try check(keys.values == legacy, "A failed removal cannot convert earlier connections into this folder's records")
+    }
+
+    private final class CompetingStore: NativeCredentialStore {
+        let keys = NativeCredentialFixtureStore()
+        let file: URL
+        var contended = Set<String>()
+        var overlapped = false
+
+        init(file: URL) { self.file = file }
+
+        func attempt(_ id: String) {
+            guard id.hasPrefix("connected-service") else { return }
+            let descriptor = Darwin.open(file.path, O_RDWR | O_CLOEXEC | O_NOFOLLOW)
+            guard descriptor >= 0 else { overlapped = true; return }
+            defer { close(descriptor) }
+            if flock(descriptor, LOCK_EX | LOCK_NB) == 0 || errno != EWOULDBLOCK { overlapped = true }
+            else { contended.insert(id) }
+        }
+
+        func read(for id: String) throws -> String? {
+            let result = try keys.read(for: id)
+            attempt(id)
+            return result
+        }
+
+        func set(_ value: String?, for id: String) throws {
+            attempt(id)
+            try keys.set(value, for: id)
+        }
+
+        func addIfAbsent(_ value: String, for id: String) throws {
+            attempt(id)
+            try keys.addIfAbsent(value, for: id)
+        }
+    }
+
+    private static func competingFolders() throws {
+        let store = CompetingStore(file: AppLocations.serviceLockFile)
+        let first = Disk(["native_mcp_servers": [row(address, ["authentication": "bearer"])]])
+        func start(_ disk: Disk, _ name: String) -> ConfigStore {
+            ConfigStore(credentialStore: store, readConfiguration: { disk.contents }, cleansRetiredKeys: true,
+                        serviceFolder: name, writeConfiguration: {
+                            store.attempt("connected-service-settings")
+                            disk.contents = $0
+                        })
+        }
+        let owner = start(first, "first")
+        let server = owner.nativeMCP.servers[0].configuration
+        let keeper = NativeMCPTokenKeeper(store: store, folder: "first")
+        try keeper.save(token, server: server)
+        let copy = Disk(first.contents)
+        let other = UUID().uuidString.lowercased()
+        try owner.addNativeMCPServer(row("https://example.org/extra", ["id": other]))
+        _ = start(copy, "second")
+        first.contents = ["appearance": "dark"]
+        _ = start(first, "first")
+        let kept = store.keys.values
+        try check(kept[NativeMCPAddressBook.account(id)] == address && kept[NativeMCPTokenKeeper.account(id)] != nil &&
+                  kept[NativeMCPAddressBook.account(other)] == nil, "An unrelated save cannot lose the copy's registration")
+        copy.contents = first.contents
+        _ = start(copy, "second")
+        try check(store.keys.values.isEmpty, "Only the last owner can clean up shared entries")
+        try check(!store.overlapped && store.contended.isSuperset(of: [NativeMCPAddressBook.holders, NativeMCPTokenKeeper.holders,
+                  NativeMCPAddressBook.account(id), NativeMCPTokenKeeper.account(id), "connected-service-settings"]),
+                  "A second writer cannot enter between a list read, the credential update and the settings write")
+    }
+
+    static func failedRemoval(_ keys: NativeCredentialFixtureStore, _ server: NativeMCPServerConfiguration) throws {
+        let before = keys.values
+        let service = NativeMCPSavedTokenSelftest.Service()
+        let manager = NativeMCPManager(servers: [server], authenticatedFactory: { try service.make($0, $1) }, tokens: keys, serviceFolder: "second")
+        let broken = ConfigStore(credentialStore: keys, readConfiguration: { ["native_mcp_servers": [row(address, ["authentication": "bearer"])]] },
+                                 nativeMCP: manager, cleansRetiredKeys: false, serviceFolder: "second",
+                                 writeConfiguration: { _ in throw NativeMCPTransportError.network })
+        do { try broken.removeNativeMCPServer(id: id); throw NativeMCPTransportError.network }
+        catch is NativeToolError {}
+        try check(keys.values == before && manager.hasSavedToken(id), "Failed removal restores the saved token and its earlier owners")
     }
 
     static func moves() async throws {
