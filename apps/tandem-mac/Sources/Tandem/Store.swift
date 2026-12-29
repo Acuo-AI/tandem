@@ -3120,7 +3120,7 @@ final class ChatStore: ObservableObject {
             let rules = nativeRuleSource
             let records = nativeRuleRecordStore
             turnRegistry = NativeToolRegistry(definitions: turnRegistry.definitions + folderToolDefinitions(
-                for: id, ledger: fileChangeLedger(for: turn),
+                for: id, ledger: fileChangeLedger(for: turn), existingAccessOnly: NativeFolderTools.existingAccessOnly(said),
                 edits: resolver.decision(for: .fileEdits), trash: resolver.decision(for: .trash),
                 live: { rules.resolver(for: id, requestText: said, typed: typed).decision(for: $0) },
                 liveTargets: { ChatStore.folderDecision(rules, store: records, conversationID: id, requestText: said, typed: typed, uses: uses, action: $0, subjects: $1) },
@@ -3349,7 +3349,7 @@ final class ChatStore: ObservableObject {
         if talk != nil { enabledToolIDs.insert(CompanionTalkTools.toolID) }
         if lookBack != nil && capabilityProfile.supportsTools { enabledToolIDs.insert(NativeChatLookBack.toolID) }
         if turn.companionEvent != nil || turn.sharedWindowID != nil { enabledToolIDs = [] }
-        let grantNote = NativeFolderTools.turnGrantNote(enabledIDs: enabledToolIDs, grants: turnGrants)
+        let grantNote = NativeFolderTools.turnGrantNote(enabledIDs: enabledToolIDs, grants: turnGrants, typed: typed.said)
         let bridgeConfig = effectiveBridgeConfig
         let bridgeTransportFactory = visionBridgeTransportFactory
         var memorySettings = turn.memorySettings

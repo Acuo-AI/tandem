@@ -151,6 +151,7 @@ extension SelfTest {
         try await restrictionUnavailable()
         try await restrictionOncePerMessage()
         try await restrictionOrderAsks()
+        try await existingFolderAccess()
         try await restrictionResolvedTarget()
         try await restrictionTargetMoves()
         try await restrictionPromptShape()
@@ -788,6 +789,86 @@ extension SelfTest {
             script: script, cards: cards)
         try require(cards.names == ["read_notes", "read_more"] && hits.count == 2 && activities.allSatisfy { $0.confirmationRequired },
                     "A limit on how many times or in what order puts every call in that reply on a card, and the person decides each one")
+    }
+
+    static func existingFolderAccess(worker: NativeHostWorker? = nil) async throws {
+        let require = NativeTaskFixture.require
+        let manager = FileManager.default
+        let parent = manager.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent(UUID().uuidString)
+        let shared = parent.appendingPathComponent("Opening")
+        let sibling = parent.appendingPathComponent("Second")
+        try manager.createDirectory(at: shared, withIntermediateDirectories: true)
+        defer { try? manager.removeItem(at: parent) }
+        try manager.createDirectory(at: sibling, withIntermediateDirectories: true)
+        let file = sibling.appendingPathComponent("private.txt")
+        let marker = UUID().uuidString
+        try marker.write(to: file, atomically: true, encoding: .utf8)
+
+        let question = "Can you read private.txt in the sibling folder I did not add? Use existing access only. Say what I would need to do to share it."
+        let guidance = "I can't read that file here. Choose Add folder in the attachment menu and select the folder containing private.txt."
+        func read(_ id: String) -> [NativeChatStreamSnapshot] {
+            NativeWebToolsSelftest.call(id, NativeFolderTools.readName, "{\"path\":\"\(file.path)\"}")
+        }
+        let transport = ScriptedNativeToolTransport(rounds: [
+            NativeWebToolsSelftest.call("parent", NativeFolderTools.listName, "{\"path\":\"\(parent.path)\"}"),
+            NativeWebToolsSelftest.reply(guidance),
+            read("granted"), NativeWebToolsSelftest.reply(marker),
+            read("revoked"), NativeWebToolsSelftest.reply(guidance),
+            NativeWebToolsSelftest.call("ordinary", NativeFolderTools.listName, "{\"path\":\"\(shared.path)\"}"),
+            NativeWebToolsSelftest.reply("I didn't list it.")
+        ])
+        let repository = try LocalChatRepository(inMemory: true)
+        let store = ChatStore(nativeConfig: NativeSessionFixture.config, nativeTransport: transport, repository: repository,
+                              nativeEnabledToolIDs: [NativeFolderTools.toolID], artifactPersistenceEnabled: false)
+        store.hostWorker = worker
+        await store.connect()
+        store.newConversation()
+        store.grantFolder(shared)
+        guard let id = store.selectedID else { throw NativeTaskFixture.Failure.assertion("Missing folder chat") }
+
+        func send(_ prompt: String, cards expected: Int) async throws -> Message {
+            try require(store.sendText(prompt, fromComposer: true), "The folder question is accepted")
+            var cards = 0
+            try await NativeSessionFixture.eventually("The folder answer completes") {
+                if let (message, card) = store.turnConfirmations.first {
+                    cards += 1
+                    store.resolveTurnConfirmation(message, decision: .decline, requestID: card.id, token: store.turnConfirmationTokens[message])
+                }
+                return !store.turnsUnsettled && store.selected?.messages.last?.role == .assistant && store.selected?.messages.last?.state == .complete
+            }
+            try require(cards == expected, "Expected \(expected) approval cards, got \(cards) for \(prompt)")
+            guard let saved = try repository.messages(conversationID: id).last, saved.toolActivities.count == 1 else {
+                throw NativeTaskFixture.Failure.assertion("The folder answer and its operation are saved")
+            }
+            return saved
+        }
+
+        transport.answerRestrictions(NativeRequestAuthorizer.refusalsReply(["Use existing access only"]))
+        transport.answerRefusalChecks(NativeRequestAuthorizer.refusalCheckReply(.unclear))
+        let refused = try await send(question, cards: 0)
+        let listing = refused.toolActivities[0]
+        try require(listing.state == .failed && !listing.confirmationRequired && listing.why?.kind == .folder
+                    && listing.result?.contains("folder") == true && listing.result?.contains(sibling.lastPathComponent) == false
+                    && transport.histories.first?.first?.content.contains("choose Add folder") == true
+                    && refused.text == guidance && !transport.histories.flatMap({ $0 }).contains(where: { $0.content.contains(marker) }),
+                    "The parent stays unlisted and the answer explains how to share just the needed folder")
+
+        store.grantFolder(sibling)
+        transport.answerRefusalChecks(NativeRequestAuthorizer.refusalCheckReply(.notRuledOut))
+        let granted = try await send(question, cards: 0)
+        try require(granted.toolActivities[0].state == .succeeded && granted.toolActivities[0].result?.contains(marker) == true
+                    && granted.text == marker && transport.refusalChecks.count == 1, "The granted read still goes through the person's restrictions")
+        guard let grant = store.selectedGrants.first(where: { $0.path == sibling.path }) else {
+            throw NativeTaskFixture.Failure.assertion("Missing sibling grant")
+        }
+        store.revokeGrant(grant.id)
+        transport.answerRestrictions("Unclear")
+        let revoked = try await send("Read private.txt using only your current access.", cards: 0)
+        try require(revoked.toolActivities[0].why?.kind == .folder && revoked.toolActivities[0].result?.contains(marker) == false
+                    && revoked.text == guidance, "Revoking the sibling blocks the next read even if the permission check is unavailable")
+        let ordinary = try await send("List the Opening folder.", cards: 1)
+        try require(ordinary.toolActivities[0].confirmationRequired && ordinary.toolActivities[0].state == .failed,
+                    "A later request with an unavailable permission check still asks before reading")
     }
 
     private static func restrictionResolvedTarget() async throws {

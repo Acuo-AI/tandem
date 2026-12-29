@@ -103,7 +103,7 @@ extension ChatStore {
         return effectiveGrants(for: conversationID)
     }
 
-    func folderToolDefinitions(for conversationID: String, ledger: NativeFileChangeLedger,
+    func folderToolDefinitions(for conversationID: String, ledger: NativeFileChangeLedger, existingAccessOnly: Bool = false,
                                edits: NativeRuleDecision = .act(.rule), trash: NativeRuleDecision = .ask,
                                live: @escaping @Sendable (NativeActionClass) -> NativeRuleDecision? = { _ in nil },
                                liveTargets: (@Sendable (NativeActionClass, [[NativeRuleTarget]]) -> NativeRuleVerdict?)? = nil,
@@ -114,7 +114,7 @@ extension ChatStore {
         return NativeFolderTools.definitions(grants: { source.grants(for: conversationID) }, ledger: ledger,
                                              edits: edits, trash: trash, live: live, liveTargets: liveTargets, instruction: instruction,
                                              placeName: { names[$0.path] ?? NativeFolderTools.location($0) },
-                                             alwaysAvailable: alwaysAvailable)
+                                             alwaysAvailable: alwaysAvailable, existingAccessOnly: existingAccessOnly)
     }
 
     var folderPlaceNames: [String: String] {

@@ -219,6 +219,7 @@ enum NativeHostSelftest {
         try await stopAtUse(worker)
         try await verifiedReplies(worker)
         try await SelfTest.runNativeChatRulesStore(worker: worker)
+        try await SelfTest.existingFolderAccess(worker: worker)
         try await SelfTest.runNativeChatRulesStore(worker: worker, batch: true)
         try await streaming(worker)
         try await admittedRules(worker)
