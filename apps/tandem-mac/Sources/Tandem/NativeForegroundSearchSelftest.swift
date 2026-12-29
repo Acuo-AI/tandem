@@ -46,11 +46,11 @@ extension NativeHostSelftest {
                     try require(decision != .stop, "Stop must cancel before the request leaves")
                 } catch is CancellationError where decision == .stop {}
                 let allowed = decision == .allow || decision == .quoted || decision == .compound
-                let instruction = "For the separate online request, use " + search.name
+                let instruction = "separate online request"
                 let guided = transport.histories.filter { $0.first?.content.contains(instruction) == true }
-                try require(guided.count == 1 && guided.first == transport.histories.first
+                try require(!guided.isEmpty && guided == transport.histories
                             && Set(transport.schemas.first?.map(\.name) ?? []) == [search.name, NativeWeatherTools.toolName],
-                            "Keep both choices available and guide only the initial request for \(decision)")
+                            "Keep both choices available and retain the requested source through the answer for \(decision)")
                 let query = client.lastSearch.flatMap { URLComponents(url: $0, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "q" }?.value }
                 try require(script.checkCalls > 0 && cards.all == (decision == .ruledOut ? [] : [expected])
                             && admitted.all == (allowed || decision == .stop ? [expected] : []) && last?.request == expected
@@ -82,7 +82,103 @@ extension NativeHostSelftest {
         print("  separate public search OK (typed topic, confirmation, decline, Stop and companion)")
     }
 
+    private static func mixedSearchRounds(_ worker: NativeHostWorker?) async throws {
+        typealias Talk = CompanionAskedWorkTransport
+        let first = "For the map club, who keeps the keys and where? Use only approved information. If you cannot tell, say so. Separately, could you search the web for rainfall?"
+        let second = "Who has the map club keys and where? Rely only on my approved information for that part. As a separate request, look up rainfall online."
+        let search = NativeWebTools.searchToolName
+        let weather = NativeWeatherTools.toolName
+        let rain = Talk.call(search, ["query": .string("rainfall")])
+        let current = Talk.call(weather, ["days": .number(1)])
+        let named = Talk.call(weather, ["place": .string("Paris, France")])
+        let boston = Talk.call(weather, ["place": .string("Boston")])
+        let again = Talk.call(search, ["query": .string("rainfall")])
+        let snow = Talk.call(search, ["query": .string("snowfall")])
+        let page = Talk.call(NativeWebTools.fetchToolName, ["url": .string("https://gauge.example/levels")])
+        func replay(_ text: String, _ batches: [[NativeChatToolCall]], queries: [String] = ["rainfall"],
+                    cards: [String], places: [String] = [], empty: Bool = false, decline: Bool = false,
+                    withWeather: Bool = true, closing: Bool = false) async throws {
+            let repository = try LocalChatRepository(inMemory: true)
+            let adapter = worker.map { NativeHostChat(run: NativeHostRun($0), conversation: "mixed", turn: UUID().uuidString,
+                attempt: "first", input: text, ledger: NativeEffectLedgerStore(database: repository.database)) }
+            let (client, web) = SelfTest.companionWebTools()
+            if empty { client.respond(json: #"{"results":[]}"#) }
+            let reads = NativeRestrictionAsked()
+            let forecast = NativeWeatherTools.definitions(source: NativeWeatherSource(available: { true }, fetch: { request in
+                reads.add(request.place ?? "device")
+                return NativeWeatherSelftest.report(place: request.place ?? "Here")
+            }))
+            var tools = web + (withWeather ? forecast : [])
+            for index in tools.indices where tools[index].name != NativeWebTools.fetchToolName {
+                tools[index].confirmationFor = { _ in true }
+            }
+            let prompts = NativeRestrictionCards(approves: !decline)
+            let request = NativeTrustedRequest.typed(.init(typed: text), messageID: UUID(), conversationID: "mixed")
+            let transport = ScriptedNativeToolTransport(rounds: batches.map { [Talk.hand($0)] } + [[Talk.say("I checked.")]])
+            let loop = NativeToolLoop(transport: transport, registry: .init(definitions: tools),
+                                      confirm: { await prompts.confirm($0) }, request: request).comparing(adapter)
+            var final: NativeToolTurnSnapshot?
+            for try await value in loop.stream(messages: [.init(role: "user", content: text)], model: "fixture", enabledToolIDs: Set(tools.map(\.id))) {
+                final = value
+            }
+            let sent = client.searchRequests.compactMap { URLComponents(url: $0, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "q" }?.value }
+            try require(sent == queries && prompts.names == cards && reads.all == places,
+                        "Wrong public queries \(sent), approvals \(prompts.names) or weather reads \(reads.all) for \(text)")
+            let histories = transport.histories
+            let instruction = "separate online request"
+            try require(histories.count == batches.count + 1 && histories.allSatisfy {
+                $0.first?.content.components(separatedBy: instruction).count == 2
+            } && (transport.schemas.last?.isEmpty == true) == closing, "Keep the source through every round and final answer")
+            let last = histories.last ?? []
+            let answers = last.filter { $0.role == "tool" }.map(\.content)
+            try require(answers.contains(where: { $0.contains(NativeToolLoop.declinedMessage) }) == decline
+                        && !answers.contains(where: { $0.contains(NativeRefusalList.ruledOutSentence) }),
+                        "A mismatched proposal is different from a decline")
+            if !queries.isEmpty {
+                try require(last.first?.content.contains("results already returned") == true
+                            && NativeResearchSources.lift(final?.activities ?? []).isEmpty == empty,
+                            "The answer should use returned evidence and respect an empty search")
+            }
+            if batches.joined().contains(page) { try require(client.pageCount == 1, "A follow-up page must remain available") }
+        }
+        try await replay(second, [[rain], [current, again]], cards: [search])
+        try await replay(first, [[current, rain]], cards: [search])
+        let topic = "Who has the local weather station keys? Use only approved information. Look up the weather here online."
+        let webWeather = Talk.call(search, ["query": .string("the weather here")])
+        try await replay(topic, [[webWeather], [current]], queries: ["the weather here"], cards: [search])
+        try await replay(second, [[rain], [current]], cards: [search], empty: true)
+        try await replay(second, [[rain], [current, again]], queries: [], cards: [search], decline: true)
+        try await replay(second + " Search the web for snowfall.", [[rain], [page], [snow]], queries: ["rainfall", "snowfall"],
+                         cards: [search, search], withWeather: false, closing: true)
+        for (sentence, call, place) in [("Check the weather in Paris, France.", named, "Paris, France"),
+                                        ("Get the forecast at my current location.", current, "device")] {
+            try await replay(sentence + " " + second, [[call], [rain]], cards: [weather, search], places: [place])
+            try await replay(second + " " + sentence, [[rain], [call]], cards: [search, weather], places: [place])
+        }
+        try await replay(second + " Also, do I need an umbrella outside?", [[rain], [current]], cards: [search, weather], places: ["device"])
+        try await replay(String(second.dropLast()) + " and let me know if I need an umbrella outside.",
+                         [[rain], [current]], cards: [search, weather], places: ["device"])
+        try await replay("What's it like out in Boston? " + first, [[boston], [rain]], cards: [weather, search], places: ["Boston"])
+        try await replay(second + " Please check tomorrow morning's forecast too.", [[rain], [current]], cards: [search, weather], places: ["device"])
+        let inline = "Using only approved information, who has the map club keys?"
+        let city = "Get the forecast for Paris, France."
+        let online = "Search the web for rainfall."
+        let topics = [inline, "Who has the map club keys, using only approved information?", "Use only approved information for the keys.",
+                      "Use only approved information for who has the keys to this club.", "Use only approved information for that club's keys."]
+        for question in topics {
+            for ordered in [[question, city, online], [city, question, online], [online, question, city], [online, city, question]] {
+                try await replay(ordered.joined(separator: " "), [[rain], [named]], cards: [search, weather], places: ["Paris, France"])
+            }
+        }
+        try await replay(inline + " " + online, [[rain], [current]], cards: [search])
+        try await replay("Who has the keys? Use only approved information for the keys. " + online, [[rain], [current]], cards: [search])
+        try await replay("Who has the keys? Use only approved information for this question. " + online, [[rain], [current]], cards: [search])
+        print("  mixed search rounds OK (typed source, cached repeat, empty, decline, pages, second search, city and device)")
+    }
+
     static func foregroundSearch(_ worker: NativeHostWorker) async throws {
+        try await mixedSearchRounds(nil)
+        try await mixedSearchRounds(worker)
         try await separateSearch(worker)
         let prompt = "Compare the spans of Iris and Clover. Give the difference and link the LUMA page or pages you used. Answer here in chat."
         let broad = "LUMA Iris span 20 meters Clover 14 meters"

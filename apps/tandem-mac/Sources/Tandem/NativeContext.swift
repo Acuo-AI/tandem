@@ -20,6 +20,15 @@ enum NativePresentationContract: String, CaseIterable, Sendable {
 
     static let chatDefaults: Set<NativePresentationContract> = [.ask, .artifacts, .charts]
 
+    func text(memories: [NativeMemoryRanked]) -> String {
+        guard self == .citations, !memories.isEmpty else { return contract.text }
+        let numbers = memories.indices.map { "[\(NativeMemoryCitation.offset + $0)]" }.joined(separator: ", ")
+        return """
+        Citing sources
+        Memory uses \(numbers). After each claim, copy the source's bracketed number exactly. Keep web and file numbers as supplied for this reply.
+        """
+    }
+
     var contract: NativeContractText {
         switch self {
         case .ask:
@@ -230,7 +239,7 @@ enum NativeContextAssembler {
         if let reach { sections.append(NativeContextSection(name: "reach", content: reach.section, truncated: false)) }
         add("unavailable", unavailableSection(input.unavailableNotes), cap: Caps.unavailable)
         for contract in NativePresentationContract.allCases where input.contracts.contains(contract) {
-            add("format:\(contract.rawValue)", contract.contract.text, cap: Caps.contract)
+            add("format:\(contract.rawValue)", contract.text(memories: input.memories), cap: Caps.contract)
         }
         add("preferences", NativePreferencePrompt.section(input.preferences) ?? "", cap: Caps.preferences)
         return NativeAssembledContext(sections: sections)

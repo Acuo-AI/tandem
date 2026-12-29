@@ -758,6 +758,7 @@ struct NativeToolLoop: Sendable {
     let authorizer: NativeRequestAuthorizer?
     let request: NativeTrustedRequest?
     let restrictionCheck: NativeRestrictionCheck?
+    private let sourceScope: NativeApprovedSourceScope
     let effects: NativeChatEffectHook?
     let systemAccess: @Sendable (String, NativeToolAccess) async -> Void
     let window: @Sendable () async -> NativeModelWindow?
@@ -910,6 +911,7 @@ struct NativeToolLoop: Sendable {
         self.authorizer = authorizer
         self.request = request
         self.restrictionCheck = restrictions
+        self.sourceScope = NativeApprovedSourceScope(request?.text ?? restrictions?.text)
         self.effects = effects
         self.systemAccess = systemAccess
     }
@@ -932,7 +934,6 @@ struct NativeToolLoop: Sendable {
                     var webSearchCount = 0
                     let searchRequest = !companion && enabledToolIDs.contains(NativeWebTools.searchToolID) ? request : nil
                     var search = NativeForegroundSearch(request: searchRequest, maximum: maximumWebSearchCalls)
-                    let sourceScope = NativeApprovedSourceScope(request?.text ?? restrictionCheck?.text)
                     var recoveringPublisher = false
                     var issuedCallIDs: Set<String> = []
                     var searchResults: [String: NativeJSONValue] = [:]
@@ -1056,7 +1057,7 @@ struct NativeToolLoop: Sendable {
                             let researchNote = research ? NativeResearchHandoff.guidance : nil
                             let searchNote = definitions[NativeWebTools.searchToolName]?.id == NativeWebTools.searchToolID
                                 ? search.guidance(used: webSearchCount) : nil
-                            let publicSearch = round == 1 ? sourceScope.webGuidance(among: offered) : nil
+                            let publicSearch = sourceScope.webGuidance(among: offered, activities: activities)
                             let guidance = [evidence.updateGuidance, allowance?.instruction, researchNote, searchNote, publicSearch].compactMap { $0 }.joined(separator: "\n\n")
                             let presented: @Sendable ([NativeChatMessage]) -> [NativeChatMessage] = { messages in
                                 guidance.isEmpty ? messages : NativeRequestShape.withOpeningInstruction(messages, guidance)
@@ -1508,6 +1509,10 @@ struct NativeToolLoop: Sendable {
                                     throw answer
                                 }
                                 if let askedKey, declinedCalls.contains(askedKey) { throw NativeToolError.failed(Self.declinedMessage) }
+                                if sourceScope.substitutesWeather(definition) {
+                                    usesStart = false
+                                    throw NativeToolError.failed("A weather check isn't needed for the requested web search.")
+                                }
                                 if sourceScope.excludes(definition, arguments: arguments, found: NativeResearchSources.lift(activities).map(\.url)) {
                                     usesStart = false
                                     refused = true
@@ -2075,6 +2080,7 @@ struct NativeToolLoop: Sendable {
         let received = NativeReceivedText()
         var check = evidence
         var instruction = Self.wrapUpInstruction + neverRan
+        if let guidance = sourceScope.answerGuidance { instruction += "\n\n" + guidance }
         if let guidance = evidence.updateGuidance { instruction += "\n\n" + guidance }
         var refreshes = 0
         var askedAgain = plainOnly
