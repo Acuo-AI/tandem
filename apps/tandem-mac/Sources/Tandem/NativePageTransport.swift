@@ -3,9 +3,15 @@ import Network
 import dnssd
 
 enum NativePageTransport {
+    struct ExcludedDestination: Error {}
+    @TaskLocal static var permitsDestination: (@Sendable (URL) -> Bool)?
     static let redirectStatuses: Set<Int> = [301, 302, 303, 307, 308]
     static let chunkSize = 65536
     static let deadline = NativeToolTransientFailure(detail: "The page took too long to answer")
+
+    static func checkDestination(_ target: URL) throws {
+        if permitsDestination?(target) == false { throw ExcludedDestination() }
+    }
 
     static func get(_ url: URL, maximumBytes: Int, timeout: TimeInterval) async throws -> NativePageResponse {
         var current = url
@@ -13,6 +19,7 @@ enum NativePageTransport {
             guard let target = NativePageFetch.allowed(current.absoluteString), let host = target.host else {
                 throw NativeToolError.failed("The page redirected to an address that cannot be read")
             }
+            try checkDestination(target)
             let address = try await pinnedAddress(host)
             try Task.checkCancellation()
             let raw = try await exchange(target, host: host, address: address, maximumBytes: maximumBytes, timeout: timeout)

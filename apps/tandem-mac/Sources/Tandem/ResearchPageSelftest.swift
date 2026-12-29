@@ -10,6 +10,9 @@ extension ResearchEvidenceSelftest {
 
     static func pagePassages() async throws {
         try pageClaims()
+        try await excludedSite(middle: false)
+        try await excludedSite(middle: true)
+        try await firstPass(.inferredSite)
         try await firstPass(.complete)
         try await firstPass(.ranges)
         try await firstPass(.repeatedUnits)
@@ -23,14 +26,17 @@ extension ResearchEvidenceSelftest {
         try await latePage(stop: false)
     }
 
-    enum SecondPublisher { case complete, ranges, repeatedUnits, absent, unrelated }
+    enum SecondPublisher { case complete, ranges, repeatedUnits, inferredSite, absent, unrelated }
 
     static func firstPass(_ second: SecondPublisher) async throws {
         let require = NativeTaskFixture.require
         let repository = try LocalChatRepository(inMemory: true)
         let counter = NativeTaskEngineCounter()
         let recorder = NativeTaskJobRecorder()
-        let plan = Self.plan
+        let suggestion = second == .inferredSite ? "betascope.test" : "beta.test"
+        let optional = "Instrument inventory"
+        let plan = Self.plan.replacingOccurrences(of: "beta.test", with: suggestion)
+            .replacingOccurrences(of: "Mirror comparison", with: optional)
         let mirror = NativeResearchSource(n: 0, title: "Comparison", url: sourceURL, content: """
         Iris carries a primary mirror consisting of eighteen segments that unfold together in space and span 21 feet (6.5 meters) across when aligned and focused on a common target.
         Orchid uses a single primary mirror cast as one piece and ground to its final eight-foot (2.4 meter) diameter before shipment to the integration facility.
@@ -41,7 +47,8 @@ extension ResearchEvidenceSelftest {
         default: "Iris observes 0.6–28 microns in the infrared. By comparison, Orchid observes 0.1–2.5 microns."
         }
         let title = second == .ranges || second == .repeatedUnits ? "Wavelength ranges" : "Observing guide"
-        let bands = NativeResearchSource(n: 0, title: title, url: "https://beta.test/bands", content: text, snippetOnly: false)
+        let host = second == .inferredSite ? "www.beta.int" : "beta.test"
+        let bands = NativeResearchSource(n: 0, title: title, url: "https://\(host)/bands", content: text, snippetOnly: false)
         let unrelated = NativeResearchSource(n: 0, title: "Iris and Orchid", url: "https://beta.test/contacts",
             content: "Contact the Iris and Orchid visitor office to reserve a parking space.", snippetOnly: true)
         let search = NativeResearchSearch { query, _ in
@@ -56,18 +63,18 @@ extension ResearchEvidenceSelftest {
             }
             guard index == 4 else { return [] }
             switch second {
-            case .complete, .ranges, .repeatedUnits: return [mirror, bands]
+            case .complete, .ranges, .repeatedUnits, .inferredSite: return [mirror, bands]
             case .absent: return [mirror]
             case .unrelated: return [mirror, unrelated]
             }
         }
         let expected = second == .unrelated ? 11 : 10
         let claim = second == .repeatedUnits ? "from 0.6 to 28 microns" : "up to 28 microns"
-        let report = "Orchid has a 2.4 m mirror [9]. Iris has a 6.5 m mirror [9]. Iris observes wavelengths \(claim) [\(expected)]."
+        let report = "Orchid has a 2.4 m mirror [9]. Iris has a 6.5 m mirror [9]. BETA reports that Iris observes wavelengths \(claim) [\(expected)]."
         let harness = try NativeTaskEngineHarness.make(repository: repository, counter: counter, search: search) { job in
             await recorder.record(job)
             if job.phase == "plan" { return plan }
-            if job.phase == "review" { return #"{"missing":["alpha.test","beta.test"]}"# }
+            if job.phase == "review" { return #"{"missing":["alpha.test","\#(suggestion)"]}"# }
             return report
         }
         try await harness.start()
@@ -81,7 +88,7 @@ extension ResearchEvidenceSelftest {
         let targeted = await counter.count(prefix: "extra:site:beta.test ")
         let extra = second == .absent || second == .unrelated ? 1 : 0
         try require(total == 4 + extra && targeted == extra,
-                    "A mistaken review never repeats useful publisher searches and only recovers the missing or unrelated publisher")
+                    "A mistaken review repeats no useful searches, even with a different suggested site. Sent \(total) with \(suggestion).")
         let calls = await recorder.all()
         let review = calls.first { $0.phase == "review" }?.messages.last?.content ?? ""
         let full = calls.last { $0.phase == "synthesize" }?.messages.last?.content ?? ""
@@ -93,6 +100,104 @@ extension ResearchEvidenceSelftest {
         try require(finished && saved?.state == .completed && saved?.result?.report == report &&
                     saved?.result?.sources.last?.url == bands.url && checkpoint.reviewed &&
                     checkpoint.evidence?.followedUp == (extra == 1), "The saved review decision and both citations survive the result")
+        if second == .inferredSite {
+            try require(checkpoint.subquestions.contains(optional), "The saved plan includes the additional search topic")
+            try require(review.contains(comparison) && full.contains(comparison) && !review.contains(optional) && !full.contains(optional),
+                        "A search topic added by the planner cannot become a requested gap in review or synthesis")
+            let requested = NativeResearchTaskPayload(request: try NativeResearchTaskRequest(objective: comparison, deliverables: [optional]))
+            try require(NativeResearchWorker.notesHeading(requested, checkpoint: checkpoint).contains(optional),
+                        "The same detail stays in scope when the person explicitly requests it")
+            try require(checkpoint.queries.contains { $0.hasPrefix("site:betascope.test ") } &&
+                        checkpoint.evidence?.gap(report, sources: checkpoint.sources) == nil,
+                        "A suggested search site never becomes an exclusive site requirement after saving")
+            _ = try repository.deliverTaskMessages(id: ref.id)
+            _ = try repository.deliverTaskMessages(id: ref.id)
+            let messages = try repository.messages(conversationID: ref.origin.conversationID).filter { $0.text == report }
+            try require(messages.count == 1 && messages.first.map { AssistantBody.listedSources($0).map(\.url) } == [mirror.url, bands.url],
+                        "The single report cites the two actual pages in the original order")
+        }
+    }
+
+    static func excludedSite(middle: Bool) async throws {
+        let require = NativeTaskFixture.require
+        let repository = try LocalChatRepository(inMemory: true)
+        let counter = NativeTaskEngineCounter()
+        let recorder = NativeTaskJobRecorder()
+        let blocked = "https://archive.beta.int/observations"
+        let backup = "https://news.test/story"
+        let first = sourceURL
+        let second = "https://beta.test/iris"
+        let sibling = "https://redirect.test/other"
+        let redirect = ["url": "https://redirect.test/moved", "content": "Moved to another site."]
+        let primary = ["url": second, "content": "Iris has a 6.5 m primary mirror."]
+        let search = NativeResearchSearch.live(base: { URL(string: "https://search.test") }, searchClient: NativeWebSearchClient { _, _ in
+            await counter.bump("lookup")
+            let index = await counter.count("lookup")
+            let results: [[String: String]] = switch index {
+            case 1: [["url": blocked, "content": "Orchid and Iris have mirrors of 7.8 m."],
+                     ["url": backup, "content": "Both instruments observe dust."]]
+            case 2: [["url": first, "content": "Orchid has a 2.4 m primary mirror."],
+                     middle ? redirect : primary, middle ? primary : redirect]
+            case 3: [redirect]
+            case 4: [["url": "https://redirect.test/moved", "content": "The same result."],
+                     ["url": "https://REDIRECT.test:443/moved#details", "content": "The same page with a fragment."]] +
+                    (middle ? [["url": sibling, "content": "The region is dusty."]] : [])
+            default: []
+            }
+            return (try JSONSerialization.data(withJSONObject: ["results": results]), 200)
+        }, fetchClient: NativePageFetchClient { url, _, _ in
+            await counter.bump(url.absoluteString == blocked ? "excluded" : "read")
+            if url.path == "/moved", let destination = URL(string: blocked) {
+                await counter.bump("redirect")
+                try NativePageTransport.checkDestination(destination)
+            }
+            return NativePageResponse(status: 503, contentType: nil, body: Data(), truncated: false, finalURL: url)
+        })
+        let plan = Self.plan
+        let report = "Both instruments observe dust [1]. Orchid has a 2.4 m mirror [2]. Iris has a 6.5 m mirror [\(middle ? 4 : 3)]." +
+            (middle ? " The region is dusty [5]." : "")
+        let harness = try NativeTaskEngineHarness.make(repository: repository, counter: counter, search: search) { job in
+            await recorder.record(job)
+            if job.phase == "plan" { return plan }
+            if job.phase == "review" { return #"{"missing":[]}"# }
+            return report
+        }
+        try await harness.start()
+        let ref = try await harness.submit(comparison + " Do not use beta.int.")
+        let finished = try await harness.wait {
+            let state = try harness.state(ref)
+            return state == .completed || state == .failed || state == .needsDecision
+        }
+        await harness.stop()
+        let excluded = await counter.count("excluded")
+        let read = await counter.count("read")
+        let jobs = await recorder.all()
+        let snapshot = try repository.taskProjection(id: ref.id)?.snapshot
+        let redirects = await counter.count("redirect")
+        let sites = [backup, first, second] + (middle ? [sibling] : [])
+        let numbers = middle ? [1, 2, 4, 5] : [1, 2, 3]
+        let searches = await counter.count("lookup")
+        try require(searches == 4 && excluded == 0 && read == (middle ? 5 : 4) && redirects == 1 &&
+                    !jobs.contains { $0.messages.contains { $0.content.contains(blocked) || $0.content.contains("/moved") } },
+                    "A ruled-out subdomain never gets a read or reaches the report writer")
+        try require(finished && snapshot?.result?.report == report && snapshot?.result?.sources.map(\.url) == sites &&
+                    snapshot?.checkpoint.sources.map(\.n) == numbers && snapshot?.result?.sources.map(\.n) == numbers,
+                    "The permitted secondary page and both original publishers keep their saved numbers")
+        guard let id = ref.remoteTaskID, let saved = snapshot?.result?.sources else {
+            throw NativeTaskFixture.Failure.assertion("The saved report is available after delivery")
+        }
+        let record = try harness.engine.store.get(id)
+        let restored = try JSONDecoder().decode(NativeResearchCheckpoint.self, from: record.checkpoint)
+        try require(restored.evidence?.excludes("https://REDIRECT.test:443/moved#new") == true &&
+                    restored.evidence?.excludes(sibling) == false && restored.omittedSources == [middle ? 3 : 4] &&
+                    (try? NativeTaskProjection.displaySources(saved, omitting: [1])) == nil,
+                    "Reopening remembers the excluded address and keeps distinct citation numbers for all other pages")
+        _ = try repository.deliverTaskMessages(id: ref.id)
+        let chat = try repository.messages(conversationID: ref.origin.conversationID).filter { $0.text.contains("Both instruments observe dust") }
+        let delivered = chat.first?.text ?? ""
+        try require(chat.count == 1 && sites.allSatisfy { delivered.contains("](\($0))") } &&
+                    !delivered.contains(blocked) && !delivered.contains("/moved"),
+                    "Only permitted links accompany the single chat report")
     }
 
     static func storedPassages() async throws {
@@ -164,6 +269,11 @@ extension ResearchEvidenceSelftest {
         }
         let good = "Orchid has a 2.4 m mirror [9]. Iris has a 6.5 m mirror [9]."
         try require(!claims(good).needsCorrection, "Both parenthetical metric values belong to the same subjects as the imperial measurements")
+        let title = "ALPHA’s [Orchid vs. Iris](\(sourceURL))"
+        let complete = title + " gives the primary mirror of Iris as 6.5 m [9]. Orchid has a 2.4 m mirror [9]."
+        let unsupported = title + " gives the primary mirror of Iris as 8.5 m [9]. " + good
+        try require(claims(complete).report == complete && !claims(unsupported).report.contains("[Orchid vs.") &&
+                    claims(unsupported).report.contains(good), "A period in a link label cannot leave half a title on the next supported sentence")
         let bands = NativeResearchSource(n: 10, title: "Wavelength ranges", url: "https://data.alpha.test/bands",
                                          content: "Iris: 0.6–28 microns. Orchid: 0.1–2.5 microns.")
         func ranges(_ text: String) -> NativeResearchClaims {

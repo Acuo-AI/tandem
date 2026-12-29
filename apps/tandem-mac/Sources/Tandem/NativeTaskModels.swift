@@ -776,6 +776,7 @@ struct NativeTaskCheckpoint: Codable, Equatable, Hashable, Sendable {
     let phase: String?
     let nextQuery: Int
     let sources: [NativeTaskSource]
+    let omittedSources: [Int]?
     let outline: [NativeDocumentSection]
     let drafts: [String]
     let revisions: [String]
@@ -806,6 +807,7 @@ struct NativeTaskCheckpoint: Codable, Equatable, Hashable, Sendable {
         case nativeWait = "native_wait"
         case failureReason = "failure_reason"
         case nextQuery = "next_query"
+        case omittedSources = "omitted_sources"
     }
 
     init(from decoder: Decoder) throws {
@@ -813,6 +815,7 @@ struct NativeTaskCheckpoint: Codable, Equatable, Hashable, Sendable {
         phase = try container.decodeIfPresent(String.self, forKey: .phase)
         nextQuery = try container.decodeIfPresent(Int.self, forKey: .nextQuery) ?? 0
         sources = try container.decodeIfPresent([NativeTaskSource].self, forKey: .sources) ?? []
+        omittedSources = try container.decodeIfPresent([Int].self, forKey: .omittedSources)
         outline = try container.decodeIfPresent([NativeDocumentSection].self, forKey: .outline) ?? []
         drafts = try container.decodeIfPresent([String].self, forKey: .drafts) ?? []
         revisions = try container.decodeIfPresent([String].self, forKey: .revisions) ?? []

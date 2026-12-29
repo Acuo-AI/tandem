@@ -137,6 +137,8 @@ enum NativePageFetch {
         let response: NativePageResponse
         do {
             response = try await client.get(url, maximumBytes, requestSeconds)
+        } catch let error as NativePageTransport.ExcludedDestination {
+            throw error
         } catch let error as NativeToolError {
             throw error
         } catch {

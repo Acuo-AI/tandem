@@ -185,7 +185,7 @@ enum NativeTaskDelivery {
     static func resultMessage(reference: NativeTaskReference, snapshot: NativeTaskSnapshot, scheduled: Bool,
                               scheduleChat: Bool = false, originCardKept: Bool = true, now: Date = Date()) -> Message? {
         guard snapshot.state.isTerminal, snapshot.state != .canceled,
-              (try? NativeTaskProjection.display(reference: reference, snapshot: snapshot)) != nil else { return nil }
+              let projected = try? NativeTaskProjection.display(reference: reference, snapshot: snapshot) else { return nil }
         let id = reference.id.uuidString
         let workerType = reference.createRequest.workerType
         let requestTitle = shownTitle(reference.request.title)
@@ -212,7 +212,7 @@ enum NativeTaskDelivery {
         }
         guard let result = snapshot.result else { return nil }
         if let stop = result.stop, stop.drawable { return nil }
-        let sources = (try? NativeTaskProjection.displaySources(result.sources)) ?? []
+        let sources = workerType == "research" ? projected.card.sources : (try? NativeTaskProjection.displaySources(result.sources)) ?? []
         let title = requestTitle
         let document = workerType == "document" || (workerType == "companion" && result.keep == true)
         if document {

@@ -70,7 +70,7 @@ enum NativeTaskProjection {
         guard snapshot.id == reference.remoteTaskID, snapshot.workerType == reference.createRequest.workerType else {
             throw NativeTaskHTTPError.invalidResponse
         }
-        let sources = document ? [] : try displaySources(snapshot.checkpoint.sources)
+        let sources = document ? [] : try displaySources(snapshot.checkpoint.sources, omitting: snapshot.checkpoint.omittedSources)
         card.sources = sources
         card.canCancel = !snapshot.state.isTerminal && !reference.cancelRequested && !snapshot.cancelRequested
         if snapshot.state == .unknown {
@@ -270,7 +270,7 @@ enum NativeTaskProjection {
             guard result.kind == "research_report", result.report.unicodeScalars.count <= NativeResourcePolicy.savedResultBytes else {
                 throw NativeTaskHTTPError.invalidResponse
             }
-            let resultSources = try displaySources(result.sources)
+            let resultSources = try displaySources(result.sources, omitting: snapshot.checkpoint.omittedSources)
             try validateCitations(result.report, sources: resultSources)
             card.status = .completed
             card.milestone = scheduled ? "It's ready to open." : "The report is ready."
@@ -357,13 +357,15 @@ enum NativeTaskProjection {
         }
     }
 
-    static func displaySources(_ sources: [NativeTaskSource], numbered cap: Int? = nil) throws -> [PulseSource] {
-        let highest = cap ?? max(1, sources.count)
-        guard sources.count <= highest, Set(sources.map(\.n)).count == sources.count else {
+    static func displaySources(_ sources: [NativeTaskSource], numbered cap: Int? = nil, omitting removed: [Int]? = nil) throws -> [PulseSource] {
+        let numbers = sources.map(\.n) + (removed ?? [])
+        let highest = cap ?? max(1, numbers.count)
+        guard numbers.count <= highest, Set(numbers).count == numbers.count,
+              numbers.allSatisfy({ $0 > 0 && $0 <= highest }) else {
             throw NativeTaskHTTPError.invalidResponse
         }
         return try sources.map { source in
-            guard (1...highest).contains(source.n), source.title.unicodeScalars.count <= NativeTaskSource.labelScalars,
+            guard source.title.unicodeScalars.count <= NativeTaskSource.labelScalars,
                   source.url.unicodeScalars.count <= 1024 else {
                 throw NativeTaskHTTPError.invalidResponse
             }
