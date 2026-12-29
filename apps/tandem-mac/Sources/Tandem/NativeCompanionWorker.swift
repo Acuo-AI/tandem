@@ -251,13 +251,25 @@ struct NativeCompanionCheckpoint: Codable, Equatable, Sendable {
         return bytes.isEmpty ? none : cut + marker
     }
 
-    mutating func numbered(_ value: NativeJSONValue, definition: NativeToolDefinition, requested: String? = nil) -> NativeJSONValue {
-        if definition.id == NativeWeatherTools.toolID, definition.name == NativeWeatherTools.toolName,
-           !NativeToolLoop.resultFailed(value, toolName: definition.name),
+    mutating func numbered(_ value: NativeJSONValue, definition: NativeToolDefinition, requested: String? = nil,
+                           arguments: [String: NativeJSONValue] = [:]) -> NativeJSONValue {
+        if NativeWeatherLookup.handles(definition),
+           !NativeToolLoop.resultFailed(value, toolName: definition.name), case .object = value,
            let data = try? JSONSerialization.data(withJSONObject: value.any), data.count <= 65536 {
             let decoder = JSONDecoder()
             decoder.dateDecodingStrategy = .iso8601
-            if (try? decoder.decode(NativeWeatherReport.self, from: data)) != nil { weatherResult = String(decoding: data, as: UTF8.self) }
+            if let report = try? decoder.decode(NativeWeatherReport.self, from: data) {
+                weatherResult = String(decoding: data, as: UTF8.self)
+                if let lookup = NativeWeatherLookup(definition, arguments) {
+                    let confirmed = lookup.confirmed(by: report)
+                    for action in confirmed { settle(action) }
+                    if !confirmed.isEmpty {
+                        let exact = Self.actionIdentity(toolID: definition.id, function: definition.name,
+                                                        arguments: NativeEffectProposal.canonicalArguments(.object(arguments)))
+                        settle(exact, outcome: NativeToolRepair.neverRanOutcome)
+                    }
+                }
+            }
         }
         let web = (definition.id == NativeWebTools.searchToolID && definition.name == NativeWebTools.searchToolName)
             || (definition.id == NativeWebTools.fetchToolID && definition.name == NativeWebTools.fetchToolName)
@@ -321,8 +333,9 @@ struct NativeCompanionCheckpoint: Codable, Equatable, Sendable {
 
     var leftUndone: Bool { earlierUndone == true || finishing == true || effects.contains(where: \.undone) }
 
-    mutating func settle(_ action: String) {
+    mutating func settle(_ action: String, outcome: String? = nil) {
         for index in effects.indices where effects[index].action == action {
+            if let outcome, effects[index].outcome != outcome { continue }
             effects[index].action = nil
             effects[index].kind = nil
             effects[index].settled = true
@@ -1962,7 +1975,8 @@ struct NativeCompanionRun {
             if gate == .allowed {
                 try await read(call, definition, arguments, &checkpoint)
             } else {
-                checkpoint.note(action: actionIdentity(call), kind: kind(call), NativeCompanionWorker.describe(definition, arguments), "not done", reason: gate.reason)
+                let unchecked = gate == .unsure ? NativeWeatherLookup(definition, arguments)?.action : nil
+                checkpoint.note(action: unchecked ?? actionIdentity(call), kind: kind(call), NativeCompanionWorker.describe(definition, arguments), "not done", reason: gate.reason)
                 checkpoint.answer(call, NativeCompanionWorker.message(gate.sentence))
             }
             return nil
@@ -2020,9 +2034,11 @@ struct NativeCompanionRun {
                 var requested: String?
                 if case .string(let address)? = arguments["url"] { requested = address.trimmingCharacters(in: .whitespacesAndNewlines) }
                 let previous = checkpoint.sources ?? []
-                let value = checkpoint.numbered(raw, definition: definition, requested: requested)
+                let value = checkpoint.numbered(raw, definition: definition, requested: requested, arguments: arguments)
                 if !NativeToolLoop.resultFailed(raw, toolName: definition.name) {
-                    checkpoint.settle(actionIdentity(call))
+                    if !NativeWeatherLookup.handles(definition) {
+                        checkpoint.settle(actionIdentity(call))
+                    }
                     if let count = NativeTaskVerification.confirmedCount(raw, arguments: arguments, assignment: verificationRequest) {
                         if checkpoint.confirmedCounts == nil { checkpoint.confirmedCounts = [:] }
                         checkpoint.confirmedCounts?[count.item] = count.count
