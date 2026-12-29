@@ -6,6 +6,7 @@ struct NativeResearchPages: Codable, Equatable, Sendable {
     var completed = 0
 
     init(_ results: [NativeResearchSource], count: Int, request: String, checkpoint: NativeResearchCheckpoint) {
+        let results = results.filter { checkpoint.evidence?.excludes($0.url) != true }
         self.results = results
         let publishers = checkpoint.evidence?.publishers ?? []
         let terms = Self.terms(request).subtracting(publishers.map { $0.name.lowercased() })
@@ -21,25 +22,41 @@ struct NativeResearchPages: Codable, Equatable, Sendable {
             let words = Self.terms(result.title + " " + result.content)
             let overlap = terms.intersection(words).count
             let mentions = named.intersection(words).count
-            let requested = publishers.contains { $0.owns(result) }
+            let requested = checkpoint.evidence?.owner(of: result) != nil
             let priority = (requested && overlap > 0 ? 3 : mentions > 0 ? 2 : requested ? 1 : 0, mentions, overlap)
             ranked.append((index, priority))
         }
         indices = ranked.sorted { $0.priority > $1.priority }.prefix(max(0, count)).map(\.index)
     }
 
+    mutating func removeExcluded(_ evidence: NativeResearchEvidence?) {
+        let kept = results.indices.filter { evidence?.excludes(results[$0].url) != true }
+        let positions = Dictionary(uniqueKeysWithValues: kept.enumerated().map { ($0.element, $0.offset) })
+        indices = indices.compactMap { positions[$0] }
+        results = kept.map { results[$0] }
+    }
+
     mutating func read(client: NativePageFetchClient, request: String, evidence: NativeResearchEvidence?,
-                       policy: NativeResourcePolicy) async throws {
+                       policy: NativeResourcePolicy) async throws -> String? {
         guard let index = indices.first, results.indices.contains(index) else {
             indices = []
-            return
+            return nil
         }
         indices.removeFirst()
         completed += 1
         let original = results[index]
-        let page = try? await NativePageFetch.fetch(original.url, characters: NativePageFetch.maximumCharacters, client: client)
+        let page: NativePage
+        do {
+            if evidence?.excludes(original.url) == true { throw NativePageTransport.ExcludedDestination() }
+            page = try await NativePageTransport.$permitsDestination.withValue({ evidence?.excludes($0.absoluteString) != true }) {
+                try await NativePageFetch.fetch(original.url, characters: NativePageFetch.maximumCharacters, client: client)
+            }
+            if evidence?.excludes(page.url) == true { throw NativePageTransport.ExcludedDestination() }
+        } catch {
+            try Task.checkCancellation()
+            return error is NativePageTransport.ExcludedDestination ? original.url : nil
+        }
         try Task.checkCancellation()
-        guard let page else { return }
         let redirected = URL(string: page.url)?.host?.lowercased() != URL(string: original.url)?.host?.lowercased()
         let excerpt = Self.passage(page.text, snippet: redirected ? "" : original.content, request: request,
                                    subjects: NativeResearchClaims.subjects(request, publishers: evidence?.publishers ?? []),
@@ -50,6 +67,7 @@ struct NativeResearchPages: Codable, Equatable, Sendable {
             results[index].content = excerpt
             results[index].snippetOnly = false
         }
+        return nil
     }
 
     private static func terms(_ text: String) -> Set<String> {

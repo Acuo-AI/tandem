@@ -22,6 +22,7 @@ struct NativeResearchCheckpoint: Codable, Equatable, Sendable {
     var queries: [String] = []
     var nextQuery = 0
     var sources: [NativeResearchSource] = []
+    var omittedSources: [Int]?
     var pendingPages: NativeResearchPages?
     var pagesRead = 0
     var errors: [String] = []
@@ -65,6 +66,7 @@ struct NativeResearchCheckpoint: Codable, Equatable, Sendable {
         case nextQuery = "next_query"
         case pendingPages = "pending_pages"
         case pagesRead = "pages_read"
+        case omittedSources = "omitted_sources"
         case nativeUnavailable = "native_unavailable"
         case nativeWait = "native_wait"
         case failureReason = "failure_reason"
@@ -80,6 +82,7 @@ struct NativeResearchCheckpoint: Codable, Equatable, Sendable {
         queries = (try? container.decodeIfPresent([String].self, forKey: .queries)) ?? []
         nextQuery = try container.decodeIfPresent(Int.self, forKey: .nextQuery) ?? 0
         sources = try container.decodeIfPresent([NativeResearchSource].self, forKey: .sources) ?? []
+        omittedSources = try container.decodeIfPresent([Int].self, forKey: .omittedSources)
         pendingPages = try container.decodeIfPresent(NativeResearchPages.self, forKey: .pendingPages)
         pagesRead = try container.decodeIfPresent(Int.self, forKey: .pagesRead) ?? 0
         errors = try container.decodeIfPresent([String].self, forKey: .errors) ?? []
@@ -116,6 +119,17 @@ struct NativeResearchCheckpoint: Codable, Equatable, Sendable {
 
     mutating func note(_ messages: [String]) {
         errors = Array((errors + messages.map { NativeResearchWorker.text($0, NativeResourcePolicy.noteLineCharacters) }).suffix(NativeResourcePolicy.keptNoteLines))
+    }
+
+    mutating func excludeRedirect(_ address: String) {
+        guard var scope = evidence else { return }
+        scope.excludeRedirect(address)
+        evidence = scope
+        let removed = sources.filter { scope.excludes($0.url) }.map(\.n)
+        if !removed.isEmpty {
+            omittedSources = (omittedSources ?? []) + removed
+            sources.removeAll { removed.contains($0.n) }
+        }
     }
 }
 
@@ -166,7 +180,10 @@ struct NativeResearchSearch: Sendable {
             return nil
         }
         if remaining > 0 && allowed > pending.completed && configured() {
-            try await pending.read(client: fetchClient, request: request, evidence: checkpoint.evidence, policy: policy)
+            if let excluded = try await pending.read(client: fetchClient, request: request, evidence: checkpoint.evidence, policy: policy) {
+                checkpoint.excludeRedirect(excluded)
+                pending.removeExcluded(checkpoint.evidence)
+            }
             checkpoint.pagesRead += 1
             if !pending.indices.isEmpty {
                 checkpoint.pendingPages = pending
@@ -397,9 +414,13 @@ enum NativeResearchWorker {
     }
 
     static func notesHeading(_ payload: NativeResearchTaskPayload, checkpoint: NativeResearchCheckpoint) -> String {
-        var heading = "Question: \(checkpoint.question ?? payload.query)\n\nSub-questions researched:\n- " + checkpoint.subquestions.joined(separator: "\n- ")
+        var heading = "Question: \(checkpoint.question ?? payload.query)"
+        if checkpoint.evidence == nil {
+            heading += "\n\nSub-questions researched:\n- " + checkpoint.subquestions.joined(separator: "\n- ")
+        }
         if checkpoint.question == nil, !payload.deliverables.isEmpty {
-            heading += "\n\nRequested deliverables:\n- " + payload.deliverables.joined(separator: "\n- ")
+            let label = checkpoint.evidence != nil && payload.words != nil ? "Assignment context" : "Requested deliverables"
+            heading += "\n\n" + label + ":\n- " + payload.deliverables.joined(separator: "\n- ")
         }
         if checkpoint.question == nil, let words = payload.words { heading += "\n\n" + words }
         return heading + (checkpoint.evidence?.guidance(checkpoint.sources) ?? "")
@@ -550,7 +571,7 @@ enum NativeResearchWorker {
         for candidate in candidates {
             let url = candidate.url.trimmingCharacters(in: .whitespaces)
             let content = policy.sourceCharacters.map { text(candidate.content, $0) } ?? candidate.content.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !content.isEmpty, url.utf8.count <= NativeResourcePolicy.urlBytes, let parsed = URL(string: url),
+            guard !content.isEmpty, url.utf8.count <= NativeResourcePolicy.urlBytes, checkpoint.evidence?.excludes(url) != true, let parsed = URL(string: url),
                   ["http", "https"].contains(parsed.scheme?.lowercased() ?? ""), parsed.host?.isEmpty == false else { continue }
             if let existing = checkpoint.sources.firstIndex(where: { $0.url == url }) {
                 if candidate.snippetOnly != nil && checkpoint.sources[existing].snippetOnly == true {
@@ -560,7 +581,8 @@ enum NativeResearchWorker {
                 continue
             }
             guard !policy.legacy || checkpoint.sources.count < maximumSources else { continue }
-            let source = NativeResearchSource(n: checkpoint.sources.count + 1, title: text(candidate.title, NativeResourcePolicy.headingCharacters),
+            let number = checkpoint.sources.count + (checkpoint.omittedSources?.count ?? 0) + 1
+            let source = NativeResearchSource(n: number, title: text(candidate.title, NativeResourcePolicy.headingCharacters),
                                               url: url, content: content, snippetOnly: candidate.snippetOnly)
             checkpoint.sources.append(source)
             added.append(source)
@@ -845,7 +867,7 @@ enum NativeResearchWorker {
             }
             let instructions = synthesisPrompt(identity: identity)
             let system = NativeTaskGenerationMessage(role: "system", content: checkpoint.evidence == nil ? instructions :
-                instructions.replacingOccurrences(of: ", then a 'Sources' list mapping each [n] to its title and URL", with: ". Use only inline source numbers. Report any gap in the requested primary evidence"))
+                instructions.replacingOccurrences(of: ", then a 'Sources' list mapping each [n] to its title and URL", with: ". Use inline source numbers only. Report gaps only in what the person requested"))
             var user = synthesisUser(payload, checkpoint: checkpoint, notes: nil, policy: policy)
             let draft = [system, NativeTaskGenerationMessage(role: "user", content: user)]
             if !policy.legacy, !checkpoint.notes.isEmpty || !policy.fits(draft) || NativeResourcePolicy.promptSize(draft) > inputBudget(policy) {
@@ -879,7 +901,8 @@ enum NativeResearchWorker {
             var report = draftReport
             if let evidence = checkpoint.evidence {
                 let request = NativeResearchEvidence.requestedText(payload, identity: identity)
-                let checked = NativeResearchClaims(draftReport, request: request, evidence: evidence, sources: checkpoint.sources)
+                let checked = NativeResearchClaims(draftReport, request: request, evidence: evidence, sources: checkpoint.sources,
+                                                   omittedSources: checkpoint.omittedSources)
                 report = checked.report
                 if checked.needsCorrection {
                     let reminder = "Recheck each subject against the excerpts, including measurements in parentheses. Give each requested measurement with its unit and inline citation on the same line. Attribute only to the page publisher. Say what you could not verify from the available excerpts. Never infer that a full page lacks a fact. Keep all supported findings."
@@ -887,7 +910,8 @@ enum NativeResearchWorker {
                     if policy.fits(retry) {
                         let corrected = try await call(retry)
                         let checkedAgain = NativeResearchClaims(NativeOutputCheck.corrected(corrected, rules: identity.outputRules()),
-                                                                request: request, evidence: evidence, sources: checkpoint.sources)
+                                                                request: request, evidence: evidence, sources: checkpoint.sources,
+                                                                omittedSources: checkpoint.omittedSources)
                         let numbers = citations(in: checkedAgain.report)
                         if numbers.valid, !numbers.numbers.isEmpty, numbers.numbers.isSubset(of: Set(checkpoint.sources.map(\.n))),
                            checkedAgain.unresolved < checked.unresolved || citations(in: report).numbers.isEmpty {

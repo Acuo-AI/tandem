@@ -12,6 +12,7 @@ enum ResearchEvidenceSelftest {
         try recoveryContract()
         try measurementAttribution()
         try publisherLocation()
+        try agencySites()
         try await pagePassages()
         try await interruption(stop: true)
         try await interruption(stop: false)
@@ -95,7 +96,7 @@ enum ResearchEvidenceSelftest {
             try require(saved?.publishers.contains(publisher) == true && saved?.followUp(&checkpoint, review: nil, cap: 4) == false,
                         "The publisher scope survives resume without another pass")
             func accepts(_ address: String) -> Bool {
-                publisher.owns(NativeResearchSource(n: 2, title: "Second", url: "https://\(address)/result", content: "Comparison"))
+                evidence.owner(of: NativeResearchSource(n: 2, title: "Second", url: "https://\(address)/result", content: "Comparison")) == publisher
             }
             try require(accepts(host) && accepts("science.beta.test") == allowSibling && !accepts("beta.test.example"),
                         "A sibling is eligible only for an unrestricted publisher request, and a lookalike never qualifies")
@@ -105,6 +106,87 @@ enum ResearchEvidenceSelftest {
         try scenario(NativeWorkerIdentity(typed: "Cite ALPHA and BETA. Use BETA sources only from archive.beta.test."), host: "archive.beta.test", allowSibling: false)
         try scenario(NativeWorkerIdentity(typed: "Cite ALPHA and BETA. Avoid old.beta.test, use archive.beta.test."), host: "archive.beta.test", allowSibling: false)
         try scenario(NativeWorkerIdentity(typed: "Cite ALPHA and BETA. Use site:www.beta.test for BETA."), host: "www.beta.test", allowSibling: false)
+    }
+
+    static func agencySites() throws {
+        let require = NativeTaskFixture.require
+        let suggested = plan.replacingOccurrences(of: "beta.test", with: "betascope.test")
+        let payload = NativeResearchTaskPayload(request: try NativeResearchTaskRequest(
+            objective: comparison, deliverables: ["Use data.alpha.test and betascope.test for this comparison."]))
+        func saved(_ text: String, using proposed: String) throws -> NativeResearchEvidence {
+            guard let evidence = NativeResearchEvidence.make(proposed, payload: payload, identity: .init(typed: text)) else {
+                throw NativeTaskFixture.Failure.assertion("The two requested agencies stay in the saved plan")
+            }
+            var checkpoint = NativeResearchCheckpoint()
+            checkpoint.evidence = evidence
+            let loaded = try JSONDecoder().decode(NativeResearchCheckpoint.self, from: checkpoint.encoded())
+            guard let restored = loaded.evidence, restored == evidence else {
+                throw NativeTaskFixture.Failure.assertion("A suggested site and the person's choice must stay distinct after reopening")
+            }
+            return restored
+        }
+        func page(_ host: String, _ content: String = "Iris has a 6.5 m primary mirror.") -> NativeResearchSource {
+            NativeResearchSource(n: 5, title: "Iris observations", url: "https://\(host)/article", content: content)
+        }
+        let request = "Compare the mirror diameters of Orchid and Iris. Cite ALPHA and BETA sources."
+        let first = NativeResearchSource(n: 11, title: "Orchid", url: "https://alpha.test/data", content: "Orchid has a 2.4 m primary mirror.")
+        let official = page("www.beta.int")
+        var evidence = try saved(request, using: suggested)
+        try require(evidence.owner(of: official)?.name == "BETA" && evidence.owner(of: page("articles.betascope.test"))?.name == "BETA",
+                    "The suggested site and established agency domain both qualify")
+        for host in ["beta.int.example", "notbeta.int", "notbetascope.test", "beta.example", "unrelated.test"] {
+            try require(evidence.owner(of: page(host)) == nil, "A partial name or an unrelated site does not identify a publisher")
+        }
+        let pages = [first, official]
+        let draft = "ALPHA gives Orchid as 2.4 m [11]. BETA gives Iris as 6.5 m [5]. Both have mirrors [11][5]."
+        let checked = NativeResearchClaims(draft, request: request, evidence: evidence, sources: pages)
+        let guide = evidence.guidance(pages)
+        try require(!checked.needsCorrection && checked.report == draft && guide.contains("[5] www.beta.int") && !guide.contains("betascope.test"),
+                    "Review and synthesis credit the retrieved site and keep adjacent citations without a false gap")
+        let caveat = "The excerpts support a comparison but do not verify the requested delivery dates or all suppliers, so those are gaps [11][5]."
+        func qualified(_ question: String) -> NativeResearchClaims {
+            NativeResearchClaims(draft + " " + caveat, request: question, evidence: evidence, sources: pages)
+        }
+        let answer = qualified(request)
+        try require(!answer.needsCorrection && answer.report.contains("The excerpts support a comparison") && answer.report.hasSuffix("[11][5].") &&
+                    !answer.report.contains("requested delivery") && !answer.report.contains("are gaps") &&
+                    qualified(request + " Give delivery dates and all suppliers.").report.contains(caveat),
+                    "An extra detail cannot be called a requested gap. Keep supported findings, citations and actual requested limitations.")
+        var checkpoint = NativeResearchCheckpoint()
+        checkpoint.evidence = evidence
+        let selected = NativeResearchPages([page("unrelated.test"), official], count: 1, request: request, checkpoint: checkpoint)
+        try require(selected.indices == [1], "The same agency match controls which page is read")
+        checkpoint.queries = ["Orchid", "Iris"]
+        checkpoint.subquestions = checkpoint.queries
+        checkpoint.sources = [first, page("www.beta.int", "Contact the office for opening times.")]
+        let review = #"{"missing":["beta.int"]}"#
+        try require(evidence.followUp(&checkpoint, review: review, request: request, cap: 4) && checkpoint.queries.count == 3 &&
+                    checkpoint.queries.last?.contains("site:betascope.test") == true &&
+                    !evidence.followUp(&checkpoint, review: review, request: request, cap: 4),
+                    "An irrelevant agency page still allows one targeted search when the review names its actual domain")
+        for host in ["archive.beta.int", "archive.betascope.test", "independent.test"] {
+            let restricted = try saved(request + " Use BETA sources only from \(host).", using: suggested)
+            try require(restricted.publishers.count == 2 && restricted.owner(of: page(host))?.name == "BETA" &&
+                        restricted.owner(of: official) == nil && restricted.owner(of: page("betascope.test")) == nil,
+                        "Only a stated site and its children can satisfy an explicit request")
+        }
+        let excluded = try saved(request + " Do not use beta.int.", using: suggested)
+        try require(excluded.owner(of: official) == nil && excluded.owner(of: page("betascope.test"))?.name == "BETA",
+                    "A negative clause cannot be overridden by an agency match")
+        var permitted = page("news.test")
+        permitted.n = 6
+        let mixed = "Orchid has a 2.4 m mirror [11]. Iris has a 6.5 m mirror [5]. Iris has a 6.5 m mirror [6]. Both observe dust [5][6]. Read [this](\(official.url)) [6]."
+        let filtered = NativeResearchClaims(mixed, request: request, evidence: excluded, sources: pages + [permitted])
+        try require(!filtered.report.contains("[5]") && !filtered.report.contains(official.url) && filtered.report.contains("Both observe dust [6].") &&
+                    filtered.report.contains("Secondary evidence: Iris has a 6.5 m mirror [6]."),
+                    "An excluded page cannot return as secondary evidence or a link beside an allowed citation")
+        let conflicting = try saved(request, using: suggested.replacingOccurrences(of: "alpha.test", with: "beta.int"))
+        try require(conflicting.owner(of: official)?.name == "BETA" && conflicting.gap("Iris [5].", sources: [official])?.contains("ALPHA") == true,
+                    "A different publisher's suggestion cannot take credit for an agency's own source")
+        let prior = #"{"publishers":[{"name":"BETA","domain":"betascope.test"}],"adaptive":true,"followedUp":false}"#
+        let legacy = try JSONDecoder().decode(NativeResearchEvidence.self, from: Data(prior.utf8))
+        try require(legacy.owner(of: official) == nil && legacy.owner(of: page("betascope.test"))?.name == "BETA",
+                    "An older saved plan keeps its original site when the reason for that choice is unknown")
     }
 
     static func measurementAttribution() throws {
@@ -246,6 +328,25 @@ enum ResearchEvidenceSelftest {
                     NativeResearchEvidence.searchLimit("Search only once") == 1 && NativeResearchEvidence.searchLimit("Search twice") == 2,
                     "An explicit search limit applies even if the planner omits it")
         var covered = empty
+        let suggested = plan.replacingOccurrences(of: "beta.test", with: "betascope.test")
+        let pair = "Compare the mirror diameters of Orchid and Iris. Cite ALPHA and BETA sources from alpha.test and betascope.test."
+        for proposal in [suggested, plan, oldPlan] {
+            guard var explicit = NativeResearchEvidence.make(proposal, payload: payload, identity: .init(typed: pair)),
+                  let planned = NativeResearchWorker.parsePlan(proposal, cap: 4, evidence: explicit) else {
+                throw NativeTaskFixture.Failure.assertion("The two explicit sites survive the plan")
+            }
+            var paired = empty
+            paired.queries = planned.map(\.query)
+            paired.subquestions = planned.map(\.question)
+            paired.sources = [.init(n: 1, title: "Orchid", url: "https://alpha.test/one", content: "Orchid has a 2.4 m primary mirror."),
+                              .init(n: 2, title: "Iris", url: "https://betascope.test/two", content: "Iris has a 6.5 m primary mirror.")]
+            let report = "ALPHA gives Orchid as 2.4 m [1]. BETA gives Iris as 6.5 m [2]."
+            let verified = NativeResearchClaims(report, request: pair, evidence: explicit, sources: paired.sources)
+            try require(paired.queries.count == 4 && paired.queries[0].hasPrefix("site:alpha.test ") && paired.queries[1].hasPrefix("site:betascope.test ") &&
+                        paired.sources.compactMap { explicit.owner(of: $0)?.name } == ["ALPHA", "BETA"] &&
+                        !explicit.followUp(&paired, review: nil, cap: 4) && verified.report == report,
+                        "A paired site list keeps both search targets and citations even if the plan omits or changes them")
+        }
         covered.sources = ["alpha.test", "www.beta.test"].enumerated().map {
             NativeResearchSource(n: $0.offset + 1, title: "Original", url: "https://\($0.element)/data", content: "Results")
         }

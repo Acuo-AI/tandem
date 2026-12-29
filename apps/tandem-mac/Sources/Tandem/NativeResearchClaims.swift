@@ -246,6 +246,26 @@ struct NativeResearchClaims {
         return words.range(of: absence, options: .regularExpression) != nil
     }
 
+    private static func statements(_ line: String) -> [String] {
+        var start = line.startIndex
+        var result = [String]()
+        for match in line.matches(of: /\[(?:\\.|[^\[\]\\])*\]\([^)]+\)|[.!?](\s+)(?=\p{Lu})/) {
+            guard let space = match.1 else { continue }
+            result.append(String(line[start..<space.startIndex]))
+            start = space.endIndex
+        }
+        result.append(String(line[start...]))
+        return result
+    }
+
+    private static func qualifyGap(_ statement: String, request: String) -> String {
+        guard let claim = statement.firstMatch(of: /(?i)(?:\bnot|\bcannot|n['’]t)\s+(?:verify|confirm|establish|find|show|provide)\s+(?:the\s+)?(requested\s+)([^,;.!?\[\]()]+)(?:,\s+(?:so\s+)?(?:these|those|this|that|they)\s+(?:is|are|remain)\s+(?:a\s+)?gaps?)?(?=\s*(?:\[\d+\]\s*)*[.!?]?\s*$)/) else { return statement }
+        let words = NativeChatLookBack.words(NativeResearchEvidence.affirmative(request))
+        let topics = Set(NativeChatLookBack.words(String(claim.2))).subtracting(NativeMemoryRetrievalLimits.commonWords)
+        guard topics.contains(where: { topic in !words.contains { NativeMemoryRetrieval.sameWord(topic, $0) } }) else { return statement }
+        return String(statement[..<claim.1.startIndex] + claim.2 + statement[claim.range.upperBound...])
+    }
+
     private static func withoutEmptySections(_ lines: [String]) -> [String] {
         var kept = [String]()
         var depth: Int?
@@ -265,13 +285,15 @@ struct NativeResearchClaims {
         return kept.reversed()
     }
 
-    init(_ draft: String, request: String, evidence: NativeResearchEvidence, sources: [NativeResearchSource]) {
+    init(_ draft: String, request: String, evidence: NativeResearchEvidence, sources: [NativeResearchSource], omittedSources: [Int]? = nil) {
         let subjects = Self.subjects(request, publishers: evidence.publishers)
         let component = Self.component(request)
+        let excluded = Set(sources.filter { evidence.excludes($0.url) }.map(\.n) + (omittedSources ?? []))
+        let sources = sources.filter { !excluded.contains($0.n) }
         let provided = sources.map { PulseSource(n: $0.n, title: $0.title, url: $0.url) }
         let publisherNames = evidence.publishers.map(\.name)
         let pages = sources.map { page in
-            (page: page, facts: Self.facts(page, subjects: subjects, component: component), owner: evidence.publishers.first(where: { $0.owns(page) })?.name)
+            (page: page, facts: Self.facts(page, subjects: subjects, component: component), owner: evidence.owner(of: page)?.name)
         }
         let body = CitationResolver.withoutWrittenList(draft, sources: provided)
             .replacingOccurrences(of: #"\[(\d+)\]\(https?://[^\s)]+\)"#, with: "[$1]", options: .regularExpression)
@@ -283,8 +305,20 @@ struct NativeResearchClaims {
             let cells = table ? line.components(separatedBy: "|") : []
             if !table { headers = [] }
             if table && headers.isEmpty { headers = cells }
-            let pieces = table ? line : line.replacingOccurrences(of: #"([.!?])\s+(?=[\p{Lu}])"#, with: "$1\n", options: .regularExpression)
-            let kept = pieces.components(separatedBy: "\n").compactMap { part -> String? in
+            let pieces = table ? [line] : Self.statements(line)
+            let kept = pieces.compactMap { sentence -> String? in
+                var part = sentence
+                if evidence.excludedHosts != nil || evidence.excludedPages != nil {
+                    let original = NativeResearchWorker.citations(in: part).numbers
+                    if (!original.isEmpty && original.isSubset(of: excluded)) ||
+                        part.matches(of: /(?i)https?:\/\/[^\s)>\]]+/).contains(where: { evidence.excludes(String(part[$0.range])) }) {
+                        rejected = true
+                        return nil
+                    }
+                    for n in original.intersection(excluded) {
+                        part = part.replacingOccurrences(of: "[\(n)]", with: "")
+                    }
+                }
                 let plain = Self.plain(part)
                 let refs = NativeResearchWorker.citations(in: plain).numbers
                 let cited = pages.filter { refs.contains($0.page.n) }
@@ -318,7 +352,7 @@ struct NativeResearchClaims {
                     rejected = true
                     return nil
                 }
-                guard !items.isEmpty else { return part }
+                guard !items.isEmpty else { return Self.qualifyGap(part, request: request) }
                 var supported = Set<String>()
                 var secondary = false
                 for (item, phrase) in zip(items, Self.measurementPhrases(plain)) {
