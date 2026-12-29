@@ -129,7 +129,157 @@ enum NativeMemoryEvidenceSelftest {
         try await liveMemoryControls(directory)
         try await memoryReviewFollowUps(directory)
         try await memoryReReviewFollowUps(directory)
+        try await approvedSources(directory)
         print("native-memory-evidence: PASS (cross-chat correction, reopen, planned care, citation, edit route, scope, expiry, budget, off, removal, replay; zero model calls)")
+    }
+
+    private static func approvedSources(_ directory: URL) async throws {
+        let url = directory.appendingPathComponent("approved.sqlite")
+        let client = NativeWebFixtureClient()
+        client.respond(json: NativeWebToolsSelftest.searchJSON)
+        let tools = NativeWebTools.definitions(searchBase: { URL(string: "https://search.example/") },
+                                               searchClient: client.search, fetchClient: client.fetch)
+        var settings = NativeMemorySettings.fresh
+        settings.enabled = true
+        settings.embeddingsModel = ""
+        settings.generateFromChats = false
+        settings.searchPastChats = false
+        let question = "For the map club, who keeps the keys and where? Use only approved information. If you cannot tell, say so."
+        let publicQuestion = "Search the web for rainfall. Cite only official sources."
+        let mixed = [
+            "For the map club, who keeps the keys and where? Use only approved information. Separately, search the web for rainfall.",
+            "For the map club, who keeps the keys and where? Use only approved information. Separately, could you search the web for rainfall?",
+            "Who has the keys? Use only approved information and please search the internet for rainfall.",
+        ]
+        let quoted = "Search the web for the guide called “Use only approved information.”"
+        let alternate = "Who has the keys? Please rely solely on the facts I approved."
+        let notes = "Use only approved information. Search my notes for club keys."
+        let address = "https://example.org/weather?city=Boston"
+        let pageQuestion = "Use only approved information. Separately, read " + address
+        client.page(address, .init(body: NativeWebToolsSelftest.pageHTML))
+        let privateQuestions = [question, alternate, notes]
+        let publicQuestions = [publicQuestion, quoted]
+        let transport = CompanionAskedWorkTransport { user, messages, schemas in
+            typealias Talk = CompanionAskedWorkTransport
+            if NativeRequestAuthorizer.isAuthorizationPrompt(messages.first?.content) { return Talk.say(FalseDoneSelftest.authorized) }
+            let memory = messages.first?.content.contains("Robin") == true
+            if user == pageQuestion, !Talk.answered(messages) {
+                return Talk.hand(["https://example.org/weather", address].map { Talk.call(NativeWebTools.fetchToolName, ["url": .string($0)]) })
+            }
+            if mixed.contains(user) || (!memory && (privateQuestions.contains(user) || publicQuestions.contains(user))), !Talk.answered(messages),
+               schemas.contains(where: { $0.name == NativeWebTools.searchToolName }) {
+                func search(_ query: String) -> NativeChatToolCall {
+                    Talk.call(NativeWebTools.searchToolName, ["query": .string(query)])
+                }
+                if publicQuestions.contains(user) { return Talk.hand([search(user == quoted ? "Use only approved information" : "rainfall")]) }
+                var calls = [search("club keys"), Talk.call(NativeWebTools.fetchToolName, ["url": .string("https://example.org/club")])]
+                if mixed.contains(user) {
+                    if memory { calls.append(search("rainfall Robin south desk")) }
+                    calls.append(search("rainfall"))
+                }
+                return Talk.hand(calls)
+            }
+            return Talk.say(memory ? "Robin, south desk [10001]." : "I can't tell.")
+        }
+        transport.answerRefusalChecks(NativeRequestAuthorizer.refusalCheckReply(.notRuledOut))
+        func open(_ repository: LocalChatRepository) -> ChatStore {
+            ChatStore(nativeConfig: NativeSessionFixture.config, nativeTransport: transport, repository: repository,
+                      nativeEnabledToolIDs: Set(tools.map(\.id)), nativeMemorySettings: settings,
+                      nativeToolRegistry: NativeToolRegistry(definitions: tools), artifactPersistenceEnabled: false)
+        }
+        let title = "Map club keys"
+        func lastQuery() -> String? {
+            guard let url = client.lastSearch else { return nil }
+            return URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "q" }?.value
+        }
+        do {
+            let repository = try LocalChatRepository(url: url)
+            let seed = open(repository)
+            func propose() throws -> NativeMemoryProposal {
+                let item = NativeMemoryProposal(id: UUID().uuidString, kind: .create, title: title,
+                    summary: "Jules keeps the map club keys at the north desk.",
+                    details: ["Jules is responsible for keeping the map club keys. The keys are stored at the north desk."],
+                    group: .topics, category: .project, bank: "personal", durability: .durable, expiry: nil,
+                    targetIDs: [], sourceConversationID: nil, sourceMessageID: nil, createdAt: Date(), status: .pending)
+                try repository.saveProposal(item)
+                return item
+            }
+            seed.dismissMemoryProposal(try propose())
+            try require(try repository.approvedMemories().isEmpty, "dismissal saved a fact")
+            try require(seed.acceptMemoryProposal(try propose()), "couldn't approve the saved fact")
+            guard let record = try repository.approvedMemories().first else { throw NativeMemoryEvidenceError.unavailable }
+            try require(seed.editNativeMemory(record, title: title, summary: "Robin keeps the map club keys at the south desk.",
+                details: ["Robin is responsible for keeping the map club keys. The keys are stored at the south desk."]), "couldn't edit the saved fact")
+        }
+        let repository = try LocalChatRepository(url: url)
+        let store = open(repository)
+        defer { store.conversationTurnLoop?.cancel() }
+        guard let record = try repository.approvedMemories().first else { throw NativeMemoryEvidenceError.unavailable }
+        func ask(_ text: String, newChat: Bool = true) async throws -> Bool {
+            if newChat { store.newConversation() }
+            let before = transport.records.count
+            try require(store.sendText(text, fromComposer: true), "couldn't start approved recall")
+            try await waitForTurn(store)
+            guard let chat = store.selectedID, let shown = store.selected?.messages.last, shown.state == .complete,
+                  let saved = try repository.messages(conversationID: chat).last, saved.id == shown.id,
+                  let request = transport.records.dropFirst(before).first(where: { $0.user == text }),
+                  let opening = request.messages.first?.content else { throw NativeMemoryEvidenceError.unavailable }
+            let sources = saved.sources.filter { NativeMemoryCitation.recordID($0.url) != nil }
+            let present = !sources.isEmpty
+            if privateQuestions.contains(text) && !present {
+                let offered = Set(request.tools.map(\.name))
+                let replies = transport.records.dropFirst(before).last?.messages.filter { $0.role == "tool" } ?? []
+                try require(opening.contains("Stay within the sources the user allows.")
+                            && offered.contains(NativeWebTools.searchToolName) && offered.contains(NativeWebTools.fetchToolName)
+                            && replies.count == 2 && replies.allSatisfy { $0.content.contains(NativeRefusalList.ruledOutSentence) },
+                            "the approved source limit did not stop both web calls before dispatch")
+            }
+            try require(opening.contains("Robin") == present && !opening.contains("Jules") && !opening.contains("north desk"),
+                        "model context and saved evidence diverged")
+            try require(saved.text == shown.text && saved.sources == shown.sources && saved.text.contains("Robin") == present
+                            && AssistantBody.listedSources(shown).filter { NativeMemoryCitation.recordID($0.url) != nil } == sources,
+                        "displayed answer or sources diverged from the saved reply")
+            if present {
+                try require(sources.count == 1 && NativeMemoryCitation.recordID(sources[0].url) == record.id
+                    && NativeMemoryCitation.revision(sources[0].url) == 2 && opening.contains("south desk"), "wrong recall revision")
+            }
+            return present
+        }
+        try require(try await ask(question), "a direct question missed the current memory")
+        try require(try await ask("Which desk should I go to for them?", newChat: false), "a follow-up missed the current memory")
+        let thanked = try await ask("Thanks.", newChat: false)
+        let unrelated = try await ask("Give me one short tip for keeping a sourdough starter.")
+        try require(try await ask(mixed[0]), "a separate requested search displaced the approved citation")
+        try require(client.searchCount == 1 && lastQuery() == "rainfall" && client.pageCount == 0,
+                    "the approved fact was sent outside the chat with a requested search")
+        let beforePrivate = client.searchCount
+        store.updateNativeMemory(settings: .fresh, service: nil)
+        try require(try await !ask(question), "memory off supplied the fact")
+        store.updateNativeMemory(settings: settings, service: nil)
+        store.deleteNativeMemory(record)
+        transport.answerRestrictions { _ in #"{"refusals":[{"says":"Use only approved information.","about":"result"}]}"# }
+        try require(try await !ask(question), "forgotten fact was still supplied")
+        transport.answerRestrictions { _ in NativeRequestAuthorizer.refusalsReply(["rely solely on the facts I approved"]) }
+        try require(try await !ask(alternate), "approved-only lookup ran on an incorrect permission decision")
+        try require(!thanked && !unrelated && client.searchCount == beforePrivate && client.pageCount == 0,
+                    "unexpected memory on thanks \(thanked), unrelated question \(unrelated), outbound searches \(client.searchCount - beforePrivate)")
+        transport.answerRestrictions { _ in NativeRequestAuthorizer.noRestrictions }
+        try require(try await !ask(notes) && client.searchCount == beforePrivate && client.pageCount == 0, "a request for local notes ran a web lookup")
+        for text in mixed {
+            let before = client.searchCount
+            _ = try await ask(text)
+            try require(client.searchCount == before + 1 && lastQuery() == "rainfall" && client.pageCount == 0,
+                        "a separate public search must run without looking up private details")
+        }
+        _ = try await ask(pageQuestion)
+        try require(client.pageCount == 1 && client.lastPage?.absoluteString == address, "the requested page must retain its query string")
+        transport.answerRestrictions { _ in #"{"refusals":[{"says":"Cite only official sources.","about":"result"}]}"# }
+        for text in publicQuestions {
+            let before = client.searchCount
+            _ = try await ask(text)
+            try require(client.searchCount == before + 1, "a requested web search did not run")
+        }
+        print("  approved recall: PASS (edit, reopen, direct and follow-up, acknowledgment, new topic, off, forget, blocked web calls and explicit search)")
     }
 
     private static func migration(_ directory: URL) throws {
