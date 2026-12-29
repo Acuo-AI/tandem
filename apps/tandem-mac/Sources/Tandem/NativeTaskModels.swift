@@ -786,6 +786,7 @@ struct NativeTaskCheckpoint: Codable, Equatable, Hashable, Sendable {
     var pending: NativeCompanionPending? = nil
     var note: NativeTaskNote? = nil
     var workingNotes: NativeWorkingNotes? = nil
+    var requestedResults: [NativeRequestedResult]? = nil
     var shrinkStep: String? = nil
     var steps: [NativeRunStep] = []
     var reaskReason: String? = nil
@@ -797,7 +798,7 @@ struct NativeTaskCheckpoint: Codable, Equatable, Hashable, Sendable {
     var named: Bool? = nil
 
     private enum CodingKeys: String, CodingKey {
-        case phase, sources, outline, drafts, revisions, effects, pending, note, workingNotes, unrevised, oversize, splitting, rewrite, steps
+        case phase, sources, outline, drafts, revisions, effects, pending, note, workingNotes, requestedResults, unrevised, oversize, splitting, rewrite, steps
         case name = "document_name"
         case named = "document_named"
         case shrinkStep = "shrink_step"
@@ -826,6 +827,7 @@ struct NativeTaskCheckpoint: Codable, Equatable, Hashable, Sendable {
         pending = try? container.decodeIfPresent(NativeCompanionPending.self, forKey: .pending)
         note = try? container.decodeIfPresent(NativeTaskNote.self, forKey: .note)
         workingNotes = try? container.decodeIfPresent(NativeWorkingNotes.self, forKey: .workingNotes)
+        requestedResults = try? container.decodeIfPresent([NativeRequestedResult].self, forKey: .requestedResults)
         shrinkStep = try? container.decodeIfPresent(String.self, forKey: .shrinkStep)
         reaskReason = try? container.decodeIfPresent(String.self, forKey: .reaskReason)
         splitting = try? container.decodeIfPresent(Bool.self, forKey: .splitting)

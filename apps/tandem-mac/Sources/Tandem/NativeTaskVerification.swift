@@ -535,17 +535,21 @@ extension NativeCompanionRun {
         let (assignment, prior) = try verificationHistory()
         var requested = NativeRequestedResult.reconciled(checkpoint.requestedResults ?? [], assignment: assignment,
                                                          at: Date(timeIntervalSince1970: task.createdAt))
-        let canceled = NativeRequestedFiles.read(assignment).canceled
+        let fileRequests = NativeRequestedFiles.read(assignment)
         for record in records {
             guard let path = record.savedFile, case .string(let name)? = record.checkedArguments?["path"],
                   !requested.contains(where: { $0.kind == .file && ($0.target == path || $0.target == name || path.hasSuffix("/" + $0.target)) }) else { continue }
-            if assignment.contains(name), !canceled.contains(name), !canceled.contains(path) {
+            if assignment.contains(name), !fileRequests.canceled.contains(name), !fileRequests.canceled.contains(path) {
                 requested.append(.init(kind: .file, target: name))
             }
         }
         requested = try scopedResults(requested, assignment: assignment, prior: prior)
         if origin.unattended {
             requested.removeAll { request in
+                if request.kind == .action, records.isEmpty, request.delivery != true, request.reminderAction == nil,
+                   fileRequests.appendTargets.contains(request.target) || fileRequests.files.contains(where: { $0.target == request.target }) {
+                    return true
+                }
                 guard request.kind == .file else { return false }
                 return !records.contains { record in
                     guard record.proposal.toolID == NativeFolderTools.toolID,

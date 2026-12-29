@@ -219,11 +219,14 @@ enum NativeTaskDelivery {
             let documentTitle = title ?? workTitle(reference, snapshot: snapshot)
             let summary = result.summary.map { CitationResolver.scan($0, known: Set(sources.map(\.n))).text }?
                 .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            let line = result.verificationNote ?? (summary.isEmpty ? "" : String(summary.prefix(280)))
+            let requestedChange = snapshot.checkpoint.requestedResults?.contains { $0.kind == .file || $0.kind == .action } == true
+            let showAnswer = scheduled && workerType == "companion" && requestedChange && result.verificationNote == nil
+                && NativeCompanionShape.decide(keep: false, text: result.report) == NativeCompanionShape.answer
+            let line = result.verificationNote ?? (showAnswer ? linked(result.report, sources: sources) : String(summary.prefix(NativeResourcePolicy.summaryCharacters)))
             var message = delivered(text: line, kind: NativeDeliveredMessage.result,
                                     delivery: NativeDeliveredMessage(referenceID: id, kind: NativeDeliveredMessage.result,
                                                                      title: documentTitle, finished: NativeTaskOutcome.shown(snapshot) == .finished,
-                                                                     document: true), now: now)
+                                                                     document: !showAnswer), now: now)
             message.delivery?.needsReview = result.verificationNote == nil ? nil : true
             message.displayBlocks = [.artifact(NativeResearchArtifact(id: snapshot.id, title: documentTitle,
                 report: result.report, sources: sources, kind: "document", scheduled: reference.request.scheduleID != nil ? true : nil))]

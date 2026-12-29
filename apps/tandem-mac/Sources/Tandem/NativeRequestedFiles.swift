@@ -3,6 +3,7 @@ import Foundation
 struct NativeRequestedFiles {
     var files: [NativeRequestedResult] = []
     var canceled: Set<String> = []
+    var appendTargets: Set<String> = []
 
     mutating func include(_ result: NativeRequestedResult, explicit: Bool) {
         let specified = result.value != nil || result.countItems != nil
@@ -42,6 +43,9 @@ struct NativeRequestedFiles {
                 guard let name = match.1 ?? match.2 ?? match.3 else { continue }
                 let target = String(name)
                 let before = line[last..<match.range.lowerBound]
+                if line[..<match.range.lowerBound].contains(#/(?i)\bappend\b[^;!?\n]*\b(?:to|into)\s*$/#) {
+                    output.appendTargets.insert(target)
+                }
                 last = match.range.upperBound
                 let write = before.firstMatch(of: contents)
                 let commands = before.matches(of: operation).compactMap { command -> String? in
