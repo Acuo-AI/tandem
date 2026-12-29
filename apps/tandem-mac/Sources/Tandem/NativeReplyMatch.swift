@@ -316,7 +316,7 @@ extension NativeCompanionRun {
         guard !declined.isEmpty || !missing.isEmpty || !failed.isEmpty else { return nil }
         let skipped = declined.map(shown) + missing.filter { $0.weatherNoticeID == nil }.map(\.title)
         let attempts = checkpoint.effects.filter { $0.weatherNoticeID == nil && ($0.outcome == "failed" || $0.outcome == "done") }
-            .map { ($0.title, $0.outcome == "failed") }
+            .map { NativeHostAction.Attempt(title: $0.title, failed: $0.outcome == "failed", outcome: nil) }
         let line = verified && (!failed.isEmpty || environment.host != nil) ? NativeHostAction.report(attempts, skipped: skipped) : NativeReplyMatch.line(skipped)
         if verified, text.trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters)).lowercased() == "done" {
             return line

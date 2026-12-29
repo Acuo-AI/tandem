@@ -12,6 +12,7 @@ struct NativeHostChat: Sendable {
     let attempt: String
     let input: String
     let ledger: NativeEffectLedgerStore
+    var companionReads: [String: String] = [:]
     var messageID: String?
     var authorizeProgress: (@Sendable () async -> Bool)?
     let approved = OSAllocatedUnfairLock<[String: (NativeHostSource, NativeChatEffectRevisions)]>(initialState: [:])
@@ -41,11 +42,15 @@ struct NativeHostChat: Sendable {
     }
 
     func attempts(_ activities: [NativeToolActivity], record: NativeToolTurnRecord, failures: Set<String>,
-                  missing: Set<String> = []) -> [(String, Bool)] {
-        activities.compactMap { activity -> (String, Bool)? in
-            if missing.contains(activity.id) { return nil }
-            if failures.contains(activity.id) { return (activity.title, true) }
-            return record.changed.first(where: { $0.id == activity.id }).map { ($0.line, false) }
+                  missing: Set<String> = []) -> [NativeHostAction.Attempt] {
+        let mixed = NativeCompanionHandoff.mixedOutcomes(NativeCompanionHandoff.pending(activities), asked: input)
+        return activities.compactMap { activity in
+            guard !missing.contains(activity.id) else { return nil }
+            let failed = failures.contains(activity.id)
+            let entry = record.changed.first { $0.id == activity.id }
+            guard failed || entry != nil else { return nil }
+            return NativeHostAction.Attempt(title: entry?.line ?? activity.title, failed: failed,
+                                            outcome: mixed[activity.id] ?? NativeTaskTranscript.handoff(activity))
         }
     }
 
@@ -192,7 +197,12 @@ struct NativeHostChat: Sendable {
                     let failures = await run.failedActions
                     let rejected = await run.repairs
                     let invalid = await run.rejectedChanges
-                    let uncorrected = Self.unresolvedChanges(invalid, activities: activities, record: record)
+                    let unavailable = activities.filter {
+                        invalid.contains($0.id) && $0.state == .failed && $0.why == nil && $0.unconfirmed != true &&
+                            rejected[$0.id]?.fault == .unknownTool && companionReads[$0.name] != nil
+                    }
+                    let direct = unavailable.compactMap { companionReads[$0.name] }
+                    let uncorrected = Self.unresolvedChanges(invalid.subtracting(unavailable.map(\.id)), activities: activities, record: record)
                     let skipped = activities.filter {
                         $0.state == .failed && $0.reads != true && !reads.contains($0.id) && !failures.contains($0.id) && rejected[$0.id] == nil
                     }.map(\.title)
@@ -204,7 +214,7 @@ struct NativeHostChat: Sendable {
                             return NativeReplyMatch.named(tool.title, argumentsJSON: call.arguments)
                         }
                         let unsuccessful = activities.filter { failures.contains($0.id) }.map { $0.title + " failed" }
-                        let unverified = record.notDone + proposed + unsuccessful + uncorrected
+                        let unverified = record.notDone + proposed + unsuccessful + uncorrected + direct
                         if !unverified.isEmpty || !skipped.isEmpty {
                             text = Artifact.opened(text)
                             if let promise, skipped.count <= record.notDone.count {
@@ -218,10 +228,12 @@ struct NativeHostChat: Sendable {
                     }
                     let bare = text.trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters)).lowercased() == "done"
                     let refusedRead = !record.notDone.isEmpty && activities.allSatisfy { $0.reads == true || reads.contains($0.id) }
-                    if reply.toolCalls.isEmpty, !failures.isEmpty || !uncorrected.isEmpty || skipped.count > record.notDone.count ||
+                    if reply.toolCalls.isEmpty, !failures.isEmpty || !uncorrected.isEmpty || !direct.isEmpty || skipped.count > record.notDone.count ||
                         (promise == nil && !record.notDone.isEmpty) || (bare && refusedRead) {
                         let known = skipped.count <= record.notDone.count
-                        let actions = attempts(activities, record: record, failures: failures)
+                        let actions = attempts(activities, record: record, failures: failures) + direct.map {
+                            NativeHostAction.Attempt(title: $0, failed: true, outcome: "It wasn’t possible to " + NativeToolLoop.escapedEvidence($0) + " directly.")
+                        }
                         let retryOutcome: String?
                         if promise?.retryWork != nil, actions.isEmpty, record.unconfirmed.isEmpty,
                            activities.allSatisfy({ $0.toolID == NativeTaskTools.toolID }) {
@@ -233,7 +245,7 @@ struct NativeHostChat: Sendable {
                         }
                         let outcome = retryOutcome ?? NativeHostAction.report(actions, skipped: (known ? record.notRun : skipped) + uncorrected,
                                                                              uncertain: record.unconfirmed)
-                        let unsuccessful = actions.filter { $0.1 }.map { $0.0 + " failed" }
+                        let unsuccessful = actions.filter(\.failed).map { $0.title + " failed" }
                         let match = promise.map { judge in
                             NativeReplyMatch(asked: judge.assignment, done: record.did, notDone: record.notDone + unsuccessful + uncorrected,
                                              line: outcome, ask: { try await judge.asked($0) })
@@ -342,8 +354,14 @@ extension ChatStore {
             try hostWorker ?? chatComparison.worker()
         }
         guard let turns = repository as? any NativeConversationTurnRepository, let attempt = turn.attempt else { throw NativeChatComparison.Failure.unavailable }
+        var reads = [String: String]()
+        if isCompanionThread(turn.conversationID), let reachable = companionWorkerTools() {
+            for tool in reachable.tools where tool.effect == .read && NativeCompanionWorker.allowsTool(tool.id, unattended: false, typedRequest: input) {
+                reads[tool.name] = tool.serviceName.map { "read from " + $0 } ?? tool.wantsPhrase
+            }
+        }
         return NativeHostChat(run: NativeHostRun(hostWorker), conversation: turn.conversationID, turn: turn.id.uuidString,
-                              attempt: attempt.uuidString, input: input, ledger: turns.turnLedger(now: chatEffectClock),
+                              attempt: attempt.uuidString, input: input, ledger: turns.turnLedger(now: chatEffectClock), companionReads: reads,
                               messageID: turn.assistantMessageID.uuidString.lowercased(), authorizeProgress: { [weak self] in
                                   guard let self else { return false }
                                   return await self.turnMemoryIsCurrent(turn, streaming: true)

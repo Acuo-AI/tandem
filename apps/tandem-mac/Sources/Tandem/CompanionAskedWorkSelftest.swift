@@ -186,6 +186,11 @@ enum CompanionAskedWorkFixture {
     }
 
     static func run() async throws {
+        try await partlyStarted()
+        try await unacceptedAndReordered()
+        for way in NativeCompanionPromiseFixture.Way.allCases { try await repairedHandoff(way) }
+        try openingProgress()
+        try await separateRequests()
         try await askedInConversation()
         try await severalInOneMessage()
         try await focusedChat()

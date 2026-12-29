@@ -4,6 +4,7 @@ import GRDB
 struct NativeTaskNote: Codable, Equatable, Hashable, Sendable {
     let text: String
     let at: Double
+    var openingLookup: String? = nil
 }
 
 struct NativeDeliveredMessage: Codable, Equatable, Hashable, Sendable {
@@ -479,6 +480,29 @@ enum NativeTaskDelivery {
             .split(whereSeparator: \.isWhitespace).joined(separator: " ")
     }
 
+    private static func repeatsOpening(_ note: NativeTaskNote, reply: String) -> Bool {
+        guard let lookup = note.openingLookup else { return false }
+        let current = folded(note.text).split(separator: " ")
+        let prior = folded(reply).split(separator: " ")
+        let intent: Set<Substring> = ["checking", "check", "lookup", "looking", "searching", "search", "reading", "read",
+                                      "doing", "making", "running", "starting", "getting", "finding"]
+        let speakers: Set<Substring> = ["i", "we"]
+        guard !speakers.isDisjoint(with: current), !speakers.isDisjoint(with: prior),
+              !intent.isDisjoint(with: current), !intent.isDisjoint(with: prior) else { return false }
+        let common: Set<Substring> = ["m", "am", "ll", "will", "re", "a", "an", "the", "for", "in", "on", "up", "now", "right", "with"]
+        let routine = intent.union(speakers).union(common).union(folded(lookup).split(separator: " "))
+        let timing: Set<Substring> = ["fresh", "current", "latest", "live", "new"]
+        let next = prior.indices.first { i in
+            guard prior[i] == "and" || prior[i] == "then" else { return false }
+            let clause = prior.dropFirst(i + 1).drop(while: { speakers.contains($0) })
+            return clause.first == "will" || clause.first == "ll"
+        }
+        let original = prior.prefix(next ?? prior.count).filter { !routine.contains($0) }
+        let update = current.filter { !routine.contains($0) }
+        return !update.isEmpty && update.filter(timing.contains) == original.filter(timing.contains) &&
+            update.filter { !timing.contains($0) } == original.filter { !timing.contains($0) }
+    }
+
     static func acceptedNote(_ note: NativeTaskNote?, reply: String, earlier: [String], lastMessageAt: Double,
                              count: Int) -> String? {
         guard let note else { return nil }
@@ -487,6 +511,7 @@ enum NativeTaskDelivery {
               note.at - lastMessageAt >= NativeTaskLineRules.spacingSeconds else { return nil }
         let key = folded(text)
         guard !key.isEmpty, key != folded(reply), !earlier.contains(where: { folded($0) == key }) else { return nil }
+        if count == 0 && repeatsOpening(note, reply: reply) { return nil }
         return text
     }
 
