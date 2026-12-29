@@ -35,6 +35,10 @@ enum SourcesShownOnceSelftest {
                     "the memory comes after the cited pages, and the row's count is everything that opens")
         let cited = reply("Your dog is Biscuit [\(NativeMemoryCitation.offset)].", sources: remembered)
         try require(AssistantBody.listedSources(cited).count == 1, "a memory the reply does cite is listed once")
+        let memory = ReplyWorkSaid.resolved(cited.text, sources: remembered).blocks.first
+        let rendered = MarkdownRepairProbe.shape(MarkdownRepair.apply(SourceFormatter.apply(memory?.text ?? "")))
+        try require(memory?.refs == [NativeMemoryCitation.offset] && rendered.text == "Your dog is Biscuit [Memory: My dog]."
+                    && rendered.links.isEmpty, "a local citation names the note and keeps its native action without exposing its address")
         try require(AssistantBody.listedSources(reply("Thanks!", sources: [])).isEmpty, "a reply that used no memory and cites nothing has no row")
         let listedByHand = reply("Your dog is called Biscuit.\n\n## Sources\n- Memory: My dog", sources: remembered)
         try require(AssistantBody.listedSources(listedByHand).map(\.title) == ["Memory: My dog"]
@@ -48,6 +52,7 @@ enum SourcesShownOnceSelftest {
     }
 
     static func row() throws {
+        try labeledLinks()
         let cited = reply("Cards are free for residents [1]. Fines stopped last year [3].")
         try require(AssistantBody.listedSources(cited).map(\.n) == [1, 3], "the row lists only the sources the reply cites, so its count is what opens")
         try require(AssistantBody.listedSources(reply("Cards are free for residents.")).isEmpty, "a reply that cites nothing has no row")
@@ -56,6 +61,80 @@ enum SourcesShownOnceSelftest {
         var delivered = cited
         delivered.delivery = NativeDeliveredMessage(referenceID: UUID().uuidString, kind: NativeDeliveredMessage.result, title: "Library cards", finished: true)
         try require(AssistantBody.listedSources(delivered).isEmpty && AssistantBody.shownText(delivered) == delivered.text, "a delivered result is unchanged")
+    }
+
+    static func labeledLinks() throws {
+        let first = PulseSource(n: 11, title: "Growing guide", url: "https://garden.example.org/guide_(spring)?a=1&b=2")
+        let second = found()[4]
+        let ending = "First source link: [11]; second source link: [5]."
+        var saved = reply(ending, sources: [second, first])
+        saved.contentType = .deliveredResult
+        saved.delivery = NativeDeliveredMessage(referenceID: UUID().uuidString, kind: NativeDeliveredMessage.result, title: "Garden", finished: true)
+        saved.delivery?.compactCitations = true
+        func verify(_ message: Message) throws {
+            let drawn = ReplyWorkSaid.resolved(AssistantBody.shownText(message), sources: message.sources)
+            let markdown = drawn.blocks.map(\.text).joined(separator: "\n\n")
+            let rendered = MarkdownRepairProbe.shape(MarkdownRepair.apply(SourceFormatter.apply(markdown)))
+            try require(rendered.text == ending && rendered.links == [first.url, second.url],
+                        "each label keeps its link in the sentence: \(rendered)")
+            let buttons = CitationChipRow.chips(drawn.blocks.flatMap(\.refs), sources: drawn.sources, oncePerSite: true)
+            try require(buttons == [first, second] && buttons.map { CitationChip(source: $0, numbered: true).spokenName }
+                        == ["Source 11, Growing guide", "Source 5, Page 5"], "source buttons and spoken names follow the sentence")
+            try require(message.text == ending && AssistantBody.copiedText(message) == CitationResolver.exportText(ending, sources: message.sources)
+                        && Set(AssistantBody.listedSources(message)) == [first, second], "saved text, copy and both source entries stay intact")
+        }
+        try verify(saved)
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let file = folder.appendingPathComponent("citations.sqlite")
+        let conversation = Conversation(id: "citations", title: "Garden", messages: [], updatedAt: Date())
+        do {
+            let repository = try LocalChatRepository(url: file)
+            try repository.saveConversation(conversation)
+            try repository.saveMessage(saved, conversationID: conversation.id, ordinal: 0)
+        }
+        guard let reopened = try LocalChatRepository(url: file).messages(conversationID: conversation.id).first else {
+            throw NativeTaskFixture.Failure.assertion("The saved reply reopens")
+        }
+        try verify(reopened)
+        let pages = Array(found().prefix(2))
+        let text = """
+        - Later: [2]. Earlier: [1], again [2].
+        - Read [1](https://example.org/original), not `arr[2]`. Unknown [42] and [2, 42].
+
+        ```
+        let values = [1, 2]
+        ```
+
+        [2], [1].
+        """
+        let message = reply(text, sources: pages)
+        let blocks = ReplyWorkSaid.resolved(AssistantBody.shownText(message), sources: pages).blocks
+        try require(blocks.count == 3 && blocks[0].refs == [2, 1] && blocks[1].isCode && blocks[1].text.contains("let values = [1, 2]")
+                    && blocks[2].refs == [2, 1], "lists and a citation-only ending retain their own reading order around code")
+        let list = MarkdownRepairProbe.shape(MarkdownRepair.apply(SourceFormatter.apply(blocks[0].text)))
+        try require(list.links == [pages[1].url, pages[0].url, pages[1].url, "https://example.org/original"]
+                    && list.text.contains("Unknown [42] and [2, 42].") && blocks[0].text.contains("`arr[2]`"),
+                    "repeated references keep their targets alongside literal code, a numbered link and unresolved references")
+        let tail = MarkdownRepairProbe.shape(MarkdownRepair.apply(SourceFormatter.apply(blocks[2].text)))
+        try require(tail.text == "[2], [1]." && tail.links == [pages[1].url, pages[0].url]
+                    && CitationChipRow.chips(blocks[2].refs, sources: pages, oncePerSite: true) == [pages[1]]
+                    && AssistantBody.listedSources(message) == pages, "both links on the same site remain available and the first one gets the chip")
+        let unsafe = PulseSource(n: 3, title: "Unavailable", url: "file:///example")
+        let group = ReplyWorkSaid.resolved("See [2][1-3].", sources: pages + [unsafe]).blocks[0]
+        let shape = MarkdownRepairProbe.shape(MarkdownRepair.apply(SourceFormatter.apply(group.text)))
+        try require(shape.text == "See [2][1, 2, 3]." && shape.links == [pages[1].url, pages[0].url, pages[1].url],
+                    "adjacent groups and ranges keep only valid web destinations")
+        for prefix in ["- Guide [1].\n\n      ", "Guide [1].\n\n>     ", "Guide [1].\n\n-     "] {
+            let code = reply(prefix + "let value = items[2]", sources: pages)
+            let nested = ReplyWorkSaid.resolved(code.text, sources: pages).blocks
+            try require(nested.flatMap(\.refs) == [1] && nested.last?.text.hasSuffix("let value = items[2]") == true
+                        && AssistantBody.listedSources(code) == [pages[0]], "indented code in lists and quotes stays literal and adds no source")
+        }
+        let footer = reply("Claim [1].\n\nSources: [2], [1].", sources: pages)
+        try require(AssistantBody.shownText(footer) == "Claim [1]." && AssistantBody.listedSources(footer) == pages
+                    && AssistantBody.copiedText(footer) == CitationResolver.exportText("Claim [1].", sources: pages),
+                    "a source cited only in the numbered footer survives folding even when the body cites other pages")
     }
 
     static func chips() throws {
