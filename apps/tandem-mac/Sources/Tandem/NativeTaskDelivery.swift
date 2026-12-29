@@ -58,6 +58,7 @@ struct NativeDeliveredMessage: Codable, Equatable, Hashable, Sendable {
 struct NativeTaskDeliveredPost {
     let conversationID: String
     let message: Message
+    var completedReplyID: UUID? = nil
 }
 
 enum NativeTaskLineRules {
@@ -591,13 +592,19 @@ extension LocalChatRepository {
         return try database.read { db in
             let marks = Array(repeating: "?", count: conversationIDs.count).joined(separator: ", ")
             let rows = try Row.fetchAll(db, sql: """
-                SELECT m.* FROM native_task_deliveries d JOIN messages m ON m.id = d.message_id
+                SELECT m.*, a.id AS completed_reply FROM native_task_deliveries d
+                JOIN messages m ON m.id = d.message_id
+                LEFT JOIN native_task_projections p ON p.reference_id = d.reference_id
+                LEFT JOIN native_conversation_turns t ON t.assistant_message_id = p.message_id
+                  AND t.conversation_id = m.conversation_id AND t.state = 'complete'
+                LEFT JOIN messages a ON a.id = t.assistant_message_id AND a.state = 'complete' AND a.content = '' AND a.failure IS NULL
                 WHERE d.message_id IS NOT NULL AND m.conversation_id IN (\(marks))
                 ORDER BY m.conversation_id, m.ordinal
                 """, arguments: StatementArguments(Array(conversationIDs)))
             return rows.compactMap { row in
                 Self.decodeMessages([row]).first.map {
-                    (NativeTaskDeliveredPost(conversationID: row["conversation_id"], message: $0), row["ordinal"] as Int)
+                    (NativeTaskDeliveredPost(conversationID: row["conversation_id"], message: $0,
+                        completedReplyID: (row["completed_reply"] as String?).flatMap(UUID.init(uuidString:))), row["ordinal"] as Int)
                 }
             }
         }
@@ -717,6 +724,9 @@ extension LocalChatRepository {
         try Self.saveMessage(message, conversationID: conversationID, ordinal: ordinal, db: db)
         try db.execute(sql: "UPDATE conversations SET updated_at = MAX(updated_at, ?) WHERE id = ?",
                        arguments: [now.timeIntervalSince1970, conversationID])
+        if snapshot.state == .completed, reference.request.dot?.inReply == true {
+            try Self.reconcileRecoveredLookups(db, referenceID: id)
+        }
         return [NativeTaskDeliveredPost(conversationID: conversationID, message: message)]
     }
 }
