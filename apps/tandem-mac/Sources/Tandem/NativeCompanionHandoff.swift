@@ -37,48 +37,173 @@ enum NativeCompanionHandoff {
 
     static func replacesProposal(_ proposal: NativeToolActivity, read: String, asked: String, start: Pending) -> Bool {
         guard start.started, NativeToolActivityText.fields(proposal.request)?.isEmpty == true else { return false }
-        let routine: Set<String> = ["a", "an", "the", "please", "do", "use", "get", "make", "test", "check", "read", "lookup", "there", "now"]
-        typealias Phrase = [String]
-        func topics(_ text: String) -> [[Phrase]] {
-            let names = proposal.name == NativeWeatherTools.toolName ? NativeWeatherLookup.expandedRegions(text) : text
-            let active = names.lowercased().replacingOccurrences(of: "’", with: "'")
-                .replacing(#/\bbrand[- ]new\b/#, with: "new").replacing(#/\bright now\b/#, with: "now")
-            return active.split(separator: #/[.!?;\n]|\b(?:and|then|also|plus|but|as)\b/#).compactMap { part in
-                let words = part.split(separator: #/\b(?:no|not|never|without|instead of|except)\b|n't\b/#,
-                                       maxSplits: 1, omittingEmptySubsequences: false)
-                let affirmative = String(words[0])
-                let terms = Set(NativeTaskCallLedger.subjectTerms(affirmative)).subtracting(routine)
-                let groups = NativeOnItsOwn.tokens(affirmative).split { !terms.contains($0) }.map { phrase in
-                    phrase.reduce(into: [String]()) { result, term in
-                        if ["fresh", "new", "latest", "live"].contains(term) {
-                            if result.last != "new" { result.append("new") }
-                        } else {
-                            result.append(term)
-                        }
-                    }
-                }
-                return groups.isEmpty ? nil : groups
-            }
+        let lookup = Lookup(name: proposal.name)
+        let request = lookup.clauses(asked)
+        let names = request.flatMap(lookup.targets)
+        let work = lookup.clauses(start.objective, retaining: Set(names.joined()))
+        let source = Set(lookup.clauses(read).flatMap(\.phrases).joined())
+        guard !source.isEmpty, source.isSubset(of: request.flatMap(\.phrases).joined()),
+              lookup.dates(in: request) == lookup.dates(in: work) else { return false }
+        guard work.allSatisfy({ lookup.consistent($0, names: names, source: source) }) else { return false }
+        if names.count == 1 {
+            let fresh = request.contains { !lookup.refresh.isDisjoint(with: $0.modifiers(of: names[0])) }
+            return lookup.covers(names[0], source: source, fresh: fresh, work: work)
         }
-        var remaining = topics(asked).sorted { $0.count > $1.count }
-        let requested = Set(remaining)
-        let source = Set(topics(read).joined().joined())
-        guard !source.isEmpty, source.isSubset(of: remaining.joined().joined()) else { return false }
-        let fresh = ["new"]
-        let namedLookup = fresh + NativeOnItsOwn.tokens(proposal.name)
-        for clause in topics(start.objective) {
-            var rest = clause[...]
-            if remaining == [[fresh]], rest.first == namedLookup { rest[rest.startIndex] = fresh }
+        var remaining = request.map(\.phrases).filter { !$0.isEmpty }.sorted { $0.count > $1.count }
+        for clause in work where !clause.phrases.isEmpty {
+            if remaining.isEmpty {
+                guard clause.detail, !lookup.directed(clause) else { return false }
+                continue
+            }
+            var rest = clause.phrases[...]
             while let index = remaining.firstIndex(where: { rest.starts(with: $0) }) {
                 rest = rest.dropFirst(remaining.remove(at: index).count)
             }
-            guard rest.count < clause.count else { return false }
-            if remaining.isEmpty {
-                return rest.isEmpty || (clause.first == namedLookup && requested.contains(Array(rest)))
-            }
-            if !rest.isEmpty { return false }
+            guard rest.isEmpty else { return false }
         }
-        return false
+        return remaining.isEmpty
+    }
+
+    private struct Lookup {
+        typealias Phrase = [String]
+        struct Clause {
+            let tokens: [String]
+            let detail: Bool
+            let excluded: [String]
+            let phrases: [Phrase]
+            let places: Set<Phrase>
+
+            var words: Set<String> { Set(tokens) }
+
+            func modifiers(of target: Phrase) -> Set<String> {
+                Set(tokens.replacing(target, with: []))
+            }
+        }
+
+        let name: String
+        let routine: Set<String> = ["a", "an", "the", "please", "do", "use", "get", "make", "test", "check", "read", "lookup", "there", "now", "explicitly"]
+        let refresh: Set<String> = ["fresh", "new", "latest", "live", "refresh", "updated", "again"]
+        let roles: Set<String> = ["city", "place", "location"]
+        let formats: Set<String> = ["time", "units", "format", "degrees"]
+        let previous: Set<String> = ["cached", "earlier", "prior", "reuse", "previous", "old", "saved", "stored"]
+        let actions: Set<String> = ["run", "lookup", "check", "read", "fetch", "retrieve", "query"]
+        let descriptors: Set<String>
+
+        init(name: String) {
+            self.name = name
+            descriptors = refresh.union(NativeOnItsOwn.tokens(name))
+                .union(["current", "conditions", "reading", "observation", "query", "data", "report", "tool"])
+        }
+
+        func clauses(_ text: String, retaining namesToKeep: Set<String> = []) -> [Clause] {
+            let reports: Set<String> = ["report", "include", "show", "give", "list", "provide", "display", "return", "reply", "answer", "cite", "format", "if", "keep"]
+            let names = name == NativeWeatherTools.toolName ? NativeWeatherLookup.expandedRegions(text) : text
+            let active = names.lowercased().replacingOccurrences(of: "’", with: "'")
+                .replacing(#/\b(?:brand[- ]new|up[- ]to[- ]date)\b/#, with: "fresh")
+                .replacing(#/\blook up\b/#, with: "lookup").replacing(#/\bright now\b/#, with: "now")
+            return active.split(separator: #/[.!?;\n]/#).flatMap { sentence in
+                let tokens = NativeOnItsOwn.tokens(String(sentence))
+                let reporting = sentence.trimmingCharacters(in: .whitespaces).hasPrefix("-") ||
+                    tokens.first.map(reports.contains) == true || (tokens.first == "use" && !formats.isDisjoint(with: tokens))
+                let includes = sentence.firstRange(of: #/\bincluding\b/#)?.upperBound ?? sentence.endIndex
+                return sentence.split(separator: #/[():]|\b(?:and|then|also|plus|but|as|including)\b/#).map { part in
+                    let halves = part.split(separator: #/\b(?:no|not|never|without|instead of|rather than|except)\b|n't\b/#,
+                                            maxSplits: 1, omittingEmptySubsequences: false)
+                    let affirmative = String(halves[0])
+                    let words = NativeOnItsOwn.tokens(affirmative)
+                    let terms = Set(NativeTaskCallLedger.subjectTerms(affirmative)).subtracting(routine).union(namesToKeep)
+                    let phrases = words.split { !terms.contains($0) }
+                    let places = phrases.filter { phrase in
+                        phrase.startIndex > 0 && ["in", "for", "near", "at", "from"].contains(words[phrase.startIndex - 1])
+                    }
+                    let aside = part.startIndex > sentence.startIndex && active[active.index(before: part.startIndex)] == "("
+                    let excluded = halves.count == 2 ? NativeOnItsOwn.tokens(String(halves[1])) : []
+                    return Clause(tokens: words, detail: reporting || aside || part.startIndex >= includes,
+                                  excluded: excluded, phrases: phrases.map(Array.init), places: Set(places.map(Array.init)))
+                }
+            }
+        }
+
+        func subject(_ phrase: Phrase) -> Phrase? {
+            if !roles.isDisjoint(with: phrase),
+               Set(phrase).subtracting(roles).isSubset(of: ["specified", "named", "explicit", "requested", "only"]) { return nil }
+            let terms = phrase.filter { $0 != "only" }
+            guard !descriptors.isSuperset(of: terms) else { return nil }
+            return terms.filter { $0 == "new" || !descriptors.contains($0) }
+        }
+
+        func targets(_ item: Clause) -> [Phrase] {
+            item.phrases.compactMap(subject)
+        }
+
+        func dates(in clauses: [Clause]) -> Set<String> {
+            let relative: Set<String> = ["tomorrow", "yesterday", "tomorrow's", "yesterday's"]
+            return relative.intersection(clauses.flatMap(\.words))
+        }
+
+        func directed(_ item: Clause) -> Bool {
+            let instructions = actions.union(["get", "take", "make", "switch", "instead", "replace"])
+            return !refresh.isDisjoint(with: item.words) || !instructions.isDisjoint(with: item.words) || !roles.isDisjoint(with: item.words) ||
+                (item.words.contains("use") && !item.detail)
+        }
+
+        func withdrawn(_ item: Clause, names: [Phrase], source: Set<String>) -> Bool {
+            let denied = item.excluded
+            guard !denied.isEmpty else { return false }
+            if item.words.isEmpty && denied.first == "lookup" { return true }
+            if !previous.isDisjoint(with: denied) { return false }
+            if !roles.isDisjoint(with: denied) {
+                if names.count > 1 && !Set(denied).isDisjoint(with: ["first", "last", "second"]) { return true }
+            }
+            if !actions.isDisjoint(with: item.words) && !Set(denied).isDisjoint(with: ["authorized", "allowed", "permitted"]) { return true }
+            let terms = denied.filter {
+                !actions.contains($0) && !routine.contains($0) && !["for", "in", "this", "today"].contains($0)
+            }
+            if let omitted = subject(terms) {
+                if names.contains(where: { $0.starts(with: omitted) }) { return true }
+                return !refresh.isDisjoint(with: denied.replacing(omitted, with: [])) && roles.isDisjoint(with: denied)
+            }
+            return !source.isDisjoint(with: denied) || !actions.isDisjoint(with: denied) || !refresh.isDisjoint(with: denied)
+        }
+
+        func consistent(_ item: Clause, names: [Phrase], source: Set<String>) -> Bool {
+            guard !withdrawn(item, names: names, source: source),
+                  previous.isDisjoint(with: item.words.subtracting(names.joined())),
+                  actions.isDisjoint(with: item.words) || item.words.isDisjoint(with: ["skip", "cancel", "stop"]) else { return false }
+            guard item.detail else { return true }
+            let named = Set(names.joined())
+            let narrow = item.words.contains("only")
+            let specifies = !source.isDisjoint(with: item.words) || !item.words.isDisjoint(with: ["conditions", "reading", "observation"])
+            for phrase in item.phrases {
+                guard let place = subject(phrase) else { continue }
+                if !formats.isDisjoint(with: place) && named.isDisjoint(with: place) { continue }
+                if names.contains(where: { $0.starts(with: place) }) {
+                    if narrow && names.count > 1 { return false }
+                } else if !named.isDisjoint(with: place) || (specifies && phrase.contains("only")) ||
+                            ((narrow || specifies) && item.places.contains(phrase)) {
+                    return false
+                }
+            }
+            return true
+        }
+
+        func covers(_ target: Phrase, source: Set<String>, fresh: Bool, work: [Clause]) -> Bool {
+            var found = false
+            var refreshed = false
+            var confirmed = Set<String>()
+            for item in work {
+                let subjects = targets(item)
+                let words = item.modifiers(of: target)
+                guard subjects.isEmpty || subjects == [target] else {
+                    if directed(item) || !item.detail { return false }
+                    continue
+                }
+                found = found || !subjects.isEmpty
+                refreshed = refreshed || !refresh.isDisjoint(with: words) || (words.contains("now") && directed(item))
+                confirmed.formUnion(source.intersection(item.words))
+            }
+            return found && (!fresh || refreshed) && source == confirmed
+        }
     }
 
     static func mixedOutcomes(_ pending: [Pending], asked: String) -> [String: String] {
