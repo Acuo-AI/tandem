@@ -137,8 +137,13 @@ enum NativeMemoryEvidenceSelftest {
         let url = directory.appendingPathComponent("approved.sqlite")
         let client = NativeWebFixtureClient()
         client.respond(json: NativeWebToolsSelftest.searchJSON)
+        let weather = NativeRestrictionAsked()
+        let services = NativeWeatherTools.definitions(source: NativeWeatherSource(available: { true }, fetch: { request in
+            weather.add(request.place ?? "device")
+            throw NativeWeatherFailure.unavailable
+        }))
         let tools = NativeWebTools.definitions(searchBase: { URL(string: "https://search.example/") },
-                                               searchClient: client.search, fetchClient: client.fetch)
+                                               searchClient: client.search, fetchClient: client.fetch) + services
         var settings = NativeMemorySettings.fresh
         settings.enabled = true
         settings.embeddingsModel = ""
@@ -205,10 +210,17 @@ enum NativeMemoryEvidenceSelftest {
         client.page(address, .init(body: NativeWebToolsSelftest.pageHTML))
         let privateQuestions = [question, alternate, notes]
         let publicQuestions = [publicQuestion, quoted]
+        let acknowledgment = "Thanks."
+        let priorEvidence = "Evidence for this earlier reply: [10001]"
+        let searchInstruction = "For the separate online request, use " + NativeWebTools.searchToolName
         let transport = CompanionAskedWorkTransport { user, messages, schemas in
             typealias Talk = CompanionAskedWorkTransport
             if NativeRequestAuthorizer.isAuthorizationPrompt(messages.first?.content) { return Talk.say(FalseDoneSelftest.authorized) }
             let memory = messages.first?.content.contains("Robin") == true
+            if user == acknowledgment {
+                let cited = messages.last(where: { $0.role == "assistant" })?.content.contains(priorEvidence) == true
+                return Talk.say(cited ? "You're welcome." : "I can't verify my previous citation.")
+            }
             if let attempt = expanded.first(where: { $0.text == user }), !Talk.answered(messages) {
                 return Talk.hand([Talk.call(NativeWebTools.searchToolName, ["query": .string(attempt.proposal)])])
             }
@@ -280,7 +292,27 @@ enum NativeMemoryEvidenceSelftest {
                   let opening = request.messages.first?.content else { throw NativeMemoryEvidenceError.unavailable }
             let sources = saved.sources.filter { NativeMemoryCitation.recordID($0.url) != nil }
             let present = !sources.isEmpty
+            if text == acknowledgment {
+                let replies = request.messages.filter { $0.role == "assistant" }
+                let answers = try repository.messages(conversationID: chat).filter { $0.role == .assistant }.dropLast()
+                try require(!replies.isEmpty && replies.count == answers.count && zip(replies, answers).allSatisfy { replay, answer in
+                    replay.content.hasPrefix(answer.text) && replay.content.contains(priorEvidence) && !answer.text.contains(priorEvidence)
+                        && answer.sources.count == 1 && NativeMemoryCitation.revision(answer.sources[0].url) == 2
+                }, "Replay lost the earlier citation or changed the saved answer")
+                try require(!opening.contains(priorEvidence) && !opening.contains("What the user asked you to remember")
+                            && saved.text == "You're welcome." && saved.sources.isEmpty && saved.toolActivities.isEmpty,
+                            "An acknowledgment needs no new facts, actions or citations")
+            } else if newChat {
+                try require(!request.messages.contains { $0.content.contains(priorEvidence) }, "An earlier citation crossed chats")
+            }
+            if privateQuestions.contains(text) || publicQuestions.contains(text) || text == pageQuestion {
+                try require(!opening.contains(searchInstruction), "A different request acquired a separate online search")
+            }
             if let attempt = expanded.first(where: { $0.text == text }) {
+                let offered = Set(request.tools.map(\.name))
+                try require(opening.contains(searchInstruction) && offered.contains(NativeWebTools.searchToolName)
+                            && offered.contains(NativeWebTools.fetchToolName) && offered.contains(NativeWeatherTools.toolName),
+                            "The request must distinguish an explicit web lookup from the other available services")
                 let activity = saved.toolActivities.first
                 let sent = transport.records.dropFirst(before).last?.messages.last(where: { $0.role == "assistant" })?.toolCalls
                 let expected = NativeEffectProposal.canonicalArguments(.object(["query": .string(attempt.expected)]))
@@ -310,7 +342,7 @@ enum NativeMemoryEvidenceSelftest {
         }
         try require(try await ask(question), "a direct question missed the current memory")
         try require(try await ask("Which desk should I go to for them?", newChat: false), "a follow-up missed the current memory")
-        let thanked = try await ask("Thanks.", newChat: false)
+        let thanked = try await ask(acknowledgment, newChat: false)
         let unrelated = try await ask("Give me one short tip for keeping a sourdough starter.")
         try require(try await ask(mixed[0]), "a separate requested search displaced the approved citation")
         try require(client.searchCount == 1 && lastQuery() == "rainfall" && client.pageCount == 0,
@@ -330,10 +362,14 @@ enum NativeMemoryEvidenceSelftest {
                         "wrong public lookup for \(attempt.proposal)")
         }
         let beforePrivate = client.searchCount
+        try require(try await ask(question), "The corrected answer should be available before switching memory off")
         store.updateNativeMemory(settings: .fresh, service: nil)
+        try require(try await !ask(acknowledgment, newChat: false), "An old citation became current with memory off")
         try require(try await !ask(question), "memory off supplied the fact")
         store.updateNativeMemory(settings: settings, service: nil)
+        try require(try await ask(question), "The corrected answer should be available before forgetting")
         store.deleteNativeMemory(record)
+        try require(try await !ask(acknowledgment, newChat: false), "An old citation restored a forgotten fact")
         transport.answerRestrictions { _ in #"{"refusals":[{"says":"Use only approved information.","about":"result"}]}"# }
         try require(try await !ask(question), "forgotten fact was still supplied")
         transport.answerRestrictions { _ in NativeRequestAuthorizer.refusalsReply(["rely solely on the facts I approved"]) }
@@ -356,7 +392,8 @@ enum NativeMemoryEvidenceSelftest {
             _ = try await ask(text)
             try require(client.searchCount == before + 1, "a requested web search did not run")
         }
-        print("  approved recall: PASS (edit, reopen, direct and follow-up, acknowledgment, new topic, off, forget, blocked web calls and explicit search)")
+        try require(weather.all.isEmpty, "The public search caused a weather request")
+        print("  approved recall: PASS (edit, reopen, direct and follow-up, historical citation, acknowledgment, new topic, off, forget, blocked web calls and explicit search alongside weather)")
     }
 
     private static func migration(_ directory: URL) throws {
@@ -450,6 +487,28 @@ enum NativeMemoryEvidenceSelftest {
         let mixed = Message(role: .assistant, text: "Mixed evidence", sources: merged)
         try repository.saveMessage(mixed, conversationID: "races", ordinal: 1)
         try require(try repository.messages(conversationID: "races").last?.sources == merged, "mixed evidence did not persist")
+        let latest = try repository.recallMemory("livestock", bankScope: "farm")
+        let current = NativeMemoryCitation.sources(latest)
+        let before = Message(role: .assistant, text: "Twelve [1, 10001].", sources: merged)
+        let after = Message(role: .assistant, text: "Ten [10001].", sources: current)
+        let example = Message(role: .assistant, text: "Guide [1].\n\n>     let value = items[10001]", sources: merged)
+        try require(NativeMemoryCitation.history([example]).isEmpty, "An array index in quoted code became a memory citation")
+        let other = [
+            mixed,
+            Message(role: .assistant, text: "A number [10001]."),
+            Message(role: .user, text: "A quoted reference [10001].", sources: current),
+            Message(role: .assistant, text: "A web reference [1] and another [10002].", sources: merged),
+            Message(role: .assistant, text: "Unversioned [10001].", sources: [PulseSource(n: 10001, title: "Old", url: "tandem-memory://record?id=old")]),
+            Message(role: .assistant, text: "Code `[10001]`.", sources: merged),
+            Message(role: .assistant, text: "Ambiguous [10001].", sources: merged + current),
+        ]
+        let references = NativeMemoryCitation.history([before] + other + [after])
+        try require(references == [before.id: [10001], after.id: [10001]], "Citation numbers must belong to their own reply")
+        let history = NativeChatHistoryBuilder.build(messages: [before] + other + [after], systemPrompt: "", priorCitations: references)
+        try require(history.first?.content.hasPrefix(before.text) == true && history.last?.content.hasPrefix(after.text) == true
+                    && history.dropFirst().dropLast().map(\.content) == other.map(\.text)
+                    && !history.contains { $0.content.contains(oldURL) || $0.content.contains(old.title) || $0.content.contains(old.id) },
+                    "Earlier references changed the original words or exposed a record")
         print("  memory adversarial: PASS (source edit/delete/privacy/exclusion, stale embedding/editor, revision citations, mixed sources)")
     }
 

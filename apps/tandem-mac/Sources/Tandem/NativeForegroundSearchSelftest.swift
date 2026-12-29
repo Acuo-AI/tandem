@@ -18,6 +18,10 @@ extension NativeHostSelftest {
                 let (client, web) = SelfTest.companionWebTools()
                 var search = web[0]
                 search.confirmationFor = { _ in true }
+                let weather = NativeWeatherTools.definitions(source: NativeWeatherSource(available: { true }, fetch: { _ in
+                    throw NativeWeatherFailure.unavailable
+                }))
+                let offered = [search] + weather
                 let script = NativeRestrictionScript(.text(NativeRequestAuthorizer.refusalsReply(["Use only approved information."]))) { _ in
                     .text(NativeRequestAuthorizer.refusalCheckReply(decision == .ruledOut ? .ruledOut : .notRuledOut))
                 }
@@ -27,7 +31,7 @@ extension NativeHostSelftest {
                 let admitted = NativeRestrictionAsked()
                 let proposal = NativeWebToolsSelftest.call("rain", search.name, #"{"query":"\#(proposed)","max_results":3}"#)
                 let transport = ScriptedNativeToolTransport(rounds: [proposal, NativeWebToolsSelftest.reply("I checked.")])
-                let loop = NativeToolLoop(transport: transport, registry: .init(definitions: [search]), willExecute: {
+                let loop = NativeToolLoop(transport: transport, registry: .init(definitions: offered), willExecute: {
                     admitted.add($0.request)
                     return decision != .stop
                 }, confirm: {
@@ -36,12 +40,17 @@ extension NativeHostSelftest {
                 }, restrictions: check).comparing(adapter)
                 var last: NativeToolActivity?
                 do {
-                    for try await value in loop.stream(messages: [.init(role: "user", content: text)], model: "fixture", enabledToolIDs: [search.id]) {
+                    for try await value in loop.stream(messages: [.init(role: "user", content: text)], model: "fixture", enabledToolIDs: Set(offered.map(\.id))) {
                         last = value.activities.last
                     }
                     try require(decision != .stop, "Stop must cancel before the request leaves")
                 } catch is CancellationError where decision == .stop {}
                 let allowed = decision == .allow || decision == .quoted || decision == .compound
+                let instruction = "For the separate online request, use " + search.name
+                let guided = transport.histories.filter { $0.first?.content.contains(instruction) == true }
+                try require(guided.count == 1 && guided.first == transport.histories.first
+                            && Set(transport.schemas.first?.map(\.name) ?? []) == [search.name, NativeWeatherTools.toolName],
+                            "Keep both choices available and guide only the initial request for \(decision)")
                 let query = client.lastSearch.flatMap { URLComponents(url: $0, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "q" }?.value }
                 try require(script.checkCalls > 0 && cards.all == (decision == .ruledOut ? [] : [expected])
                             && admitted.all == (allowed || decision == .stop ? [expected] : []) && last?.request == expected
