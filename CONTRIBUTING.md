@@ -47,6 +47,8 @@ docs/                          setup, memory, tool and integration guides
 
 From `apps/tandem-mac`, run `swift build` and `TANDEM_PROJECT_CONTEXT_SELFTEST=1 .build/debug/Tandem --selftest` for the provider and saved skill tests, including changes during delegated work.
 
+Run `TANDEM_PROMISE_SELFTEST=1 .build/debug/Tandem --selftest` in `apps/tandem-mac` to check scheduled replies. The fixture gives a separate project a temporary folder and checks which reads ran, what the chat displays and whether any files changed. It also checks a requested read after removing the folder.
+
 For project file search, run `TANDEM_PROJECT_CONTEXT_SELFTEST=1 .build/debug/Tandem --selftest` from `apps/tandem-mac` after building. The fixtures use disposable files and a recorded chat response. Check the sent excerpts, a same-named file in a different project, attachment access, edits, reopening citations, folder revocation and independent embedding consent.
 
 Run `TANDEM_PRIVATE_SITE_SELFTEST=1 .build/debug/Tandem --selftest` from the Mac app directory to check private sign-in and checkout. The test creates a temporary encrypted Vault with disposable keys and two local HTTP receivers. It checks HTML and JavaScript forms, the fields received, site changes, purchase rules and lost responses without making a real purchase.

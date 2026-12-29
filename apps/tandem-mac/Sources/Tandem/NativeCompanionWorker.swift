@@ -1259,8 +1259,12 @@ struct NativeCompanionRun {
         if let kept = NativeAskedRequest.kept(assignment: dot.assignment, refusals: dot.refusals) { lines.append(kept) }
         if let instructions = brief?.instructions, !instructions.isEmpty { lines.append(instructions) }
         if let searchNote = context.searchNote { lines.append(searchNote) }
-        lines.append(contentsOf: context.localAccessNotes)
-        lines.append(NativeFolderTools.workFolderNote(context.sharedFolders))
+        let inputs = scheduledInputs
+        if let inputs { lines.append(inputs.guidance) }
+        if inputs?.needsFolders != false {
+            lines.append(contentsOf: context.localAccessNotes)
+            lines.append(NativeFolderTools.workFolderNote(context.sharedFolders))
+        }
         lines.append("Current Mac time: \((now ?? environment.now()).formatted(date: .complete, time: .standard)) (\(TimeZone.current.identifier)). Use this clock for local time; no external lookup is needed.")
         if scheduled {
             lines.append("This scheduled run is read-only. If a change is requested, follow the person's fallback for when it cannot be made. Answer every remaining question first, then briefly say what was left unchanged. An edit alone needs no file inspection.")
@@ -1490,9 +1494,10 @@ struct NativeCompanionRun {
             checkpoint.requestedResults = requested.isEmpty ? nil : requested
         }
         try requireCoverage(checkpoint)
-        if dot.inReply || summaryOnly { checkpoint.keep = false }
+        let item = scheduledInputs?.itemAnswer(text, assignment: dot.assignment)
+        if dot.inReply || summaryOnly || item != nil { checkpoint.keep = false }
         let unresolved = checkpoint.effects.filter { $0.settled != true || $0.reason == NativeCompanionWorker.alreadyHappenedReason }
-        var text = text
+        var text = item ?? text
         var correction = correction
         if environment.host != nil || checkpoint.usesHistory == true {
             let bare = text.trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters)).lowercased() == "done"
@@ -1957,6 +1962,10 @@ struct NativeCompanionRun {
             return nil
         }
         if definition.effect == .read {
+            if let inputs = scheduledInputs, !inputs.needs(definition, arguments: arguments, context: context) {
+                checkpoint.answer(call, NativeCompanionWorker.message(inputs.guidance))
+                return nil
+            }
             let key = NativeCompanionWorker.idempotencyKey(task: task.id, attempt: checkpoint.attempt, round: checkpoint.rounds, call: call.id)
             let gate = try await restriction(definition, arguments, key: key, &checkpoint)
             if gate == .allowed {

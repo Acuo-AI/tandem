@@ -1,6 +1,7 @@
 import Foundation
 
 struct NativeRequestedFiles {
+    var names: [String] = []
     var files: [NativeRequestedResult] = []
     var canceled: Set<String> = []
     var appendTargets: Set<String> = []
@@ -42,6 +43,7 @@ struct NativeRequestedFiles {
             for match in line.matches(of: filename) {
                 guard let name = match.1 ?? match.2 ?? match.3 else { continue }
                 let target = String(name)
+                output.names.append(target)
                 let before = line[last..<match.range.lowerBound]
                 if line[..<match.range.lowerBound].contains(#/(?i)\bappend\b[^;!?\n]*\b(?:to|into)\s*$/#) {
                     output.appendTargets.insert(target)
