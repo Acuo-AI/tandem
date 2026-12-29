@@ -60,8 +60,10 @@ enum NativeFolderTools {
         return notes
     }
 
-    static func turnGrantNote(enabledIDs: Set<String>, grants: [FolderGrant]) -> String? {
-        enabledIDs.contains(toolID) || enabledIDs.contains(NativeCommandTools.toolID) ? grantNote(grants) : nil
+    static func turnGrantNote(enabledIDs: Set<String>, grants: [FolderGrant], typed: String = "") -> String? {
+        guard enabledIDs.contains(toolID) || enabledIDs.contains(NativeCommandTools.toolID), let folders = grantNote(grants) else { return nil }
+        guard existingAccessOnly(typed) else { return folders }
+        return folders + "\nUse only these folders for this request. If the requested file is outside them, don't try to list its parent or guess its contents. Explain how to choose Add folder in the attachment menu and select the folder containing the file."
     }
 
     static func grantNote(_ grants: [FolderGrant]) -> String? {
@@ -82,13 +84,21 @@ enum NativeFolderTools {
         return "Folders you can use for this (use full paths under them with the file tools; symbolic links are not followed):\n" + grantLines(grants)
     }
 
+    static func existingAccessOnly(_ text: String) -> Bool {
+        let scope = #"(?:access|permissions?)"#
+        let current = #"(?:the\s+|your\s+)?(?:(?:existing|current)\s+(?:folder\s+|file\s+)?\#(scope)|\#(scope)\s+you\s+already\s+have)"#
+        let limit = #"\b(?:only\s+(?:(?:use|using|with)\s+)?\#(current)|\#(current)\s+only)\b"#
+        let request = text.replacingOccurrences(of: #""[^"]*"|“[^”]*”|‘[^’]*’|(?m)^\s*>.*$"#, with: " ", options: .regularExpression)
+        return request.range(of: limit, options: [.regularExpression, .caseInsensitive]) != nil
+    }
+
     static func definitions(grants: @escaping @Sendable () -> [FolderGrant], ledger: NativeFileChangeLedger,
                             edits: NativeRuleDecision = .act(.rule), trash: NativeRuleDecision = .ask,
                             live: @escaping @Sendable (NativeActionClass) -> NativeRuleDecision? = { _ in nil },
                             liveTargets: (@Sendable (NativeActionClass, [[NativeRuleTarget]]) -> NativeRuleVerdict?)? = nil,
                             instruction: (@Sendable (NativeActionClass, [[NativeRuleTarget]], NativeProposedCall) -> NativeInstructionPending?)? = nil,
                             placeName: @escaping @Sendable (FolderGrant) -> String = { NativeFolderTools.location($0) },
-                            alwaysAvailable: Bool = false) -> [NativeToolDefinition] {
+                            alwaysAvailable: Bool = false, existingAccessOnly: Bool = false) -> [NativeToolDefinition] {
         let available: @Sendable () -> Bool = { alwaysAvailable || !grants().isEmpty }
         let access: @Sendable () -> NativeFolderAccess = { NativeFolderAccess(grants: grants()) }
         let editConfirmation: NativeToolConfirmation = edits.requiresConfirmation ? .required : .none
@@ -265,6 +275,20 @@ enum NativeFolderTools {
                     return shared.count == 1 ? shared[0].path : nil
                 }
                 return subjects(arguments, [key]).first?.first.flatMap { $0.kind == .folder ? $0.value : nil }
+            }
+            if existingAccessOnly, definition.effect == .read {
+                definition.admission = { arguments, _ in
+                    let current = access()
+                    do {
+                        if let path = arguments.folderString("path") {
+                            _ = try current.locate(path)
+                        } else {
+                            _ = try current.only()
+                        }
+                    } catch NativeFolderAccessError.outsideGrants(let path) {
+                        throw NativeRuleRefusal(why: NativeRuleWhy.folder(.fileEdits, path: path))
+                    }
+                }
             }
             guard let paths = keys[definition.name] else { return definition }
             var targeted = definition
