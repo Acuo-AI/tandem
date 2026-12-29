@@ -749,7 +749,7 @@ struct NativeToolLoop: Sendable {
     let transport: any NativeChatTransport
     let registry: NativeToolRegistry
     let executionTimeout: Duration
-    let maximumWebSearchCalls: Int
+    let maximumWebSearchCalls: Int?
     let authorize: @Sendable () async -> Bool
     let willExecute: @Sendable (NativeToolActivity) async -> Bool
     let confirm: @Sendable (NativeToolActivity) async -> Bool
@@ -882,7 +882,7 @@ struct NativeToolLoop: Sendable {
         transport: any NativeChatTransport,
         registry: NativeToolRegistry,
         executionTimeout: Duration = Self.defaultExecutionTimeout,
-        maximumWebSearchCalls: Int = 2,
+        maximumWebSearchCalls: Int? = nil,
         authorize: @escaping @Sendable () async -> Bool = { true },
         willExecute: @escaping @Sendable (NativeToolActivity) async -> Bool = { _ in true },
         confirm: @escaping @Sendable (NativeToolActivity) async -> Bool = { _ in false },
@@ -901,7 +901,7 @@ struct NativeToolLoop: Sendable {
         self.transport = transport
         self.registry = registry
         self.executionTimeout = executionTimeout
-        self.maximumWebSearchCalls = min(max(maximumWebSearchCalls, 0), Self.maximumCalls)
+        self.maximumWebSearchCalls = maximumWebSearchCalls.map { min(max($0, 0), Self.maximumCalls) }
         self.authorize = authorize
         self.willExecute = willExecute
         self.confirm = confirm
@@ -928,6 +928,9 @@ struct NativeToolLoop: Sendable {
                     var otherToolRan = false
                     var toolOrdinals: [String: Int] = [:]
                     var webSearchCount = 0
+                    let searchRequest = !companion && enabledToolIDs.contains(NativeWebTools.searchToolID) ? request : nil
+                    var search = NativeForegroundSearch(request: searchRequest, maximum: maximumWebSearchCalls)
+                    var recoveringPublisher = false
                     var issuedCallIDs: Set<String> = []
                     var searchResults: [String: NativeJSONValue] = [:]
                     var turnSources: [String: Int] = [:]
@@ -1023,7 +1026,10 @@ struct NativeToolLoop: Sendable {
                         guard round <= roundLimit else { break }
                         try await checkAuthorization()
                         let active = registry.active(enabledIDs: enabledToolIDs)
-                        let offered = NativeToolAdapter.carried(active, for: .chat).definitions.filter { !startedForThem || $0.id != NativeTaskTools.toolID }
+                        let offered = NativeToolAdapter.carried(active, for: .chat).definitions.filter {
+                            if recoveringPublisher { return $0.id == NativeWebTools.searchToolID && $0.name == NativeWebTools.searchToolName }
+                            return !startedForThem || $0.id != NativeTaskTools.toolID
+                        }
                         let definitions = Dictionary(offered.map { ($0.name, $0) }, uniquingKeysWith: { first, _ in first })
                         let offersTasks = definitions[NativeTaskTools.toolName]?.id == NativeTaskTools.toolID
                         if companion, offersTasks { canDelegate = true }
@@ -1045,7 +1051,9 @@ struct NativeToolLoop: Sendable {
                             let refreshed = try await current(history, base: &systemBase)
                             let allowance = schemas.isEmpty || group != nil ? nil : NativeToolAllowance(round: round, limit: roundLimit, used: callCount)
                             let researchNote = research ? NativeResearchHandoff.guidance : nil
-                            let guidance = [evidence.updateGuidance, allowance?.instruction, researchNote].compactMap { $0 }.joined(separator: "\n\n")
+                            let searchNote = definitions[NativeWebTools.searchToolName]?.id == NativeWebTools.searchToolID
+                                ? search.guidance(used: webSearchCount) : nil
+                            let guidance = [evidence.updateGuidance, allowance?.instruction, researchNote, searchNote].compactMap { $0 }.joined(separator: "\n\n")
                             let presented: @Sendable ([NativeChatMessage]) -> [NativeChatMessage] = { messages in
                                 guidance.isEmpty ? messages : NativeRequestShape.withOpeningInstruction(messages, guidance)
                             }
@@ -1494,6 +1502,7 @@ struct NativeToolLoop: Sendable {
                                 }
                                 if let askedKey, declinedCalls.contains(askedKey) { throw NativeToolError.failed(Self.declinedMessage) }
                                 let isSearch = definition.id == NativeWebTools.searchToolID && definition.name == NativeWebTools.searchToolName
+                                let isWebSource = isSearch || (definition.id == NativeWebTools.fetchToolID && definition.name == NativeWebTools.fetchToolName)
                                 let cacheKey = isSearch && definition.confirmation == .none
                                     ? try Self.serializedResult(.object(arguments)) : nil
                                 var value: NativeJSONValue
@@ -1503,7 +1512,8 @@ struct NativeToolLoop: Sendable {
                                     callCount -= 1
                                     value = cached
                                 } else {
-                                    if isSearch && webSearchCount >= maximumWebSearchCalls {
+                                    if isSearch && webSearchCount >= search.limit &&
+                                        !(recoveringPublisher && webSearchCount == search.limit && search.targetsMissing(arguments)) {
                                         stopped = true
                                         throw NativeToolError.failed("The lookup limit was reached. This call was not run.")
                                     }
@@ -1716,9 +1726,8 @@ struct NativeToolLoop: Sendable {
                                     let outcome = NativeChatEffects.settlement(for: value, toolName: call.name)
                                     if let recording, let ticket { await recording.settle(ticket, outcome) }
                                     if let writeKey, case .uncertain = outcome, boundary.reached { unconfirmedWrites.insert(writeKey) }
-                                    if isSearch || (definition.id == NativeWebTools.fetchToolID && definition.name == NativeWebTools.fetchToolName),
-                                       !Self.resultFailed(value, toolName: call.name) {
-                                        value = NativeWebTools.numbered(value, sources: &turnSources)
+                                    if isWebSource, !Self.resultFailed(value, toolName: call.name) {
+                                        value = search.numbered(value, sources: &turnSources, used: webSearchCount)
                                     }
                                     if let cacheKey, !Self.resultFailed(value, toolName: call.name) {
                                         searchResults[cacheKey] = value
@@ -1731,6 +1740,7 @@ struct NativeToolLoop: Sendable {
                                 unsuccessful = host != nil && NativeCompanionWorker.ranWithFailure(value)
                                 let interrupted = host != nil && NativeCompanionWorker.interrupted(value)
                                 let failed = unsuccessful || interrupted || Self.resultFailed(value, toolName: call.name)
+                                if isWebSource && !failed { search.observe(displayed) }
                                 if !failed, !companion, repeats.reused, let host {
                                     for earlier in repeats.confirmed where activities.contains(where: { $0.round == round && $0.id == earlier }) {
                                         try await host.run.confirmRepeatedStart(earlier, by: call.id)
@@ -1759,7 +1769,7 @@ struct NativeToolLoop: Sendable {
                                 if state == .succeeded, definition.id == NativeCompanionProfileTools.toolID, NativeToolTurnRecord.madeChange(definition, value) {
                                     profileChanged = true
                                 }
-                                if isSearch && webSearchCount >= maximumWebSearchCalls { stopped = true }
+                                if isSearch && webSearchCount >= search.limit && call.id != last.toolCalls.last?.id { stopped = true }
                             } catch is CancellationError {
                                 throw CancellationError()
                             } catch let refusal as NativeRuleRefusal {
@@ -1840,13 +1850,18 @@ struct NativeToolLoop: Sendable {
                             continuation.finish()
                             return
                         }
-                        if stopped || repairsSpent || (webSearchCount > 0 && webSearchCount >= maximumWebSearchCalls) || callCount >= Self.maximumCalls || round == roundLimit {
+                        let reachedLimit = webSearchCount > 0 && webSearchCount >= search.limit
+                        recoveringPublisher = reachedLimit && !recoveringPublisher && webSearchCount == search.limit && search.canRecover
+                            && !activities.contains { $0.toolID == NativeWebTools.searchToolID && $0.state != .succeeded }
+                        if stopped || repairsSpent || (reachedLimit && !recoveringPublisher) || callCount >= Self.maximumCalls || round == roundLimit {
                             if let settled = unsettledChange() {
                                 continuation.yield(NativeToolTurnSnapshot(content: settled, activities: activities))
                                 continuation.finish()
                                 return
                             }
-                            let answer = try await synthesize(history: history, base: systemBase, model: model, activities: activities, record: turnRecord, evidence: evidence, prefix: &content, neverRan: neverRan.line)
+                            let sourceNote = webSearchCount > 0 ? search.guidance(used: webSearchCount, closing: true) : nil
+                            let ending = neverRan.line + (sourceNote.map { "\n\n" + $0 } ?? "")
+                            let answer = try await synthesize(history: history, base: systemBase, model: model, activities: activities, record: turnRecord, evidence: evidence, prefix: &content, neverRan: ending)
                             try Task.checkCancellation()
                             let final = appending(answer.text)
                             if !companion {

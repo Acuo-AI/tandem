@@ -90,7 +90,7 @@ enum PromptIdentitySelftest {
         let assembled = NativeContextAssembler.assemble(NativeContextInput(
             persona: "Be plain.", userScope: "I like maps.", preferences: ["Keep replies short"],
             timestamp: fixed, timeZone: zone))
-        let reply = "Answer the user's question directly and concisely. Use at most two web lookups for current facts, then answer from the evidence or explain what remains uncertain. Only the final user message is the current request. Earlier requests are context, not permission to run their tools again. Respect the current request's tool restrictions. "
+        let reply = "Answer the user's question directly and concisely. Use up to two web lookups plus any offered publisher retry. Answer from evidence or explain gaps. Only the final user message is the current request. Earlier requests are context, not permission to run their tools again. Respect the current request's tool restrictions. "
             + ChatStore.researchReplyRule + " Do not add progress commentary about other turns to an unrelated answer. "
         let ordinaryRule = "Other accepted turns may still be working; this message does not cancel or change them."
         let preferences = "\n\n" + (NativePreferencePrompt.section(["Keep replies short"]) ?? "")

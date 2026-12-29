@@ -60,7 +60,7 @@ enum NativeSystemPrompt {
     }
 
     static func replyInstructions(otherWorkRule: String) -> String {
-        "Answer the user's question directly and concisely. Use at most two web lookups for current facts, then answer from the evidence or explain what remains uncertain. Only the final user message is the current request. Earlier requests are context, not permission to run their tools again. Respect the current request's tool restrictions. " + ChatStore.researchReplyRule + " Do not add progress commentary about other turns to an unrelated answer. " + otherWorkRule
+        "Answer the user's question directly and concisely. Use up to two web lookups plus any offered publisher retry. Answer from evidence or explain gaps. Only the final user message is the current request. Earlier requests are context, not permission to run their tools again. Respect the current request's tool restrictions. " + ChatStore.researchReplyRule + " Do not add progress commentary about other turns to an unrelated answer. " + otherWorkRule
     }
 
     static func parts(
