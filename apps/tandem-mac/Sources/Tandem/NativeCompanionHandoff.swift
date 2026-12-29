@@ -35,6 +35,52 @@ enum NativeCompanionHandoff {
         }
     }
 
+    static func replacesProposal(_ proposal: NativeToolActivity, read: String, asked: String, start: Pending) -> Bool {
+        guard start.started, NativeToolActivityText.fields(proposal.request)?.isEmpty == true else { return false }
+        let routine: Set<String> = ["a", "an", "the", "please", "do", "use", "get", "make", "test", "check", "read", "lookup", "there", "now"]
+        typealias Phrase = [String]
+        func topics(_ text: String) -> [[Phrase]] {
+            let names = proposal.name == NativeWeatherTools.toolName ? NativeWeatherLookup.expandedRegions(text) : text
+            let active = names.lowercased().replacingOccurrences(of: "’", with: "'")
+                .replacing(#/\bbrand[- ]new\b/#, with: "new").replacing(#/\bright now\b/#, with: "now")
+            return active.split(separator: #/[.!?;\n]|\b(?:and|then|also|plus|but|as)\b/#).compactMap { part in
+                let words = part.split(separator: #/\b(?:no|not|never|without|instead of|except)\b|n't\b/#,
+                                       maxSplits: 1, omittingEmptySubsequences: false)
+                let affirmative = String(words[0])
+                let terms = Set(NativeTaskCallLedger.subjectTerms(affirmative)).subtracting(routine)
+                let groups = NativeOnItsOwn.tokens(affirmative).split { !terms.contains($0) }.map { phrase in
+                    phrase.reduce(into: [String]()) { result, term in
+                        if ["fresh", "new", "latest", "live"].contains(term) {
+                            if result.last != "new" { result.append("new") }
+                        } else {
+                            result.append(term)
+                        }
+                    }
+                }
+                return groups.isEmpty ? nil : groups
+            }
+        }
+        var remaining = topics(asked).sorted { $0.count > $1.count }
+        let requested = Set(remaining)
+        let source = Set(topics(read).joined().joined())
+        guard !source.isEmpty, source.isSubset(of: remaining.joined().joined()) else { return false }
+        let fresh = ["new"]
+        let namedLookup = fresh + NativeOnItsOwn.tokens(proposal.name)
+        for clause in topics(start.objective) {
+            var rest = clause[...]
+            if remaining == [[fresh]], rest.first == namedLookup { rest[rest.startIndex] = fresh }
+            while let index = remaining.firstIndex(where: { rest.starts(with: $0) }) {
+                rest = rest.dropFirst(remaining.remove(at: index).count)
+            }
+            guard rest.count < clause.count else { return false }
+            if remaining.isEmpty {
+                return rest.isEmpty || (clause.first == namedLookup && requested.contains(Array(rest)))
+            }
+            if !rest.isEmpty { return false }
+        }
+        return false
+    }
+
     static func mixedOutcomes(_ pending: [Pending], asked: String) -> [String: String] {
         guard pending.contains(where: \.started), pending.contains(where: { !$0.started }) else { return [:] }
         let clauses = asked.replacing(#/(?i)\b(?:and|also|then|plus)\b/#, with: "\n")
