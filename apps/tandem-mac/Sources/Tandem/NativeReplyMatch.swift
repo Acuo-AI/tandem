@@ -100,7 +100,7 @@ struct NativeReplyMatch: Sendable {
         let supported = try await supportedProse(original == prose ? [prose] : [original, prose].compactMap { $0 })
         if !supported.isEmpty { parts.append(supported) }
         if !draft.kept.isEmpty { parts.append(draft.kept) }
-        parts.append(line)
+        if !line.isEmpty { parts.append(line) }
         return parts.joined(separator: "\n\n")
     }
 
@@ -276,6 +276,10 @@ extension NativeCompanionPromiseCheck {
 }
 
 extension NativeCompanionRun {
+    func verifiesReply(_ checkpoint: NativeCompanionCheckpoint) -> Bool {
+        environment.host != nil || checkpoint.usesHistory == true || checkpoint.effects.contains { $0.undone && $0.weatherNoticeID != nil }
+    }
+
     func correction(_ checkpoint: NativeCompanionCheckpoint, text: String) async throws -> String? {
         func identity(_ proposal: NativeEffectProposal) -> String {
             NativeCompanionCheckpoint.actionIdentity(toolID: proposal.toolID, function: proposal.function, arguments: proposal.argumentsJSON)
@@ -291,7 +295,7 @@ extension NativeCompanionRun {
             guard case .object(let fields)? = record.decisionReply, case .string(let given)? = fields["action"] else { return false }
             return NativeCardChoices.kind(wire: NativeCardChoices.split(given).choice)?.approves == true
         }
-        let verified = environment.host != nil || checkpoint.usesHistory == true
+        let verified = verifiesReply(checkpoint)
         var ran: [NativeEffectProposal] = []
         var declined: [NativeEffectProposal] = []
         for record in try environment.ledger.records(taskID: task.id) {
@@ -304,14 +308,15 @@ extension NativeCompanionRun {
                 declined.append(record.proposal)
             }
         }
-        let unresolved = verified ? checkpoint.effects.filter(\.undone) : []
+        let unresolved = verified ? checkpoint.reportNotes.filter(\.undone) : []
         let failed = unresolved.filter { $0.outcome == "failed" }.map(\.title)
         let missing = unresolved.filter {
             $0.outcome != "failed" && !declined.map(identity).contains($0.action ?? "")
-        }.map(\.title)
+        }
         guard !declined.isEmpty || !missing.isEmpty || !failed.isEmpty else { return nil }
-        let skipped = declined.map(shown) + missing
-        let attempts = checkpoint.effects.filter { $0.outcome == "failed" || $0.outcome == "done" }.map { ($0.title, $0.outcome == "failed") }
+        let skipped = declined.map(shown) + missing.filter { $0.weatherNoticeID == nil }.map(\.title)
+        let attempts = checkpoint.effects.filter { $0.weatherNoticeID == nil && ($0.outcome == "failed" || $0.outcome == "done") }
+            .map { ($0.title, $0.outcome == "failed") }
         let line = verified && (!failed.isEmpty || environment.host != nil) ? NativeHostAction.report(attempts, skipped: skipped) : NativeReplyMatch.line(skipped)
         if verified, text.trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters)).lowercased() == "done" {
             return line
@@ -320,8 +325,15 @@ extension NativeCompanionRun {
         let attempt = checkpoint.attempt
         let model = model
         let stopped = stopProbe
-        let notDone = declined.map(named) + missing + failed.map { $0 + " failed" }
-        let match = NativeReplyMatch(asked: dot.assignment, done: ran.map(named), notDone: notDone, line: line, ask: { messages in
+        let notDone = declined.map(named) + missing.map(\.title) + failed.map { $0 + " failed" }
+        var done = ran.map(named)
+        if unresolved.contains(where: { $0.weatherNoticeID != nil }) {
+            for source in checkpoint.sources ?? [] {
+                let type = source.read == true ? "Read web page" : "Found web search result"
+                done.append("\(type) [\(source.n)] on " + NativeActionDescription.quoted(URL(string: source.url)?.host ?? ""))
+            }
+        }
+        let match = NativeReplyMatch(asked: dot.assignment, done: done, notDone: notDone, line: line, ask: { messages in
             let key = NativeTheseusWorker.generationAttempt(attempt + "-ran", nonce: messages.last?.content ?? "")
             do {
                 let completion = try await NativeCompanionWorker.withDeadline(NativeCompanionPromise.judgeSeconds, stopped: stopped) {

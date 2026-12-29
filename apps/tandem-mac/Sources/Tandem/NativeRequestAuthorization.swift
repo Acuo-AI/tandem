@@ -200,6 +200,11 @@ enum NativeActionDescription {
             return "Read a web page on " + quoted(host)
         case (NativeWebTools.researchToolID, _):
             return "Do research on a question across web sources"
+        case (NativeWeatherTools.toolID, NativeWeatherTools.toolName):
+            guard let request = try? NativeWeatherRequest(arguments) else { return nil }
+            let forecast = request.days == 1 ? "today's forecast" : "the \(request.days)-day forecast starting today"
+            let location = request.place.map { "for the named place " + quoted($0) + " without using device location" } ?? "using device location"
+            return "Read current conditions and \(forecast) from Apple Weather \(location)"
         case (NativeTaskTools.toolID, NativeTaskTools.toolName):
             return handOff(string(arguments, "worker_type"), objective: nil)
         case (NativeScheduleTools.toolID, NativeScheduleTools.toolName):
