@@ -3535,9 +3535,10 @@ final class ChatStore: ObservableObject {
                 }
                 let admittedMemories = selectedMemories
                 if let transform = nativeMemorySelectionTransform { selectedMemories = transform(selectedMemories) }
+                let priorMessages = turnLocation(turn).map { Array(conversations[$0.conversation].messages.prefix($0.user ?? $0.reply)) } ?? []
+                let priorCitations = NativeMemoryCitation.history(priorMessages)
                 rememberedHeld.hold(memorySettings.enabled && recallsMemory
-                    ? NativeCompanionClaim.citedEarlier(turnLocation(turn).map { Array(conversations[$0.conversation].messages.prefix($0.user ?? $0.reply)) } ?? [],
-                                                        records: memoryRecords)
+                    ? NativeCompanionClaim.citedEarlier(priorMessages, records: memoryRecords)
                         + NativeCompanionClaim.rememberedLines(selectedMemories) : [])
                 var contracts = NativePresentationContract.chatDefaults
                 if offeredTools.contains(where: { NativeWebTools.researchCapableIDs.contains($0.id) }) {
@@ -3620,14 +3621,15 @@ final class ChatStore: ObservableObject {
                 let documents = (try? (repository as? LocalChatRepository)?.savedDocuments(in: id, messages: turnMessages, event: turn.companionEvent)) ?? [:]
                 compactionContexts[turn.id] = NativeChatCompactionContext(messages: turnMessages) { messages in
                     NativeChatHistoryBuilder.build(messages: messages, systemPrompt: "", imageLoader: imageLoader,
-                                                   capabilities: capabilityProfile, contextCeiling: contextCeiling, trackingHistory: true, documents: documents)
+                                                   capabilities: capabilityProfile, contextCeiling: contextCeiling, trackingHistory: true,
+                                                   documents: documents, priorCitations: priorCitations)
                 }
                 defer { compactionContexts[turn.id] = nil }
                 let summarized = summarizedRequest(turnMessages, conversationID: id)
                 let built = NativeChatHistoryBuilder.build(
                     messages: summarized.messages, systemPrompt: systemPrompt,
                     imageLoader: imageLoader, capabilities: capabilityProfile,
-                    contextCeiling: nativeConfig.options.contextCeiling, trackingHistory: true, documents: documents)
+                    contextCeiling: nativeConfig.options.contextCeiling, trackingHistory: true, documents: documents, priorCitations: priorCitations)
                 var history = NativeInterruptedHistory.beside(
                     summarized.summary.map { NativeChatCompactor.inserting($0, into: built, anchor: summarized.summarySource) } ?? built, note: previousReply)
                 if turn.companionEvent?.isOpening == true && !history.contains(where: { $0.role == "user" }) {

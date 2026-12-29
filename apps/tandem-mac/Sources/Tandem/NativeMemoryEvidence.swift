@@ -230,6 +230,27 @@ extension LocalChatRepository {
 enum NativeMemoryCitation {
     static let scheme = "tandem-memory"
     static let offset = 10_001
+
+    static func history(_ messages: [Message]) -> [UUID: [Int]] {
+        var cited = [UUID: [Int]]()
+        for message in messages where message.role == .assistant && message.state == .complete && !message.sources.isEmpty {
+            guard message.sources.contains(where: { $0.url.hasPrefix(scheme + ":") }) else { continue }
+            let sources = Dictionary(grouping: message.sources, by: \.n)
+            let refs = CitationResolver.cited(message.text, sources: message.sources).compactMap { source -> Int? in
+                guard sources[source.n]?.count == 1, let id = recordID(source.url), !id.isEmpty,
+                      revision(source.url) != nil else { return nil }
+                return source.n
+            }
+            if !refs.isEmpty { cited[message.id] = refs }
+        }
+        return cited
+    }
+
+    static func earlierEvidence(_ references: [Int]) -> String {
+        let cited = references.map { "[\($0)]" }.joined(separator: ", ")
+        return "Evidence for this earlier reply: \(cited) referred to approved memory supplied then. Its absence from the current sources alone does not invalidate the earlier answer. Use current sources for new claims."
+    }
+
     static func merging(_ research: [PulseSource], grounding: [PulseSource], memories: [NativeMemoryRanked]) -> [PulseSource] {
         research + grounding + sources(memories)
     }

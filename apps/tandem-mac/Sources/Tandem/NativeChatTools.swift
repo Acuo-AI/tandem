@@ -605,7 +605,8 @@ enum NativeChatHistoryBuilder {
         messages: [Message], systemPrompt: String,
         imageLoader: ((MessageAttachment) -> String?)? = nil,
         capabilities: ModelCapabilityProfile? = nil,
-        contextCeiling: Int? = nil, trackingHistory: Bool = false, documents: [UUID: String] = [:]
+        contextCeiling: Int? = nil, trackingHistory: Bool = false, documents: [UUID: String] = [:],
+        priorCitations: [UUID: [Int]] = [:]
     ) -> [NativeChatMessage] {
         var history: [NativeChatMessage] = []
         let prompt = systemPrompt.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -665,7 +666,8 @@ enum NativeChatHistoryBuilder {
             }
             let spoken = TandemAsk.modelText(message.text, ask: message.ask)
             if !spoken.isEmpty {
-                history.append(NativeChatMessage(role: "assistant", content: spoken))
+                let evidence = priorCitations[message.id].map { "\n\n" + NativeMemoryCitation.earlierEvidence($0) } ?? ""
+                history.append(NativeChatMessage(role: "assistant", content: spoken + evidence))
             }
         }
         if let capabilities, capabilities.acceptsImages {
@@ -1054,7 +1056,8 @@ struct NativeToolLoop: Sendable {
                             let researchNote = research ? NativeResearchHandoff.guidance : nil
                             let searchNote = definitions[NativeWebTools.searchToolName]?.id == NativeWebTools.searchToolID
                                 ? search.guidance(used: webSearchCount) : nil
-                            let guidance = [evidence.updateGuidance, allowance?.instruction, researchNote, searchNote].compactMap { $0 }.joined(separator: "\n\n")
+                            let publicSearch = round == 1 ? sourceScope.webGuidance(among: offered) : nil
+                            let guidance = [evidence.updateGuidance, allowance?.instruction, researchNote, searchNote, publicSearch].compactMap { $0 }.joined(separator: "\n\n")
                             let presented: @Sendable ([NativeChatMessage]) -> [NativeChatMessage] = { messages in
                                 guidance.isEmpty ? messages : NativeRequestShape.withOpeningInstruction(messages, guidance)
                             }

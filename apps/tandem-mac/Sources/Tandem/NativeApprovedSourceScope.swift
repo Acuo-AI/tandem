@@ -113,6 +113,13 @@ struct NativeApprovedSourceScope: Sendable {
         Set(value.lowercased().split { !$0.isLetter && !$0.isNumber })
     }
 
+    func webGuidance(among tools: [NativeToolDefinition]) -> String? {
+        guard !searches.isEmpty, tools.contains(where: {
+            $0.id == NativeWebTools.searchToolID && $0.name == NativeWebTools.searchToolName && $0.effect == .read
+        }) else { return nil }
+        return "For the separate online request, use \(NativeWebTools.searchToolName) with just the public search terms the person gave. Keep approved facts out of the query. Keep any place or date they specified. Do not add a place or time, use device location or substitute another service for that search. Respect the person's permissions and any decline."
+    }
+
     func resolved(_ calls: [NativeChatToolCall], among tools: [NativeToolDefinition]) -> [NativeChatToolCall] {
         guard !searches.isEmpty, calls.contains(where: { $0.name == NativeWebTools.searchToolName }),
               let search = tools.first(where: { $0.name == NativeWebTools.searchToolName && $0.id == NativeWebTools.searchToolID && $0.effect == .read }) else {
