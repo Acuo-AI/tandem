@@ -81,8 +81,9 @@ enum NativeWeatherSelftest {
         }
     }
 
-    static func report(place: String = "Paris, France", wind: Double = 10) -> NativeWeatherReport {
-        NativeWeatherReport(place: place, observedAt: Date(timeIntervalSince1970: 1_800_000_000), condition: "Clear",
+    static func report(place: String = "Paris, France", wind: Double = 10,
+                       observedAt: Date = Date(timeIntervalSince1970: 1_800_000_000), timeZone: String? = nil) -> NativeWeatherReport {
+        NativeWeatherReport(place: place, observedAt: observedAt, observationTimeZone: timeZone, condition: "Clear",
             temperature: 8, feelsLike: 7, temperatureUnit: "°C", wind: wind, windUnit: "km/h", rainChance: 0.2,
             days: [.init(date: "2027-01-15", condition: "Clear", high: 10, low: 5, rainChance: 0.2)],
             alerts: [.init(headline: "Wind warning", source: "Example weather agency", url: URL(string: "https://weatherkit.apple.com/alert")!)],
@@ -95,6 +96,7 @@ extension NativeWeatherSelftest {
     @MainActor
     static func recoveredRead() async throws {
         try checkedActions()
+        try observationTimes()
         try await ordinaryRead()
         for theseus in [true, false] {
             try await cityRead(theseus: theseus, reverse: true)
@@ -147,8 +149,30 @@ extension NativeWeatherSelftest {
             "Only a supported region alias groups two weather notices")
     }
 
+    private static func observationTimes() throws {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        func check(_ instant: String, _ zone: String?, _ expected: String) throws {
+            let fixture = report(observedAt: try Date(instant, strategy: .iso8601), timeZone: zone)
+            let result = try fixture.json()
+            guard case .object(let output) = result else { throw NativeToolError.failed("Missing observation") }
+            try NativeTaskFixture.require(output["observedAt"] == .string(expected) && output["observationTimeZone"] == zone.map(NativeJSONValue.string),
+                                          "Weather should show \(expected), received \(String(describing: output["observedAt"]))")
+            let restored = try decoder.decode(NativeWeatherReport.self, from: JSONSerialization.data(withJSONObject: result.any))
+            try NativeTaskFixture.require(restored == fixture && restored.days.first?.date == "2027-01-15",
+                                          "Observation offsets keep the instant and leave forecast dates unchanged")
+        }
+        try check("2027-01-15T11:05:23Z", "America/Los_Angeles", "2027-01-15T03:05:23-08:00")
+        try check("2027-01-15T07:57:23Z", "America/Los_Angeles", "2027-01-14T23:57:23-08:00")
+        try check("2027-07-07T11:05:23Z", "America/Los_Angeles", "2027-07-07T04:05:23-07:00")
+        try check("2027-11-07T08:30:00Z", "America/Los_Angeles", "2027-11-07T01:30:00-07:00")
+        try check("2027-11-07T09:30:00Z", "America/Los_Angeles", "2027-11-07T01:30:00-08:00")
+        try check("2027-01-14T22:10:00Z", "Asia/Kathmandu", "2027-01-15T03:55:00+05:45")
+        try check("2027-01-15T07:57:23Z", nil, "2027-01-15T07:57:23Z")
+    }
+
     private static func ordinaryRead() async throws {
-        let fixture = report(place: "Portland")
+        let fixture = report(place: "Portland", observedAt: try Date("2027-01-15T11:05:23Z", strategy: .iso8601), timeZone: "America/Los_Angeles")
         let places = NativeRestrictionAsked()
         let tools = NativeWeatherTools.definitions(source: .init(available: { true }, fetch: { request in
             places.add(request.place ?? "device")
@@ -164,6 +188,9 @@ extension NativeWeatherSelftest {
         }
         let run = try await SelfTest.restrictionDrive(tools, [SelfTest.restrictionRound(calls), SelfTest.restrictionDone], script: script,
             text: "Check Portland, Oregon today. Do not use device location or check more than one day.", cards: NativeRestrictionCards(approves: true))
+        let weather = run.transport.histories.last?.last { $0.role == "tool" }?.content
+        try NativeTaskFixture.require(weather?.contains("2027-01-15T03:05:23-08:00") == true,
+                                      "Ordinary chat gets the observation on the city's clock")
         try NativeTaskFixture.require(places.all == ["Portland, Oregon"] && NativeWeatherAttribution.report(in: run.activities) == fixture
             && run.activities.filter { $0.state == .failed && $0.result?.contains(NativeRefusalList.ruledOutSentence) == true }.count == 2,
             "Ordinary chat checks the device and forecast restrictions before reading only the named city: \(places.all)")
@@ -276,8 +303,10 @@ extension NativeWeatherSelftest {
                                  reverse: Bool = false, failedFirst: Bool = false, finished: Bool = true) async throws {
         let require = NativeTaskFixture.require
         let question = "Get the current weather for Portland, Oregon. Do not use device location."
+            + (reverse ? " Include the local observation date and time." : "")
         let second = reverse ? #"{"place":"Portland, OR, US","days":1}"# : #"{"place":"Portland, Oregon, United States","days":1}"#
         let reply = missing ? "I couldn't check the weather." : "Portland is clear at 8°C."
+            + (reverse ? " Observed January 14 at 11:57 PM PST." : "")
         let calls = NativeChatRulesCounter()
         let reads = NativeChatRulesCounter()
         let rig = try NativeHandedOffFixture.rig(rules: [:], ordinals: theseus, script: { _ in
@@ -296,7 +325,8 @@ extension NativeWeatherSelftest {
             return .text(NativeRequestAuthorizer.refusalCheckReply(calls.count == 3 || failedFirst ? .notRuledOut : decision))
         })
         rig.harness.model.match { _ in #"{"claims": true}"# }
-        let fixture = report(place: reverse ? "Portland, Oregon" : "Portland", wind: 12.123456789012345)
+        let fixture = report(place: reverse ? "Portland, Oregon" : "Portland", wind: 12.123456789012345,
+                             observedAt: try Date("2027-01-15T07:57:23Z", strategy: .iso8601), timeZone: "America/Los_Angeles")
         let tools = NativeWeatherTools.definitions(source: NativeWeatherSource(available: { true }, fetch: { request in
             reads.hit()
             guard request.place == (reverse ? "Portland, OR, US" : "Portland, Oregon, United States"), !missing else { throw NativeWeatherFailure.unavailable }
@@ -338,6 +368,9 @@ extension NativeWeatherSelftest {
                         "The exact retry resolves the skipped weather lookup and leaves the invalid sibling open")
         }
         if finished {
+            let stamp = "2027-01-14T23:57:23-08:00"
+            let shown = rig.model.work.allRequests.joined().contains { $0.role == "tool" && $0.content.contains(stamp) }
+            try require(shown && result.weatherResult?.contains(stamp) == true, "The companion receives and saves the local observation before midnight")
             try require(result.report == reply && message?.text.contains(reply) == true && rig.harness.model.matchCalls.isEmpty
                         && NativeWeatherAttribution.report(in: message?.toolActivities ?? []) == fixture,
                         "The receipt-backed weather answer reaches chat without a false correction")

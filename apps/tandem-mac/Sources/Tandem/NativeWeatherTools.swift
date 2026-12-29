@@ -51,6 +51,7 @@ struct NativeWeatherReport: Codable, Equatable, Sendable {
 
     let place: String
     let observedAt: Date
+    var observationTimeZone: String?
     let condition: String
     let temperature: Double
     let feelsLike: Double
@@ -64,7 +65,11 @@ struct NativeWeatherReport: Codable, Equatable, Sendable {
 
     func json() throws -> NativeJSONValue {
         let encoder = JSONEncoder()
-        encoder.dateEncodingStrategy = .iso8601
+        let zone = observationTimeZone.flatMap(TimeZone.init(identifier:)) ?? .gmt
+        encoder.dateEncodingStrategy = .custom { date, encoder in
+            var value = encoder.singleValueContainer()
+            try value.encode(date.ISO8601Format(.init(timeZoneSeparator: .colon, timeZone: zone)))
+        }
         return try NativeJSONValue(any: JSONSerialization.jsonObject(with: encoder.encode(self)))
     }
 }
@@ -113,7 +118,7 @@ enum NativeWeatherTools {
         guard source.available() else { return [] }
         return [NativeToolDefinition(
             id: toolID, name: toolName, title: "Check the weather",
-            description: "Reads current conditions and up to ten days of forecast from Apple Weather. When to use: the person asks about weather for a place or their current location. When not to use: historical weather or unattended updates. Effects: read only; a request without a place may ask for Mac location permission once. Returns current conditions, forecast, units, alerts and attribution. Use the returned units and facts. Include weather attribution and preserve alert headlines, issuing agencies and links exactly. If location is unavailable, ask for a city. If weather fails, say so plainly without inventing conditions.",
+            description: "Reads current conditions and up to ten days of forecast from Apple Weather. When to use: the person asks about weather for a place or their current location. When not to use: historical weather or unattended updates. Effects: read only; a request without a place may ask for Mac location permission once. Returns current conditions, forecast, units, alerts and attribution. Use the returned units and facts. For the place's observation, use the date, time and offset in observedAt directly. The Mac's clock and forecast dates may differ. If the place's time zone is unknown, observedAt is UTC (Z). Include weather attribution and preserve alert headlines, issuing agencies and links exactly. If location is unavailable, ask for a city. If weather fails, say so plainly without inventing conditions.",
             parameters: .object([
                 "type": .string("object"),
                 "properties": .object([

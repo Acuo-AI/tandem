@@ -11,17 +11,17 @@ final class NativeWeatherService {
     func fetch(_ request: NativeWeatherRequest) async throws -> NativeWeatherReport {
         let coordinate: CLLocation
         let place: String
-        let timeZone: TimeZone
+        let timeZone: TimeZone?
         if let named = request.place {
             let match = try await NativeWeatherGeocoding.named(named)
             coordinate = CLLocation(latitude: match.latitude, longitude: match.longitude)
             place = match.name ?? named
-            timeZone = match.timeZone ?? .current
+            timeZone = match.timeZone
         } else {
             coordinate = try await location.current()
             let match = try? await NativeWeatherGeocoding.nearby(latitude: coordinate.coordinate.latitude, longitude: coordinate.coordinate.longitude)
             place = match?.area ?? NativeWeatherPlace.currentLocation
-            timeZone = match?.timeZone ?? .current
+            timeZone = match?.timeZone
         }
         try Task.checkCancellation()
         async let result = WeatherService.shared.weather(for: coordinate)
@@ -30,10 +30,10 @@ final class NativeWeatherService {
         let units = NativeWeatherUnits(locale: .current)
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.timeZone = timeZone
+        formatter.timeZone = timeZone ?? .current
         formatter.dateFormat = "yyyy-MM-dd"
         return NativeWeatherReport(
-            place: place, observedAt: weather.currentWeather.date,
+            place: place, observedAt: weather.currentWeather.date, observationTimeZone: timeZone?.identifier,
             condition: weather.currentWeather.condition.description,
             temperature: units.temperature(weather.currentWeather.temperature),
             feelsLike: units.temperature(weather.currentWeather.apparentTemperature),
