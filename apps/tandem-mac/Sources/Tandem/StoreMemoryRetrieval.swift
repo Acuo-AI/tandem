@@ -64,6 +64,10 @@ extension ChatStore {
         let liveScope = nativeMemorySettings.bankScope
         let now = nativeMemoryNow()
         var trace = NativeMemoryRetrievalTrace(query: semanticText, mode: .lexical, rerankNote: "No rerank ran.", vectorStatus: "")
+        if NativeMemoryRetrieval.acknowledgment(text) {
+            trace.notes.append("The message was an acknowledgment, so saved memory was not searched.")
+            return NativeMemoryRetrievalResult(selected: [], trace: trace)
+        }
         let settingsUnchanged: () -> Bool = { [weak self] in
             guard let self else { return false }
             return self.nativeMemorySettings.enabled && self.nativeMemorySettings.sensitiveHandling == sensitive && self.nativeMemorySettings.bankScope == liveScope

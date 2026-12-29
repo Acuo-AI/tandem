@@ -1493,6 +1493,13 @@ struct NativeToolLoop: Sendable {
                                     throw answer
                                 }
                                 if let askedKey, declinedCalls.contains(askedKey) { throw NativeToolError.failed(Self.declinedMessage) }
+                                if let typed = self.request?.text ?? restrictionCheck?.text,
+                                   NativeApprovedSourceScope.excludes(definition, arguments: arguments, request: typed,
+                                                                      found: NativeResearchSources.lift(activities).map(\.url)) {
+                                    usesStart = false
+                                    refused = true
+                                    throw NativeToolError.failed(NativeRefusalList.ruledOutSentence)
+                                }
                                 let isSearch = definition.id == NativeWebTools.searchToolID && definition.name == NativeWebTools.searchToolName
                                 let cacheKey = isSearch && definition.confirmation == .none
                                     ? try Self.serializedResult(.object(arguments)) : nil

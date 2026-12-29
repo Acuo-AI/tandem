@@ -40,6 +40,9 @@ enum NativeMemoryRetrievalLimits {
         "go", "ok", "hi", "oh", "im", "i'm", "it's", "that's", "don't", "can't", "i'll", "i've", "i'd", "you're", "what's", "let's",
         "today", "tomorrow", "yesterday", "going", "come", "came", "back", "give", "gave", "take", "took", "put", "keep", "kept", "kind", "sort",
     ]
+    static let commonForms = commonWords.union([
+        "keeps", "keeping", "gets", "getting", "gives", "giving", "asks", "asking", "likes", "liked", "liking", "says", "saying",
+    ])
 
     static func configured(_ name: String, _ fallback: Double, _ environment: [String: String]) -> Double {
         guard let raw = SettingsEnvironment(environment)[name]?.value.trimmingCharacters(in: .whitespacesAndNewlines), let value = Double(raw), value.isFinite, value > 0, value <= 1 else { return fallback }
@@ -327,8 +330,17 @@ enum NativeMemoryRetrieval {
         word.count >= letters || word.contains { $0.isNumber }
     }
 
-    static func words(_ text: String, letters: Int = NativeMemoryRetrievalLimits.wordLetters) -> Set<String> {
-        Set(tokens(text).filter { counts($0.word, letters: letters) && ($0.named || !NativeMemoryRetrievalLimits.commonWords.contains($0.word)) }.map(\.word))
+    static func words(_ text: String, letters: Int = NativeMemoryRetrievalLimits.wordLetters,
+                      excluding common: Set<String> = NativeMemoryRetrievalLimits.commonWords) -> Set<String> {
+        Set(tokens(text).filter { counts($0.word, letters: letters) && ($0.named || !common.contains($0.word)) }.map(\.word))
+    }
+
+    static func acknowledgment(_ text: String) -> Bool {
+        guard !text.contains("?") else { return false }
+        let terms = tokens(text).map(\.word)
+        let replies: Set<String> = ["thanks", "thank", "thx", "cheers", "ok", "okay", "understood"]
+        let modifiers: Set<String> = ["you", "very", "so", "much", "many", "really", "great", "perfect", "that", "helps", "a", "lot"]
+        return terms == ["got", "it"] || (terms.contains(where: replies.contains) && terms.allSatisfy { replies.contains($0) || modifiers.contains($0) })
     }
 
     static func held(_ records: [NativeMemoryRecord], letters: Int = NativeMemoryRetrievalLimits.wordLetters) -> Set<String> {
@@ -351,7 +363,8 @@ enum NativeMemoryRetrieval {
     static func relevant(_ ordered: [NativeMemoryCandidate], current: String, previous: String?,
                          similarityFloor: Double = NativeMemoryRetrievalLimits.similarityFloor,
                          similarityMargin: Double = NativeMemoryRetrievalLimits.similarityMargin) -> [NativeMemoryCandidate] {
-        let asked = words(current).union(previous.map { words($0) } ?? [])
+        let common = NativeMemoryRetrievalLimits.commonForms
+        let asked = words(current, excluding: common).union(previous.map { words($0, excluding: common) } ?? [])
         return ordered.indices.filter { index in
             if shares(asked, with: ordered[index]) { return true }
             guard let cosine = ordered[index].cosine, cosine >= similarityFloor, let typical = ordered[index].typical else { return false }

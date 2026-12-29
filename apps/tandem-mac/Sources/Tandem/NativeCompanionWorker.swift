@@ -1751,6 +1751,10 @@ struct NativeCompanionRun {
     func restriction(_ definition: NativeToolDefinition, _ arguments: [String: NativeJSONValue], key: String,
                      _ checkpoint: inout NativeCompanionCheckpoint) async throws -> NativeHandedOffGate {
         guard dot.mode == "manual", !origin.unattended else { return .allowed }
+        if NativeApprovedSourceScope.excludes(definition, arguments: arguments, request: brief?.amendment ?? typedRequest,
+                                              found: checkpoint.sources?.map(\.url) ?? []) {
+            return .ruledOut
+        }
         let earlier = brief?.earlierRequests ?? []
         guard dot.refusals != nil || !earlier.isEmpty else { return .allowed }
         let typed = await restrictionText()

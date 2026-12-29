@@ -49,6 +49,14 @@ enum NativeMemoryRelevanceSelftest {
         func named(_ current: String) -> [String] { NativeMemoryRetrieval.relevant(people, current: current, previous: nil).map(\.record.id) }
         try require(named("What should I get Al?") == ["al"] && named("Tell me about Will") == ["will"] && named("Will it rain?").isEmpty,
                     "a question that names someone gets their memory, even a two-letter name or one that is also a common word")
+        try require(named("Who keeps the score?").isEmpty && named("Any tips for keeping score?").isEmpty
+                    && named("Who keeps bees?") == ["will"] && named("Who likes hiking?").isEmpty,
+                    "common verbs do not establish relevance, while a shared subject still does")
+        for noun in ["cans", "wells"] {
+            let item = candidate("stored", title: "Location", detail: "The \(noun) are in the yard.")
+            try require(NativeMemoryRetrieval.relevant([item], current: "Where are the \(noun)?", previous: nil).count == 1,
+                        "an exact noun match should not be treated as a form of a common word")
+        }
         let now = Date(timeIntervalSince1970: 2_000_000_000)
         var count = SelfTest.memoryFixtureRecord("flock-count", title: "Flock", details: ["Current count: 10"], now: now)
         count.domainEntityID = UUID()
@@ -202,6 +210,14 @@ enum NativeMemoryRelevanceSelftest {
         try require(asked.trace?.mode == .fused && asked.selected.map(\.record.id) == ["drink"],
                     "a paraphrase with no word in common is kept by meaning, and the unrelated memory is not: \(asked.trace?.summary ?? "")")
         let earlier: [(Message.Role, String)] = [(.user, "Where do I get my coffee?"), (.assistant, "From the cafe downstairs, an espresso.")]
+        let before = service.embeds
+        for text in ["Thank you so much!", "Okay, thanks.", "Got it.", "Thanks, that's great!"] {
+            let done = await store.retrieveApprovedMemory(text, history: history(earlier), settings: settings, service: service)
+            try require(done.selected.isEmpty && done.trace?.lexical.isEmpty == true && service.embeds == before,
+                        "an acknowledgment should not search previous requests or send them to the embeddings service")
+        }
+        let another = await store.retrieveApprovedMemory("Thanks! Where does the dog sleep?", settings: settings, service: service)
+        try require(another.selected.map(\.record.id) == ["dog"], "gratitude beside a question must not suppress recall")
         let followed = await store.retrieveApprovedMemory("Is it any good?", history: history(earlier), settings: settings, service: service)
         try require(followed.selected.map(\.record.id) == ["drink"], "a follow-up keeps it through the message before: \(followed.trace?.summary ?? "")")
         let later = earlier + [(.user, "Is it any good?"), (.assistant, "You have said the espresso there is the best nearby.")]

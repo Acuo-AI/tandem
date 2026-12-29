@@ -167,7 +167,7 @@ enum NativeContextAssembler {
     \(privacyRule)
     """
 
-    static let toolGuidance = "Use the function tools included with this request whenever one can answer or carry out the user's explicit request. Do not claim that you lack access to a capability represented by an available tool. Follow the schemas, use discovery tools before guessing identifiers or names, and answer from returned tool data."
+    static let toolGuidance = "Use tools to carry out the user's explicit request. Stay within the sources the user allows. If limited to previously approved facts, skip web lookups and say when you can't tell. Do not claim that you lack access to available tools. Follow schemas, discover names and IDs before guessing, and answer from tool results."
 
     static let truncationMarker = "\n[truncated to fit the context budget]"
 
