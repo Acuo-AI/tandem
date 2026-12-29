@@ -930,6 +930,7 @@ struct NativeToolLoop: Sendable {
                     var webSearchCount = 0
                     let searchRequest = !companion && enabledToolIDs.contains(NativeWebTools.searchToolID) ? request : nil
                     var search = NativeForegroundSearch(request: searchRequest, maximum: maximumWebSearchCalls)
+                    let sourceScope = NativeApprovedSourceScope(request?.text ?? restrictionCheck?.text)
                     var recoveringPublisher = false
                     var issuedCallIDs: Set<String> = []
                     var searchResults: [String: NativeJSONValue] = [:]
@@ -1105,6 +1106,7 @@ struct NativeToolLoop: Sendable {
                                 }
                                 let stream = host?.stream(round: round, messages: request.history, budget: request.budget, window: served,
                                                           offered: offered, activities: activities, record: turnRecord, promise: promise,
+                                                          sourceScope: sourceScope,
                                                           validate: validate, validateProgress: { try await check(true) }, model: requestStream) ?? requestStream()
                                 var recorded = false
                                 for try await snapshot in stream {
@@ -1115,7 +1117,9 @@ struct NativeToolLoop: Sendable {
                                         if !guidance.isEmpty { history.replaceSubrange(0..<1, with: opening) }
                                         await reportFit?(fit.missing)
                                     }
-                                    let snapshot = group == nil ? NativeToolNames.resolved(snapshot, among: offered.filter { $0.isAvailable() }.map(\.name)) : snapshot
+                                    let named = group == nil ? NativeToolNames.resolved(snapshot, among: offered.filter { $0.isAvailable() }.map(\.name)) : snapshot
+                                    let calls = host == nil ? sourceScope.resolved(named.toolCalls, among: offered) : named.toolCalls
+                                    let snapshot = NativeChatStreamSnapshot(content: named.content, toolCalls: calls, finishReason: named.finishReason, usage: named.usage)
                                     last = snapshot
                                     for call in snapshot.toolCalls {
                                         let definition = definitions[call.name]
@@ -1501,9 +1505,7 @@ struct NativeToolLoop: Sendable {
                                     throw answer
                                 }
                                 if let askedKey, declinedCalls.contains(askedKey) { throw NativeToolError.failed(Self.declinedMessage) }
-                                if let typed = self.request?.text ?? restrictionCheck?.text,
-                                   NativeApprovedSourceScope.excludes(definition, arguments: arguments, request: typed,
-                                                                      found: NativeResearchSources.lift(activities).map(\.url)) {
+                                if sourceScope.excludes(definition, arguments: arguments, found: NativeResearchSources.lift(activities).map(\.url)) {
                                     usesStart = false
                                     refused = true
                                     throw NativeToolError.failed(NativeRefusalList.ruledOutSentence)

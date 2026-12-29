@@ -1058,6 +1058,16 @@ struct NativeCompanionRun {
 
     var typedRequest: String { typedText.value ?? dot.typedRequest }
 
+    var sourceScope: NativeApprovedSourceScope {
+        NativeApprovedSourceScope(dot.mode == "manual" && !origin.unattended ? brief?.amendment ?? typedRequest : nil)
+    }
+
+    func scoped(_ result: NativeTaskGenerationCompletion) -> NativeTaskGenerationCompletion {
+        guard result.toolCalls.contains(where: { $0.name == NativeWebTools.searchToolName }) else { return result }
+        let calls = sourceScope.resolved(result.toolCalls, among: advertised)
+        return NativeTaskGenerationCompletion(content: result.content, toolCalls: calls, finishReason: result.finishReason)
+    }
+
     func readTyped() async {
         guard typedText.value == nil else { return }
         var text = dot.typedRequest
@@ -1399,10 +1409,10 @@ struct NativeCompanionRun {
         let completion = try await NativeTaskRequestPreparation.$prepare.withValue(refresh) {
             if let host = environment.host {
                 return try await host.infer(self, checkpoint, prompt: prompt, now: now) { _ in
-                    try await model("work-\(round)", attempt, 0, prompt, tools, "auto")
+                    try await scoped(model("work-\(round)", attempt, 0, prompt, tools, "auto"))
                 }
             }
-            return try await model("work-\(round)", attempt, 0, prompt, tools, "auto")
+            return try await scoped(model("work-\(round)", attempt, 0, prompt, tools, "auto"))
         }
         try checkReply(issued, draft: completion.toolCalls.isEmpty ? checkpoint : nil)
         var next = checkpoint
@@ -1757,8 +1767,7 @@ struct NativeCompanionRun {
     func restriction(_ definition: NativeToolDefinition, _ arguments: [String: NativeJSONValue], key: String,
                      _ checkpoint: inout NativeCompanionCheckpoint) async throws -> NativeHandedOffGate {
         guard dot.mode == "manual", !origin.unattended else { return .allowed }
-        if NativeApprovedSourceScope.excludes(definition, arguments: arguments, request: brief?.amendment ?? typedRequest,
-                                              found: checkpoint.sources?.map(\.url) ?? []) {
+        if sourceScope.excludes(definition, arguments: arguments, found: checkpoint.sources?.map(\.url) ?? []) {
             return .ruledOut
         }
         let earlier = brief?.earlierRequests ?? []

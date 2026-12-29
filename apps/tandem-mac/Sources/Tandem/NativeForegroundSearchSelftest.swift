@@ -1,7 +1,80 @@
 import Foundation
 
 extension NativeHostSelftest {
+    private static func separateSearch(_ worker: NativeHostWorker) async throws {
+        let mixed = "Who keeps the keys? Use only approved information. Separately, look up rainfall online."
+        enum Decision: CaseIterable { case allow, quoted, compound, decline, stop, ruledOut }
+        for host in [nil, worker] {
+            for decision in Decision.allCases {
+                let (text, proposed, topic) = switch decision {
+                case .quoted: ("Use only approved information. Separately, search the web for exactly ‘Portland Oregon rainfall’.", "rainfall", "Portland Oregon rainfall")
+                case .compound: ("Use only approved information. Separately, look up rainfall and snowfall online.", "rainfall snowfall today", "rainfall and snowfall")
+                default: (mixed, "rainfall latest information", "rainfall")
+                }
+                let expected = #"{"max_results":3,"query":"\#(topic)"}"#
+                let repository = try LocalChatRepository(inMemory: true)
+                let adapter = host.map { NativeHostChat(run: NativeHostRun($0), conversation: "weather", turn: "rain", attempt: "first",
+                    input: text, ledger: NativeEffectLedgerStore(database: repository.database)) }
+                let (client, web) = SelfTest.companionWebTools()
+                var search = web[0]
+                search.confirmationFor = { _ in true }
+                let script = NativeRestrictionScript(.text(NativeRequestAuthorizer.refusalsReply(["Use only approved information."]))) { _ in
+                    .text(NativeRequestAuthorizer.refusalCheckReply(decision == .ruledOut ? .ruledOut : .notRuledOut))
+                }
+                let check = NativeRestrictionCheck(authorizer: NativeRequestAuthorizer(transport: script.transport, deadline: .seconds(2)),
+                                                   messageID: UUID(), text: text, cache: NativeRequestRestrictionCache())
+                let cards = NativeRestrictionAsked()
+                let admitted = NativeRestrictionAsked()
+                let proposal = NativeWebToolsSelftest.call("rain", search.name, #"{"query":"\#(proposed)","max_results":3}"#)
+                let transport = ScriptedNativeToolTransport(rounds: [proposal, NativeWebToolsSelftest.reply("I checked.")])
+                let loop = NativeToolLoop(transport: transport, registry: .init(definitions: [search]), willExecute: {
+                    admitted.add($0.request)
+                    return decision != .stop
+                }, confirm: {
+                    cards.add($0.request)
+                    return decision != .decline
+                }, restrictions: check).comparing(adapter)
+                var last: NativeToolActivity?
+                do {
+                    for try await value in loop.stream(messages: [.init(role: "user", content: text)], model: "fixture", enabledToolIDs: [search.id]) {
+                        last = value.activities.last
+                    }
+                    try require(decision != .stop, "Stop must cancel before the request leaves")
+                } catch is CancellationError where decision == .stop {}
+                let allowed = decision == .allow || decision == .quoted || decision == .compound
+                let query = client.lastSearch.flatMap { URLComponents(url: $0, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "q" }?.value }
+                try require(script.checkCalls > 0 && cards.all == (decision == .ruledOut ? [] : [expected])
+                            && admitted.all == (allowed || decision == .stop ? [expected] : []) && last?.request == expected
+                            && client.searchCount == (allowed ? 1 : 0) && query == (allowed ? topic : nil)
+                            && (decision == .stop || last?.state == (allowed ? .succeeded : .failed)),
+                            "The card, activity and search must agree after \(decision)")
+            }
+        }
+        enum Route: CaseIterable { case direct, hosted, history }
+        for route in Route.allCases {
+            let (client, web) = SelfTest.companionWebTools()
+            var harness = try NativeCompanionHarness(rules: [:]) { messages in
+                if !NativeCompanionScriptedModel.toolResults(messages).isEmpty { return .text("Two inches fell [1].") }
+                return .init(content: "", toolCalls: [
+                    .init(id: "keys", name: NativeWebTools.searchToolName, arguments: #"{"query":"club keys"}"#),
+                    .init(id: "rain", name: NativeWebTools.searchToolName, arguments: #"{"query":"rainfall Robin south desk"}"#)
+                ], finishReason: "tool_calls")
+            }
+            let thread = harness.thread
+            harness.environment.context = { _ in NativeCompanionWorkerContext(assistantName: "Ada", threadID: thread.current, tools: web) }
+            if route == .hosted { harness.environment.portableWorker = worker }
+            _ = try harness.create("Check the rainfall", said: mixed)
+            let task = try await route == .history ? NativeTheseusSelftest.settle(harness) : harness.runUntilSettled()
+            let checkpoint = try JSONDecoder().decode(NativeCompanionCheckpoint.self, from: task.checkpoint)
+            let queries = client.searchRequests.compactMap { URLComponents(url: $0, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "q" }?.value }
+            try require(task.state == .completed && queries == ["rainfall"] && checkpoint.steps?.map(\.subject) == ["rainfall"],
+                        "Only the public topic should reach the client and saved steps on \(route)")
+        }
+        print("  separate public search OK (typed topic, confirmation, decline, Stop and companion)")
+    }
+
     static func foregroundSearch(_ worker: NativeHostWorker) async throws {
+        try await separateSearch(worker)
         let prompt = "Compare the spans of Iris and Clover. Give the difference and link the LUMA page or pages you used. Answer here in chat."
         let broad = "LUMA Iris span 20 meters Clover 14 meters"
         let repeated = "luma.gov Iris span 20 meters luma.gov Clover 14 meters"
