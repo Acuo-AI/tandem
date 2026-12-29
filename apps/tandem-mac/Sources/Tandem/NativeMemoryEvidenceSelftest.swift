@@ -90,6 +90,9 @@ enum NativeMemoryEvidenceSelftest {
         let reply = store.selected?.messages.last
         let citations = reply?.sources.filter { NativeMemoryCitation.recordID($0.url) != nil } ?? []
         try require(citations.count == 2, "native reply lost memory citations")
+        let citationInstructions = prompt.components(separatedBy: "Citing sources").last ?? ""
+        try require(citations.allSatisfy { citationInstructions.contains("[\($0.n)]") }
+                    && !citationInstructions.contains("[1]"), "The citation instructions must use both supplied memory numbers")
         let citation = citations.first { NativeMemoryCitation.recordID($0.url) == stock.id }!
         store.inspectMemoryCitation(citation.url)
         try require(store.inspectedMemory?.id == stock.id, "citation did not open editable memory")
@@ -224,6 +227,9 @@ enum NativeMemoryEvidenceSelftest {
             if let attempt = expanded.first(where: { $0.text == user }), !Talk.answered(messages) {
                 return Talk.hand([Talk.call(NativeWebTools.searchToolName, ["query": .string(attempt.proposal)])])
             }
+            if memory, expanded.contains(where: { $0.text == user }) {
+                return Talk.say("Robin, south desk [10001]. Two inches fell [1].")
+            }
             if let batch = batches.first(where: { $0.text == user }), !Talk.answered(messages) {
                 return Talk.hand(batch.proposals.map {
                     Talk.call(NativeWebTools.searchToolName, ["query": .string($0)])
@@ -337,6 +343,18 @@ enum NativeMemoryEvidenceSelftest {
             if present {
                 try require(sources.count == 1 && NativeMemoryCitation.recordID(sources[0].url) == record.id
                     && NativeMemoryCitation.revision(sources[0].url) == 2 && opening.contains("south desk"), "wrong recall revision")
+                let marker = "[\(sources[0].n)]"
+                let inputs = transport.records.dropFirst(before).filter { $0.user == text }
+                let referenced = CitationResolver.cited(shown.text, sources: shown.sources)
+                try require(inputs.allSatisfy { input in
+                    let instructions = input.messages.first?.content.components(separatedBy: "Citing sources").last ?? ""
+                    return instructions.contains(marker) && !instructions.contains("[1]") && !instructions.contains("[1,2]")
+                } && referenced.filter { NativeMemoryCitation.recordID($0.url) != nil } == sources,
+                            "The edited memory needs its supplied number in the instructions and a usable inline reference")
+                if expanded.contains(where: { $0.text == text }) {
+                    try require(referenced.count == 2 && referenced.contains { $0.n == 1 && $0.url == "https://weather.example/rain" },
+                                "The web citation and the memory citation must each open their own source")
+                }
             }
             return present
         }
@@ -495,6 +513,7 @@ enum NativeMemoryEvidenceSelftest {
         try require(NativeMemoryCitation.history([example]).isEmpty, "An array index in quoted code became a memory citation")
         let other = [
             mixed,
+            Message(role: .assistant, text: "Ten [1].", sources: current),
             Message(role: .assistant, text: "A number [10001]."),
             Message(role: .user, text: "A quoted reference [10001].", sources: current),
             Message(role: .assistant, text: "A web reference [1] and another [10002].", sources: merged),
