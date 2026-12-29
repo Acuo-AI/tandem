@@ -46,6 +46,7 @@ enum NativeCompanionPromiseFixture {
             try await scheduledOnlyPromises(way)
             try await scheduledPlainAnswer(way)
             try await scheduledInputs(way)
+            try await scheduledFiles(way)
             try await scheduledWrongOnce(way)
             try await scheduledWritten(way)
             try await scheduledUsedTool(way)

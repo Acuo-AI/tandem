@@ -226,6 +226,7 @@ enum NativeHostSelftest {
         try await admittedRules(worker)
         try await carryOn(worker)
         try await hostReads(worker)
+        try await NativeCompanionPromiseFixture.scheduledFiles(.direct, worker: worker)
         try await replayAndRetry(worker)
         try await batchChecks(worker)
         try await exchange(worker)
