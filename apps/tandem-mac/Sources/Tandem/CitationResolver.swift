@@ -109,6 +109,7 @@ enum CitationResolver {
         let entries = lines[(last + 1)...].filter { !isBlank($0) }
         guard entries.count <= listLimit * 2, entries.allSatisfy({ $0.utf16.count <= entryLimit }) else { return text }
         let byNumber = Dictionary(sources.map { ($0.n, $0) }, uniquingKeysWith: { first, _ in first })
+        lazy var addresses = Set(sources.map { normalized($0.url) })
         var numbered = 0
         for line in entries {
             if let prefix = entryPrefix(line) {
@@ -117,8 +118,13 @@ enum CitationResolver {
                     return text
                 }
                 numbered += 1
-            } else if let rest = bulletRest(line) {
-                guard let written = writtenEntry(rest), sources.contains(where: { entry(written, matches: $0) }) else { return text }
+            } else if let rest = bulletRest(line), let written = writtenEntry(rest) {
+                switch written {
+                case .address(let url):
+                    guard addresses.contains(url) else { return text }
+                case .label:
+                    guard sources.contains(where: { entry(written, matches: $0) }) else { return text }
+                }
             } else {
                 return text
             }
@@ -146,8 +152,9 @@ enum CitationResolver {
     }
 
     static func scan(_ text: String, known: Set<Int>, links: [Int: String]? = nil) -> Scan {
+        guard text.contains("[") else { return Scan(text: text, refs: [], markers: []) }
         let lines = text.components(separatedBy: "\n")
-        let code = links != nil && text.contains("[") ? MarkdownRepair.blockLines(text, kinds: ["code_block"]) : []
+        let code = links != nil ? MarkdownRepair.blockLines(text, kinds: ["code_block"]) : []
         var pieces: [String] = []
         var refs = Set<Int>()
         var ordered: [Int] = []
@@ -182,6 +189,7 @@ enum CitationResolver {
     }
 
     static func markerNumbers(_ inner: String) -> [Int]? {
+        if let value = number(inner) { return [value] }
         let parts = inner.split(separator: ",", omittingEmptySubsequences: false)
         var numbers: [Int] = []
         for part in parts {
@@ -253,7 +261,8 @@ enum CitationResolver {
                 continue
             }
             if c == "[", let close = brackets[i] {
-                if close + 1 < chars.count, chars[close + 1] == "(", let paren = parens[close + 1] {
+                let startsLink = close + 1 < chars.count && chars[close + 1] == "("
+                if startsLink, let paren = parens[close + 1] {
                     restore()
                     out.append(contentsOf: chars[i...paren])
                     i = paren + 1
@@ -274,7 +283,7 @@ enum CitationResolver {
                 }
                 let definition = close + 1 < chars.count && chars[close + 1] == ":" && atLineStart(chars, i)
                 let reference = i > 0 && plainCloses.contains(i - 1)
-                if definition || reference {
+                if startsLink || definition || reference {
                     restore()
                     out.append(contentsOf: chars[i...close])
                     i = close + 1

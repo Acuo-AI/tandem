@@ -66,6 +66,19 @@ enum CitationResolverSelftest {
         try expect("Use `arr[1]` here [1].", becomes: "Use `arr[1]` here.", refs: [1])
         try unchanged("Use ``arr[1] `x` [1]`` here.")
         try unchanged("See [1](https://example.org/x) for more.")
+        let unfinished = "See [1](https://example.com/glazing"
+        let links = [1: "cold", 2: "glazing"]
+        for link in [unfinished, unfinished + ")"] {
+            let literal = CitationResolver.Scan(text: link, refs: [], markers: [])
+            let plain = CitationResolver.scan(link, known: [1, 2])
+            let inline = CitationResolver.scan(link, known: [1, 2], links: links)
+            try check(plain == literal && inline == literal,
+                      "A complete or unfinished link keeps its own numeric label, got \(plain) and \(inline)")
+            let next = link + " then [2]."
+            try check(CitationResolver.scan(next, known: [1, 2]) == CitationResolver.Scan(text: link + " then.", refs: [2], markers: [[2]])
+                      && CitationResolver.scan(next, known: [1, 2], links: links) == CitationResolver.Scan(text: link + " then \\[glazing\\].", refs: [2], markers: [[2]]),
+                      "A standalone citation after a link still resolves")
+        }
         try unchanged("A picture ![1](https://example.org/i.png) here.")
         try unchanged("[1]: https://example.org/x")
         try unchanged("Read [the guide][1] first.")
@@ -209,6 +222,22 @@ enum CitationResolverSelftest {
         try check(quotedOpen.first?.text == "> ```\n> a[1]" && quotedOpen.last == CitationBlock(text: "Later.", refs: [2], isCode: false),
                   "An unclosed quoted fence ends with its quote, got \(quotedOpen)")
         try expect("> Quoted prose [1].", becomes: "> Quoted prose.", refs: [1])
+
+        let unmarked = "> Café 🧑🏾‍🔬\r\n\r\n```\nvalue (1)\n```\n\nEnd."
+        let untouched = CitationResolver.Scan(text: unmarked, refs: [], markers: [])
+        try check(CitationResolver.scan(unmarked, known: [1]) == untouched
+                  && CitationResolver.scan(unmarked, known: [1], links: [1: "link"]) == untouched,
+                  "Unmarked quotes, code, emoji and line breaks stay intact with or without inline links")
+        let mixed = CitationResolver.scan("🍃 [02][1][2] [0000001] [٣] [4].", known: [1, 2], links: [1: "first", 2: "second"])
+        try check(mixed == CitationResolver.Scan(text: "🍃 \\[second\\]\\[first\\]\\[second\\] [0000001] [٣] [4].",
+                                                refs: [2, 1], markers: [[2], [1], [2], [4]]),
+                  "Single numbers retain reading order, repeated labels, digit limits and unresolved markers")
+        let bullets = "Text [1].\n\n## Sources\n1. Cold frames guide\n- https://example.org/cold/\n- Glazing basics\n- https://example.com/glazing"
+        let other = bullets + "\n- https://example.org/other"
+        let pages = [cold, PulseSource(n: 2, title: glazing.title, url: glazing.url + "/")]
+        try check(CitationResolver.withoutMatchingList(bullets, sources: pages) == "Text [1]."
+                  && CitationResolver.withoutMatchingList(other, sources: pages) == other,
+                  "Bullet addresses ignore a trailing slash, still match alongside titles and keep the list on any mismatch")
 
         let flood = String(repeating: "[", count: 100_000) + " tail [1]."
         let started = Date()
