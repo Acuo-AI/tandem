@@ -79,6 +79,7 @@ final class ChatStore: ObservableObject {
     var memoryAddressFailures: [NativeMemoryOperation: Bool] = [:]
     var memoryServiceKey = ""
     private var drainingMemoryQueue = false
+    private(set) var memoryChangeTask: Task<Void, Never>?
     private(set) var memoryProbeGeneration = 0
     static let queuedMemoryTurnLimit = 20
     @Published var pendingHighlightMessageID: UUID? {
@@ -634,6 +635,7 @@ final class ChatStore: ObservableObject {
     func closeCanvas() { showCanvas = false }
 
     deinit {
+        memoryChangeTask?.cancel()
         conversationTurnLoop?.cancel()
         nativeSchedulerLoop?.cancel()
         resultRecheck?.cancel()
@@ -743,8 +745,7 @@ final class ChatStore: ObservableObject {
         if let enabledToolIDs { updateNativeToolConsent(enabledToolIDs) }
         if let capabilityOverrides { nativeCapabilityOverrides = capabilityOverrides }
         visionBridgeConfig = visionBridge
-        if let memorySettings { nativeMemorySettings = memorySettings }
-        nativeMemoryService = memoryService
+        setMemoryConfiguration(memorySettings ?? nativeMemorySettings, service: memoryService)
         if let rules { updateNativeRules(rules) }
         if let capabilityDeclarations { reloadCapabilityTools(capabilityDeclarations) }
         client = TandemAPIClient.resolved(model: cfg.model)
@@ -1029,17 +1030,25 @@ final class ChatStore: ObservableObject {
         nativeRuleSource.setGlobal(rules)
     }
 
-    func updateNativeMemory(
-        settings: NativeMemorySettings, service: (any NativeMemoryServing)?
-    ) {
-        memoryProbeGeneration += 1
+    private func setMemoryConfiguration(_ settings: NativeMemorySettings, service: (any NativeMemoryServing)?) {
+        let key = Self.memoryServiceKey(service)
+        let changedKey = (nativeMemoryService as? NativeMemoryService)?.configuration.apiKey != (service as? NativeMemoryService)?.configuration.apiKey
+        let invalidate = !settings.enabled || settings.sensitiveHandling != nativeMemorySettings.sensitiveHandling
+            || key != memoryServiceKey || changedKey
         nativeMemorySettings = settings
         nativeMemoryService = service
-        let key = Self.memoryServiceKey(service)
         if key != memoryServiceKey {
             memoryServiceKey = key
             memoryAddressFailures = [:]
         }
+        if invalidate { cancelMemoryChange() }
+    }
+
+    func updateNativeMemory(
+        settings: NativeMemorySettings, service: (any NativeMemoryServing)?
+    ) {
+        memoryProbeGeneration += 1
+        setMemoryConfiguration(settings, service: service)
         reloadNativeMemory()
         runMemoryGroom()
         runNativeMemoryMaintenance()
@@ -1166,7 +1175,15 @@ final class ChatStore: ObservableObject {
         }
     }
 
+    func cancelMemoryChange() {
+        guard let task = memoryChangeTask else { return }
+        task.cancel()
+        memoryChangeTask = nil
+        if memoryServiceState == .indexing { memoryServiceState = settledMemoryState() }
+    }
+
     func requestMemoryChange(_ request: String) {
+        cancelMemoryChange()
         let trimmed = request.trimmingCharacters(in: .whitespacesAndNewlines)
         let sensitiveHandling = nativeMemorySettings.sensitiveHandling
         guard sensitiveHandling.allows(trimmed) else {
@@ -1180,21 +1197,28 @@ final class ChatStore: ObservableObject {
             return
         }
         memoryServiceState = .indexing
-        Task {
+        memoryChangeTask = Task { [weak self] in
+            defer {
+                if !Task.isCancelled { self?.memoryChangeTask = nil }
+            }
             do {
+                try Task.checkCancellation()
                 let proposals = try await service.proposal(
                     request: trimmed, sensitiveHandling: sensitiveHandling,
                     existing: { try memoryRepository.extractionMemories() }, now: Date())
+                guard let self, !Task.isCancelled else { return }
                 let saved = try await saveMemoryProposals(
                     proposals, service: service, repository: memoryRepository,
-                    flagged: NativeMemorySensitiveHandling.needsReview(trimmed),
-                    allowed: { self.nativeMemorySettings.enabled })
+                    flagged: NativeMemorySensitiveHandling.needsReview(trimmed), manual: true,
+                    allowed: { !Task.isCancelled })
+                guard !Task.isCancelled else { return }
                 memoryAnswered(.suggest)
                 reloadNativeMemory()
                 if saved == 0, nativeMemorySettings.enabled, Self.settledQuietly(memoryServiceState) {
                     memoryServiceState = .notice(MemoryScreenCopy.noChangeSuggested)
                 }
             } catch {
+                guard let self, !Task.isCancelled else { return }
                 memoryServiceState = memoryFailureState(error, .suggest)
             }
         }
@@ -1728,8 +1752,9 @@ final class ChatStore: ObservableObject {
     private func saveMemoryProposals(
         _ proposals: [NativeMemoryProposal], service: any NativeMemoryServing,
         repository: any NativeMemoryRepository, flagged: Bool = false, sourceText: String? = nil,
-        allowed: () -> Bool
+        manual: Bool = false, allowed: () -> Bool
     ) async throws -> Int {
+        var staged: [NativeMemoryProposal] = []
         var saved = 0
         guard nativeMemorySettings.enabled, allowed() else { return saved }
         let existing = try repository.approvedMemories()
@@ -1741,8 +1766,10 @@ final class ChatStore: ObservableObject {
                 var embedding: [Double]?
                 do {
                     embedding = try await service.embed(proposal.details.joined(separator: "\n"))
+                    guard allowed() else { return saved }
                     memoryAnswered(.embed)
                 } catch {
+                    guard allowed() else { return saved }
                     memoryAddressFailed(error as? NativeMemoryServiceError, .embed)
                 }
                 if let embedding {
@@ -1752,6 +1779,10 @@ final class ChatStore: ObservableObject {
                 }
             }
             if flagged { reconciled = NativeMemorySensitiveHandling.flagged(reconciled) }
+            if manual {
+                staged.append(reconciled)
+                continue
+            }
             if reconciled.sourceMessageID != nil, let sourceText {
                 reconciled.sourceVersion = LocalChatRepository.memorySourceVersion(sourceText)
             }
@@ -1774,6 +1805,11 @@ final class ChatStore: ObservableObject {
             }
             try repository.saveProposal(reconciled)
             saved += 1
+        }
+        if manual {
+            guard nativeMemorySettings.enabled, allowed() else { return 0 }
+            for proposal in staged { try repository.saveProposal(proposal) }
+            return staged.count
         }
         return saved
     }

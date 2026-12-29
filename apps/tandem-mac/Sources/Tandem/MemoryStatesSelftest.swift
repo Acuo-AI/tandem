@@ -15,8 +15,15 @@ final class MemoryStatesService: NativeMemoryServing, @unchecked Sendable {
     private let rerankName: String
     private let suggestions: Bool
     private var offering = false
+    private let suggestionGate: NativeSessionGate?
+    private let embeddingGate: NativeSessionGate?
+    private let requested: [NativeMemoryProposal]?
 
-    init(address: Address, suggestions: Bool, rerank: String = "") {
+    init(address: Address, suggestions: Bool, rerank: String = "", suggestionGate: NativeSessionGate? = nil,
+         embeddingGate: NativeSessionGate? = nil, requested: [NativeMemoryProposal]? = nil) {
+        self.embeddingGate = embeddingGate
+        self.requested = requested
+        self.suggestionGate = suggestionGate
         rerankName = rerank
         embedding = address
         suggesting = address
@@ -82,6 +89,7 @@ final class MemoryStatesService: NativeMemoryServing, @unchecked Sendable {
     }
 
     func embed(_ text: String) async throws -> [Double] {
+        await embeddingGate?.wait()
         try answer(embed)
         return [1, 0]
     }
@@ -104,8 +112,9 @@ final class MemoryStatesService: NativeMemoryServing, @unchecked Sendable {
         request: String, existing: @escaping @Sendable () throws -> [NativeMemoryRecord], now: Date
     ) async throws -> [NativeMemoryProposal] {
         guard suggestions else { throw NativeMemoryServiceError.notConfigured }
+        await suggestionGate?.wait()
         try answer(suggest)
-        return offered(now)
+        return requested ?? offered(now)
     }
 }
 
