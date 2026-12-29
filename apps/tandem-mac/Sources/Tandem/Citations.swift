@@ -52,9 +52,12 @@ struct CitationChip: View {
     @Environment(\.inspectMemorySource) private var inspectMemory
     let source: PulseSource
 
-    private var spokenName: String {
+    var numbered = false
+
+    var spokenName: String {
         let title = source.title.trimmingCharacters(in: .whitespacesAndNewlines)
-        return title.isEmpty ? sourceHost(source.url) : title
+        let name = title.isEmpty ? sourceHost(source.url) : title
+        return numbered && sourceIsLinked(source.url) ? "Source \(source.n), \(name)" : name
     }
 
     var body: some View {
@@ -93,7 +96,7 @@ struct CitationChip: View {
     private func label(_ text: String, favicon: Bool) -> some View {
         HStack(spacing: 5) {
             if favicon { Favicon(urlString: source.url) }
-            Text(text).font(.system(size: 11, weight: .medium))
+            Text(numbered && favicon ? "\(source.n) · \(text)" : text).font(.system(size: 11, weight: .medium))
                 .foregroundStyle(Theme.textSecondary).lineLimit(1)
         }
         .padding(.horizontal, 8).padding(.vertical, 4)
@@ -294,7 +297,7 @@ struct CitationChipRow: View {
         let chips = Self.chips(refs, sources: sources, oncePerSite: oncePerSite)
         if !chips.isEmpty {
             WrappingLayout(spacing: 6) {
-                ForEach(chips) { CitationChip(source: $0) }
+                ForEach(chips) { CitationChip(source: $0, numbered: oncePerSite) }
             }
         }
     }

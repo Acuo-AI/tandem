@@ -137,7 +137,7 @@ struct ReplyWorkSaid: View {
     var sources: [PulseSource] = []
 
     static func resolved(_ text: String, sources: [PulseSource]) -> ResolvedCitations {
-        ResolvedCitations(blocks: CitationResolver.blocks(text: text, sources: sources), sources: sources, recovered: false)
+        ResolvedCitations(blocks: CitationResolver.blocks(text: text, sources: sources, inlineLinks: true), sources: sources, recovered: false)
     }
 
     @ViewBuilder private var prose: some View {

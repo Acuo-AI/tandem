@@ -55,14 +55,27 @@ enum CitationResolver {
         return ResolvedCitations(blocks: blocks(text: text, sources: []), sources: [], recovered: false)
     }
 
-    static func blocks(text: String, sources: [PulseSource]) -> [CitationBlock] {
+    private static func chatLinks(_ sources: [PulseSource]) -> [Int: String] {
+        let distinct = Dictionary(sources.map { ($0.n, $0) }, uniquingKeysWith: { first, _ in first })
+        return distinct.mapValues { source in
+            guard let url = NativeResearchReportSafety.destination(source.url) else {
+                guard NativeMemoryCitation.recordID(source.url) != nil || source.url.hasPrefix(PassageCatalog.prefix) else { return String(source.n) }
+                return source.title.unicodeScalars.map { "&#\($0.value);" }.joined()
+            }
+            let target = url.absoluteString.replacingOccurrences(of: "&", with: "&amp;")
+            return "[\(source.n)](<\(target)>)"
+        }
+    }
+
+    static func blocks(text: String, sources: [PulseSource], inlineLinks: Bool = false) -> [CitationBlock] {
         let known = Set(sources.map(\.n))
+        let links = inlineLinks ? chatLinks(sources) : nil
         return segments(text).map { segment in
             let joined = segment.lines.joined(separator: "\n")
             guard !segment.isCode, !known.isEmpty else {
                 return CitationBlock(text: joined, refs: [], isCode: segment.isCode)
             }
-            let result = scan(joined, known: known)
+            let result = scan(joined, known: known, links: links)
             return CitationBlock(text: result.text, refs: result.refs, isCode: false)
         }
     }
@@ -132,23 +145,29 @@ enum CitationResolver {
         return trailingTrimmed(text) + "\n\n## Sources\n\n" + entries.joined(separator: "\n") + "\n"
     }
 
-    static func scan(_ text: String, known: Set<Int>) -> Scan {
+    static func scan(_ text: String, known: Set<Int>, links: [Int: String]? = nil) -> Scan {
         let lines = text.components(separatedBy: "\n")
+        let code = links != nil && text.contains("[") ? MarkdownRepair.blockLines(text, kinds: ["code_block"]) : []
         var pieces: [String] = []
         var refs = Set<Int>()
+        var ordered: [Int] = []
         var markers: [[Int]] = []
         var run: [String] = []
         func flush() {
             guard !run.isEmpty else { return }
-            let result = scanInline(run.joined(separator: "\n"), known: known)
+            let result = scanInline(run.joined(separator: "\n"), known: known, links: links)
             pieces.append(result.text)
-            refs.formUnion(result.refs)
+            for n in result.refs where refs.insert(n).inserted { ordered.append(n) }
             markers += result.markers
             run = []
         }
         var index = 0
         while index < lines.count {
-            if let fence = fenceOpening(lines[index], maxIndent: Int.max) {
+            if code.contains(index) {
+                flush()
+                pieces.append(lines[index])
+                index += 1
+            } else if let fence = fenceOpening(lines[index], maxIndent: Int.max) {
                 flush()
                 let end = fenceEnd(lines, from: index, fence: fence)
                 pieces.append(lines[index...end].joined(separator: "\n"))
@@ -159,7 +178,7 @@ enum CitationResolver {
             }
         }
         flush()
-        return Scan(text: pieces.joined(separator: "\n"), refs: refs.sorted(), markers: markers)
+        return Scan(text: pieces.joined(separator: "\n"), refs: links == nil ? refs.sorted() : ordered, markers: markers)
     }
 
     static func markerNumbers(_ inner: String) -> [Int]? {
@@ -186,11 +205,11 @@ enum CitationResolver {
         return Int(text)
     }
 
-    private static func scanInline(_ text: String, known: Set<Int>) -> Scan {
+    private static func scanInline(_ text: String, known: Set<Int>, links: [Int: String]?) -> Scan {
         let chars = Array(text)
         var out: [Character] = []
         out.reserveCapacity(chars.count)
-        var refs = Set<Int>()
+        var refs: [Int] = []
         var markers: [[Int]] = []
         var plainCloses = Set<Int>()
         let brackets = bracketPairs(chars)
@@ -263,10 +282,16 @@ enum CitationResolver {
                 }
                 markers.append(numbers)
                 if numbers.allSatisfy(known.contains) {
-                    let before = out.count
-                    trimHorizontal(&out, floor: &trimFloor)
-                    if out.count < before { owed = true }
-                    refs.formUnion(numbers)
+                    refs.append(contentsOf: numbers)
+                    if let links {
+                        let labels = numbers.compactMap { links[$0] }
+                        restore()
+                        out.append(contentsOf: "\\[" + labels.joined(separator: ", ") + "\\]")
+                    } else {
+                        let before = out.count
+                        trimHorizontal(&out, floor: &trimFloor)
+                        if out.count < before { owed = true }
+                    }
                 } else {
                     restore()
                     out.append(contentsOf: chars[i...close])
@@ -278,7 +303,7 @@ enum CitationResolver {
             out.append(c)
             i += 1
         }
-        return Scan(text: String(out), refs: refs.sorted(), markers: markers)
+        return Scan(text: String(out), refs: refs, markers: markers)
     }
 
     private static func runLength(_ chars: [Character], at index: Int) -> Int {
@@ -772,14 +797,19 @@ extension CitationResolver {
     }
 
     static func cited(_ text: String, sources: [PulseSource]) -> [PulseSource] {
-        let refs = Set(blocks(text: text, sources: sources).flatMap(\.refs))
+        let refs = Set(blocks(text: text, sources: sources, inlineLinks: true).flatMap(\.refs))
         return sources.filter { refs.contains($0.n) }
     }
 
     static func shown(_ text: String, sources: [PulseSource], arriving: Bool = false) -> (body: String, listed: [PulseSource]) {
         let body = withoutWrittenList(text, sources: sources, arriving: arriving)
         var listed = cited(body, sources: sources)
-        if listed.isEmpty, body != text { listed = cited(text, sources: sources) }
+        if body != text {
+            let footer = text.components(separatedBy: "\n").last(where: { !isBlank($0) }).flatMap(inlineList)
+            if listed.isEmpty || footer.map({ numbersOnly($0, sources) }) == true {
+                listed = cited(text, sources: sources)
+            }
+        }
         func local(_ source: PulseSource) -> Bool {
             NativeMemoryCitation.recordID(source.url) != nil || source.url.hasPrefix(PassageCatalog.prefix)
         }
