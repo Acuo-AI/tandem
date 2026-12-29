@@ -45,6 +45,7 @@ enum NativeCompanionPromiseFixture {
             try await scheduledPromiseThenLookup(way)
             try await scheduledOnlyPromises(way)
             try await scheduledPlainAnswer(way)
+            try await scheduledInputs(way)
             try await scheduledWrongOnce(way)
             try await scheduledWritten(way)
             try await scheduledUsedTool(way)
@@ -410,6 +411,52 @@ enum NativeCompanionPromiseFixture {
                         "\(way.rawValue) \(index): a plain answer is delivered unchanged after one request: \(text)")
             try require(harness.model.judgeCalls.count == 1, "\(way.rawValue) \(index): a toolless reply is judged once")
         }
+    }
+
+    static func scheduledInputs(_ way: Way) async throws {
+        let append = "Append the contents of input.txt to output.txt"
+        let writes = NativeRequestedResult.reconciled([.init(kind: .file, target: "output.txt")], assignment: append)
+        try require(NativeRequestedFiles.read(append).appendTargets == ["output.txt"], "Only the destination receives an append")
+        try require(writes.map(\.target) == ["output.txt"], "Reading an input for an append does not require a second write")
+        let supplied = "Use only these records. Cedar is ready, pine is pending. Give just the pending name. Do not use tools."
+        let fallback = "Append a line to log.txt and report the pending name. If you cannot edit, leave it unchanged and report that pine is pending."
+        let replyText = "I left log.txt unchanged.\n\nPine is pending."
+        for (instruction, answer, kind, keep) in [(supplied, "Pine", "", false), (fallback, replyText, "file", true),
+                                                   (fallback, replyText, "action", true), (fallback, replyText, "action", false)] {
+            let harness = try harness { _ in .text(answer) }
+            if !kind.isEmpty {
+                harness.model.classifier { .text(#"{"keep":\#(keep),"results":[{"kind":"\#(kind)","target":"log.txt"}]}"#) }
+            }
+            _ = try harness.create(instruction, mode: "scheduled", scheduleID: schedule)
+            let done = try await settle(harness, way)
+            let reply = try deliveredMessage(done.record, scheduleChat: true)
+            try require(reply?.text == answer && reply.map { AssistantBody.shownText($0) } == answer,
+                        "The supplied facts and the full fallback answer reach the scheduled conversation")
+            if keep {
+                try require(reply?.displayBlocks.contains { block in
+                    if case .artifact(let artifact) = block { return artifact.report == answer }
+                    return false
+                } == true, "A saved piece stays available alongside the scheduled answer")
+            }
+            let rules = harness.model.allRequests.first?.first?.content ?? ""
+            try require(!rules.contains("Only report what tool results show.") && rules.contains("supplied facts")
+                            && rules.contains("unrelated files") && rules.contains("fallback"),
+                        "The scheduled run can answer from supplied facts without opening unrelated files")
+            try require(harness.model.allRequests.first?.contains { $0.role == "user" && $0.content.contains(instruction) } == true,
+                        "The scheduled run receives the original instruction intact")
+            try require(harness.service.count("garden_status") == 0 && (try delivered(harness, done.record)) == 1,
+                        "A self-contained answer arrives once without unrelated reads")
+        }
+        let text = "The gate opens at nine.\n\nBring your badge."
+        let letter = try harness { _ in .text(text) }
+        letter.model.classifier { .text(#"{"keep":true,"results":[]}"#) }
+        _ = try letter.create("Write a two-line welcome letter for visitors.", mode: "scheduled", scheduleID: schedule)
+        let done = try await settle(letter, way)
+        guard let message = try deliveredMessage(done.record, scheduleChat: true) else {
+            throw NativeTaskFixture.Failure.assertion("A scheduled letter was not delivered")
+        }
+        try require(AssistantBody.shownText(message).isEmpty && NativeTaskDelivery.onlyDocument(message)?.report == text,
+                    "A short letter still opens from a single document card")
     }
 
     static func scheduledWrongOnce(_ way: Way) async throws {
