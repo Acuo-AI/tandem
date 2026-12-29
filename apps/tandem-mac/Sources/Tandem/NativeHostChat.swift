@@ -231,7 +231,17 @@ struct NativeHostChat: Sendable {
                     if reply.toolCalls.isEmpty, !failures.isEmpty || !uncorrected.isEmpty || !direct.isEmpty || skipped.count > record.notDone.count ||
                         (promise == nil && !record.notDone.isEmpty) || (bare && refusedRead) {
                         let known = skipped.count <= record.notDone.count
-                        let actions = attempts(activities, record: record, failures: failures) + direct.map {
+                        let starts = NativeCompanionHandoff.pending(activities).filter(\.started)
+                        let repaired = unavailable.first.flatMap { proposal in
+                            starts.first { item in activities.contains {
+                                $0.id == item.id && $0.round > proposal.round &&
+                                    NativeToolActivityText.fields($0.request)?[NativeTaskTools.placeKey] == .string(NativeTaskTools.inReply)
+                            } }
+                        }
+                        let replaced = if let repaired, activities.count == 2, let proposal = unavailable.first, let read = direct.first {
+                            NativeCompanionHandoff.replacesProposal(proposal, read: read, asked: input, start: repaired)
+                        } else { false }
+                        let actions = attempts(activities, record: record, failures: failures) + (replaced ? [] : direct).map {
                             NativeHostAction.Attempt(title: $0, failed: true, outcome: "It wasn’t possible to " + NativeToolLoop.escapedEvidence($0) + " directly.")
                         }
                         let retryOutcome: String?
@@ -250,7 +260,9 @@ struct NativeHostChat: Sendable {
                             NativeReplyMatch(asked: judge.assignment, done: record.did, notDone: record.notDone + unsuccessful + uncorrected,
                                              line: outcome, ask: { try await judge.asked($0) })
                         }
-                        if !bare, known, let match {
+                        if !bare, known, let match, repaired != nil {
+                            text = try await match.reconciled(text, rejected: nil, started: starts.map(\.objective))
+                        } else if !bare, known, let match {
                             let prose = NativeServiceDisplay.review(text, keepingInlineCode: true).prose
                             if try await match.verdict(prose) != .matches {
                                 text = try await match.reconciled(text, rejected: text)

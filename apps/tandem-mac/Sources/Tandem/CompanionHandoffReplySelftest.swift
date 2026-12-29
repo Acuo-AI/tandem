@@ -78,6 +78,107 @@ extension CompanionAskedWorkFixture {
         }
     }
 
+    static func independentReply(_ way: NativeCompanionPromiseFixture.Way) async throws {
+        let service = NativeCompanionFakeService()
+        let tools = NativeCompanionHarness.tools(service, reconcile: false).filter { $0.name == "garden_status" }
+        let requested = "Check Garden Status in North Field. What is seven plus five?"
+        let assignment = "Check Garden Status in South Field."
+        let warning = "The check is for South Field, but you asked about North Field."
+        let answer = "Seven plus five is twelve."
+        let question = "Which garden should I use?"
+        let status = "An internal process rewrote the input."
+        let test = try harness(enabled: ["garden"], search: false, extra: tools) { _, messages, _ in
+            if messages.first?.content == NativeReplyMatch.handoffPrompt {
+                guard let fields = NativeToolActivityText.fields(messages.last?.content ?? ""),
+                      fields["asked"] == .string(requested), fields["started"] == .array([.string(assignment)]),
+                      fields["sentences"] == .array([status, warning, answer, question].map(NativeJSONValue.string)) else {
+                    return CompanionAskedWorkTransport.say("{}")
+                }
+                return CompanionAskedWorkTransport.say(#"{"supported":[1,2,3],"unsupported":[0]}"#)
+            }
+            if messages.last?.role == "user" { return CompanionAskedWorkTransport.hand([CompanionAskedWorkTransport.call("garden_status", [:])]) }
+            if messages.last?.content.contains("unknown_tool") == true {
+                return CompanionAskedWorkTransport.hand([CompanionAskedWorkTransport.general(assignment, place: NativeTaskTools.inReply)])
+            }
+            return CompanionAskedWorkTransport.say([status, warning, answer, question].joined(separator: " "))
+        }
+        defer { test.store.conversationTurnLoop?.cancel() }
+        test.store.chatComparison = NativeChatComparison(arguments: way == .direct ? ["Tandem"] : ["Tandem", "--compare-chat"])
+        let saved = try await send(test, requested, typed: true)
+        let visible = test.store.conversations.first { $0.id == test.threadID }?.messages.first { $0.id == saved.id }
+        try NativeTaskFixture.require(saved.text == visible?.text && saved.text.contains(warning) && saved.text.contains(question) &&
+            saved.text.contains(answer) && !saved.text.contains(status) && saved.text.contains(NativeCompanionHandoff.startedWork) &&
+            saved.text.contains("It wasn’t possible to check the garden directly.") && test.posts.count == 1 && service.count("garden_status") == 0,
+            "Keep the separate warning, answer and question in \(way): \(saved.text)")
+    }
+
+    static func distinctPlaces(_ way: NativeCompanionPromiseFixture.Way) async throws {
+        let town = "Get weather for Riverton."
+        let south = "Get weather for South Riverton."
+        let hills = "Get weather for Riverton Hills."
+        let reads = NativeChatRulesCounter()
+        let source = NativeWeatherSource(available: { true }, fetch: { _ in
+            reads.hit()
+            throw NativeWeatherFailure.unavailable
+        })
+        for (request, work) in [(town + " " + south, south), (town, south),
+                                (town + " Do not check Riverton Hills.", hills),
+                                (town + " " + hills, hills + " " + hills)] {
+            let test = try harness(enabled: [NativeWeatherTools.toolID], search: false,
+                                   extra: NativeWeatherTools.definitions(source: source)) { _, messages, _ in
+                if messages.last?.role == "user" {
+                    return CompanionAskedWorkTransport.hand([CompanionAskedWorkTransport.call(NativeWeatherTools.toolName, [:])])
+                }
+                if messages.last?.content.contains("unknown_tool") == true {
+                    return CompanionAskedWorkTransport.hand([CompanionAskedWorkTransport.general(work, place: NativeTaskTools.inReply)])
+                }
+                return CompanionAskedWorkTransport.say("Done.")
+            }
+            defer { test.store.conversationTurnLoop?.cancel() }
+            test.store.chatComparison = NativeChatComparison(arguments: way == .direct ? ["Tandem"] : ["Tandem", "--compare-chat"])
+            let saved = try await send(test, request, typed: true)
+            let visible = test.store.conversations.first { $0.id == test.threadID }?.messages.first { $0.id == saved.id }
+            let activity = saved.toolActivities
+            try NativeTaskFixture.require(activity.count == 2 && activity[0].state == .failed &&
+                NativeTaskTools.outcome(activity[1]) == .started && test.posts.count == 1 && reads.count == 0 &&
+                saved.text == visible?.text && saved.text.contains(NativeCompanionHandoff.startedWork) &&
+                saved.text.contains("It wasn’t possible to check the weather directly."),
+                "One place remains unchecked in \(way) for \(request): \(saved.text)")
+            if request == town { try coveredRead(activity[0], town: town, south: south, hills: hills) }
+        }
+    }
+
+    static func coveredRead(_ proposal: NativeToolActivity, town: String, south: String, hills: String) throws {
+        let ask = "Use Riverton, Oregon as the test city. Get the current weather there. Do not use device location."
+        let again = ask + " Please make a fresh Apple Weather lookup now, without reusing the earlier result."
+        let short = "Get the CURRENT weather for Riverton, Oregon, using that city as the explicit location. Do not use device location."
+        let fresh = ask + " Do not reuse an earlier result. Make a brand-new live Apple Weather lookup for Riverton, Oregon right now."
+        let today = "Get Riverton weather today."
+        let tomorrow = "Get Riverton weather tomorrow."
+        let named = "Get weather for Riverton, Oregon."
+        let abbreviated = "Get weather for Riverton, OR."
+        for (request, work, expected) in [(ask, short, true), (again, fresh, true), (town, south, false),
+                                           (town + " " + south, south, false), (south + " " + town, south, false),
+                                           (town + " " + south, south + " " + town, true), (town, hills, false),
+                                           (town + " " + hills, hills + " " + town, true),
+                                           (town + " Do not check Riverton Hills.", hills, false),
+                                           (town + " " + hills, hills + " " + hills, false),
+                                           (town, "Get weather for Riverton in Maine.", false),
+                                           ("Get weather for Riverton, not Lakeside.", "Get weather for Riverton, Lakeside.", false),
+                                           (abbreviated, named, true), (named, abbreviated, true),
+                                           (abbreviated, "Get weather for Riverton, Maine.", false),
+                                           (abbreviated, "Get weather for Riverton, Oregon, US.", true),
+                                           (abbreviated, "Get weather for Riverton, OR, Canada.", false),
+                                           ("Get weather for Riverton, OR, US.", "Get weather for Riverton, Oregon, United States.", true),
+                                           (today, tomorrow, false), (today + " " + tomorrow, today, false),
+                                           (today, "Get coastal weather today. Do not get Riverton weather today.", false),
+                                           (today, "Read the library hours. Riverton weather today is unrelated.", false)] {
+            let start = NativeCompanionHandoff.Pending(id: "request", started: true, objective: work, title: nil)
+            let replaces = NativeCompanionHandoff.replacesProposal(proposal, read: "check the weather", asked: request, start: start)
+            try NativeTaskFixture.require(replaces == expected, "Check the scope of \(request) against \(work)")
+        }
+    }
+
     static func startOutcomes(_ activities: [NativeToolActivity]) throws {
         let require = NativeTaskFixture.require
         var handoff = activities[1]
@@ -159,15 +260,17 @@ extension CompanionAskedWorkFixture {
         try NativeTaskFixture.require(failures.isEmpty, failures.joined(separator: "\n"))
     }
 
-    static func repairedHandoff(_ way: NativeCompanionPromiseFixture.Way) async throws {
+    static func repairedHandoff(_ way: NativeCompanionPromiseFixture.Way, retry: Bool) async throws {
         let require = NativeTaskFixture.require
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }
         let file = folder.appendingPathComponent("chat.sqlite")
         let repository = try NativeTaskFixture.repository(file)
-        let ask = "Use North Field as the test garden. Get the current status there. Do not use my location."
-        let work = "Get the current status in North Field with a fresh Garden Status lookup.\nNorth Field is the test garden. Do not use my location."
+        let ask = "Use North Field as the test garden. Get the current status there. Do not use my location." +
+            (retry ? "" : " Please make a fresh lookup without reusing the earlier reading.")
+        let work = retry ? "Get the current status in North Field, using that garden as the explicit location. Do not use my location.\nMake a new Garden Status lookup." :
+            "Use North Field as the test garden. Get the current status there. Do not use my location. Make a new Garden Status lookup for North Field."
         let answer = "There are 3 beds in North Field."
         let rig = try NativeCompanionHarness(rules: [:], saved: repository) { messages in
             guard NativeCompanionScriptedModel.toolResults(messages).isEmpty else { return .text(answer) }
@@ -179,15 +282,19 @@ extension CompanionAskedWorkFixture {
         })
         let attempts = NativeChatRulesCounter()
         let transport = CompanionAskedWorkTransport { _, messages, _ in
+            if messages.first?.content == NativeReplyMatch.handoffPrompt {
+                return CompanionAskedWorkTransport.say(#"{"claims":false}"#)
+            }
             if messages.last?.role == "user" {
                 attempts.hit()
-                if attempts.count == 1 { return nil }
+                if retry && attempts.count == 1 { return nil }
                 return CompanionAskedWorkTransport.hand([CompanionAskedWorkTransport.call("garden_status", [:])])
             }
             if messages.last?.content.contains("unknown_tool") == true {
                 return CompanionAskedWorkTransport.hand([CompanionAskedWorkTransport.general(work, place: NativeTaskTools.inReply)])
             }
-            return CompanionAskedWorkTransport.say("Done.")
+            return CompanionAskedWorkTransport.say(retry ? "Done." :
+                "It started, but the request seems damaged. I see instructions to reply in one sentence. I thought the assignment said \"")
         }
         let tools = NativeCompanionHarness.tools(rig.service, reconcile: false).filter { $0.name == "garden_status" }
         let store = ChatStore(tandemAPI: TandemAPIClient(base: NativeTaskLocalEngine.identity.base),
@@ -202,32 +309,38 @@ extension CompanionAskedWorkFixture {
         guard let thread = store.companionThreadID else { throw NativeTaskFixture.Failure.assertion("A companion is ready") }
         rig.thread.replace(thread)
         try require(store.sendText(ask, conversationID: thread, fromComposer: true), "The request is accepted")
-        try await NativeSessionFixture.eventually("The reply pauses before dispatch") { transport.holding }
+        try await NativeSessionFixture.eventually("The request is recorded") { !store.conversationTurns.isEmpty }
         guard let turn = store.conversationTurns.first else { throw NativeTaskFixture.Failure.assertion("A reply is pending") }
-        store.stopAnswer(turn.assistantMessageID, by: .app)
-        try await NativeSessionFixture.eventually("The reply stops") {
-            store.conversationTurns.first { $0.id == turn.id }?.state == .stopped
+        if retry {
+            try await NativeSessionFixture.eventually("The reply pauses before dispatch") { transport.holding }
+            store.stopAnswer(turn.assistantMessageID, by: .app)
+            try await NativeSessionFixture.eventually("The reply stops") {
+                store.conversationTurns.first { $0.id == turn.id }?.state == .stopped
+            }
+            try require(try repository.taskReferences(conversationID: nil).isEmpty, "The interruption started no work")
+            store.retryAnswer(turn.assistantMessageID)
         }
-        try require(try repository.taskReferences(conversationID: nil).isEmpty, "The interruption started no work")
-        store.retryAnswer(turn.assistantMessageID)
-        try await NativeSessionFixture.eventually("The retried reply completes") {
+        try await NativeSessionFixture.eventually("The opening reply completes") {
             (try? repository.messages(conversationID: thread).first { $0.id == turn.assistantMessageID }?.state) == .complete
         }
         let references = try repository.taskReferences(conversationID: nil)
         guard let reference = references.first,
               let saved = try repository.messages(conversationID: thread).first(where: { $0.id == turn.assistantMessageID }),
               let visible = store.conversations.first(where: { $0.id == thread })?.messages.first(where: { $0.id == saved.id }) else {
-            throw NativeTaskFixture.Failure.assertion("The retried request was saved and displayed")
+            throw NativeTaskFixture.Failure.assertion("The request was saved and displayed")
         }
         let activity = saved.toolActivities
-        try require(references.count == 1 && attempts.count == 2 && rig.service.count("garden_status") == 0 &&
+        try require(references.count == 1 && attempts.count == (retry ? 2 : 1) && rig.service.count("garden_status") == 0 &&
+                    reference.request.dot?.assignment == work &&
                     activity.map(\.name) == ["garden_status", NativeTaskTools.toolName] && activity[0].state == .failed &&
                     activity[0].result?.contains("unknown_tool") == true && NativeTaskTools.outcome(activity[1]) == .started,
-                    "The rejected proposal and one real start are recorded in order")
-        try require(saved.text == NativeCompanionHandoff.startedWork + "\nIt wasn’t possible to check the garden directly." && saved.text == visible.text &&
+                    "The rejected proposal and one real start are recorded in order, attempts \(attempts.count), assignments \(references.count)")
+        let checks = transport.records.filter { $0.messages.first?.content == NativeReplyMatch.handoffPrompt }
+        try require(checks.count == (retry ? 0 : 1), "One sentence review replaces the draft check for a nonempty reply")
+        try require(saved.text == NativeCompanionHandoff.startedWork && saved.text == visible.text &&
                     NativeTaskTranscript.showsCompanionMessage(visible, awaitingDecision: false) &&
                     NativeTaskTranscript.visibleActivities(in: visible, companionThread: true).isEmpty,
-                    "Retry acknowledges only the verified start in \(way): \(saved.text)")
+                    "The reply acknowledges the verified start in \(way) with retry \(retry): \(saved.text)")
         try startOutcomes(activity)
         let requests = NativeCompanionSavedRequests()
         let first = try await way == .theseus ? NativeCompanionRelaunchSelftest.step(rig, requests) : rig.step()

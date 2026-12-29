@@ -43,6 +43,17 @@ struct NativeWeatherLookup {
         "va": "virginia", "wa": "washington", "wv": "west virginia", "wi": "wisconsin", "wy": "wyoming"
     ]
 
+    static func expandedRegions(_ text: String) -> String {
+        let expanded = text.replacing(#/,\s*([A-Z]{2})\b/#) { match in
+            guard let region = states[match.1.lowercased()] else { return String(match.0) }
+            return ", " + region
+        }
+        return expanded.replacing(#/(?i),\s*([a-z ]+),\s*(?:usa?|united states)\b/#) { match in
+            let region = match.1.lowercased().trimmingCharacters(in: .whitespaces)
+            return states.values.contains(region) ? ", " + region : String(match.0)
+        }
+    }
+
     private static func address(_ place: [String], request: String) -> [String] {
         let us = place.count == 3 && place[2] == "united states"
         guard (place.count == 2 || us), !place.contains("") else { return place }
