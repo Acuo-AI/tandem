@@ -26,15 +26,25 @@ enum NativeCompanionHandoff {
         return budget.used * 100 < room * NativeChatCompactionPolicy.backstopPercent
     }
 
-    static func completeQuestion(_ activities: [NativeToolActivity], asked: String, content: String, startedForThem: Bool = false) -> Bool {
+    static func completeQuestion(_ activities: [NativeToolActivity], asked: String, content: String,
+                                 startedForThem: Bool = false, delivered: NativeTaskSnapshot? = nil) -> Bool {
         let question = asked.trimmingCharacters(in: .whitespacesAndNewlines)
         guard activities.count == 1, let item = activities.first, item.round == 1,
               item.name == NativeTaskTools.toolName, NativeTaskTools.outcome(item) == .started,
               content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-              question.last == "?", !question.dropLast().contains("?"), !question.contains(where: \.isNewline),
+              !question.contains(where: \.isNewline),
               let result = item.result, NativeToolActivityText.fields(result)?["message"] == .string(NativeTaskTools.startTheRest),
               let request = NativeToolActivityText.fields(item.request), request["worker_type"] == .string(NativeTaskTools.generalWorkerType),
               case .string(let objective)? = request["objective"] else { return false }
+        if let delivered {
+            guard objective == delivered.payload.dot?.assignment, request[NativeTaskTools.placeKey] == .string(NativeTaskTools.inReply),
+                  let end = question.firstIndex(of: "?") else { return false }
+            let questionWords = String(question[...end])
+            let instructions = question[question.index(after: end)...].split(separator: ".")
+            guard NativeRecoveredReading.answered(questionWords, instructions: instructions, by: delivered) else { return false }
+        } else {
+            guard question.last == "?", !question.dropLast().contains("?") else { return false }
+        }
         if request[NativeTaskTools.placeKey] == .string(NativeTaskTools.inReply) {
             return objective.split(whereSeparator: \.isNewline).first?.trimmingCharacters(in: .whitespaces) == question
         }

@@ -338,7 +338,7 @@ final class LocalChatRepository: ChatRepository, NativeMemoryRepository, NativeP
 
     private func recoverInterruptedMessages() throws {
         try database.write { db in
-            try Self.recoverConversationTurns(db)
+            try Self.recoverConversationTurns(db, reopening: true)
             let rows = try Row.fetchAll(db, sql: """
                 SELECT id, tool_activity_json
                 FROM messages

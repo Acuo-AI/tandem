@@ -74,6 +74,16 @@ extension ChatStore {
         var ordinals: [String: [UUID: Int]] = [:]
         for entry in stored {
             guard let index = conversations.firstIndex(where: { $0.id == entry.post.conversationID }) else { continue }
+            if entry.post.message.delivery?.finished == true, let id = entry.post.completedReplyID,
+               let reply = conversations[index].messages.firstIndex(where: { $0.id == id && $0.state == .interrupted &&
+                   $0.failure == LocalChatRepository.closedBeforeAnswer && $0.text.isEmpty }) {
+                conversations[index].messages[reply].state = .complete
+                conversations[index].messages[reply].failure = nil
+                if let turn = conversationTurns.firstIndex(where: { $0.assistantMessageID == id && $0.state == .interrupted }) {
+                    conversationTurns[turn].state = .complete
+                }
+                placed = true
+            }
             if let position = conversations[index].messages.firstIndex(where: { $0.id == entry.post.message.id }) {
                 let shown = conversations[index].messages[position]
                 if shown.delivery?.isResult == true, shown.delivery?.referenceID == entry.post.message.delivery?.referenceID,

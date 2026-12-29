@@ -222,7 +222,10 @@ extension LocalChatRepository: NativeConversationTurnRepository {
             """)
     }
 
-    static func recoverConversationTurns(_ db: Database) throws {
+    static let closedBeforeAnswer = "Tandem closed before this answer finished. You can retry it."
+
+    static func recoverConversationTurns(_ db: Database, reopening: Bool = false) throws {
+        var interrupted = false
         let rows = try Row.fetchAll(db, sql: "SELECT record_json FROM native_conversation_turns WHERE state = 'running'")
         for row in rows {
             var turn = try JSONDecoder().decode(NativeConversationTurn.self, from: Data((row["record_json"] as String).utf8))
@@ -231,15 +234,17 @@ extension LocalChatRepository: NativeConversationTurnRepository {
                 let currentBirth = NativeConversationTurn.processBirth(pid)
                 if alive && (turn.ownerBirth == nil || currentBirth == nil || turn.ownerBirth == currentBirth) { continue }
             }
+            interrupted = true
             turn.state = .interrupted
             if try NativeEffectLedgerStore.interruptTurn(db, turnID: turn.id.uuidString, at: Date().timeIntervalSince1970) > 0 { turn.mayHaveEffect = true }
             let failure = turn.mayHaveEffect
                 ? "Tandem closed before this answer finished. An action already sent may have completed; check it before trying again."
-                : "Tandem closed before this answer finished. You can retry it."
+                : closedBeforeAnswer
             try db.execute(sql: "UPDATE messages SET state='interrupted', failure=? WHERE id=?",
                 arguments: [failure, turn.assistantMessageID.uuidString])
             try writeTurn(turn, db: db)
         }
+        if interrupted || reopening { try reconcileRecoveredLookups(db) }
     }
 
     static func writeTurn(_ saved: NativeConversationTurn, db: Database) throws {
