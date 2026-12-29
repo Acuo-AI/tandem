@@ -163,9 +163,15 @@ struct NativeHostAction: Codable, Sendable {
         return value
     }
 
-    static func report(_ attempts: [(title: String, failed: Bool)], skipped: [String], uncertain: [String] = []) -> String {
+    struct Attempt {
+        let title: String
+        let failed: Bool
+        let outcome: String?
+    }
+
+    static func report(_ attempts: [Attempt], skipped: [String], uncertain: [String] = []) -> String {
         let lines = attempts.map {
-            NativeToolLoop.escapedEvidence($0.title) + ($0.failed ? " failed." : " succeeded.")
+            $0.outcome ?? (NativeToolLoop.escapedEvidence($0.title) + ($0.failed ? " failed." : " succeeded."))
         } + [NativeReplyMatch.line(skipped)] + uncertain.map { "Not confirmed: " + NativeToolLoop.escapedEvidence($0) + "." }
         return lines.filter { !$0.isEmpty }.joined(separator: "\n")
     }

@@ -82,7 +82,13 @@ struct NativeToolTurnRecord: Equatable, Sendable {
         switch definition.id {
         case NativeFolderTools.toolID:
             return NativeActionDescription.describe(definition, arguments: arguments)
-        case NativeTaskTools.toolID, NativeWebTools.searchToolID, NativeWebTools.fetchToolID, NativeWebTools.researchToolID:
+        case NativeTaskTools.toolID:
+            switch arguments["worker_type"] {
+            case .string("research"): return "Start research"
+            case .string("document"): return "Start a document"
+            default: return NativeTaskTools.title
+            }
+        case NativeWebTools.searchToolID, NativeWebTools.fetchToolID, NativeWebTools.researchToolID:
             return NativeActionDescription.builtIn(definition, arguments) ?? definition.title
         default:
             return definition.title

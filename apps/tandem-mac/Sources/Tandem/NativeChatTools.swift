@@ -966,7 +966,7 @@ struct NativeToolLoop: Sendable {
                     func appending(_ incoming: String) -> String {
                         Self.join(content, retainedDocument ? Artifact.parse(incoming).clean : incoming)
                     }
-                    var waitingForResult = [String]()
+                    var waitingForResult = [NativeCompanionHandoff.Pending]()
                     var rejectedStart = false
                     var recordedRefusals = Set<String>()
                     func failedStart() -> Bool {

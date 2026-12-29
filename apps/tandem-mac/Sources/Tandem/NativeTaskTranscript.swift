@@ -47,6 +47,16 @@ enum NativeTaskTranscript {
         }
     }
 
+    static func handoff(_ activity: NativeToolActivity) -> String? {
+        guard activity.name == NativeTaskTools.toolName, let outcome = NativeTaskTools.outcome(activity) else { return nil }
+        switch outcome {
+        case .started: return NativeCompanionHandoff.startedWork
+        case .notStarted: return NativeCompanionHandoff.failed
+        case .pending, .unconfirmed: return "The start of that request hasn’t been confirmed."
+        default: return requestOutcome([activity], retry: true)
+        }
+    }
+
     static func companionStatus(in message: Message, awaitingDecision: Bool) -> String? {
         guard ToolCallParser.parse(message.text).clean.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
               !awaitingDecision, message.state != .interrupted, visibleBlocks(in: message, companionThread: true).isEmpty,

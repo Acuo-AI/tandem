@@ -501,6 +501,11 @@ final class NativeTaskCallLedger: @unchecked Sendable {
         }
     }
 
+    static func subjectTerms(_ text: String) -> [String] {
+        let subjects = RequestedWork.subjects(text)
+        return NativeOnItsOwn.tokens(text).filter(subjects.contains)
+    }
+
     private var entries: [Key: Entry] = [:]
     private var positions: [Int: Int] = [:]
     private var identities: [Int: Key] = [:]

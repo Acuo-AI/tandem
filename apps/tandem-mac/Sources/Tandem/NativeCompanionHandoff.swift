@@ -9,16 +9,69 @@ enum NativeCompanionHandoff {
         activities.contains { $0.name == NativeTaskTools.toolName && $0.state == .failed && !recorded.contains($0.id) }
     }
 
-    static func pending(_ activities: [NativeToolActivity]) -> [String] {
-        activities.compactMap { item in
-            guard item.toolID == NativeTaskTools.toolID, item.name == NativeTaskTools.toolName, item.state == .succeeded,
-                  let result = item.result, let receipt = try? NativeTaskStore.object(Data(result.utf8)),
-                  receipt["started"] as? Bool == true || receipt["message"] as? String == NativeTaskTools.startTheRest,
-                  let request = try? NativeTaskStore.object(Data(item.request.utf8)),
-                  request["worker_type"] as? String == NativeTaskTools.generalWorkerType,
-                  let objective = request["objective"] as? String else { return nil }
-            return "There are no findings or confirmed outcomes yet. Treat a reported reading or result for this request as unverified: " + objective
+    static let startedWork = "Work has started. The answer will appear here."
+    static let awaitingStart = "Your request was saved. Its start hasn’t been confirmed."
+
+    struct Pending: Sendable {
+        let id: String
+        let started: Bool
+        let objective: String
+        let title: String?
+
+        var unverified: String {
+            let status = started ? "There are no findings or confirmed outcomes yet." : "The request was saved. A start is not confirmed."
+            return status + " Treat a reported reading or result for this request as unverified: " + objective
         }
+    }
+
+    static func pending(_ activities: [NativeToolActivity]) -> [Pending] {
+        activities.compactMap { item in
+            guard item.name == NativeTaskTools.toolName, let outcome = NativeTaskTools.outcome(item),
+                  outcome == .started || (outcome == .saved && item.result.flatMap(NativeToolActivityText.fields)?["message"] == .string(NativeTaskTools.startTheRest)),
+                  let request = NativeToolActivityText.fields(item.request), request["worker_type"] == .string(NativeTaskTools.generalWorkerType),
+                  case .string(let objective)? = request["objective"] else { return nil }
+            let title = NativeTaskDelivery.shownTitle(NativeActionDescription.string(request, "title"))
+            return Pending(id: item.id, started: outcome == .started, objective: objective, title: title)
+        }
+    }
+
+    static func mixedOutcomes(_ pending: [Pending], asked: String) -> [String: String] {
+        guard pending.contains(where: \.started), pending.contains(where: { !$0.started }) else { return [:] }
+        let clauses = asked.replacing(#/(?i)\b(?:and|also|then|plus)\b/#, with: "\n")
+            .split { $0.isNewline || ".?!;,".contains($0) }.compactMap { NativeTaskDelivery.shownTitle(String($0)) }
+        let terms = pending.map { item in
+            let opening = item.objective.prefix { !$0.isNewline && !".?!;,".contains($0) }
+            return NativeTaskCallLedger.subjectTerms(String(opening))
+        }
+        var labels = [Int: [String]]()
+        for clause in clauses {
+            let words = NativeTaskCallLedger.subjectTerms(clause)
+            guard !words.isEmpty else { continue }
+            let matches = terms.indices.filter { index in
+                var rest = terms[index][...]
+                for word in words {
+                    guard let found = rest.firstIndex(of: word) else { return false }
+                    rest = rest[(found + 1)...]
+                }
+                return true
+            }
+            if matches.count == 1 { labels[matches[0], default: []].append(clause) }
+        }
+        var outcomes = [String: String]()
+        for (index, item) in pending.enumerated() {
+            let label: String
+            if let parts = labels[index], parts.count == 1 {
+                label = "“" + NativeTaskDelivery.escapedTitle(parts[0]) + "”"
+            } else if let title = item.title, NativeTaskCallLedger.wording(title) != NativeTaskCallLedger.wording(item.objective),
+                      pending.filter({ $0.title?.caseInsensitiveCompare(title) == .orderedSame }).count == 1 {
+                label = "“" + NativeTaskDelivery.escapedTitle(title) + "”"
+            } else {
+                let order = NumberFormatter.localizedString(from: NSNumber(value: index + 1), number: .ordinal)
+                label = "The " + order + " request received"
+            }
+            outcomes[item.id] = label + (item.started ? " has started." : " was saved. Its start hasn’t been confirmed.")
+        }
+        return outcomes
     }
 
     static func hasRoom(_ budget: NativeChatBudget, receiptOnly: Bool = false) -> Bool {
@@ -63,15 +116,22 @@ enum NativeCompanionHandoff {
         return separate.isDisjoint(with: words)
     }
 
-    static func checked(_ text: String, pending: [String], failedStart: Bool = false, promise: NativeCompanionPromiseCheck?) async throws -> String {
+    static func checked(_ text: String, pending: [Pending], failedStart: Bool = false, promise: NativeCompanionPromiseCheck?) async throws -> String {
         guard failedStart || !pending.isEmpty else { return text }
-        let started = !pending.isEmpty
-        let line = started ? progress : failed
+        let started = pending.contains(where: \.started)
+        let saved = pending.contains { !$0.started }
+        let mixed = mixedOutcomes(pending, asked: promise?.assignment ?? "")
+        var statuses = pending.compactMap { mixed[$0.id] }
+        if statuses.isEmpty && !pending.isEmpty { statuses.append(saved ? awaitingStart : progress) }
+        if failedStart { statuses.append(failed) }
+        let line = statuses.joined(separator: "\n")
+        if saved && text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return line }
         guard let promise else {
             let draft = NativeServiceDisplay.review(text, keepingInlineCode: true)
             return [draft.kept, line].filter { !$0.isEmpty }.joined(separator: "\n\n")
         }
-        let missing = started ? pending : ["The requested lookup did not start. No findings, readings or changes were confirmed."]
+        var missing = pending.map(\.unverified)
+        if failedStart { missing.append("The requested lookup did not start. No findings, readings or changes were confirmed.") }
         let check = NativeReplyMatch(asked: promise.assignment, done: started ? ["The request was handed off for a later reply."] : [],
                                      notDone: missing, line: line, ask: { try await promise.asked($0) },
                                      requiresVerifiedOutcome: true)

@@ -456,7 +456,8 @@ enum NativeTheseusWorker {
             next.transcript = calls.isEmpty ? [] : [.init(role: "assistant", content: "", toolCalls: calls)]
             if !calls.isEmpty { run.recordProgress(boundary.content ?? "", in: &next) }
             if let content = boundary.content, !content.isEmpty {
-                next.note = NativeTaskNote(text: NativeCompanionWorker.cut(content, scalars: NativeCompanionWorker.noteScalars), at: environment.now().timeIntervalSince1970)
+                next.note = NativeTaskNote(text: NativeCompanionWorker.cut(content, scalars: NativeCompanionWorker.noteScalars),
+                                           at: environment.now().timeIntervalSince1970, openingLookup: run.openingLookup(next, calls: calls))
             }
             if closing {
                 return try await close(run, &next, text: reply, correction: try await run.correction(next, text: reply))
