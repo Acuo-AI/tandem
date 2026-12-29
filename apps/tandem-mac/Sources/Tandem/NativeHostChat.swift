@@ -107,6 +107,7 @@ struct NativeHostChat: Sendable {
 
     func stream(round: Int, messages: [NativeChatMessage], budget: NativeChatBudget, window: NativeModelWindow?, offered: [NativeToolDefinition],
                 activities: [NativeToolActivity], record: NativeToolTurnRecord, promise: NativeCompanionPromiseCheck?,
+                sourceScope: NativeApprovedSourceScope = .init(nil),
                 validate: @escaping @Sendable () async throws -> Void,
                 validateProgress: (@Sendable () async throws -> Void)? = nil,
                 model: @escaping @Sendable () -> AsyncThrowingStream<NativeChatStreamSnapshot, Error>) -> AsyncThrowingStream<NativeChatStreamSnapshot, Error> {
@@ -184,7 +185,8 @@ struct NativeHostChat: Sendable {
                         let resolved = NativeToolNames.resolved(last, among: context.offered.map(\.name))
                         let content = resolved.toolCalls.isEmpty && NativeTheseusWorker.containsUnexecutedCall(last.content)
                             ? NativeStrayCall.removed(last.content) : last.content
-                        return NativeTaskGenerationCompletion(content: content, toolCalls: resolved.toolCalls, finishReason: finish)
+                        let calls = sourceScope.resolved(resolved.toolCalls, among: offered)
+                        return NativeTaskGenerationCompletion(content: content, toolCalls: calls, finishReason: finish)
                     })
                     var text = reply.content
                     let failures = await run.failedActions

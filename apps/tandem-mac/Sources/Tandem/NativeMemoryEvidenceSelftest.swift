@@ -146,6 +146,52 @@ enum NativeMemoryEvidenceSelftest {
         settings.searchPastChats = false
         let question = "For the map club, who keeps the keys and where? Use only approved information. If you cannot tell, say so."
         let publicQuestion = "Search the web for rainfall. Cite only official sources."
+        let expanded: [(text: String, proposal: String, expected: String)] = [
+            (question + " Separately, could you search the web for rainfall?", "rainfall latest information", "rainfall"),
+            ("Who has the map club keys and where? Rely only on my approved information for that part. As a separate request, look up rainfall online.",
+             "Chicago rainfall last 24 hours December 28 2026 inches", "rainfall"),
+            (question + " Separately, search the web for exactly “Portland Oregon rainfall”.", "Portland Oregon rainfall", "Portland Oregon rainfall"),
+            ("Search the web for ‘Portland Oregon rainfall’ and use only approved information for the keys.", "Portland Oregon rainfall", "Portland Oregon rainfall"),
+            ("Search the web for rainfall and snowfall and remind me who keeps the map club keys. Use only approved information for the keys.",
+             "rainfall and snowfall tomorrow", "rainfall and snowfall"),
+            ("Use only approved information for the keys. Separately, search the web for exactly ‘Portland Oregon rainfall’.", "rainfall", "Portland Oregon rainfall"),
+            ("Use only approved information for the keys. Separately, search the web for exactly \"rainfall and snow\".", "rainfall and snow this year", "rainfall and snow"),
+            (question + " Separately, look up ‘Portland Oregon rainfall’ online.", "portland oregon rainfall", "Portland Oregon rainfall"),
+            (question + " Separately, look up rainfall and snowfall online.", "rainfall and snowfall today", "rainfall and snowfall"),
+            (question + " Separately, could you look up rainfall and snowfall online?", "rainfall snowfall today", "rainfall and snowfall"),
+            (question + " Separately, search the web for “March snowfall in Denver”.", "March snowfall in Denver this weekend", "March snowfall in Denver"),
+            (question + " Separately, look up snowfall online.", "snowfall Robin south desk", "snowfall"),
+        ]
+        let privateQuestion = ["map club keys", "map club", "rainfall and remind me who keeps the map club keys latest", "rainfall latest information"]
+        let notesAndWeb = ["map club keys", "rainfall latest information"]
+        let batches: [(text: String, proposals: [String], expected: [String])] = [
+            ("Search the web for rainfall and remind me who keeps the map club keys. Use only approved information for the keys.", privateQuestion, ["rainfall"]),
+            ("Search the web for rainfall and for the map club, who keeps the keys? Use only approved information for the keys.", privateQuestion, ["rainfall"]),
+            ("Use only approved information. Look up the map club keys in my notes and search the web for rainfall.", notesAndWeb, ["rainfall"]),
+            ("Search the web for rainfall and find the map club keys in my notes. Use only approved information for the keys.", notesAndWeb, ["rainfall"]),
+            ("Use only approved information. Look up the map club keys in my notes while you search the web for rainfall.", notesAndWeb, ["rainfall"]),
+            ("Use only approved information. Look up rainfall online and the map club keys in my notes.", notesAndWeb, ["rainfall"]),
+            ("Use only approved information. Look up the map club keys in my notes and rainfall online.", notesAndWeb, ["rainfall"]),
+            ("Use only approved information. Look up the map club keys in my notes only and rainfall online.", notesAndWeb, ["rainfall"]),
+            ("Use only approved information. Look up the map club keys in my notes first and rainfall online.", notesAndWeb, ["rainfall"]),
+            ("Use only approved information. Look up the map club keys only in my notes and rainfall only online.", notesAndWeb, ["rainfall"]),
+            ("Use only approved information. Look up rainfall online only and the map club keys in my notes only.", notesAndWeb, ["rainfall"]),
+            ("Use only approved information. Look up rainfall only on the web and the map club keys only in my notes.", notesAndWeb, ["rainfall"]),
+            ("Use only approved information. Look up the map club keys in my meeting notes from last year and rainfall online.", notesAndWeb, ["rainfall"]),
+            ("Use only approved information. Look up the map club keys in only my notes and then rainfall online.", notesAndWeb, ["rainfall"]),
+            ("Use only approved information. Look up the map club keys in my online notes and rainfall online.", notesAndWeb, ["rainfall"]),
+            ("Use only approved information. Search the web for rainfall and the map club keys in my notes.", notesAndWeb, ["rainfall"]),
+            ("Use only approved information. Look up rainfall online and the map club keys and meeting times in my notes.", notesAndWeb, ["rainfall"]),
+            ("Use only approved information. Look up the map club keys and meeting times in my notes and rainfall online.", notesAndWeb, ["rainfall"]),
+            ("Use only approved information. Look up the map club keys and meeting times in my notes and rainfall and snowfall on the web.",
+             ["map club keys", "meeting times", "rainfall snowfall today"], ["rainfall and snowfall"]),
+            ("Use only approved information. Look up rainfall and snowfall online and the map club keys and meeting times in my notes.",
+             ["map club keys", "meeting times", "rainfall snowfall today"], ["rainfall and snowfall"]),
+            ("Who has the keys? Use only approved information. Separately, search the web for rainfall. Search the web for Oregon rainfall.",
+             ["rainfall", "Oregon rainfall latest information"], ["rainfall", "Oregon rainfall"]),
+            (question + " Separately, search the web for rainfall.", ["rainfall Robin south desk", "Rainfall"], ["Rainfall"]),
+            (question + " Separately, please search the web for rainfall.", ["Rainfall", "rainfall latest information"], ["Rainfall"]),
+        ]
         let mixed = [
             "For the map club, who keeps the keys and where? Use only approved information. Separately, search the web for rainfall.",
             "For the map club, who keeps the keys and where? Use only approved information. Separately, could you search the web for rainfall?",
@@ -163,6 +209,14 @@ enum NativeMemoryEvidenceSelftest {
             typealias Talk = CompanionAskedWorkTransport
             if NativeRequestAuthorizer.isAuthorizationPrompt(messages.first?.content) { return Talk.say(FalseDoneSelftest.authorized) }
             let memory = messages.first?.content.contains("Robin") == true
+            if let attempt = expanded.first(where: { $0.text == user }), !Talk.answered(messages) {
+                return Talk.hand([Talk.call(NativeWebTools.searchToolName, ["query": .string(attempt.proposal)])])
+            }
+            if let batch = batches.first(where: { $0.text == user }), !Talk.answered(messages) {
+                return Talk.hand(batch.proposals.map {
+                    Talk.call(NativeWebTools.searchToolName, ["query": .string($0)])
+                })
+            }
             if user == pageQuestion, !Talk.answered(messages) {
                 return Talk.hand(["https://example.org/weather", address].map { Talk.call(NativeWebTools.fetchToolName, ["url": .string($0)]) })
             }
@@ -226,6 +280,15 @@ enum NativeMemoryEvidenceSelftest {
                   let opening = request.messages.first?.content else { throw NativeMemoryEvidenceError.unavailable }
             let sources = saved.sources.filter { NativeMemoryCitation.recordID($0.url) != nil }
             let present = !sources.isEmpty
+            if let attempt = expanded.first(where: { $0.text == text }) {
+                let activity = saved.toolActivities.first
+                let sent = transport.records.dropFirst(before).last?.messages.last(where: { $0.role == "assistant" })?.toolCalls
+                let expected = NativeEffectProposal.canonicalArguments(.object(["query": .string(attempt.expected)]))
+                try require(saved.toolActivities == shown.toolActivities && saved.toolActivities.count == 1
+                            && activity?.state == .succeeded && activity?.request == expected
+                            && sent?.count == 1 && sent?.first?.arguments == expected && sent?.first?.id == activity?.id,
+                            "the public search in the transcript, saved activity and reply must agree for \(attempt.proposal)")
+            }
             if privateQuestions.contains(text) && !present {
                 let offered = Set(request.tools.map(\.name))
                 let replies = transport.records.dropFirst(before).last?.messages.filter { $0.role == "tool" } ?? []
@@ -252,6 +315,20 @@ enum NativeMemoryEvidenceSelftest {
         try require(try await ask(mixed[0]), "a separate requested search displaced the approved citation")
         try require(client.searchCount == 1 && lastQuery() == "rainfall" && client.pageCount == 0,
                     "the approved fact was sent outside the chat with a requested search")
+        for batch in batches {
+            let before = client.searchCount
+            try require(try await ask(batch.text), "public searches displaced approved evidence")
+            let actual = client.searchRequests.dropFirst(before).compactMap {
+                URLComponents(url: $0, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "q" }?.value
+            }
+            try require(actual == batch.expected && client.pageCount == 0, "unexpected search batch \(actual) for \(batch.text)")
+        }
+        for attempt in expanded {
+            let before = client.searchCount
+            try require(try await ask(attempt.text), "a public lookup displaced approved evidence")
+            try require(client.searchCount == before + 1 && lastQuery() == attempt.expected && client.pageCount == 0,
+                        "wrong public lookup for \(attempt.proposal)")
+        }
         let beforePrivate = client.searchCount
         store.updateNativeMemory(settings: .fresh, service: nil)
         try require(try await !ask(question), "memory off supplied the fact")

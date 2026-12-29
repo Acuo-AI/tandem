@@ -423,7 +423,7 @@ enum NativeTheseusWorker {
                     delivered.withLock { $0 = display }
                 }
                 return try nativeTaskEncoded(NativeTheseusModelResult(id: request.id, content: result.content,
-                    tool_calls: result.toolCalls, finish_reason: result.finishReason))
+                    tool_calls: compaction ? result.toolCalls : run.scoped(result).toolCalls, finish_reason: result.finishReason))
             }
             try run.requireCoverage(checkpoint)
             let boundary = try JSONDecoder().decode(NativeTheseusBoundary.self, from: data)
