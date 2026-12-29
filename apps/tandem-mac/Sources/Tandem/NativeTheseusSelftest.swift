@@ -1006,6 +1006,7 @@ enum NativeTheseusSelftest {
     }
 
     static func handedOffRestrictions() async throws {
+        try await NativeWeatherSelftest.recoveredRead()
         try await handedOffBoundaries()
         try await handedOffSpent()
         try await handedOffBusy()
