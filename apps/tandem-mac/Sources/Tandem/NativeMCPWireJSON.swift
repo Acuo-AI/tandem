@@ -1,10 +1,15 @@
 import Foundation
 
 nonisolated enum NativeMCPWireJSON {
-    static func validate(_ data: Data, maximumBytes: Int = 262144) throws {
+    enum Numbers {
+        case service, host
+    }
+
+    static func validate(_ data: Data, maximumBytes: Int = 262144, using policy: Numbers = .service) throws {
         try NativeTaskJSON.validate(data, maximumBytes: maximumBytes)
-        for range in numbers(Array(data)) {
-            guard isExact(String(decoding: data[data.startIndex.advanced(by: range.lowerBound)..<data.startIndex.advanced(by: range.upperBound)], as: UTF8.self)) else { throw NativeMCPTransportError.malformedResponse }
+        let bytes = Array(data)
+        for range in numbers(bytes) {
+            guard isExact(String(decoding: bytes[range], as: UTF8.self), using: policy) else { throw NativeMCPTransportError.malformedResponse }
         }
     }
 
@@ -44,14 +49,15 @@ nonisolated enum NativeMCPWireJSON {
 
     private static let largestExact = 9_007_199_254_740_991.0
 
-    private static func isExact(_ token: String) -> Bool {
-        guard token.count <= 100, let number = Double(token), number.isFinite, abs(number) <= largestExact,
+    private static func isExact(_ token: String, using policy: Numbers = .service) -> Bool {
+        let limit = policy == .host ? largestExact + 1 : largestExact
+        guard token.count <= 100, let number = Double(token), number.isFinite, abs(number) <= limit,
               let original = Decimal(string: token, locale: Locale(identifier: "en_US_POSIX")),
               let encoded = Decimal(string: String(number), locale: Locale(identifier: "en_US_POSIX")),
               original == encoded else { return false }
         let mantissa = token.lowercased().split(separator: "e")[0]
         let digits = mantissa.filter { $0.isNumber }.drop(while: { $0 == "0" })
-        return digits.count <= 16 && (number != 0 || digits.isEmpty)
+        return digits.count <= (policy == .host ? 17 : 16) && (number != 0 || digits.isEmpty)
     }
 
     private static func numbers(_ bytes: [UInt8]) -> [Range<Int>] {

@@ -202,6 +202,7 @@ enum NativeHostSelftest {
         var observed = try NativeTheseusRuntimePaths.worker()
         observed.observe = { seen.add(String(decoding: $0, as: UTF8.self)) }
         let worker = observed
+        try await imageToolRounds(worker)
         let fixture = worker.script.deletingLastPathComponent().appendingPathComponent("tests/invalid-host-run.mjs")
         try await NativeDocumentRuleSelftest.savedDocumentChoice()
         try await NativeWritingSelftest.run(worker)
