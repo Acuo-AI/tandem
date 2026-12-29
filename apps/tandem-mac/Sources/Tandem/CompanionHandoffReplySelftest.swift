@@ -116,14 +116,40 @@ extension CompanionAskedWorkFixture {
         let town = "Get weather for Riverton."
         let south = "Get weather for South Riverton."
         let hills = "Get weather for Riverton Hills."
+        let fresh = "Get fresh weather for New Haven."
+        let city = "Use Riverton, Oregon as the test city. Get the current weather there. Do not use device location."
+        let again = city + " Please make a fresh Apple Weather lookup now, without reusing the earlier result."
+        let expanded = city + "\n\nThe place is Riverton, Oregon (River County, USA). Make a fresh, current lookup now. " +
+            "Do not reuse any earlier result. Report the observation time, wind and humidity."
+        let reordered = "Get the latest Apple Weather conditions for Riverton, OR. Include the time of observation and units."
+        let compact = "Riverton, Oregon weather. Retrieve a new observation. Report time and units."
         let reads = NativeChatRulesCounter()
         let source = NativeWeatherSource(available: { true }, fetch: { _ in
             reads.hit()
             throw NativeWeatherFailure.unavailable
         })
-        for (request, work) in [(town + " " + south, south), (town, south),
-                                (town + " Do not check Riverton Hills.", hills),
-                                (town + " " + hills, hills + " " + hills)] {
+        for (request, work, covered) in [(again, expanded, true), (again, reordered, true), (again, compact, true),
+                                         (again, "Check conditions in Riverton, Oregon via Apple Weather. Use a new reading.", true),
+                                         (again, "Do not reuse the earlier result. Refresh current weather for Riverton, Oregon.", true),
+                                         (again, again + " Use South Riverton instead.", false),
+                                         (again, again + " Use the cached reading, not a fresh one.", false),
+                                         (again, again + " Change to Riverton Hills.", false),
+                                         (again, again + " Switch to Garden Status instead.", false),
+                                         (again, again + " Include the time and cite the source.", true),
+                                         (again, city + " Get a fresh observation in South Riverton, Oregon.", false),
+                                         (again, city + " Make a fresh lookup to check the library hours.", false),
+                                         (again, "Check Apple Weather for tomorrow in Riverton, Oregon. Use a fresh lookup.", false),
+                                         (again + " Check the garden too.", reordered, false),
+                                         (town + " " + south, town + " " + south + " Do not look up Riverton.", false),
+                                         (town, town + " Report conditions only for South Riverton.", false),
+                                         (town, town + " Include local time in Riverton and wind in mph.", true),
+                                         (town, town + " Report conditions only for Riverton.", true),
+                                         (fresh, fresh + " Report conditions only for New Haven.", true),
+                                         (fresh, fresh + " Report conditions only for Haven.", false),
+                                         (fresh, "Get weather for New Haven.", false),
+                                         (town + " " + south, south, false), (town, south, false),
+                                         (town + " Do not check Riverton Hills.", hills, false),
+                                         (town + " " + hills, hills + " " + hills, false)] {
             let test = try harness(enabled: [NativeWeatherTools.toolID], search: false,
                                    extra: NativeWeatherTools.definitions(source: source)) { _, messages, _ in
                 if messages.last?.role == "user" {
@@ -139,12 +165,15 @@ extension CompanionAskedWorkFixture {
             let saved = try await send(test, request, typed: true)
             let visible = test.store.conversations.first { $0.id == test.threadID }?.messages.first { $0.id == saved.id }
             let activity = saved.toolActivities
+            let references = try references(test)
+            let payload = references.first?.request.dot
+            let expected = NativeCompanionHandoff.startedWork + (covered ? "" : "\nIt wasn’t possible to check the weather directly.")
             try NativeTaskFixture.require(activity.count == 2 && activity[0].state == .failed &&
                 NativeTaskTools.outcome(activity[1]) == .started && test.posts.count == 1 && reads.count == 0 &&
-                saved.text == visible?.text && saved.text.contains(NativeCompanionHandoff.startedWork) &&
-                saved.text.contains("It wasn’t possible to check the weather directly."),
-                "One place remains unchecked in \(way) for \(request): \(saved.text)")
-            if request == town { try coveredRead(activity[0], town: town, south: south, hills: hills) }
+                references.count == 1 && payload?.said == request && payload?.readsMessage == true &&
+                payload?.assignment == work && payload?.inReply == true && saved.text == visible?.text && saved.text == expected,
+                "Check the saved and visible reply in \(way) for \(request) and \(work): \(saved.text)")
+            if request == town && work == south { try coveredRead(activity[0], town: town, south: south, hills: hills) }
         }
     }
 
@@ -160,9 +189,30 @@ extension CompanionAskedWorkFixture {
         for (request, work, expected) in [(ask, short, true), (again, fresh, true), (town, south, false),
                                            (town + " " + south, south, false), (south + " " + town, south, false),
                                            (town + " " + south, south + " " + town, true), (town, hills, false),
+                                           (town + " " + south, town + " " + south + " Do not check South Riverton.", false),
+                                           (town, town + " Report the current weather in Lakeside.", false),
+                                           (town, town + " Show temperatures in Riverton Hills.", false),
+                                           (town, town + " Report wind in mph and temperature in Celsius.", true),
+                                           (town, town + " Do not look up South Riverton.", true),
+                                           (town, town + " Do not check Riverton Hills.", true),
                                            (town + " " + hills, hills + " " + town, true),
                                            (town + " Do not check Riverton Hills.", hills, false),
                                            (town + " " + hills, hills + " " + hills, false),
+                                           (town, town + " Use South Riverton instead.", false),
+                                           (town, town + " Do not look up Riverton.", false),
+                                           (again, fresh + " Use cached conditions.", false),
+                                           (again, fresh + " Use a weather website instead.", false),
+                                           (again, "Fetch live weather now for Riverton, OR using Apple Weather.", true),
+                                           (again, "Take a new reading for Riverton, Oregon. Check Apple Weather now.", true),
+                                           (again, "Get a fresh Apple Weather reading in Riverton Hills, Oregon.", false),
+                                           (again, "Get a fresh Apple Weather reading in Riverton, Maine.", false),
+                                           (again, "Use the previous weather in Riverton, Oregon.", false),
+                                           ("Get fresh weather for New Haven.", "Get fresh weather for Haven.", false),
+                                           ("Get fresh weather for New York.", "Get weather for New York.", false),
+                                           ("Get fresh weather for New Orleans.", "Get a new weather reading for New Orleans.", true),
+                                           ("Get weather for Haven.", "Get weather for Haven. Do not look up New Haven.", true),
+                                           ("Get weather for Kansas City.", "Get weather for Kansas City. Report conditions only for Kansas City.", true),
+                                           (town, town + " Report only Lakeside conditions.", false),
                                            (town, "Get weather for Riverton in Maine.", false),
                                            ("Get weather for Riverton, not Lakeside.", "Get weather for Riverton, Lakeside.", false),
                                            (abbreviated, named, true), (named, abbreviated, true),
