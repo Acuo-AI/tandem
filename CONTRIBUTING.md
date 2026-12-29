@@ -78,6 +78,8 @@ TANDEM_WINDOW_GUIDANCE_SELFTEST=1 .build/debug/Tandem --selftest
 
 The Mac runtime check also runs the same chat and recovery requests through the installed engine with scripted model replies. Look for `Host comparison OK` in the output of `mise run native-theseus-test`. Compare the tools offered, model requests, approval choices, actual writes, lookups and saved replies. A repeated success claim after a decline must be replaced by the outcome. When only one receipt is missing, the question must identify that action. [The protocol guide](services/theseus-runtime/README.md#who-does-what) explains how to trace a difference.
 
+The same command checks web searches in regular chat. It replays secondary and direct results, counts outbound queries against a fake search service and checks that each citation leads to the requested publisher. It also covers site restrictions, a lower search limit, a declined search and Stop.
+
 The checks in `RuntimeBehaviorSelftest.swift` compare replies, saved approvals, delivered documents, research citations and window input with the recorded actions. If a check fails, inspect the named route and compare the saved result with the service calls. Two interrupted writes should stay at two. Two receipts need no lookup. One missing receipt needs one lookup if the service can verify it. A question answered by the person counts as assisted recovery.
 
 The tests also change one observation at a time. A repeated write, a missing approval, a question about the wrong action or a success claim after a decline must fail the same check that accepted the original observation. Assisted recovery must credit the person who confirmed the second action.

@@ -70,14 +70,16 @@ enum NativeWebTools {
         ]
     }
 
-    static func numbered(_ value: NativeJSONValue, sources: inout [String: Int]) -> NativeJSONValue {
+    static func numbered(_ value: NativeJSONValue, sources: inout [String: Int],
+                         reserve: (String) -> Int = { _ in 0 }) -> NativeJSONValue {
         guard case .object(var fields) = value else { return value }
         func assign(_ object: inout [String: NativeJSONValue]) {
             object["n"] = nil
             guard case .string(let url)? = object["url"] else { return }
             if let existing = sources[url] {
                 object["n"] = .number(Double(existing))
-            } else if let next = (1...maximumSources).first(where: { !sources.values.contains($0) }) {
+            } else if let next = (1...maximumSources).first(where: { !sources.values.contains($0) }),
+                      next <= maximumSources - reserve(url) {
                 sources[url] = next
                 object["n"] = .number(Double(next))
             }

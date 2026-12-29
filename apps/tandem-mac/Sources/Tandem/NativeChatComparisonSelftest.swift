@@ -40,6 +40,7 @@ extension NativeHostSelftest {
         for config in [baseline, compare] { try await stopAndContinue(config) }
         try await retryEndpoint(compare)
         try await readAndRepair(worker)
+        try await foregroundSearch(worker)
         try await unreadableDecline(compare)
         try await NativeTaskVerificationSelftest.savedAnswers(comparison: compare)
         print("  foreground comparison OK (ordinary, project, decline, continuation, saved document, Retry and timing)")
