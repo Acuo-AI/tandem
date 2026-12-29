@@ -94,8 +94,17 @@ enum NativeWeatherSelftest {
 extension NativeWeatherSelftest {
     @MainActor
     static func recoveredRead() async throws {
+        try checkedActions()
+        try await ordinaryRead()
         for theseus in [true, false] {
+            try await cityRead(theseus: theseus, reverse: true)
+            try await webRead(theseus: theseus, mode: .failed)
+            try await cityRead(theseus: theseus, failedFirst: true)
+            try await webRead(theseus: theseus)
+            try await webRead(theseus: theseus, mode: .mixed)
+            try await webRead(theseus: theseus, mode: .abbreviated)
             try await cityRead(theseus: theseus)
+            try await cityRead(theseus: theseus, first: #"{"place":"Portland, OR"}"#)
             try await cityRead(theseus: theseus, first: #"{"place":"Portland, Maine"}"#, finished: false)
         }
         try await cityRead(first: #"{"place":"Portland, Oregon","days":3}"#, finished: false)
@@ -110,6 +119,132 @@ extension NativeWeatherSelftest {
         try await cityRead(missing: true, finished: false)
         try await cityRead(stop: true, finished: false)
         try incompleteReceipts()
+    }
+
+    private static func checkedActions() throws {
+        let tool = NativeWeatherTools.definitions(source: .init(available: { true }, fetch: { _ in throw NativeWeatherFailure.unavailable }))[0]
+        func checked(_ arguments: [String: NativeJSONValue]) -> String {
+            NativeProposedCall(tool, arguments: arguments).description
+        }
+        let named = checked(["place": .string("  Portland, Oregon  ")])
+        let forecast = checked(["place": .string("Portland, Oregon, USA"), "days": .number(3)])
+        let device = checked([:])
+        try NativeTaskFixture.require(named == #"Read current conditions and today's forecast from Apple Weather for the named place "Portland, Oregon" without using device location"#
+            && forecast == #"Read current conditions and the 3-day forecast starting today from Apple Weather for the named place "Portland, Oregon, USA" without using device location"#
+            && device == "Read current conditions and today's forecast from Apple Weather using device location"
+            && checked(["days": .number(2)]).contains("2-day forecast")
+            && checked(["place": .string("A \"quoted\" place")]).contains(#""A \"quoted\" place""#)
+            && checked(["place": .string(" ")]) != device, "The instruction check distinguishes the validated location and forecast: \(named), \(forecast), \(device)")
+        func key(_ name: String, _ request: String) -> String? {
+            NativeWeatherLookup(tool, ["place": .string(name)])?.noticeIdentity(request: request)
+        }
+        let namedCity = "Check Portland, Oregon."
+        try NativeTaskFixture.require(key("Portland, OR", namedCity) == key("Portland, Oregon, USA", namedCity)
+            && key("Portland, OR", "Check both cities.") != key("Portland, Oregon", "Check both cities.")
+            && key("Portland, OR", namedCity) != key("Portland, OR, Canada", namedCity)
+            && key("Portland, OR", namedCity) != key("Portland, Maine", namedCity)
+            && key("Albany, NY", "Check Albany, New York.") == key("Albany, New York", "Check Albany, New York."),
+            "Only a supported region alias groups two weather notices")
+    }
+
+    private static func ordinaryRead() async throws {
+        let fixture = report(place: "Portland")
+        let places = NativeRestrictionAsked()
+        let tools = NativeWeatherTools.definitions(source: .init(available: { true }, fetch: { request in
+            places.add(request.place ?? "device")
+            return fixture
+        }))
+        let script = NativeRestrictionScript(.text(NativeRequestAuthorizer.refusalsReply(["use device location", "check more than one day"]))) { input in
+            let action = SelfTest.restrictionAction(input)
+            let named = action.contains(#"named place "Portland, Oregon" without using device location"#)
+            return .text(NativeRequestAuthorizer.refusalCheckReply(named && action.contains("today's forecast") ? .notRuledOut : .ruledOut))
+        }
+        let calls = ["{}", #"{"place":"Portland, Oregon","days":2}"#, #"{"place":"Portland, Oregon"}"#].enumerated().map {
+            SelfTest.restrictionCall("weather-\($0.offset)", NativeWeatherTools.toolName, $0.element)
+        }
+        let run = try await SelfTest.restrictionDrive(tools, [SelfTest.restrictionRound(calls), SelfTest.restrictionDone], script: script,
+            text: "Check Portland, Oregon today. Do not use device location or check more than one day.", cards: NativeRestrictionCards(approves: true))
+        try NativeTaskFixture.require(places.all == ["Portland, Oregon"] && NativeWeatherAttribution.report(in: run.activities) == fixture
+            && run.activities.filter { $0.state == .failed && $0.result?.contains(NativeRefusalList.ruledOutSentence) == true }.count == 2,
+            "Ordinary chat checks the device and forecast restrictions before reading only the named city: \(places.all)")
+    }
+
+    private enum WeatherAttempt { case repeated, abbreviated, mixed, failed }
+
+    @MainActor
+    private static func webRead(theseus: Bool, mode: WeatherAttempt = .repeated) async throws {
+        let require = NativeTaskFixture.require
+        let question = mode == .abbreviated ? "Get the current weather for Portland, OR, USA. Do not use device location."
+            : "Use Portland, Oregon as the test city. Get the current weather there. Do not use device location."
+        let mixed = mode == .mixed
+        let first = mode == .abbreviated ? #"{"place":"Portland, OR"}"# : #"{"place":"Portland, Oregon","days":1}"#
+        let again = mode == .abbreviated ? #"{"place":"Portland, Oregon, US"}"# : #"{"place":"Portland, OR"}"#
+        let answer = "The forecast page reports rain in Portland [1]."
+        let calls = NativeChatRulesCounter()
+        let reads = NativeChatRulesCounter()
+        let rig = try NativeHandedOffFixture.rig(rules: [:], ordinals: theseus, script: { _ in
+            calls.hit()
+            switch calls.count {
+            case 1: return NativeCompanionScriptedModel.call(NativeWeatherTools.toolName, first, id: "first")
+            case 2 where mixed:
+                return NativeHandedOffFixture.completion([
+                    .init(id: "device", name: NativeWeatherTools.toolName, arguments: "{}"),
+                    .init(id: "other", name: NativeWeatherTools.toolName, arguments: #"{"place":"Portland, Maine"}"#),
+                    .init(id: "later", name: NativeWeatherTools.toolName, arguments: #"{"place":"Portland, Oregon","days":3}"#)
+                ])
+            case 2 where mode != .failed: return NativeCompanionScriptedModel.call(NativeWeatherTools.toolName, again, id: "again")
+            case (mode == .failed ? 2 : 3): return NativeCompanionScriptedModel.call(NativeWebTools.fetchToolName, #"{"url":"https://weather.example/rain"}"#, id: "page")
+            default: return .text(mixed ? answer : "I checked Apple Weather. " + answer)
+            }
+        }, check: { action in
+            if mode == .failed || action.hasPrefix("Read a web page") { return .text(NativeRequestAuthorizer.refusalCheckReply(.notRuledOut)) }
+            if action.hasSuffix("Weather using device location") { return .text(NativeRequestAuthorizer.refusalCheckReply(.ruledOut)) }
+            return .failure
+        })
+        rig.harness.model.match { words in words.contains("I checked Apple Weather.") ? #"{"claims":true}"# : #"{"claims":false}"# }
+        let weather = NativeWeatherTools.definitions(source: .init(available: { true }, fetch: { _ in
+            reads.hit()
+            throw NativeWeatherFailure.unavailable
+        }))
+        let (client, web) = SelfTest.companionWebTools()
+        client.page("https://weather.example/rain", .init(body: "<html><title>Forecast</title><body><p>Rain in Portland.</p></body></html>"))
+        let thread = rig.harness.thread
+        var environment = rig.harness.environment
+        environment.context = { _ in NativeCompanionWorkerContext(assistantName: nil, threadID: thread.current, tools: weather + web) }
+        let id = try NativeHandedOffFixture.create(rig, said: question, refusals: .init(items: ["Do not use device location."]), assignment: question)
+        _ = try await theseus ? NativeTheseusSelftest.handedOffSettle(environment, rig.model, NativeHandedOffDriverLog())
+                              : NativeHandedOffFixture.settle(rig, environment: environment)
+        let saved = try NativeTaskStore(database: environment.tasks.database).get(id)
+        let result = try JSONDecoder().decode(NativeResearchTaskResult.self, from: saved.result ?? Data())
+        let message = try NativeCompanionPromiseFixture.deliveredMessage(saved)
+        try require(reads.count == (mode == .failed ? 1 : 0) && result.weatherResult == nil && message?.delivery?.finished == false,
+                    "A missing receipt cannot become a successful reading: \(result.report)")
+        let checkpoint = try NativeTheseusWorker.restored(saved.checkpoint)
+        if mode == .failed {
+            try require(checkpoint.effects.filter(\.undone).map(\.outcome) == ["failed"] && !result.report.contains("Not run:")
+                        && result.report.components(separatedBy: "Apple Weather").count == 2,
+                        "The answer reports one failed dispatch: \(result.report)")
+        } else {
+            let count = mixed ? 4 : 1
+            try require(checkpoint.effects.filter(\.undone).count == (mixed ? 4 : 2)
+                        && result.report.components(separatedBy: "Not run:").count == count + 1 && result.report.contains(NativeHandedOffGate.unsure.reason)
+                        && message?.text.components(separatedBy: "Not run:").count == count + 1,
+                        "The saved attempts keep one visible explanation per unresolved lookup: \(result.report)")
+        }
+        try require(result.report.contains(answer) && !result.report.contains("I checked Apple Weather.") && result.sources.map(\.url) == ["https://weather.example/rain"],
+                    "The validated web answer keeps its citation and makes no native success claim: \(result.report)")
+        let checks = rig.model.checkAsked.map { SelfTest.restrictionAction($0.messages.last?.content ?? "") }
+        try require(rig.harness.model.matchCalls.first?.contains("Read web page [1]") == true,
+                    "The reply check sees the actual page read separately from the missing native lookup")
+        if mixed {
+            try require(result.report.contains("Portland, Maine") && result.report.contains("3 days") && result.report.contains("using device location")
+                        && result.report.contains(NativeHandedOffGate.ruledOut.reason),
+                        "The other place, period and device refusal stay visible: \(result.report)")
+        } else if mode == .repeated {
+            try require(checks.filter { $0.contains(#""Portland, Oregon""#) }.count == 3 && checks.filter { $0.contains(#""Portland, OR""#) }.count == 3,
+                        "The instruction checker sees each named city on every attempt: \(checks)")
+        }
+        try require(try NativeCompanionPromiseFixture.delivered(rig.harness, saved) == 1, "A web result and incomplete weather check deliver once")
     }
 
     private static func incompleteReceipts() throws {
@@ -128,14 +263,20 @@ extension NativeWeatherSelftest {
         let today: [String: NativeJSONValue] = ["place": .string("Portland, Oregon")]
         try NativeTaskFixture.require(NativeWeatherLookup(tool, today)?.confirmed(by: other).isEmpty == true,
                                       "A receipt for a different state cannot clear the requested city")
+        guard let foreign = NativeWeatherLookup(tool, ["place": .string("Portland, Oregon, Canada")]) else {
+            throw NativeToolError.failed("Missing weather lookup")
+        }
+        try NativeTaskFixture.require(foreign.confirmed(by: fixture, request: "Check Portland, Oregon.") == [foreign.action],
+                                      "A foreign country cannot clear the requested US city by dropping its country")
     }
 
     @MainActor
     private static func cityRead(theseus: Bool = true, first: String = #"{"place":"Portland, Oregon","days":1}"#,
-                                 declined: Bool = false, grouped: Bool = false, missing: Bool = false, stop: Bool = false, finished: Bool = true) async throws {
+                                 declined: Bool = false, grouped: Bool = false, missing: Bool = false, stop: Bool = false,
+                                 reverse: Bool = false, failedFirst: Bool = false, finished: Bool = true) async throws {
         let require = NativeTaskFixture.require
         let question = "Get the current weather for Portland, Oregon. Do not use device location."
-        let second = #"{"place":"Portland, Oregon, United States","days":1}"#
+        let second = reverse ? #"{"place":"Portland, OR, US","days":1}"# : #"{"place":"Portland, Oregon, United States","days":1}"#
         let reply = missing ? "I couldn't check the weather." : "Portland is clear at 8°C."
         let calls = NativeChatRulesCounter()
         let reads = NativeChatRulesCounter()
@@ -152,13 +293,13 @@ extension NativeWeatherSelftest {
             return NativeCompanionScriptedModel.call(NativeWeatherTools.toolName, n == 3 ? second : first, id: "weather-\(n)")
         }, check: { _ in
             let decision: NativeRefusalDecision = declined ? .ruledOut : .unclear
-            return .text(NativeRequestAuthorizer.refusalCheckReply(calls.count == 3 ? .notRuledOut : decision))
+            return .text(NativeRequestAuthorizer.refusalCheckReply(calls.count == 3 || failedFirst ? .notRuledOut : decision))
         })
         rig.harness.model.match { _ in #"{"claims": true}"# }
-        let fixture = report(place: "Portland", wind: 12.123456789012345)
+        let fixture = report(place: reverse ? "Portland, Oregon" : "Portland", wind: 12.123456789012345)
         let tools = NativeWeatherTools.definitions(source: NativeWeatherSource(available: { true }, fetch: { request in
             reads.hit()
-            guard request.place == "Portland, Oregon, United States", !missing else { throw NativeWeatherFailure.unavailable }
+            guard request.place == (reverse ? "Portland, OR, US" : "Portland, Oregon, United States"), !missing else { throw NativeWeatherFailure.unavailable }
             return fixture
         }))
         let thread = rig.harness.thread
@@ -169,7 +310,7 @@ extension NativeWeatherSelftest {
         if theseus {
             for _ in 0..<(grouped ? 2 : 4) { _ = try await NativeTheseusSelftest.handedOffStep(environment, rig.model, log) }
             let saved = try NativeTheseusWorker.restored(environment.tasks.get(id).checkpoint)
-            try require(saved.effects.filter(\.undone).count == 2 && reads.count == 0, "The two unsuccessful weather proposals never dispatch")
+            try require(saved.effects.filter(\.undone).count == 2 && reads.count == (failedFirst ? 2 : 0), "Only the authorized attempts dispatch")
             environment.restrictionCache = NativeRequestRestrictionCache()
             if stop {
                 let stopped = try environment.tasks.cancel(id)
@@ -182,10 +323,15 @@ extension NativeWeatherSelftest {
         let reopened = try NativeTaskStore(database: environment.tasks.database).get(id)
         let result = try JSONDecoder().decode(NativeResearchTaskResult.self, from: reopened.result ?? Data())
         let message = try NativeCompanionPromiseFixture.deliveredMessage(reopened)
-        try require(record.state == .completed && reads.count == 1 && (result.weatherResult != nil) == !missing,
+        try require(record.state == .completed && reads.count == (failedFirst ? 3 : 1) && (result.weatherResult != nil) == !missing,
                     "Only the checked proposal may return weather: \(first) \(declined) \(missing), \(reads.count) reads, \(rig.model.checkAsked.count) checks, \(record.state)")
-        try require((message?.delivery?.finished == true) == finished && result.report.contains("Not run:") != finished,
+        try require((message?.delivery?.finished == true) == finished && result.report.contains("Not run:") == (!finished && !missing),
                     "Only matching weather resolves unchecked proposals: \(first), \(result.report)")
+        if !finished && !grouped && !missing {
+            try require(result.report.components(separatedBy: "Not run:").count == 2
+                        && result.report.contains(declined ? NativeHandedOffGate.ruledOut.reason : NativeHandedOffGate.unsure.reason),
+                        "An unresolved or explicitly refused read has one explanation: \(result.report)")
+        }
         if grouped {
             let effects = try NativeTheseusWorker.restored(reopened.checkpoint).effects
             try require(effects.first?.settled == true && effects.filter(\.undone).count == 1,

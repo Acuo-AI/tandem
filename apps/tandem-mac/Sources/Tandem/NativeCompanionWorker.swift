@@ -78,6 +78,7 @@ struct NativeCompanionEffectNote: Codable, Equatable, Hashable, Sendable {
     var action: String? = nil
     var settled: Bool? = nil
     var kind: String? = nil
+    var weatherNoticeID: String? = nil
 
     static let finished: Set<String> = ["done", "done, confirmed by you"]
 
@@ -191,6 +192,7 @@ struct NativeCompanionCheckpoint: Codable, Equatable, Sendable {
             plain.effects[index].action = nil
             plain.effects[index].settled = nil
             plain.effects[index].kind = nil
+            plain.effects[index].weatherNoticeID = nil
         }
         return plain
     }
@@ -252,7 +254,7 @@ struct NativeCompanionCheckpoint: Codable, Equatable, Sendable {
     }
 
     mutating func numbered(_ value: NativeJSONValue, definition: NativeToolDefinition, requested: String? = nil,
-                           arguments: [String: NativeJSONValue] = [:]) -> NativeJSONValue {
+                           arguments: [String: NativeJSONValue] = [:], typedRequest: String = "") -> NativeJSONValue {
         if NativeWeatherLookup.handles(definition),
            !NativeToolLoop.resultFailed(value, toolName: definition.name), case .object = value,
            let data = try? JSONSerialization.data(withJSONObject: value.any), data.count <= 65536 {
@@ -261,9 +263,14 @@ struct NativeCompanionCheckpoint: Codable, Equatable, Sendable {
             if let report = try? decoder.decode(NativeWeatherReport.self, from: data) {
                 weatherResult = String(decoding: data, as: UTF8.self)
                 if let lookup = NativeWeatherLookup(definition, arguments) {
-                    let confirmed = lookup.confirmed(by: report)
+                    let confirmed = lookup.confirmed(by: report, request: typedRequest)
                     for action in confirmed { settle(action) }
                     if !confirmed.isEmpty {
+                        let noticeID = lookup.noticeIdentity(request: typedRequest)
+                        let retries = effects.filter {
+                            $0.weatherNoticeID == noticeID && ($0.outcome == "failed" || $0.reason == NativeHandedOffGate.unsure.reason)
+                        }
+                        for action in retries.compactMap(\.action) { settle(action) }
                         let exact = Self.actionIdentity(toolID: definition.id, function: definition.name,
                                                         arguments: NativeEffectProposal.canonicalArguments(.object(arguments)))
                         settle(exact, outcome: NativeToolRepair.neverRanOutcome)
@@ -333,6 +340,25 @@ struct NativeCompanionCheckpoint: Codable, Equatable, Sendable {
 
     var leftUndone: Bool { earlierUndone == true || finishing == true || effects.contains(where: \.undone) }
 
+    var reportNotes: [NativeCompanionEffectNote] {
+        var visible: [NativeCompanionEffectNote] = []
+        var weather: [String: Int] = [:]
+        for note in effects where note.settled != true || note.reason == NativeCompanionWorker.alreadyHappenedReason {
+            if let key = note.weatherNoticeID {
+                if let index = weather[key] {
+                    if note.reason == NativeHandedOffGate.ruledOut.reason ||
+                        (note.outcome == "failed" && visible[index].reason != NativeHandedOffGate.ruledOut.reason) {
+                        visible[index] = note
+                    }
+                    continue
+                }
+                weather[key] = visible.count
+            }
+            visible.append(note)
+        }
+        return visible
+    }
+
     mutating func settle(_ action: String, outcome: String? = nil) {
         for index in effects.indices where effects[index].action == action {
             if let outcome, effects[index].outcome != outcome { continue }
@@ -342,13 +368,15 @@ struct NativeCompanionCheckpoint: Codable, Equatable, Sendable {
         }
     }
 
-    mutating func note(action: String, kind: NativeActionClass? = nil, _ title: String, _ outcome: String, reason: String? = nil, alreadyDone: Bool = false) {
+    mutating func note(action: String, kind: NativeActionClass? = nil, _ title: String, _ outcome: String, reason: String? = nil, alreadyDone: Bool = false,
+                       weatherNoticeID: String? = nil) {
         var added = NativeCompanionEffectNote(title: NativeCompanionWorker.cut(title, scalars: NativeCompanionWorker.noteScalars), outcome: outcome,
                                               reason: reason.map { NativeCompanionWorker.cut($0, scalars: NativeCompanionWorker.noteScalars) })
         if alreadyDone { added.settled = true }
         if added.undone {
             added.action = action
             added.kind = kind?.rawValue
+            added.weatherNoticeID = weatherNoticeID
         } else {
             settle(action)
         }
@@ -779,8 +807,13 @@ enum NativeCompanionWorker {
     }
 
     static func notRunLine(_ notes: [NativeCompanionEffectNote]) -> String? {
-        let lines = notes.compactMap { note in
-            note.reason.map { note.outcome == NativeToolRepair.neverRanOutcome ? "Not run: \(note.title)." : "Not run: \(note.title). \($0)" }
+        let lines = notes.compactMap { note -> String? in
+            if note.weatherNoticeID != nil, note.outcome == "failed" {
+                return "No reading from " + NativeToolLoop.escapedEvidence(note.title) + "."
+            }
+            guard let reason = note.reason else { return nil }
+            if note.weatherNoticeID != nil { return NativeReplyMatch.line([note.title]) + " " + reason }
+            return note.outcome == NativeToolRepair.neverRanOutcome ? "Not run: \(note.title)." : "Not run: \(note.title). \(reason)"
         }
         return lines.isEmpty ? nil : lines.joined(separator: "\n")
     }
@@ -1519,12 +1552,12 @@ struct NativeCompanionRun {
         try requireCoverage(checkpoint)
         let item = scheduledInputs?.itemAnswer(text, assignment: dot.assignment)
         if dot.inReply || summaryOnly || item != nil { checkpoint.keep = false }
-        let unresolved = checkpoint.effects.filter { $0.settled != true || $0.reason == NativeCompanionWorker.alreadyHappenedReason }
+        let unresolved = checkpoint.reportNotes
         var text = item ?? text
         var correction = correction
-        if environment.host != nil || checkpoint.usesHistory == true {
+        if verifiesReply(checkpoint) {
             let bare = text.trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters)).lowercased() == "done"
-            let missed = unresolved.filter(\.undone).map(\.title)
+            let missed = unresolved.filter { $0.undone && $0.weatherNoticeID == nil }.map(\.title)
             if let correction {
                 text = correction
             } else if bare && !missed.isEmpty {
@@ -1535,9 +1568,10 @@ struct NativeCompanionRun {
         let remaining = unresolved.filter { note in
             note.outcome != NativeToolRepair.neverRanOutcome || !text.contains(NativeReplyMatch.line([note.title]))
         }
-        let notices = [NativeReadOnlyRun.undone(unresolved.filter { $0.outcome == NativeReadOnlyRun.outcome }.map(\.title)),
+        var notices = [NativeReadOnlyRun.undone(unresolved.filter { $0.outcome == NativeReadOnlyRun.outcome }.map(\.title)),
                        NativeCompanionWorker.notRunLine(remaining), correction,
                        checkpoint.repairs?.askedForUnavailable == true ? NativeTheseusWorker.unavailableStepMessage : nil].compactMap { $0 }
+        if text.isEmpty, shown, !notices.isEmpty, unresolved.contains(where: { $0.weatherNoticeID != nil }) { text = notices.removeFirst() }
         let finished = try NativeCompanionWorker.report(checkpoint, assignment: dot.assignment, text: text, keep: checkpoint.keep, stop: stop, notices: shown ? notices : [],
                                                         usedNoTool: usedNoTool && checkpoint.keep != true, inReply: dot.inReply)
         let standing = authority()
@@ -1993,8 +2027,11 @@ struct NativeCompanionRun {
             if gate == .allowed {
                 try await read(call, definition, arguments, &checkpoint)
             } else {
-                let unchecked = gate == .unsure ? NativeWeatherLookup(definition, arguments)?.action : nil
-                checkpoint.note(action: unchecked ?? actionIdentity(call), kind: kind(call), NativeCompanionWorker.describe(definition, arguments), "not done", reason: gate.reason)
+                let weather = NativeWeatherLookup(definition, arguments)
+                let unchecked = gate == .unsure ? weather?.action : nil
+                let title = weather?.title ?? NativeCompanionWorker.describe(definition, arguments)
+                checkpoint.note(action: unchecked ?? actionIdentity(call), kind: kind(call), title, "not done", reason: gate.reason,
+                                weatherNoticeID: weather?.noticeIdentity(request: typedRequest))
                 checkpoint.answer(call, NativeCompanionWorker.message(gate.sentence))
             }
             return nil
@@ -2052,7 +2089,7 @@ struct NativeCompanionRun {
                 var requested: String?
                 if case .string(let address)? = arguments["url"] { requested = address.trimmingCharacters(in: .whitespacesAndNewlines) }
                 let previous = checkpoint.sources ?? []
-                let value = checkpoint.numbered(raw, definition: definition, requested: requested, arguments: arguments)
+                let value = checkpoint.numbered(raw, definition: definition, requested: requested, arguments: arguments, typedRequest: typedRequest)
                 if !NativeToolLoop.resultFailed(raw, toolName: definition.name) {
                     if !NativeWeatherLookup.handles(definition) {
                         checkpoint.settle(actionIdentity(call))
@@ -2077,6 +2114,9 @@ struct NativeCompanionRun {
                     if case .invalidArguments? = error as? NativeToolError {
                         countFault(call, definition, error.localizedDescription, &checkpoint)
                         return
+                    }
+                    if let weather = NativeWeatherLookup(definition, arguments) {
+                        checkpoint.note(action: weather.action, weather.title, "failed", weatherNoticeID: weather.noticeIdentity(request: typedRequest))
                     }
                     let detail = NativeCompanionWorker.transient(error) ? "This lookup kept failing. Try another approach or report it." : error.localizedDescription
                     checkpoint.answer(call, NativeCompanionWorker.message(detail))
