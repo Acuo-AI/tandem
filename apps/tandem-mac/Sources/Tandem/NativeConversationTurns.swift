@@ -22,6 +22,7 @@ struct NativeTurnHistoryMessage: Codable, Sendable {
     var checkIn: NativeCheckInRecord?
 
     init(_ message: Message) {
+        let message = NativeWeatherHistory.projected(message)
         id = message.id
         role = message.role.rawValue
         checkIn = message.checkIn

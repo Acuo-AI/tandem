@@ -265,10 +265,8 @@ struct NativeHostChat: Sendable {
                         if !bare, known, let match, repaired != nil {
                             text = try await match.reconciled(text, rejected: nil, started: starts.map(\.objective))
                         } else if !bare, known, let match {
-                            let prose = NativeServiceDisplay.review(text, keepingInlineCode: true).prose
-                            if try await match.verdict(prose) != .matches {
-                                text = try await match.reconciled(text, rejected: text)
-                            }
+                            let failedWeather = activities.allSatisfy { $0.name == NativeWeatherTools.toolName && $0.state == .failed }
+                            text = try await match.checkedAfterFailure(text, weather: failedWeather ? promise?.weather : nil)
                         } else {
                             text = NativeHostAction.corrected(text, outcome: outcome)
                         }

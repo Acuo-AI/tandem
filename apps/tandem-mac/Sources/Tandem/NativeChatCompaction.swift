@@ -248,7 +248,7 @@ enum NativeChatCompactor {
 
     static func rendered(_ history: [NativeChatMessage]) -> String {
         var lines: [String] = []
-        for message in history {
+        for (index, message) in history.enumerated() {
             switch message.role {
             case "user":
                 let images = message.images.isEmpty ? "" : " [\(message.images.count) image\(message.images.count == 1 ? "" : "s") attached]"
@@ -259,7 +259,11 @@ enum NativeChatCompactor {
                 lines.append("Result: " + result)
             case "assistant":
                 for call in message.toolCalls {
-                    lines.append("Assistant used \(call.name) with \(call.arguments)")
+                    let skipped = call.name == NativeWeatherTools.toolName && history[(index + 1)...].prefix { $0.role == "tool" }.contains {
+                        $0.toolCallID == call.id && NativeToolActivityText.fields($0.content)?["not_run"] == .bool(true)
+                    }
+                    lines.append(skipped ? "Assistant proposed \(call.name) with \(call.arguments) but it did not run"
+                                         : "Assistant used \(call.name) with \(call.arguments)")
                 }
                 if !message.content.isEmpty { lines.append("Assistant: " + message.content) }
             default:

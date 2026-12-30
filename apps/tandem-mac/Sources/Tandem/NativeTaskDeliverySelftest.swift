@@ -88,6 +88,7 @@ enum NativeTaskDeliverySelftest {
     }
 
     static func run() async throws {
+        try await NativeWeatherSelftest.earlierReadings()
         try await recoveredLookup()
         try await NativeTaskRestartCheckSelftest.correctedDraft()
         try await NativeTaskRestartCheckSelftest.retryStatuses()

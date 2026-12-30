@@ -94,15 +94,15 @@ enum NativeCompanionClaim {
     }
 
     static func messages(said: String, reply: String, earlier: [String] = [], saidEarlier: [String] = [], saved: String? = nil,
-                         remembered: [String] = [], supplied: Supplied = Supplied()) -> [NativeChatMessage] {
+                         remembered: [String] = [], supplied: Supplied = Supplied(), weather: NativeWeatherReview? = nil) -> [NativeChatMessage] {
         let evidence = self.saidEarlier(saidEarlier, question: said, reply: reply)
         let told = evidence.isEmpty ? "" : saidLead + "\n<<<\n" + evidence.map { "- " + $0 }.joined(separator: "\n") + "\n>>>\n\n"
         let known = remembered.isEmpty ? "" : rememberedLead + "\n<<<\n" + remembered.map { "- " + $0 }.joined(separator: "\n") + "\n>>>\n" + rememberedRule + "\n\n"
         let ran = earlier.isEmpty ? "" : earlierLead + "\n<<<\n" + earlier.map { "- " + $0 }.joined(separator: "\n") + "\n>>>\n" + earlierRule + "\n\n"
         let latest = "The person's message:\n<<<\n" + said + "\n>>>\n\n"
         let fact = saved.map { $0 + "\n\n" } ?? ""
-        let judged = "The reply:\n<<<\n" + reply + "\n>>>"
-        return [NativeChatMessage(role: "system", content: judgePrompt),
+        let judged = "The reply:\n<<<\n" + (weather?.input ?? reply) + "\n>>>"
+        return [NativeChatMessage(role: "system", content: judgePrompt + (weather == nil ? "" : NativeWeatherReview.instruction)),
                 NativeChatMessage(role: "user", content: told + latest + fact + known + ran + supplied.context + judged, images: supplied.images)]
     }
 
@@ -178,8 +178,11 @@ enum NativeCompanionClaim {
     static var earlierCharacters: Int { NativeClaimContextLimits.configured.actionCharacters }
 
     static func earlier(_ messages: some Sequence<Message>) -> [String] {
-        let ran = messages.filter { $0.role == .assistant }.flatMap(\.toolActivities)
-            .filter { $0.state == .succeeded && $0.unconfirmed != true && !startedNothing($0.result) }
+        let attempts: [NativeToolActivity] = messages.filter { $0.role == .assistant }.flatMap { message in
+            let credit = NativeWeatherHistory.attribution(in: message)
+            return message.toolActivities.filter { $0.id != credit?.id }
+        }
+        let ran = attempts.filter { $0.state == .succeeded && $0.unconfirmed != true && !startedNothing($0.result) }
         return ran.suffix(earlierLimit).map(earlierLine)
     }
 
@@ -205,7 +208,8 @@ enum NativeCompanionClaim {
     }
 
     static func isJudge(_ content: String?) -> Bool {
-        [judgePrompt, keptPrompt, aboutPrompt, NativeReplyMatch.claimPrompt].contains(content)
+        [judgePrompt, keptPrompt, aboutPrompt, NativeReplyMatch.claimPrompt, judgePrompt + NativeWeatherReview.instruction,
+         NativeReplyMatch.claimPrompt + NativeWeatherReview.instruction].contains(content)
     }
 
     static let keptPrompt = """

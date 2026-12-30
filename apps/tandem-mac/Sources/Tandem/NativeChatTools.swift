@@ -643,6 +643,7 @@ enum NativeChatHistoryBuilder {
                 }
                 continue
             }
+            let message = NativeWeatherHistory.projected(message)
             let rounds = Dictionary(grouping: message.toolActivities, by: \.round)
             for round in rounds.keys.sorted() {
                 let activities = (rounds[round] ?? []).filter { !NativeCompanionProfileTools.retired($0) }
@@ -1075,9 +1076,13 @@ struct NativeToolLoop: Sendable {
                             let opening = history.prefix(1).filter { $0.role == "system" }
                             let guided = presented(history)
                             let fit = try fitRoom(NativePreferenceBeside.attached(guided, preferences: standing), schemas: schemas, rules: refreshed.rules, window: served)
-                            let request = NativeChatLookBack.includingExcerpts(await recall?(), in: fit) {
+                            let recalled = NativeChatLookBack.includingExcerpts(await recall?(), in: fit) {
                                 budget($0, schemas: schemas, rules: ruleBytes, window: served)
                             }
+                            let request = promise?.weather?.including(in: recalled, request: promise?.assignment ?? "",
+                                attempted: activities.contains { $0.name == NativeWeatherTools.toolName }) {
+                                    budget($0, schemas: schemas, rules: ruleBytes, window: served)
+                                } ?? recalled
                             measured?(request.budget)
                             let used = systemBase
                             last = NativeChatStreamSnapshot(content: "", toolCalls: [], finishReason: nil)
@@ -1313,8 +1318,9 @@ struct NativeToolLoop: Sendable {
                                 }
                                 try Task.checkCancellation()
                             } else if !changeRetried, !empty, !unfinished, activities.isEmpty, let promise {
-                                let (verdict, place) = try await promise.placed(last.content, kept: kept)
+                                let (verdict, place, correction) = try await promise.placed(last.content, kept: kept)
                                 try Task.checkCancellation()
+                                if let correction { content = Self.join(earlier, Artifact.closed(correction)) }
                                 if place == .reply { startPlace = NativeTaskTools.inReply }
                                 let canStart = promise.startsWork && !promise.answered() && definitions.values.contains(where: { $0.id == NativeTaskTools.toolID })
                                     && round < Self.maximumRounds && !startedForThem
