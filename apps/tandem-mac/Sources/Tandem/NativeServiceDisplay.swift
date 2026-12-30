@@ -2,6 +2,7 @@ import Foundation
 
 struct NativeServiceDisplay {
     private var names: [String: String] = [:]
+    private var equipment = NativeServiceEquipment()
     var request = ""
 
     static func asksForIdentifiers(_ request: String) -> Bool {
@@ -60,12 +61,13 @@ struct NativeServiceDisplay {
         String(id.split(separator: ".").last ?? "").replacingOccurrences(of: "_", with: " ").capitalized
     }
 
-    mutating func observe(_ row: NativeServiceEvidence.Entity) {
+    mutating func observe(_ row: NativeServiceEvidence.Entity, current: Bool = true) {
         for member in row.members where Self.identifier(member) && names[member] == nil { names[member] = Self.label(member) }
         guard Self.identifier(row.id) else { return }
         let name = NativeToolRepair.plain(row.name ?? "")
         let safe = !name.isEmpty && name.allSatisfy { $0.isLetter || $0.isNumber || " '-".contains($0) }
         names[row.id] = safe ? name : names[row.id] ?? Self.label(row.id)
+        if current { equipment.observe(row) }
     }
 
     static func subject(_ value: String?) -> String? {
@@ -101,7 +103,8 @@ struct NativeServiceDisplay {
         if Self.asksForIdentifiers(request) {
             display.names = display.names.filter { !Self.identifier($0.key) }
         }
-        return Self.clean(text, names: display.names, marked: Self.literals(text))
+        let supported = display.equipment.supported(text)
+        return Self.clean(supported, names: display.names, marked: Self.literals(supported))
     }
 
     private static let host = #"\[[a-f0-9:%]+\]|[a-f0-9]*:[a-f0-9:]*:[a-f0-9:]+|[\w-]+(?:\.[\w-]+)*"#

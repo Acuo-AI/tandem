@@ -92,6 +92,7 @@ enum NativeServiceEvidenceSelftest {
     }
 
     static func run() async throws {
+        try await NativeServiceContextSelftest.run()
         try await currentReadings()
         try await updateAnswers()
         try await textAnswers()

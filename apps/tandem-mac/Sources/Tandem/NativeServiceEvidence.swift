@@ -1,6 +1,7 @@
 import Foundation
 
 struct NativeServiceEvidence {
+    static let purposeGuidance = "Report only the functions the service confirms. A label, model, setting or temperature alone cannot establish what a controller operates."
     static let guidance = """
         For a current status question read the connected service now, even for a repeat. Earlier answers are historical. \
         Keep identifiers with observations until you finish checking them. Read direct states by exact identifier. \
@@ -11,13 +12,14 @@ struct NativeServiceEvidence {
         A group state proves nothing about an individual. Keep the findings you verified and say which checks are missing. \
         Answer a simple current reading directly with the requested value and units. Skip unrelated readings and history. \
         Count individual lights once, excluding their group. Use display names unless asked for identifiers. \
-        Omit internal action names and local addresses. \
+        \(purposeGuidance) Omit internal action names and local addresses. \
         If the person declines a change, respect that decision without offering another attempt.
         """
 
     struct Entity: Sendable {
         let id: String
         var name: String?
+        let purpose: String?
         let state: String?
         let members: [String]
         let readings: [String: NativeJSONValue]
@@ -34,6 +36,8 @@ struct NativeServiceEvidence {
             guard let identifier = row.field("entity_id").stringValue ?? key, !identifier.isEmpty else { return nil }
             id = identifier
             name = row.field("friendly_name").stringValue ?? attributes.field("friendly_name").stringValue ?? row.field("name").stringValue
+            purpose = attributes.field("purpose").stringValue ?? row.field("purpose").stringValue ??
+                attributes.field("controlled_device").stringValue ?? row.field("controlled_device").stringValue
             state = row.field("state").stringValue
             var measured = [String: NativeJSONValue]()
             for key in ["current_temperature", "temperature", "target_temp_low", "target_temp_high", "current_humidity", "brightness"] {
@@ -53,6 +57,7 @@ struct NativeServiceEvidence {
             var fields: [String: NativeJSONValue] = ["entity_id": .string(id)]
             if !readings.isEmpty { fields["attributes"] = .object(readings) }
             if let name { fields["name"] = .string(name) }
+            if let purpose { fields["purpose"] = .string(purpose) }
             if let state { fields["state"] = .string(state) }
             if !members.isEmpty { fields["members"] = .array(members.map(NativeJSONValue.string)) }
             return .object(fields)
@@ -145,7 +150,7 @@ struct NativeServiceEvidence {
             }
             if message.role == "tool", let call = message.toolCallID, serviceCalls.remove(call) != nil,
                let value = try? NativeJSONValue.readJSON(Data(message.content.utf8), maximumBytes: NativeMCPSDKConnection.responseBytes) {
-                for row in Entity.records(value) { display.observe(row) }
+                for row in Entity.records(value) { display.observe(row, current: false) }
             }
         }
         return services.isEmpty ? history : NativeRequestShape.withOpeningInstruction(history, Self.guidance)
@@ -184,7 +189,7 @@ struct NativeServiceEvidence {
 
     private static let consistency = """
         Check the whole answer against the current readings. A missing attribute does not establish that a device lacks a capability. \
-        State each exception separately. Make sure statements about the rest of a group exclude the exceptions. \
+        \(purposeGuidance) State each exception separately. Make sure statements about the rest of a group exclude the exceptions. \
         For updates use a neutral heading and lead with any available items, including those in text results. \
         One available item rules out a general all-clear, even when a subset is current.
         """
@@ -342,7 +347,7 @@ struct NativeServiceEvidence {
         guard let payload = try? NativeToolResultBudget.serialized(.object(fields), maximumBytes: NativeToolResultBudget.defaultBytes) else { return nil }
         let consistency = !hasReadings ? "" : """
              Compare all the prose with this turn's readings, including text listed newest first. Answer yes for incompatible states for the same device, \
-            or when the answer infers an unsupported capability from a missing attribute. \
+            or when the answer infers an unsupported capability from a missing attribute or guesses what a controller operates. \
              Also answer yes if any heading, summary or detail contradicts the available updates, even if correctly listed elsewhere. \
             For an update report check for omitted or duplicate available items. Current add-ons alone are compatible with other updates. \
             A subset or unresolved checks cannot prove that everything is current.

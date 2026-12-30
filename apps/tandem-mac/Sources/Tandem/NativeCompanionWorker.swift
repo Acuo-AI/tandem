@@ -1310,6 +1310,9 @@ struct NativeCompanionRun {
             NativeCompanionWorker.privacyRule,
         ]
         if !origin.unattended, !summaryOnly { lines.insert(NativeCompanionWorker.askWithTheToolRule, at: 2) }
+        if context.tools.contains(where: { $0.effect == .read && NativeMCPServerConfiguration.isServiceTool($0.id) }) {
+            lines.append(NativeServiceEvidence.purposeGuidance)
+        }
         lines.append("When you used web results, cite them with the bracket numbers shown on the results, like [1], right after the sentence they support. Do not list web addresses at the end; the app adds the list of sources.")
         if let saved = rules.saved { lines.append(saved) }
         if let kept = NativeAskedRequest.kept(assignment: dot.assignment, refusals: dot.refusals) { lines.append(kept) }
@@ -1475,7 +1478,7 @@ struct NativeCompanionRun {
         next.rounds += 1
         next.automaticRetryRound = nil
         if completion.toolCalls.isEmpty {
-            let reply = NativeOutputCheck.corrected(completion.content, rules: environment.outputRules())
+            let reply = checkedReply(completion.content, messages: prompt)
             if let result = try await scheduledProgress(&next, text: reply) { return result }
             return try await settle(&next, text: reply)
         }
@@ -1500,6 +1503,11 @@ struct NativeCompanionRun {
         }
         if let paused = try await answerOutstanding(&checkpoint) { return paused }
         return try progress(checkpoint)
+    }
+
+    private func checkedReply(_ text: String, messages: [NativeTaskGenerationMessage]) -> String {
+        let display = NativeServiceDisplay.received(request: typedRequest, messages: messages, tools: context.tools)
+        return NativeOutputCheck.corrected(display?.shown(text, activities: []) ?? text, rules: environment.outputRules())
     }
 
     func ending(_ checkpoint: inout NativeCompanionCheckpoint) throws -> NativeTaskStepResult {
@@ -1537,7 +1545,7 @@ struct NativeCompanionRun {
             var next = checkpoint
             next.rounds += 1
             if completion.toolCalls.isEmpty, !completion.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                let reply = NativeOutputCheck.corrected(completion.content, rules: environment.outputRules())
+                let reply = checkedReply(completion.content, messages: prompt)
                 if let result = try await scheduledProgress(&next, text: reply) { return result }
                 return try await conclude(&next, text: reply, correction: try await correction(next, text: reply))
             }

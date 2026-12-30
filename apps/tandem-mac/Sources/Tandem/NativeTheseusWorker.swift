@@ -455,7 +455,7 @@ enum NativeTheseusWorker {
             next.previousOpening = opening
             next.transcript = calls.isEmpty ? [] : [.init(role: "assistant", content: "", toolCalls: calls)]
             if !calls.isEmpty { run.recordProgress(boundary.content ?? "", in: &next) }
-            if let content = boundary.content, !content.isEmpty {
+            if let content = calls.isEmpty ? shown : boundary.content, !content.isEmpty {
                 next.note = NativeTaskNote(text: NativeCompanionWorker.cut(content, scalars: NativeCompanionWorker.noteScalars),
                                            at: environment.now().timeIntervalSince1970, openingLookup: run.openingLookup(next, calls: calls))
             }

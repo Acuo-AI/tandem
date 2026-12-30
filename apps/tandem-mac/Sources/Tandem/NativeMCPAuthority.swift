@@ -532,6 +532,7 @@ actor NativeMCPAuthority: NativeRuntimeToolServing {
         let revision = access.permissionRevision()
         let records = access.snapshot().flatMap(\.tools).filter { access.allowed($0, scope: scope) }
         let names = readable ? NativeToolNames.unique(records.map { (id: $0.id, name: NativeToolNames.offered(service: $0.server.name, tool: $0.remoteName)) }) : [:]
+        let prompts = readable ? NativeServicePrompt.catalog(records, names: names) : [:]
         return records.map { record in
             let change = record.state == .change
             let lead = change ? "Make a change through" : "Read from"
@@ -546,6 +547,7 @@ actor NativeMCPAuthority: NativeRuntimeToolServing {
                 service: change ? serviceTool(record) : nil,
                 outputSchema: record.outputSchema, checksOwnResult: true)
             definition.serviceName = NativeToolRepair.plain(record.server.name)
+            definition.servicePrompt = prompts[record.id]
             if scope == "focused" { definition.serviceID = record.server.id }
             if change {
                 definition.connectionPermission = {
