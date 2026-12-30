@@ -13,6 +13,7 @@ struct NativeHostChat: Sendable {
     let input: String
     let ledger: NativeEffectLedgerStore
     var companionReads: [String: String] = [:]
+    var acceptedHandoff: (@MainActor @Sendable () -> NativeCompanionTaskPayload?)?
     var messageID: String?
     var authorizeProgress: (@Sendable () async -> Bool)?
     let approved = OSAllocatedUnfairLock<[String: (NativeHostSource, NativeChatEffectRevisions)]>(initialState: [:])
@@ -238,8 +239,9 @@ struct NativeHostChat: Sendable {
                                     NativeToolActivityText.fields($0.request)?[NativeTaskTools.placeKey] == .string(NativeTaskTools.inReply)
                             } }
                         }
-                        let replaced = if let repaired, activities.count == 2, let proposal = unavailable.first, let read = direct.first {
-                            NativeCompanionHandoff.replacesProposal(proposal, read: read, asked: input, start: repaired)
+                        let replaced = if let repaired, activities.count == 2, let proposal = unavailable.first, let read = direct.first,
+                                          let handoff = await acceptedHandoff?() {
+                            NativeCompanionHandoff.replacesProposal(proposal, read: read, asked: input, start: repaired, handoff: handoff)
                         } else { false }
                         let actions = attempts(activities, record: record, failures: failures) + (replaced ? [] : direct).map {
                             NativeHostAction.Attempt(title: $0, failed: true, outcome: "It wasn’t possible to " + NativeToolLoop.escapedEvidence($0) + " directly.")
@@ -374,6 +376,10 @@ extension ChatStore {
         }
         return NativeHostChat(run: NativeHostRun(hostWorker), conversation: turn.conversationID, turn: turn.id.uuidString,
                               attempt: attempt.uuidString, input: input, ledger: turns.turnLedger(now: chatEffectClock), companionReads: reads,
+                              acceptedHandoff: { [weak self] in
+                                  guard let self else { return nil }
+                                  return NativeCompanionHandoff.accepted(in: self.nativeTaskReferences, for: turn)
+                              },
                               messageID: turn.assistantMessageID.uuidString.lowercased(), authorizeProgress: { [weak self] in
                                   guard let self else { return false }
                                   return await self.turnMemoryIsCurrent(turn, streaming: true)

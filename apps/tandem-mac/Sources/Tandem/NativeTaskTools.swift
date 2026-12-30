@@ -457,16 +457,20 @@ final class NativeTaskCallLedger: @unchecked Sendable {
         let clauses: [Set<String>]
         let phrases: [[String]]
 
-        static func subjects(_ text: String) -> Set<String> {
+        static func subjects(_ text: String, skippingModifiersOf labels: Set<String> = []) -> Set<String> {
             let tagger = NLTagger(tagSchemes: [.lexicalClass])
             tagger.string = text
             let tags = tagger.tags(in: text.startIndex..<text.endIndex, unit: .word, scheme: .lexicalClass,
                                    options: [.omitPunctuation, .omitWhitespace])
-            return Set(tags.compactMap { tag, range in
+            return Set(tags.indices.compactMap { index in
+                let (tag, range) = tags[index]
                 switch tag {
                 case .verb, .pronoun, .determiner, .conjunction, .preposition, .particle: return nil
-                default: return text[range].lowercased()
+                case .adverb, .number:
+                    if !labels.isEmpty, index + 1 < tags.count, labels.contains(text[tags[index + 1].1].lowercased()) { return nil }
+                default: break
                 }
+                return text[range].lowercased()
             })
         }
 
@@ -501,9 +505,12 @@ final class NativeTaskCallLedger: @unchecked Sendable {
         }
     }
 
-    static func subjectTerms(_ text: String) -> [String] {
-        let subjects = RequestedWork.subjects(text)
-        return NativeOnItsOwn.tokens(text).filter(subjects.contains)
+    static func subjectTerms(_ text: String, skippingModifiersOf labels: Set<String> = []) -> [String] {
+        let subjects = RequestedWork.subjects(text, skippingModifiersOf: labels)
+        let owners = labels.isEmpty ? [] : subjects.subtracting(labels)
+        return NativeOnItsOwn.tokens(text).filter {
+            subjects.contains($0) || ($0.hasSuffix("'s") && owners.contains(String($0.dropLast(2))))
+        }
     }
 
     private var entries: [Key: Entry] = [:]
