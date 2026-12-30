@@ -50,6 +50,7 @@ enum NativeDocumentQuestionsSelftest {
             try NativeTaskFixture.require(condition, name)
             counter.bump()
         }
+        try await editableDocument(require)
         try await canvasQuestions(require)
         try await liveCard(require)
         try await relaunchDecline(require)

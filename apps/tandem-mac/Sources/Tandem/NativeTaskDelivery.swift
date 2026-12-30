@@ -218,7 +218,12 @@ enum NativeTaskDelivery {
         let title = requestTitle
         let document = workerType == "document" || (workerType == "companion" && result.keep == true)
         if document {
-            let documentTitle = title ?? workTitle(reference, snapshot: snapshot)
+            let documentTitle = (result.revisionBase == nil ? title : result.title) ?? workTitle(reference, snapshot: snapshot)
+            if result.documentCheck?.status == .unclear {
+                return delivered(text: NativeDocumentRevision.clarify, kind: NativeDeliveredMessage.result,
+                                 delivery: NativeDeliveredMessage(referenceID: id, kind: NativeDeliveredMessage.result,
+                                                                  title: documentTitle, finished: false), now: now)
+            }
             let summary = result.summary.map { CitationResolver.scan($0, known: Set(sources.map(\.n))).text }?
                 .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             let requestedChange = snapshot.checkpoint.requestedResults?.contains { $0.kind == .file || $0.kind == .action } == true
@@ -281,6 +286,8 @@ enum NativeTaskDelivery {
     }
 
     static func workTitle(_ reference: NativeTaskReference, snapshot: NativeTaskSnapshot?) -> String {
+        if reference.createRequest.workerType == "document", let result = snapshot?.result,
+           result.revisionBase != nil, let title = result.title { return title }
         if let title = reference.request.title { return title }
         if reference.createRequest.workerType == "document", let snapshot {
             if let written = snapshot.result?.title?.trimmingCharacters(in: .whitespacesAndNewlines), !written.isEmpty { return written }
@@ -523,11 +530,11 @@ enum NativeTaskDelivery {
         let text: String
         let sources: [PulseSource]
         if snapshot.state == .completed {
-            guard let result = snapshot.result, result.stop?.drawable != true,
+            guard let result = snapshot.result, result.stop?.drawable != true, result.documentCheck?.status != .unclear,
                   workerType == "document" || (workerType == NativeSchedule.companionWorkerType && result.keep == true),
                   !result.report.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
                   (try? NativeTaskProjection.display(reference: reference, snapshot: snapshot)) != nil else { return nil }
-            title = shownTitle(reference.request.title) ?? workTitle(reference, snapshot: snapshot)
+            title = shownTitle(result.revisionBase == nil ? reference.request.title : result.title) ?? workTitle(reference, snapshot: snapshot)
             text = result.report
             sources = (try? NativeTaskProjection.displaySources(result.sources)) ?? []
         } else {
@@ -567,6 +574,11 @@ enum NativeTaskDelivery {
                         if let message = try asking.first(where: { try LocalChatRepository.revisionTarget(db, messageID: $0) != nil }) {
                             target = try LocalChatRepository.revisionTarget(db, messageID: message)
                             draft.askedAt = try LocalChatRepository.revisionAsked(db, messageID: message)
+                            try NativeDocumentRevision.keepSources(db, directory: directory, draft: &draft,
+                                                                  target: target, base: snapshot.result?.revisionBase)
+                        } else if let earlier = try NativeReplyDocument.precedingDraft(db, reference: reference, snapshot: snapshot) {
+                            target = earlier.artifactID
+                            draft.askedAt = earlier.createdAt
                         }
                     }
                     let earlier = try LocalChatRepository.artifactVersion(db, sourceKey: draft.sourceKey)?.id

@@ -126,6 +126,10 @@ extension ChatStore {
 
     func workDocumentSource(_ open: OpenWorkDocument) -> (reference: NativeTaskReference?, key: String?, record: ArtifactRecord?) {
         let reference = WorkDocument.reference(open, in: nativeTaskReferences)
+        if reference == nil, let key = open.artifact?.id, key.hasPrefix(NativeReplyDocument.prefix),
+           let version = try? artifactRepository?.artifactVersion(sourceKey: key) {
+            return (nil, key, artifactRecords.first { $0.id == version.artifactID && $0.conversationID == open.conversationID && $0.kind == .document })
+        }
         let key = (reference?.remoteTaskID ?? open.artifact?.id).map(Self.taskArtifactSourceKey)
         let record = key.flatMap { taskPieceIDs[$0] }.flatMap { id in artifactRecords.first { $0.id == id } }
         return (reference, key, record)

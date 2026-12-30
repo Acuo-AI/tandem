@@ -183,6 +183,7 @@ extension ChatStore {
             let directiveTitle = record.title.replacingOccurrences(of: "\"", with: "'")
             if record.kind == .document {
                 return "The user is revising the document titled \"\(record.title)\". Produce the complete revised document as markdown in your reply rather than a summary of changes. "
+                    + "For a targeted change, keep the saved title, headings, structure and all unrelated wording exactly as written. "
                     + "Put the whole revised document in one block that opens with the line :::tandem-artifact title=\"\(directiveTitle)\" type=\"markdown\" and closes with a line containing only :::. "
                     + "Current content:\n\n" + content
             }

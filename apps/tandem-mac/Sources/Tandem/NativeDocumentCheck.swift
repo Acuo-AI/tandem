@@ -2,7 +2,7 @@ import Foundation
 import GRDB
 
 struct NativeDocumentCheck: Codable, Hashable, Sendable {
-    enum Status: String, Codable { case saved, missing, superseded }
+    enum Status: String, Codable { case saved, missing, superseded, unclear }
     let status: Status
     let version: String?
     let contentHash: String
@@ -10,6 +10,7 @@ struct NativeDocumentCheck: Codable, Hashable, Sendable {
     var notice: String? {
         switch status {
         case .saved: return nil
+        case .unclear: return NativeDocumentRevision.clarify
         case .missing: return "The Library copy couldn’t be verified. Open the document here to save a copy."
         case .superseded: return "The Library copy has changed. Review the current version."
         }
@@ -37,14 +38,41 @@ struct NativeDocumentCheck: Codable, Hashable, Sendable {
 extension LocalChatRepository {
     func savedDocuments(in conversationID: String, messages: [Message], event: NativeCompanionEvent?) throws -> [UUID: String] {
         guard event == nil, messages.last?.role == .user else { return [:] }
-        let visible = Set(messages.filter { $0.role == .assistant && $0.text.hasPrefix(NativeTaskDelivery.modelLead) }.map(\.id))
-        guard !visible.isEmpty else { return [:] }
+        let replies = messages.filter { $0.role == .assistant }
+        let visible = Set(replies.filter { $0.text.hasPrefix(NativeTaskDelivery.modelLead) }.map(\.id))
+        let immediate = replies.filter { reply in reply.displayBlocks.contains { block in
+            if case .artifact(let value) = block { return value.id.hasPrefix(NativeReplyDocument.prefix) && value.isDocument }
+            return false
+        } }
+        guard !visible.isEmpty || !immediate.isEmpty else { return [:] }
         return try database.read { db in
+            func current(_ artifact: String) throws -> String? {
+                guard let latest = try Row.fetchOne(db, sql: """
+                    SELECT v.*, a.title FROM artifact_versions v JOIN artifacts a ON a.id = v.artifact_id
+                    WHERE a.id = ? AND a.conversation_id = ? AND a.kind = ? ORDER BY v.ordinal DESC LIMIT 1
+                    """, arguments: [artifact, conversationID, ArtifactKind.document.rawValue]),
+                      let version = Self.decodeArtifactVersion(latest), !version.details.unfinished,
+                      let body = Self.versionText(version, directory: artifactDirectory),
+                      Self.contentHash(Data(body.utf8)) == version.contentHash else { return nil }
+                let title: String = latest["title"]
+                return "Current saved document. Use this version for questions about its contents. If a detail is absent, say so. " +
+                    NativeTaskDelivery.modelText(title + "\n\n" + body)
+            }
+            var documents: [UUID: String] = [:]
+            var included = Set<String>()
+            for reply in immediate.reversed() {
+                for block in reply.displayBlocks {
+                    guard case .artifact(let value) = block, value.id.hasPrefix(NativeReplyDocument.prefix), value.isDocument,
+                          let version = try Self.artifactVersion(db, sourceKey: value.id), version.messageID == reply.id.uuidString,
+                          included.insert(version.artifactID).inserted, let saved = try current(version.artifactID) else { continue }
+                    documents[reply.id] = [documents[reply.id] ?? reply.text, saved].filter { !$0.isEmpty }.joined(separator: "\n\n")
+                }
+            }
+            guard !visible.isEmpty else { return documents }
             let rows = try Row.fetchAll(db, sql: """
                 SELECT reference_id, message_id FROM native_task_deliveries
                 WHERE conversation_id = ? AND kind = ? AND message_id IS NOT NULL
                 """, arguments: [conversationID, NativeDeliveredMessage.result])
-            var documents: [UUID: String] = [:]
             for row in rows {
                 guard let message = UUID(uuidString: row["message_id"]), visible.contains(message),
                       let id = UUID(uuidString: row["reference_id"]), try !TasksMarksStore.orphaned(db, id: id),
@@ -52,16 +80,8 @@ extension LocalChatRepository {
                       reference.replacedBy == nil, reference.pendingChange == nil, let remote = reference.remoteTaskID,
                       let snapshot = reference.snapshot, snapshot.state == .completed, snapshot.id == remote,
                       let linked = try Self.artifactVersion(db, sourceKey: ChatStore.taskArtifactSourceKey(remote)),
-                      let latest = try Row.fetchOne(db, sql: """
-                        SELECT v.*, a.title FROM artifact_versions v JOIN artifacts a ON a.id = v.artifact_id
-                        WHERE a.id = ? AND a.conversation_id = ? AND a.kind = ? ORDER BY v.ordinal DESC LIMIT 1
-                        """, arguments: [linked.artifactID, conversationID, ArtifactKind.document.rawValue]),
-                      let version = Self.decodeArtifactVersion(latest), !version.details.unfinished,
-                      let body = Self.versionText(version, directory: artifactDirectory),
-                      Self.contentHash(Data(body.utf8)) == version.contentHash else { continue }
-                let title: String = latest["title"]
-                documents[message] = "Current saved document. Use this version for questions about its contents. If a detail is absent, say so. " +
-                    NativeTaskDelivery.modelText(title + "\n\n" + body)
+                      let saved = try current(linked.artifactID) else { continue }
+                documents[message] = saved
             }
             return documents
         }

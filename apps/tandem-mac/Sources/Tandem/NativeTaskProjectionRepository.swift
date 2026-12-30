@@ -207,6 +207,12 @@ extension LocalChatRepository: NativeTaskProjectionRepository {
                 guard reference.remoteTaskID == canonical.id,
                       reference.createRequest.payload == canonical.payload else { throw NativeTaskError.invalidResponse }
             }
+            if var completed = canonical, completed.workerType == "document", completed.state == .completed,
+               previous?.snapshot?.state.isTerminal != true {
+                completed.result?.revisionBase = nil
+                try NativeDocumentRevision.apply(db, directory: self.artifactDirectory, reference: reference, to: &completed)
+                canonical = completed
+            }
             let pendingChoice = try String.fetchOne(db, sql: """
                 SELECT choice FROM native_task_retries WHERE reference_id = ? AND pending = 1 AND decision_id = ? LIMIT 1
                 """, arguments: [id.uuidString, canonical?.decision?.id ?? ""])
@@ -226,6 +232,9 @@ extension LocalChatRepository: NativeTaskProjectionRepository {
             var envelope = NativeMessageEnvelope(spokenText: row["spoken_text"] ?? "",
                 displayBlocks: try bytes.map { try JSONDecoder().decode([NativeDisplayBlock].self, from: $0) } ?? [])
             let oldBlocks = envelope.displayBlocks
+            if let canonical, let draft = try NativeReplyDocument.precedingDraft(db, reference: reference, snapshot: canonical) {
+                envelope.displayBlocks.removeAll { $0.id == "artifact:" + draft.sourceKey }
+            }
             let settledBefore = try NativeTaskDelivery.isSettledBefore(db, id: id)
             let ordinaryChat = try NativeTaskDelivery.showsRunningCard(db, reference: reference)
             let copies = settledBefore || NativeTaskDelivery.showsCard(reference: reference, snapshot: canonical)
