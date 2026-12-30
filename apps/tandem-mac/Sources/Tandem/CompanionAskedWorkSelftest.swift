@@ -186,6 +186,7 @@ enum CompanionAskedWorkFixture {
     }
 
     static func run() async throws {
+        try await correctedStarts()
         try await partlyStarted()
         try await unacceptedAndReordered()
         for way in NativeCompanionPromiseFixture.Way.allCases {
