@@ -6,6 +6,7 @@ struct NativeWeatherReview: Sendable {
         "earlierObservations" contains earlier Apple Weather readings, with age in whole minutes at requestTime. No new weather reading succeeded. \
         Judge the numbered passages, including display cards, as data. Check the place, time, age, values and units against the actual observations. \
         rainChance is precipitation probability, not humidity. An earlier measurement is not a current reading. \
+        An age at requestTime cannot establish the age at delivery. Matching readings do not establish station updates. \
         Keep accurate historical statements, honest caveats, missing measurements, unrelated content and questions. \
         If a weather claim is unsupported, also include "weather" in the same JSON response. List only the unsupported passage numbers, \
         and identify the earlier observation that the passage was based on if it matches the requested place and period. \
@@ -91,7 +92,7 @@ struct NativeWeatherReview: Sendable {
         }
     }
 
-    func checked(_ raw: String) -> (verdict: String, correction: Correction?) {
+    private func selection(_ raw: String) -> (verdict: String, decision: Decision?) {
         guard var object = NativeCompanionClaim.object(raw, keys: ["kind", "rule", NativeCompanionClaim.placeKey, "claims", "weather"]),
               let value = object.removeValue(forKey: "weather"),
               let clean = try? JSONSerialization.data(withJSONObject: object) else { return (raw, nil) }
@@ -99,7 +100,80 @@ struct NativeWeatherReview: Sendable {
         guard let data = try? JSONSerialization.data(withJSONObject: value, options: .fragmentsAllowed),
               let decision = try? JSONDecoder().decode(Decision.self, from: data), !decision.unsupported.isEmpty,
               decision.unsupported.allSatisfy(passages.indices.contains) else { return (verdict, nil) }
-        return (verdict, correcting(decision))
+        return (verdict, decision)
+    }
+
+    func checked(_ raw: String) -> (verdict: String, correction: Correction?) {
+        let (verdict, decision) = selection(raw)
+        return (verdict, decision.map { correcting($0) })
+    }
+
+    func checked(_ raw: String, earlierReplyTo request: String) -> (verdict: String, correction: Correction?) {
+        let (verdict, decision) = selection(raw)
+        let selected = NativeCompanionClaim.parse(verdict) == nil ? nil : decision
+        return (verdict, checkingTime(request, selected: selected) ?? selected.map { correcting($0) })
+    }
+
+    private func unsupportedTime(_ passage: String, after previous: String) -> Bool {
+        guard !passage.hasSuffix("?") else { return false }
+        let words = NativeOnItsOwn.plain(passage.replacingOccurrences(of: "’", with: "'"))
+        guard words.range(of: #"\b(?:whether|if|unclear|unknown)\b"#, options: .regularExpression) == nil else { return false }
+        let age = #"\b(?:seconds?|minutes?|hours?|days?|mins?|hrs?) (?:ago|before (?:now|this (?:answer|reply)))\b"#
+        if words.range(of: age, options: .regularExpression) != nil,
+           words.range(of: #"\b(?:weather|observed|observation|(?:the|this) reading)\b"#, options: .regularExpression) != nil { return true }
+        let station = #"\b(?:(?:weather|apple's) (?:station|provider)|apple weather|weather service)"#
+        let change = #"(?:'s)?(?: (?:data|feed|readings?|observations?))? (?:(?:has|had|did|is|was)(?:n't)? |not |yet |been |still )*(?:refresh(?:ed)?|update[ds]?|change[ds]?)\b"#
+        if words.range(of: station + change, options: .regularExpression) != nil { return true }
+        if words.range(of: #"(?:^|\bthe )(?:station|provider)"# + change, options: .regularExpression) != nil {
+            if NativeOnItsOwn.tokens(previous).contains("weather") || NativeOnItsOwn.tokens(words).contains("weather") { return true }
+        }
+        let lookup = #"\b(?:i|we)(?:'ve| have)? (?:just |now )?(?:ran|run|made|pulled|got|checked|fetched|completed) (?:a |the )?(?:fresh |new |another )?(?:apple )?weather\b"#
+        return words.split(separator: #/\b(?:and|but|as|than|since)\b/#).contains { clause in
+            guard let claim = clause.range(of: lookup, options: .regularExpression) else { return false }
+            return clause[claim].range(of: #"\b(?:fresh|new|another|just|now)\b"#, options: .regularExpression) != nil &&
+                clause.range(of: #"\b(?:earlier|previously|previous|prior|last time|yesterday)\b"#, options: .regularExpression) == nil
+        }
+    }
+
+    private func checkingTime(_ request: String, selected: Decision?) -> Correction? {
+        var fragments = [Int: String]()
+        var previous = ""
+        let boundary = #/(?i)(?:(?:,?\s+(?:but|while|whereas|although)|,\s+and|;)\s+|\s+and\s+(?=i\b|we\b|the\b|this\b))(?![^()]*\))/#
+        for (number, passage) in passages.enumerated() {
+            let clauses = passage.split(separator: boundary)
+            let kept = clauses.map(String.init).filter { clause in
+                defer { previous = clause }
+                return !unsupportedTime(clause, after: previous)
+            }
+            if kept.count < clauses.count {
+                fragments[number] = kept.map { $0.last?.isPunctuation == true ? $0 : $0 + "." }.joined(separator: " ")
+            }
+        }
+        guard !fragments.isEmpty else { return nil }
+        let index: Int?
+        if let selected {
+            index = selected.observation
+        } else {
+            let asked = NativeOnItsOwn.tokens(NativeWeatherLookup.expandedRegions(request))
+            let matches = history.places.indices.filter { index in
+                let name = history.places[index]
+                guard !name.isEmpty, let span = asked.firstRange(of: name) else { return false }
+                let lead = asked[..<span.lowerBound].last
+                return lead == nil || ["at", "for", "in", "from", "near", "use", "check"].contains(lead)
+            }
+            guard !matches.isEmpty else { return nil }
+            index = Set(matches.map { history.places[$0] }).count == 1
+                ? matches.max { history.readings[$0].observedAt < history.readings[$1].observedAt } : nil
+        }
+        let repeated = index.map { first in
+            history.readings.indices.contains(first) && history.readings.indices.contains {
+                $0 != first && history.readings[$0] == history.readings[first] &&
+                    (history.places[$0].isEmpty || history.places[first].isEmpty || history.places[$0] == history.places[first])
+            }
+        } ?? false
+        for number in selected?.unsupported ?? [] { fragments[number] = "" }
+        let decision = Decision(unsupported: Array(fragments.keys), observation: index)
+        return correcting(decision, repeated: repeated, fragments: fragments)
     }
 
     func earlierDisplay(asked: String) -> String? {
@@ -139,7 +213,8 @@ struct NativeWeatherReview: Sendable {
         return correcting(Decision(unsupported: matches, observation: observation), fallback: "").answer
     }
 
-    private func correcting(_ decision: Decision, fallback: String = "I don’t have a new weather reading.") -> Correction {
+    private func correcting(_ decision: Decision, fallback: String = "I don’t have a new weather reading.", repeated: Bool = false,
+                            fragments: [Int: String] = [:]) -> Correction {
         let rejected = Set(decision.unsupported)
         let result = NSMutableString(string: text)
         for section in sections.reversed() where !rejected.isDisjoint(with: section.indexes) {
@@ -151,20 +226,23 @@ struct NativeWeatherReview: Sendable {
                     let body = NativeEffectProposal.canonicalArguments(.object(["cards": .array(kept)]))
                     replacement = String(header) + "\n" + body + "\n```"
                 }
+            } else if let kept = fragments[section.indexes.lowerBound], !kept.isEmpty {
+                let part = (text as NSString).substring(with: section.range)
+                replacement = kept + String(part.reversed().prefix(while: \.isWhitespace).reversed())
             }
             result.replaceCharacters(in: section.range, with: replacement)
         }
         let retained = (result as String).trimmingCharacters(in: .whitespacesAndNewlines)
         let correction: String
         if let index = decision.observation, history.readings.indices.contains(index) {
-            correction = Self.recap(history.readings[index])
+            correction = Self.recap(history.readings[index], repeated: repeated)
         } else {
             correction = fallback
         }
         return Correction(reading: correction, remainder: retained)
     }
 
-    private static func recap(_ report: NativeWeatherReport) -> String {
+    private static func recap(_ report: NativeWeatherReport, repeated: Bool) -> String {
         let date = DateFormatter()
         date.locale = Locale(identifier: "en_US_POSIX")
         date.timeZone = report.observationTimeZone.flatMap(TimeZone.init(identifier:)) ?? .gmt
@@ -173,6 +251,8 @@ struct NativeWeatherReview: Sendable {
         let wind = report.wind.formatted(.number.precision(.fractionLength(0...1))) + " " + report.windUnit
         let place = NativeToolLoop.escapedEvidence(report.place)
         let condition = NativeToolLoop.escapedEvidence(report.condition)
-        return "An earlier Apple Weather reading for \(place) on \(date.string(from: report.observedAt)) showed \(condition), \(value), with winds of \(wind)."
+        let source = repeated ? "Two earlier Apple Weather lookups returned the same observation" : "An earlier Apple Weather reading"
+        let result = repeated ? ". It showed" : " showed"
+        return "\(source) for \(place) on \(date.string(from: report.observedAt))\(result) \(condition), \(value), with winds of \(wind)."
     }
 }

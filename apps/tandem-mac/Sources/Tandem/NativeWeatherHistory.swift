@@ -46,12 +46,17 @@ struct NativeWeatherHistory: Sendable {
         }
     }
 
-    init?(_ messages: [Message], now: @autoclosure () -> Date) {
+    init?(_ messages: [Message], references: [NativeTaskReference] = [], now: @autoclosure () -> Date) {
         let reports = messages.reversed().lazy.filter { $0.role == .assistant && $0.state == .complete }.flatMap { message in
             let credit = Self.attribution(in: message)
             return message.toolActivities.reversed().compactMap { activity -> (NativeWeatherReport, String, String?)? in
                 guard activity.unconfirmed != true, let report = NativeWeatherAttribution.report(in: [activity]) else { return nil }
-                if activity.id == credit?.id { return (report, "delivered result from separate work", nil) }
+                if activity.id == credit?.id {
+                    let snapshot = references.first { $0.id.uuidString == message.delivery?.referenceID }?.snapshot
+                    let steps = snapshot?.checkpoint.steps.filter { $0.tool == NativeWeatherTools.toolID && $0.lookup == true } ?? []
+                    let matched = snapshot?.state == .completed && snapshot?.result?.weatherResult == activity.result && steps.count == 1
+                    return (report, "delivered result from separate work", matched ? steps[0].subject : nil)
+                }
                 let request = NativeToolActivityText.fields(activity.request).flatMap { try? NativeWeatherRequest($0) }
                 return (report, "foreground lookup", request?.place)
             }
@@ -104,7 +109,9 @@ struct NativeWeatherHistory: Sendable {
         They take precedence over summaries or prior replies. A delivered result from separate work has already reached the person and is not a direct call. \
         For a recap, identify the earlier observation by its place and observedAt time. Only a successful new read can verify current conditions. \
         A failed proposal gives no new reading. Keep this distinction in text, headings, cards and charts. \
-        Use minutesBeforeRequest for elapsed time. A forecast date is separate from the observation. rainChance does not measure humidity.
+        Give the absolute observation time. minutesBeforeRequest measures age at requestTime only, never when this reply arrives. \
+        Two lookups can return the same observation. That tells you nothing about what the station has done since. \
+        A forecast date is separate from the observation. rainChance does not measure humidity.
         \(evidence)
         """
     }
