@@ -1111,7 +1111,9 @@ struct NativeToolLoop: Sendable {
                                         }
                                     }
                                     timing?.mark(reason)
-                                    return transport.askingUsage().stream(messages: request.history, model: model, tools: schemas, validateRequest: validate)
+                                    let stream = transport.askingUsage().stream(messages: request.history, model: model, tools: schemas, validateRequest: validate)
+                                    guard round == 1, publicSearch == nil else { return stream }
+                                    return NativeResearchSelection.selecting(stream, request: searchRequest, offered: offered, promise: promise)
                                 }
                                 let stream = host?.stream(round: round, messages: request.history, budget: request.budget, window: served,
                                                           offered: offered, activities: activities, record: turnRecord, promise: promise,

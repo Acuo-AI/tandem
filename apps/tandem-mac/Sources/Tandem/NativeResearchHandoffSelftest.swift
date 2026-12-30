@@ -31,6 +31,8 @@ enum NativeResearchHandoffSelftest {
     }
 
     static func run() async throws {
+        try await fragmentedSearches()
+        try await initialSearches()
         try await oneReport()
         try await batchedAndRepaired()
         try await interruptedDraft()
@@ -40,6 +42,105 @@ enum NativeResearchHandoffSelftest {
         try await decision()
         try await stopped()
         try receipts()
+    }
+
+    static func fragmentedSearches() async throws {
+        let search = searchTool(NativeBoundedToolLedger())
+        let work = NativeToolDefinition(id: NativeTaskTools.toolID, name: NativeTaskTools.toolName, title: "Start", description: "Start research",
+            parameters: .object([:]), confirmation: .none, isAvailable: { true }, execute: { _ in throw NativeToolError.unavailable })
+        let request = NativeTrustedRequest.typed(NativeTypedWords(typed: Self.request), messageID: UUID(), conversationID: "research")
+        let said = Self.request
+        for newline in [false, true] {
+            for accepted in [true, false] {
+                var deltas = NativeChatDeltaAccumulator()
+                var frames: [NativeChatStreamSnapshot] = []
+                if newline {
+                    frames.append(try deltas.consume(#"{"choices":[{"delta":{"content":"\n"}}]}"#))
+                }
+                frames.append(try deltas.consume(#"{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"a","function":{"name":"web_","arguments":""}}]}}]}"#))
+                let end = try deltas.consume(#"{"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"name":"search","arguments":"{\"query\":\"first\"}"}},{"index":1,"id":"b","function":{"name":"web_search","arguments":"{\"query\":\"second\"}"}}]},"finish_reason":"tool_calls"}]}"#)
+                frames.append(end)
+                let check = NativeCompanionPromiseCheck(assignment: said, judge: { _ in
+                    accepted ? NativeEffectProposal.canonicalArguments(.object(["research": .string(said)])) : "unreadable"
+                })
+                let stream = AsyncThrowingStream<NativeChatStreamSnapshot, Error> { continuation in
+                    for frame in frames { continuation.yield(frame) }
+                    continuation.finish()
+                }
+                var proposals = [[NativeChatToolCall]]()
+                for try await frame in NativeResearchSelection.selecting(stream, request: request, offered: [search, work], promise: check) {
+                    if !frame.toolCalls.isEmpty { proposals.append(frame.toolCalls) }
+                }
+                try require(proposals.count == 1 && (accepted ? proposals.first?.map(\.name) == [work.name] : proposals.first == end.toolCalls),
+                            "Only a complete proposal is considered, even with leading whitespace or a split tool name")
+            }
+        }
+    }
+
+    static func initialSearches() async throws {
+        let original = "Start the research now while I keep chatting. Write a short report in under 450 words comparing Hubble and Webb for looking at dusty star-forming regions. Give their primary mirror diameters, the wavelengths each observes and one reason the difference matters. Link an actual NASA source and an actual ESA source. State one limit of the comparison. Do not create a file."
+        let paraphrase = "While I keep chatting, investigate the two telescope designs using both agencies’ publications. Bring a brief comparison with links back here."
+        let quick = "Use web search and answer in under 120 words. Compare the primary mirror diameters of the Hubble and James Webb space telescopes in meters. Give the difference and link the NASA page or pages you used. Answer directly here without starting separate work."
+        let mixed = "Look up the library hours here. Separately, investigate the telescopes and return a cited comparison."
+        let page = "Open https://science.nasa.gov/mission/webb/ and tell me when Webb launched. Give the date and link the source. If you cannot read it, say so."
+        for (typed, decision, count) in [
+            (original, original, 2),
+            (paraphrase, paraphrase, 1),
+            (quick, "", 2),
+            (page, page, 1),
+            (mixed, "investigate the telescopes and return a cited comparison.", 1)
+        ] {
+            let client = NativeWebFixtureClient()
+            let address = "https://science.nasa.gov/mission/webb/"
+            client.page(address, .init(body: "<p>Webb launched on December 25, 2021.</p>"))
+            client.respond(json: #"{"results":[{"title":"Test page","url":"https://example.org/facts","content":"Published facts"}]}"#)
+            let web = NativeWebTools.definitions(searchBase: { URL(string: "https://search.example") },
+                                                 searchClient: client.search, fetchClient: client.fetch)
+            let image = NativeToolDefinition(id: NativeImageTools.toolID, name: NativeImageTools.toolName, title: "Image", description: "Make an image",
+                parameters: .object(["type": .string("object"), "properties": .object([:])]), confirmation: .none,
+                isAvailable: { true }, execute: { _ in throw NativeToolError.unavailable })
+            let expected = typed == original || typed == paraphrase
+            let enabled = Set([NativeImageTools.toolID, NativeWebTools.fetchToolID, NativeWebTools.researchToolID, NativeWebTools.searchToolID])
+            let harness = try Chat.harness(enabled: enabled, extra: web + [image]) { _, messages, tools in
+                if tools.isEmpty {
+                    return Talk.say(messages.first?.content == NativeResearchHandoff.scopePrompt ? #"{"covered":true}"# : NativeEffectProposal.canonicalArguments(.object(["research": .string(decision)])))
+                }
+                if messages.contains(where: { $0.role == "tool" }) {
+                    if typed == mixed && messages.filter({ $0.role == "tool" }).count == 1 {
+                        return Talk.hand([Talk.call(NativeTaskTools.toolName, ["worker_type": .string("research"),
+                            "objective": .string("Investigate the telescopes and return a cited comparison."),
+                            NativeTaskTools.placeKey: .string(NativeTaskTools.inReply)])])
+                    }
+                    return Talk.say("Here is what I found [1].")
+                }
+                if typed == page { return Talk.hand([Talk.call(NativeWebTools.fetchToolName, ["url": .string(address), "max_chars": .number(5000)])]) }
+                let queries = typed == mixed ? ["library hours"] : typed == quick ?
+                    ["site:nasa.gov Hubble primary mirror diameter 2.4 meters", "site:nasa.gov James Webb primary mirror diameter 6.5 meters"] :
+                    ["Hubble vs Webb compare wavelengths infrared dusty star formation site:nasa.gov", "Webb primary mirror 6.5 m infrared wavelength coverage site:esa.int"]
+                return Talk.hand(queries.prefix(count).map {
+                    Talk.call(NativeWebTools.searchToolName, ["query": .string($0), "max_results": .number(5)])
+                })
+            }
+            defer { harness.store.conversationTurnLoop?.cancel() }
+            let id = try ReplyClaimEveryChatSelftest.chat(harness, .ordinary)
+            let saved = try await Chat.send(harness, typed, conversationID: id, typed: true)
+            let starts = try Chat.references(harness)
+            let actual = client.searchCount
+            let first = harness.transport.records.first { !$0.tools.isEmpty }
+            try require(Set([NativeImageTools.toolName, NativeWebTools.fetchToolName, NativeTaskTools.toolName, NativeWebTools.searchToolName]).isSubset(of: Set(first?.tools.map(\.name) ?? [])),
+                        "Search, page, image and research must all be available together")
+            try require(actual == (expected || typed == page ? 0 : count) && starts.count == (expected || typed == mixed ? 1 : 0),
+                        "Choose research before searching while preserving independent lookups. \(actual) searches, \(starts.count) starts for \(typed)")
+            if typed == page {
+                try require(client.pageCount == 1 && saved.toolActivities.map(\.state) == [.succeeded] && saved.toolActivities.first?.name == NativeWebTools.fetchToolName,
+                            "A known page stays in chat")
+            }
+            if expected {
+                try require(starts.first?.request.objective == typed && starts.first?.origin.conversationID == id &&
+                            saved.toolActivities.map(\.name) == [NativeTaskTools.toolName] && saved.text == NativeResearchHandoff.acknowledgement,
+                            "A single research start carries the entire request and only the accepted start is shown")
+            }
+        }
     }
 
     static func oneReport() async throws {

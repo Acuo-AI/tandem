@@ -194,6 +194,8 @@ PY
 
 Saving a URL turns on Web search, Read web pages and Research and documents in Settings, Tools. While it is unset, the web search tool is not offered to the model, the model is told search is not set up, and research is refused with a plain explanation. Page reading only fetches public http and https pages. It refuses private, loopback, link-local and `.local` hosts, follows at most five redirects, and returns at most 8,000 characters by default (20,000 at most) labelled as untrusted page content.
 
+For a report that compares sources, ask Tandem to start research. You can ask for a short report right in the conversation. If your model proposes web searches first, Tandem can check your request with the same model before searching. A quick lookup or a link you ask it to open stays in the chat.
+
 When you ask for links from a particular publisher, include the publisher's name or website. In a regular chat, Tandem can search twice and try one more targeted search if the requested source is missing. You can set a tighter limit in your message.
 
 ### Scheduled work
