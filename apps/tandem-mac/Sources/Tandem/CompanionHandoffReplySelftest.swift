@@ -1,6 +1,154 @@
 import Foundation
 
 extension CompanionAskedWorkFixture {
+    static func correctedStarts() async throws {
+        typealias Talk = CompanionAskedWorkTransport
+        let require = NativeTaskFixture.require
+        let checklist = "Create a short one-page document titled Trip checklist. Keep it under 180 words. " +
+            "Include a two-column table of item and count for blankets 2, lamps 3, cups 8. Add a heading called Departure. " +
+            "The train leaves at 08:45 from platform 6. Tickets are unconfirmed. Do not contact anyone. " +
+            "Save an editable document I can download as a PDF. Do not use a canvas."
+        let brief = #"Write a short one-page document titled "Trip checklist" under 180 words total. "# +
+            #"Include a two-column table with headers "Item" and "Count" containing exactly three rows: blankets 2, lamps 3, cups 8. "# +
+            #"Include a section with the heading "Departure" stating that the train leaves at 08:45 from platform 6 and that tickets are unconfirmed. "# +
+            "Do not include any contact information or instructions to contact anyone"
+        let original = brief + ", and do not attempt to contact anyone. Keep the whole document under 180 words."
+        let items = ["Title: Trip checklist", "Two-column table (Item, Count): blankets 2, lamps 3, cups 8",
+                     "Heading 'Departure': train leaves 08:45 from platform 6; tickets are unconfirmed",
+                     "Under 180 words, one page", "No mention of contacting anyone; no contact actions"]
+        let document: [String: NativeJSONValue] = [
+            "title": .string("Trip checklist"), "objective": .string(original), "deliverables": .array(items.map(NativeJSONValue.string)),
+            NativeTaskTools.placeKey: .string(NativeTaskTools.asDocument), "length": .string("one page, under 180 words")
+        ]
+        let conditions = "Use Riverton, Oregon as the test city. Get the current weather there. Do not use device location."
+        let lookup = "Get the current weather conditions in Riverton, Oregon (user-specified city; do not use device location or any other city)."
+        let weather: [String: NativeJSONValue] = [
+            "title": .string("Current weather in Riverton, Oregon"), "objective": .string(lookup),
+            NativeTaskTools.placeKey: .string(NativeTaskTools.inReply)
+        ]
+        let read = "Read https://example.org/Reports/A and summarize it."
+        let changedPath = "Read https://example.org/Reports/a and summarize it."
+        let reference: [String: NativeJSONValue] = [
+            "title": .string("Read the report"), "objective": .string(read), NativeTaskTools.placeKey: .string(NativeTaskTools.inReply)
+        ]
+        let separate = "The train leaves at 08:45 from platform 6."
+        let warning = "I couldn’t start the car for this trip."
+        let started = NativeCompanionHandoff.startedWork
+        let tickets = "The tickets are still unconfirmed.\n\n" + started
+        let checking = NativeCompanionHandoff.progress
+        let examples = [
+            (document, brief + ".", "Done.", started),
+            (weather, lookup, "Done.", checking),
+            (document, original, "I finished the checklist.", started),
+            (document, original, "I couldn’t start the checklist.", started),
+            (document, original, "I finished the checklist. " + separate, separate + "\n\n" + started),
+            (document, original, warning + " The checklist is ready.", warning + "\n\n" + started),
+            (document, original, "I finished writing the checklist, but the tickets are still unconfirmed.", tickets),
+            (document, original, "I finished the checklist, but the tickets are still unconfirmed.", tickets),
+            (document, original, "I started the checklist, but the tickets are still unconfirmed.", tickets),
+            (document, original, "The tickets are still unconfirmed and I’ve completed the checklist.", tickets),
+            (document, original, "I’ve finished writing the checklist; the tickets are still unconfirmed.", tickets),
+            (document, original, "The checklist is complete and ready to download, but the tickets are still unconfirmed.", tickets),
+            (document, original, "I finished and saved the checklist.", started),
+            (document, original, "The tickets are still unconfirmed, but I’ve created and saved the checklist.", tickets),
+            (document, original, "The checklist is finished and is now available for download. The tickets are still unconfirmed.", tickets),
+            (document, original, "The checklist is ready and has also been saved, but the tickets are still unconfirmed.", tickets),
+            (document, original, "I couldn't start the car and I finished and saved the checklist.", "I couldn't start the car.\n\n" + started),
+            (document, original, "I couldn't start the car and finished and saved the checklist.", "I couldn't start the car.\n\n" + started),
+            (document, original, "I couldn’t confirm the tickets but started the checklist.", "I couldn’t confirm the tickets.\n\n" + started),
+            (document, original, "I started the checklist but couldn’t confirm the tickets.", "I couldn’t confirm the tickets.\n\n" + started),
+            (document, original, "I finished and saved the checklist and failed to start the car.", "I failed to start the car.\n\n" + started),
+            (document, original, "I failed to start the car and finished and saved the checklist.", "I failed to start the car.\n\n" + started),
+            (document, original, "The car failed to start and the checklist is ready.", "The car failed to start.\n\n" + started),
+            (document, original, "The checklist is ready and the car failed to start.", "The car failed to start.\n\n" + started),
+            (document, original, "I finished and saved the checklist, but the tickets are still unconfirmed. " + separate,
+             "The tickets are still unconfirmed. " + separate + "\n\n" + started),
+            (reference, changedPath, "Done.", started + "\n" + NativeReplyMatch.line(["Start work"]))
+        ]
+        var failures = [String]()
+        for (fields, objective, draft, expected) in examples {
+            let companion = fields != document
+            let kind = companion ? NativeTaskTools.generalWorkerType : "document"
+            let first = Talk.call(NativeTaskTools.toolName, fields)
+            let second = Talk.call(NativeTaskTools.toolName, fields.merging(["worker_type": .string(kind), "objective": .string(objective)]) { _, new in new })
+            let test = try harness { _, messages, _ in
+                if NativeCompanionClaim.isJudge(messages.first?.content) { return Talk.say(NativeRequestAuthorizer.plainClaim(messages)) }
+                if messages.last?.role == "user" { return Talk.hand([first]) }
+                if messages.last?.content.contains("invalid_arguments") == true { return Talk.hand([second]) }
+                return Talk.say(draft)
+            }
+            test.transport.scriptJudge()
+            defer { test.store.conversationTurnLoop?.cancel() }
+            let chat = try companion ? test.threadID : NativeDocumentQuestionsSelftest.focusedChat(test)
+            let question = fields == reference ? read : companion ? conditions : checklist
+            let answer = try await send(test, question, conversationID: chat, typed: true)
+            let shown = test.store.conversations.first { $0.id == chat }?.messages.first { $0.id == answer.id }
+            NativeDocumentQuestionsSelftest.drop(test)
+            let again = try NativeDocumentQuestionsSelftest.reopen(test)
+            defer { again.store.conversationTurnLoop?.cancel() }
+            again.store.loadMessagesIfNeeded(chat)
+            let reopened = again.store.conversations.first { $0.id == chat }?.messages.first { $0.id == answer.id }
+            let records = try references(test)
+            let activity = answer.toolActivities
+            try require(activity.map(\.id) == [first.id, second.id] && activity[0].state == .failed &&
+                        activity[0].result?.contains("Missing required field 'worker_type'") == true &&
+                        NativeTaskTools.outcome(activity[1]) == .started && test.posts.count == 1 && records.count == 1 &&
+                        records.first?.origin.assistantMessageID == answer.id && records.first?.request.objective == objective &&
+                        records.first?.deliveryState == .accepted, "One corrected start for \(kind) with both attempts: \(activity)")
+            if answer.text != expected || shown?.text != expected || reopened?.text != expected || reopened?.toolActivities != activity {
+                failures.append("Expected \(expected) for \(draft), saved \(answer.text), displayed \(shown?.text ?? "missing"), reopened \(reopened?.text ?? "missing")")
+            }
+            if objective == original {
+                try require(test.transport.records.count == 3, "Two proposals and one draft, no extra model pass")
+            } else if fields == reference {
+                var record = NativeToolTurnRecord()
+                record.ran(activity[1].id, activity[1].title, change: true)
+                try require(NativeCompanionHandoff.correctedStarts(activity, record: record).isEmpty, "Resource paths preserve case")
+            } else {
+                try startCorrections(activity, companion: companion)
+            }
+        }
+        try require(failures.isEmpty, failures.joined(separator: "\n"))
+    }
+
+    static func startCorrections(_ activity: [NativeToolActivity], companion: Bool) throws {
+        let proposed = activity[0]
+        let accepted = activity[1]
+        let require = NativeTaskFixture.require
+        var record = NativeToolTurnRecord()
+        try require(NativeCompanionHandoff.correctedStarts(activity, record: record).isEmpty, "A start needs a recorded change")
+        record.ran(accepted.id, accepted.title, change: true)
+        func corrected(_ rows: [NativeToolActivity]) -> Int {
+            NativeCompanionHandoff.correctedStarts(rows, record: record).count
+        }
+        try require(corrected(activity) == 1, "The later start accounts for the rejected proposal")
+        let other = NativeToolActivity(id: "another", toolID: proposed.toolID, name: proposed.name, title: proposed.title,
+                                       round: proposed.round, request: proposed.request, result: proposed.result, state: .failed,
+                                       confirmationRequired: false)
+        try require(corrected([proposed, other, accepted]) == 1, "One receipt cannot cover two proposals")
+        for state in [NativeToolActivityState.failed, .pending, .canceled] {
+            var changed = accepted
+            changed.state = state
+            try require(corrected([proposed, changed]) == 0, "A missing start cannot clear the failure")
+        }
+        var pending = accepted
+        pending.result = try NativeToolLoop.serializedResult(.object(["started": .bool(false), "message": .string(NativeTaskTools.startTheRest)]))
+        var uncertain = accepted
+        uncertain.unconfirmed = true
+        var declined = proposed
+        declined.result = NativeToolLoop.declinedMessage
+        try require(corrected([proposed, pending]) == 0 && corrected([proposed, uncertain]) == 0 && corrected([declined, accepted]) == 0,
+                    "Saving, uncertainty and a real decline remain distinct")
+        let changes = companion ? [("Riverton", "South Riverton"), ("current weather conditions", "weather tomorrow")] :
+            [("Trip checklist", "Packing checklist"), ("cups 8", "cups 10"), ("under 180", "under 220"),
+             ("do not attempt to contact anyone", "also write a second packing list")]
+        for (old, new) in changes {
+            var different = proposed
+            different.request = proposed.request.replacingOccurrences(of: old, with: new)
+            try require(corrected([different, accepted]) == 0, "Keep the unresolved request for \(new)")
+        }
+    }
+
     static func partlyStarted() async throws {
         let dateQuestion = "Check Riverton weather today and get Riverton weather tomorrow."
         let today = "Get Riverton weather today."

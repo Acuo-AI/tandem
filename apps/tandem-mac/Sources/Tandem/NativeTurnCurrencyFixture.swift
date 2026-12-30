@@ -49,7 +49,6 @@ final class NativeTurnCurrencyProbe {
     static let waitFloor: Duration = .milliseconds(200)
     static let retryLimit: Duration = .seconds(1)
     static let tickLimit: Duration = .milliseconds(1_500)
-    private(set) var started = false
     private(set) var finished = false
     private var startedAt: ContinuousClock.Instant?
 
@@ -64,19 +63,14 @@ final class NativeTurnCurrencyProbe {
         return start.duration(to: .now) < stallLimit
     }
 
-    func run<Value: Sendable>(_ work: @escaping @MainActor () async -> Value) -> Task<Value, Never> {
-        Task { @MainActor in
-            self.startedAt = .now
-            self.started = true
-            let value = await work()
-            self.finished = true
-            return value
-        }
-    }
-
-    func untilStarted() async throws {
-        for _ in 0..<100_000 where !started { await Task.yield() }
-        guard started else { throw NativeTaskFixture.Failure.assertion("The probed call never started") }
+    func run<Value: Sendable>(_ work: @MainActor () async -> Value,
+                              checkingStart: @escaping @MainActor () throws -> Void) async throws -> Value {
+        startedAt = .now
+        let witness = Task { @MainActor in try checkingStart() }
+        let value = await work()
+        finished = true
+        try await witness.value
+        return value
     }
 }
 
@@ -292,13 +286,14 @@ enum NativeTurnCurrencyFixture {
             title: "List reminders", round: 1, request: "{}", result: nil, state: .pending, confirmationRequired: false)
         let holder = try await hold(url)
         let probe = NativeTurnCurrencyProbe()
-        let marking = probe.run { await store.markTurnDispatchOffMain(activity, turn: turn) }
-        try await probe.untilStarted()
-        try require(probe.responsive, "Marking a dispatch must not block the main actor while the database is locked")
-        let noted = NativeTurnCurrencyProbe.prompt { store.setTurnStatus("Working on this answer", turn: turn) }
-        try require(noted && store.turnStatuses[turn.assistantMessageID] == "Working on this answer" && !probe.finished,
-                    "Status updates must not wait behind the dispatch marker")
-        let marked = await marking.value
+        let marked = try await probe.run {
+            await store.markTurnDispatchOffMain(activity, turn: turn)
+        } checkingStart: {
+            try require(probe.responsive, "Marking a dispatch must not block the main actor while the database is locked")
+            let noted = NativeTurnCurrencyProbe.prompt { store.setTurnStatus("Working on this answer", turn: turn) }
+            try require(noted && store.turnStatuses[turn.assistantMessageID] == "Working on this answer" && !probe.finished,
+                        "Status updates must not wait behind the dispatch marker")
+        }
         try require(!marked, "A dispatch marker that cannot land declines the tool call instead of running it unmarked")
         guard let attempt = turn.attempt else { throw NativeTaskFixture.Failure.assertion("The claimed turn has an attempt") }
         let turnID = turn.id
@@ -662,17 +657,18 @@ enum NativeTurnCurrencyFixture {
             }
             try await NativeSessionFixture.eventually("The database queue is held") { held.value }
             let probe = NativeTurnCurrencyProbe()
-            let check = probe.run { await store.turnCurrency(turn) }
-            try await probe.untilStarted()
-            try require(probe.responsive, "The currency check must not block the main actor while the database queue is busy")
-            let status = fenceDuringRead ? "Still working on this answer" : "Working on this answer"
-            let noted = NativeTurnCurrencyProbe.prompt { store.setTurnStatus(status, turn: turn) }
-            try require(noted && store.turnStatuses[turn.assistantMessageID] == status && !probe.finished,
-                        "Status updates must not wait on the database queue")
-            if fenceDuringRead { store.turnExecutions[turn.id] = nil }
-            gate.signal()
+            let currency = try await probe.run {
+                await store.turnCurrency(turn)
+            } checkingStart: {
+                defer { gate.signal() }
+                try require(probe.responsive, "The currency check must not block the main actor while the database queue is busy")
+                let status = fenceDuringRead ? "Still working on this answer" : "Working on this answer"
+                let noted = NativeTurnCurrencyProbe.prompt { store.setTurnStatus(status, turn: turn) }
+                try require(noted && store.turnStatuses[turn.assistantMessageID] == status && !probe.finished,
+                            "Status updates must not wait on the database queue")
+                if fenceDuringRead { store.turnExecutions[turn.id] = nil }
+            }
             try await holder.value
-            let currency = await check.value
             try require(currency == (fenceDuringRead ? .superseded : .current),
                         fenceDuringRead ? "A check that outlives its attempt must not report it current"
                                         : "The check confirms the attempt once the queue frees")
@@ -692,10 +688,11 @@ enum NativeTurnCurrencyFixture {
         store.turnExecutions[turn.id] = NativeTurnExecution(turn)
         let holder = try await hold(url)
         let probe = NativeTurnCurrencyProbe()
-        let check = probe.run { await store.turnCurrency(turn) }
-        try await probe.untilStarted()
-        try require(probe.responsive, "The currency check must not block the main actor while another connection holds the lock")
-        let currency = await check.value
+        let currency = try await probe.run {
+            await store.turnCurrency(turn)
+        } checkingStart: {
+            try require(probe.responsive, "The currency check must not block the main actor while another connection holds the lock")
+        }
         try require(currency == .unconfirmed, "A locked database is unconfirmed, not a stopped or replaced answer")
         try await holder.release()
         let recovered = await store.turnCurrency(turn)

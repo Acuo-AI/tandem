@@ -99,7 +99,7 @@ struct NativeHostChat: Sendable {
         var unresolved: [String] = []
         for item in activities where invalid.contains(item.id) {
             let repair = activities.first { later in
-                later.round > item.round && later.name == item.name && later.toolID == item.toolID &&
+                item.toolID != NativeTaskTools.toolID && later.round > item.round && later.name == item.name && later.toolID == item.toolID &&
                 later.state == .succeeded && remaining.contains(later.id) && compatible(item.request, later.request)
             }
             if let repair {
@@ -203,7 +203,9 @@ struct NativeHostChat: Sendable {
                             rejected[$0.id]?.fault == .unknownTool && companionReads[$0.name] != nil
                     }
                     let direct = unavailable.compactMap { companionReads[$0.name] }
-                    let uncorrected = Self.unresolvedChanges(invalid.subtracting(unavailable.map(\.id)), activities: activities, record: record)
+                    let corrected = NativeCompanionHandoff.correctedStarts(activities, record: record)
+                    let unresolved = invalid.subtracting(unavailable.map(\.id)).subtracting(corrected.keys)
+                    let uncorrected = Self.unresolvedChanges(unresolved, activities: activities, record: record)
                     let skipped = activities.filter {
                         $0.state == .failed && $0.reads != true && !reads.contains($0.id) && !failures.contains($0.id) && rejected[$0.id] == nil
                     }.map(\.title)
@@ -228,9 +230,15 @@ struct NativeHostChat: Sendable {
                         }
                     }
                     let bare = text.trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters)).lowercased() == "done"
+                    let writing = activities.compactMap { item -> [String: NativeJSONValue]? in
+                        guard let start = corrected[item.id], let fields = NativeToolActivityText.fields(start.request),
+                              NativeTaskTools.createsDocument(fields) else { return nil }
+                        return fields
+                    }
                     let refusedRead = !record.notDone.isEmpty && activities.allSatisfy { $0.reads == true || reads.contains($0.id) }
-                    if reply.toolCalls.isEmpty, !failures.isEmpty || !uncorrected.isEmpty || !direct.isEmpty || skipped.count > record.notDone.count ||
-                        (promise == nil && !record.notDone.isEmpty) || (bare && refusedRead) {
+                    let outstanding = !failures.isEmpty || !uncorrected.isEmpty || !direct.isEmpty || skipped.count > record.notDone.count ||
+                        (promise == nil && !record.notDone.isEmpty) || (bare && refusedRead)
+                    if reply.toolCalls.isEmpty, outstanding || !writing.isEmpty {
                         let known = skipped.count <= record.notDone.count
                         let starts = NativeCompanionHandoff.pending(activities).filter(\.started)
                         let repaired = unavailable.first.flatMap { proposal in
@@ -262,8 +270,11 @@ struct NativeHostChat: Sendable {
                             NativeReplyMatch(asked: judge.assignment, done: record.did, notDone: record.notDone + unsuccessful + uncorrected,
                                              line: outcome, ask: { try await judge.asked($0) })
                         }
-                        if !bare, known, let match, repaired != nil {
-                            text = try await match.reconciled(text, rejected: nil, started: starts.map(\.objective))
+                        if !outstanding {
+                            text = NativeCompanionHandoff.documentReply(text, documents: writing, outcome: outcome)
+                        } else if !bare, known, let match, repaired != nil || !writing.isEmpty {
+                            let objectives = writing.compactMap { NativeActionDescription.string($0, "objective") }
+                            text = try await match.reconciled(text, rejected: nil, started: starts.map(\.objective) + objectives)
                         } else if !bare, known, let match {
                             let failedWeather = activities.allSatisfy { $0.name == NativeWeatherTools.toolName && $0.state == .failed }
                             text = try await match.checkedAfterFailure(text, weather: failedWeather ? promise?.weather : nil)

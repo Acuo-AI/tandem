@@ -1,4 +1,5 @@
 import Foundation
+import NaturalLanguage
 
 enum NativeCompanionHandoff {
     static let progress = "I’ve started checking. I’ll follow up here."
@@ -7,6 +8,115 @@ enum NativeCompanionHandoff {
 
     static func failedStart(_ activities: [NativeToolActivity], excluding recorded: Set<String>) -> Bool {
         activities.contains { $0.name == NativeTaskTools.toolName && $0.state == .failed && !recorded.contains($0.id) }
+    }
+
+    static func correctedStarts(_ activities: [NativeToolActivity], record: NativeToolTurnRecord) -> [String: NativeToolActivity] {
+        let requests = activities.filter { $0.toolID == NativeTaskTools.toolID && $0.name == NativeTaskTools.toolName }
+        var starts = requests.filter { item in
+            NativeTaskTools.outcome(item) == .started && record.changed.contains { $0.id == item.id }
+        }
+        var corrected = [String: NativeToolActivity]()
+        for proposal in requests where proposal.state == .failed && proposal.why == nil && proposal.unconfirmed != true {
+            guard !starts.isEmpty, let result = proposal.result.flatMap(NativeToolActivityText.fields),
+                  result["not_run"] == .bool(true), result["fault"] == .string(NativeToolCallFault.invalidArguments.rawValue),
+                  result["problems"] != nil, let fields = NativeToolActivityText.fields(proposal.request) else { continue }
+            if let index = starts.firstIndex(where: { $0.round > proposal.round && sameWork(fields, as: $0) }) {
+                corrected[proposal.id] = starts.remove(at: index)
+            }
+        }
+        return corrected
+    }
+
+    private static func sameWork(_ original: [String: NativeJSONValue], as start: NativeToolActivity) -> Bool {
+        guard let accepted = NativeToolActivityText.fields(start.request),
+              case .string(let proposed)? = original["objective"], case .string(let objective)? = accepted["objective"],
+              original.allSatisfy({ $0.key == "objective" || accepted[$0.key] == $0.value }) else { return false }
+        let current = objective.trimmingCharacters(in: .whitespacesAndNewlines)
+        let prior = proposed.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !current.isEmpty else { return false }
+        if prior == current { return true }
+        let brief = current.dropLast(current.hasSuffix(".") ? 1 : 0)
+        guard NativeTaskTools.createsDocument(accepted), original["title"] != nil,
+              case .array(let items)? = original["deliverables"], !items.isEmpty,
+              !brief.isEmpty, prior.hasPrefix(brief), let boundary = prior.dropFirst(brief.count).first, ",.;".contains(boundary) else { return false }
+        let extra = prior.dropFirst(brief.count).split { ",.;".contains($0) }
+        return extra.allSatisfy { part in
+            let clause = part.trimmingCharacters(in: .whitespaces)
+            if let length = NativeDocumentLength.stated(in: clause), clause.hasSuffix(length),
+               case .string(let size)? = original["length"], size.localizedCaseInsensitiveContains(length),
+               clause.dropLast(length.count).wholeMatch(of: #/(?i)(?:keep )?(?:the )?(?:whole )?(?:document |it )?/#) != nil { return true }
+            guard let rule = clause.wholeMatch(of: #/(?i)(?:and )?do not (?:attempt to |try to )?(.+)/#)?.1 else { return false }
+            return brief.split { ".;".contains($0) }.contains { $0.contains(#/(?i)\bdo not /#) && $0.hasSuffix(" " + rule) }
+        }
+    }
+
+    static func documentReply(_ text: String, documents: [[String: NativeJSONValue]], outcome: String) -> String {
+        let names = documents.compactMap { NativeActionDescription.string($0, "title") } + [NativeTaskTools.toolName]
+        let subjects = Set(["document", "file", "draft", "pdf", "work", "request", "it", "it's"]).union(names.compactMap { NativeOnItsOwn.tokens($0).last })
+        let status: Set<String> = ["start", "started", "starting", "begin", "began", "begun", "finish", "finished", "complete", "completed",
+                                   "done", "ready", "create", "created", "written", "wrote", "prepared", "saved", "queued", "failed", "running", "underway"]
+        let boundary: Set<String> = ["for", "before", "after", "without", "from", "with", "because", "if", "when", "unless", "about"]
+        let preceding: Set<String> = ["is", "was", "has", "been", "now", "already", "just", "not", "isn't", "wasn't", "t", "isn", "wasn", "s"]
+        func describesStart(_ clause: Substring) -> Bool {
+            if outcome.contains(clause) { return true }
+            let words = NativeOnItsOwn.tokens(String(clause))
+            if words == ["done"] || words == ["all", "done"] { return true }
+            for index in words.indices where status.contains(words[index]) {
+                if let subject = words[..<index].last(where: { !preceding.contains($0) }), subjects.contains(subject) { return true }
+                let object = words[(index + 1)...].prefix { !boundary.contains($0) }
+                if !subjects.isDisjoint(with: object) { return true }
+            }
+            return false
+        }
+        let draft = NativeServiceDisplay.review(Artifact.opened(text), keepingInlineCode: true)
+        var kept = draft.prose
+        draft.prose.enumerateSubstrings(in: draft.prose.startIndex..<draft.prose.endIndex, options: [.bySentences, .reverse]) { part, range, _, _ in
+            guard let sentence = part?.trimmingCharacters(in: .whitespacesAndNewlines), !sentence.isEmpty else { return }
+            let parts = sentence.split(separator: #/(?i);\s*|,?\s+(?:but|and|yet|while|although|however),?\s+/#)
+            let tagger = NLTagger(tagSchemes: [.lexicalClass])
+            tagger.string = sentence
+            let words = tagger.tags(in: sentence.startIndex..<sentence.endIndex, unit: .word, scheme: .lexicalClass,
+                                    options: [.omitPunctuation, .omitWhitespace])
+            func predicate(_ phrase: Substring) -> Bool {
+                let first = words.first { $0.1.lowerBound >= phrase.startIndex && $0.1.lowerBound < phrase.endIndex && $0.0 != .adverb }
+                return first?.0 == .verb || first?.0 == .adjective
+            }
+            func namesObject(_ phrase: Substring) -> Bool {
+                let direct = words.drop { $0.1.lowerBound < phrase.startIndex }.prefix { $0.1.lowerBound < phrase.endIndex && $0.0 != .preposition }
+                return direct.contains { tag, range in
+                    tag == .noun || (tag == .pronoun && !["i", "we"].contains(phrase[range].lowercased()))
+                }
+            }
+            var clauses = [Substring]()
+            for part in parts {
+                if let previous = clauses.last, predicate(part), !namesObject(previous) || (describesStart(previous) && !namesObject(part)) {
+                    clauses[clauses.count - 1] = sentence[previous.startIndex..<part.endIndex]
+                } else {
+                    clauses.append(part)
+                }
+            }
+            let independent = clauses.split(whereSeparator: describesStart)
+            guard independent.first?.count != clauses.count else { return }
+            let remaining = independent.compactMap { group -> String? in
+                guard let first = group.first, let last = group.last else { return nil }
+                var fragment = String(sentence[first.startIndex..<last.endIndex])
+                if first.startIndex != sentence.startIndex {
+                    if predicate(first), let actor = words.first.map({ sentence[$0.1] }), ["i", "we"].contains(actor.lowercased()) {
+                        fragment = actor + " " + fragment
+                    } else {
+                        fragment = fragment.prefix(1).uppercased() + fragment.dropFirst()
+                    }
+                }
+                if last.endIndex != sentence.endIndex { fragment += "." }
+                return fragment
+            }
+            if remaining.isEmpty {
+                kept.removeSubrange(range)
+            } else if let body = draft.prose[range].range(of: sentence) {
+                kept.replaceSubrange(body, with: remaining.joined(separator: " "))
+            }
+        }
+        return [kept.trimmingCharacters(in: .whitespacesAndNewlines), draft.kept, outcome].filter { !$0.isEmpty }.joined(separator: "\n\n")
     }
 
     static let startedWork = "Work has started. The answer will appear here."
