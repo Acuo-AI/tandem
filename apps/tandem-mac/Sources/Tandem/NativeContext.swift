@@ -41,14 +41,15 @@ enum NativePresentationContract: String, CaseIterable, Sendable {
             Use 2-4 options, each with a brief description; set multiSelect true to allow multiple. The app renders tappable choices and posts the user's selection back as their next message. Use only at genuine forks; otherwise just ask in plain text.
             """)
         case .artifacts:
-            return NativeContractText(name: "artifacts", version: 3, text: """
-            Artifacts on the canvas
-            If the person wants the writing here in chat, put the full text in the reply at any length. Never wrap it in a Canvas. If they declined a document, leave that request settled.
-            For a requested Canvas, standalone document, code file, HTML page, SVG drawing, or Mermaid diagram, use the editable side panel:
+            return NativeContractText(name: "artifacts", version: 4, text: """
+            Documents and Canvas
+            If asked to write in chat, give the full text there at any length without a Canvas. Respect declined documents.
+            For standalone documents use the document tool when offered. Never duplicate work already started.
+            For a direct document (markdown), Canvas, code, HTML, SVG or Mermaid use:
             :::tandem-artifact id="short-stable-id" title="Human Title" type="html|svg|mermaid|code|markdown" language="swift"
             <the raw content, may span many lines>
             :::
-            Reuse the same id when revising an existing artifact so it updates in place. Use plain inline code blocks for short snippets; reserve artifacts for things worth a panel.
+            Reuse the id for revisions and change only what was requested. Keep short snippets in inline code blocks.
             """)
         case .charts:
             return NativeContractText(name: "charts", version: 2, text: """

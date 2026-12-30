@@ -4,6 +4,12 @@ struct NativeCanvasReply {
     var waiting: String?
     var inChat: Bool?
     var retainedInline: String?
+    var savedDrafts: [Int: Artifact] = [:]
+
+    func alreadySaved(_ item: Artifact, at index: Int) -> Bool {
+        guard let saved = savedDrafts[index] else { return false }
+        return saved.id == item.id && saved.title == item.title && saved.content.utf8.elementsEqual(item.content.utf8)
+    }
 
     static let placement = "Write the piece directly in the chat reply because the person explicitly specified that destination, without a separate document or Canvas."
 
@@ -60,7 +66,27 @@ extension ChatStore {
                 ? (try? await authorizer.confirms(said: said, action: NativeCanvasReply.placement, earlier: nil)) == true : false
             try await ensureTurnCurrent(turn)
         }
-        if !declined && !answered && !askFirst && pending.inChat != true, case .act = canvasDecision(turn, said: said).decision { return opened }
+        let document = revision || (revising == nil && parts.artifacts.contains { NativeReplyDocument.named($0, in: said) != nil })
+        if !revision && !declined && !answered && !askFirst && pending.inChat != true, case .act = canvasDecision(turn, said: said).decision {
+            if !document { return opened }
+            if turn.sharedWindowID == nil && snapshot.activities.isEmpty {
+                let rules = nativePreferenceStore?.outputRules() ?? NativeOutputRules()
+                let drafts = Artifact.parse(NativeOutputCheck.corrected(opened, rules: rules))
+                let documents = drafts.artifacts.compactMap { NativeReplyDocument.named($0, in: said) }
+                if !documents.isEmpty && documents.count == drafts.artifacts.count {
+                    guard turnOwned(turn), let location = turnLocation(turn) else { throw CancellationError() }
+                    for (index, item) in documents.enumerated() where !pending.alreadySaved(item, at: index) {
+                        let start = NativeDocumentHoldStart(index: index, canvas: item, asDocument: true)
+                        var message = conversations[location.conversation].messages[location.reply]
+                        guard saveCanvas(item, start: start, hold: nil, conversationID: turn.conversationID, message: &message, turn: turn)
+                        else { return "The document couldn't be saved." }
+                        conversations[location.conversation].messages[location.reply].displayBlocks = message.displayBlocks
+                        pending.savedDrafts[index] = item
+                    }
+                    return drafts.clean
+                }
+            }
+        }
         if snapshot.retainsDraft && !declined && !answered && pending.inChat == true {
             let rules = nativePreferenceStore?.outputRules() ?? NativeOutputRules()
             let drafts = Artifact.parse(NativeOutputCheck.corrected(opened, rules: rules)).artifacts
@@ -81,7 +107,9 @@ extension ChatStore {
         var inline: [String] = []
         var status: String?
         let declined = execution.declinedDocument
-        for item in parts.artifacts {
+        for (index, proposed) in parts.artifacts.enumerated() {
+            let document = revision ? proposed : revising == nil ? NativeReplyDocument.named(proposed, in: said) : nil
+            var item = document ?? proposed
             guard NativeCanvasReply.writing(item, revisingDocument: revision) else {
                 allowed.append(item)
                 continue
@@ -94,14 +122,43 @@ extension ChatStore {
                 inline.append(item.content)
                 continue
             }
+            if document != nil, let location = turnLocation(turn) {
+                let message = conversations[location.conversation].messages[location.reply]
+                if pending.alreadySaved(item, at: index) || NativeReplyDocument.started(item, in: message) { continue }
+            }
+            var start = NativeDocumentHoldStart(index: document == nil ? allowed.count : index, canvas: item, revising: revising)
+            if document != nil {
+                start.asDocument = true
+                if let revising, let local = repository as? LocalChatRepository {
+                    let directory = local.artifactDirectory
+                    let proposal = item.content
+                    let edit = try await local.database.read { db in
+                        try NativeDocumentRevision.resolve(db, directory: directory, conversationID: turn.conversationID,
+                                                           reply: turn.assistantMessageID, user: turn.userMessageID,
+                                                           target: revising, proposal: proposal)
+                    }
+                    try await ensureTurnCurrent(turn)
+                    if let edit {
+                        if edit.unclear {
+                            status = NativeDocumentRevision.clarify
+                            continue
+                        }
+                        item.content = edit.text
+                        item.title = edit.title
+                        start.canvas = item
+                        start.revisionBase = edit.base.id
+                    }
+                }
+            }
             let outcome = canvasDecision(turn, said: said)
             if outcome.decision == .handOff {
                 status = NativeDocumentWorker.notAllowedMessage
                 continue
             }
+            var approval: NativeDocumentHold?
             if askFirst || outcome.decision.requiresConfirmation {
                 let ok = try await askAboutCanvas(item, turn: turn, spoken: askFirst || outcome.rule != nil,
-                                                  revising: revising, index: allowed.count)
+                                                  start: start)
                 try await ensureTurnCurrent(turn)
                 guard ok else {
                     status = execution.declinedDocument && parts.artifacts.count == 1 ? NativeDocumentWorker.declinedMessage : "The document wasn't saved."
@@ -118,11 +175,20 @@ extension ChatStore {
                     status = NativeDocumentWorker.notAllowedMessage
                     continue
                 }
-                guard saveApprovedCanvas(item, hold: hold, message: message) else {
+                approval = hold
+            }
+            if document != nil || approval != nil {
+                guard turnOwned(turn), let location = turnLocation(turn) else { throw CancellationError() }
+                var message = conversations[location.conversation].messages[location.reply]
+                guard saveCanvas(item, start: start, hold: approval, conversationID: turn.conversationID, message: &message, turn: turn) else {
                     status = "The document couldn't be saved."
                     break
                 }
                 execution.written = nil
+                if document != nil {
+                    conversations[location.conversation].messages[location.reply].displayBlocks = message.displayBlocks
+                    continue
+                }
                 conversations[location.conversation].messages[location.reply].artifacts = allowed + [item]
                 if selectedID == turn.conversationID { openArtifact(item) }
             }
@@ -146,7 +212,7 @@ extension ChatStore {
         if let latest = allowed.last { openArtifact(latest) }
     }
 
-    func askAboutCanvas(_ item: Artifact, turn: NativeConversationTurn, spoken: Bool, revising: String?, index: Int) async throws -> Bool {
+    func askAboutCanvas(_ item: Artifact, turn: NativeConversationTurn, spoken: Bool, start: NativeDocumentHoldStart) async throws -> Bool {
         await awaitTurnCheckpoint(turn)
         guard turnOwned(turn), let position = turnLocation(turn), let turnRepository else { throw CancellationError() }
         let screened = conversations[position.conversation].messages[position.reply]
@@ -162,29 +228,49 @@ extension ChatStore {
         let subject = NativeCardSubject(action: .documents, toolID: NativeTaskTools.toolID, toolTitle: NativeActionClass.documents.title,
                                         phrase: words.prefix(1).lowercased() + words.dropFirst())
         return await awaitTurnConfirmation(activity, turn: turn, subject: spoken ? NativeSpokenAskCard.subject(subject) : subject,
-                                           start: NativeDocumentHoldStart(index: index, canvas: item, revising: revising))
+                                           start: start)
     }
 
-    func saveApprovedCanvas(_ item: Artifact, hold: NativeDocumentHold, message: Message, restoring ordinal: Int? = nil) -> Bool {
-        guard let local = repository as? LocalChatRepository, let start = hold.start, start.canvas == item,
-              hold.owed, hold.state == .allowed, hold.messageID == message.id.uuidString else { return false }
+    private func saveCanvas(_ item: Artifact, start: NativeDocumentHoldStart, hold: NativeDocumentHold?, conversationID: String,
+                            message: inout Message, restoring ordinal: Int? = nil, turn: NativeConversationTurn? = nil) -> Bool {
+        guard let local = repository as? LocalChatRepository, start.canvas == item else { return false }
+        if let hold {
+            guard hold.start == start, hold.owed, hold.state == .allowed, hold.messageID == message.id.uuidString,
+                  hold.conversationID == conversationID else { return false }
+        }
         let target = start.revising
-        let origin = artifactOriginTitle(conversationID: hold.conversationID)
-        let source = "canvas:\(message.id.uuidString):\(start.index ?? 0):\(item.id)"
+        let origin = artifactOriginTitle(conversationID: conversationID)
+        let source = start.asDocument == true ? NativeReplyDocument.prefix + "\(message.id.uuidString):\(start.index ?? 0)"
+            : "canvas:\(message.id.uuidString):\(start.index ?? 0):\(item.id)"
         do {
-            let document = try target.map { try local.artifact($0)?.kind == .document } ?? false
+            let document = try start.asDocument ?? target.map { try local.artifact($0)?.kind == .document } ?? false
             let directory = local.artifactDirectory
-            try local.database.write { db in
-                guard try NativeDocumentHoldStore.settle(id: hold.id, db: db) else { throw NativeRuleRecordError.notFound }
-                if let ordinal {
-                    try LocalChatRepository.saveMessage(message, conversationID: hold.conversationID, ordinal: ordinal, db: db)
+            let current = message
+            let blocks = try local.database.write { db -> [NativeDisplayBlock]? in
+                if let turn {
+                    guard let running = try LocalChatRepository.readTurn(turn.id, db: db), running.state == .running,
+                          running.attempt == turn.attempt, running.assistantMessageID == current.id else { throw CancellationError() }
                 }
-                var draft = Self.canvasArtifactDraft(item, sourceKey: source, conversationID: hold.conversationID, originTitle: origin,
-                                                     messageID: message.id.uuidString, asDocument: document, sources: message.sources)
-                if target != nil { draft.askedAt = try LocalChatRepository.revisionAsked(db, messageID: message.id.uuidString) }
+                if let hold, try !NativeDocumentHoldStore.settle(id: hold.id, db: db) { throw NativeRuleRecordError.notFound }
+                if let ordinal {
+                    try LocalChatRepository.saveMessage(current, conversationID: conversationID, ordinal: ordinal, db: db)
+                }
+                var draft = Self.canvasArtifactDraft(item, sourceKey: source, conversationID: conversationID, originTitle: origin,
+                                                     messageID: current.id.uuidString, asDocument: document, sources: current.sources)
+                if target != nil { draft.askedAt = try LocalChatRepository.revisionAsked(db, messageID: current.id.uuidString) }
+                if start.asDocument == true {
+                    return try LocalChatRepository.saveReplyDocument(db, directory: directory, draft: draft, revising: target,
+                                                                      messageID: current.id, base: start.revisionBase)
+                }
                 _ = try LocalChatRepository.recordArtifact(db, directory: directory, draft: draft, revising: target)
+                return nil
             }
             reloadArtifacts()
+            if let blocks {
+                message.displayBlocks = blocks
+                if selectedID == conversationID, let block = blocks.first(where: { $0.id == "artifact:" + source }),
+                   case .artifact(let saved) = block { openWorkDocument(saved) }
+            }
             return true
         } catch {
             chatConfigurationError = "The document couldn't be saved."
@@ -207,13 +293,14 @@ extension ChatStore {
         var message = saved[index]
         message.failure = nil
         message.state = .complete
-        if !message.artifacts.contains(item) { message.artifacts.append(item) }
-        guard saveApprovedCanvas(item, hold: current, message: message, restoring: index) else { return false }
+        guard let start = current.start else { return false }
+        if start.asDocument != true && !message.artifacts.contains(item) { message.artifacts.append(item) }
+        guard saveCanvas(item, start: start, hold: current, conversationID: hold.conversationID, message: &message, restoring: index) else { return false }
         if let i = conversations.firstIndex(where: { $0.id == hold.conversationID }),
            let j = conversations[i].messages.firstIndex(where: { $0.id == messageID }) {
             conversations[i].messages[j] = message
         }
-        if selectedID == hold.conversationID { openArtifact(item) }
+        if start.asDocument != true && selectedID == hold.conversationID { openArtifact(item) }
         return true
     }
 }

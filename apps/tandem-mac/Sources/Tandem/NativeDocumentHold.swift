@@ -8,6 +8,8 @@ struct NativeDocumentHoldStart: Codable, Equatable, Hashable, Sendable {
     var replacingDraft: UUID? = nil
     var canvas: Artifact? = nil
     var revising: String? = nil
+    var asDocument: Bool? = nil
+    var revisionBase: String? = nil
 }
 
 struct NativeDocumentHold: Equatable, Identifiable, Sendable {

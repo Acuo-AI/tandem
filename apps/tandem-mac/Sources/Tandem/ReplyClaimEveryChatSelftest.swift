@@ -132,6 +132,7 @@ enum ReplyClaimEveryChatSelftest {
             try await plainAnswer(place)
             try await claimedRule(place)
             try await writtenDocument(place)
+            try await writtenDocument(place, inCanvas: true)
             try await neverClosed(place)
         }
         try await ruleThenWritten()
@@ -152,7 +153,24 @@ enum ReplyClaimEveryChatSelftest {
         "Here's your letter, ready to open.\n\n" + open + "tandem-artifact id=\"letter\" title=\"Welcome letter\" type=\"markdown\"\n" + letterBody + "\n" + close + "\n\nI've emailed it to everyone."
     }
 
-    static func writtenDocument(_ place: Place?) async throws {
+    static func openedLetter(_ store: ChatStore, _ repository: LocalChatRepository, inCanvas: Bool = false) throws -> Bool {
+        let records = try repository.listArtifacts()
+        guard records.count == 1, let record = records.first, let id = store.selectedID,
+              let saved = try repository.messages(conversationID: id).last else { return false }
+        let versions = try repository.artifactVersions(record.id)
+        guard versions.count == 1, let version = versions.first,
+              LocalChatRepository.versionText(version, directory: repository.artifactDirectory) == letterBody else { return false }
+        if inCanvas {
+            return record.kind == .canvas && store.showCanvas && store.activeArtifact?.content == letterBody &&
+                store.activeArtifact?.type == .markdown && saved.displayBlocks.isEmpty && store.shownWorkDocument == nil
+        }
+        guard record.kind == .document, !store.showCanvas, saved.displayBlocks.count == 1,
+              case .artifact(let linked)? = saved.displayBlocks.first, linked.report == letterBody, linked.isDocument,
+              let open = store.shownWorkDocument, open.text == letterBody else { return false }
+        return store.documentEditing(open).access == .ready(artifactID: record.id, versionID: version.id)
+    }
+
+    static func writtenDocument(_ place: Place?, inCanvas: Bool = false) async throws {
         let name = place?.rawValue ?? "the companion's conversation"
         for (open, close) in [(":::", ":::"), ("```", "```"), ("~~~~ ", "~~~~")] {
             let judged = CompanionTalkBox(0)
@@ -163,11 +181,13 @@ enum ReplyClaimEveryChatSelftest {
             }
             defer { harness.store.conversationTurnLoop?.cancel() }
             let id = try place.map { try chat(harness, $0) } ?? harness.threadID
-            let answer = try await CompanionAskedWorkFixture.send(harness, "Write a welcome letter as a document.", conversationID: id, typed: true)
+            harness.store.selectedID = id
+            let request = inCanvas ? "Write a welcome letter as a document in Canvas." : "Write a welcome letter as a document."
+            let answer = try await CompanionAskedWorkFixture.send(harness, request, conversationID: id, typed: true)
             let saved = try harness.repository.messages(conversationID: id).last?.text ?? "-"
             try require(answer.text.hasPrefix("Here's your letter, ready to open.") && !answer.text.contains("tandem-artifact") && saved == answer.text
-                        && harness.store.activeArtifact?.content == letterBody && harness.store.activeArtifact?.type == .markdown,
-                        "In \(name), a document written in the reply with \(open) is kept and opened: \(answer.text)")
+                        && (try openedLetter(harness.store, harness.repository, inCanvas: inCanvas)),
+                        "In \(name), the letter written with \(open) is kept and opened for \(request) \(answer.text)")
             let checks = harness.transport.records.filter { CompanionClaimSelftest.judged($0.messages) }
             try require(asked.value == 1 && judged.value == (place == nil ? 0 : 1) && checks.allSatisfy {
                 $0.messages.first?.content == NativeCompanionClaim.keptPrompt &&
@@ -183,9 +203,10 @@ enum ReplyClaimEveryChatSelftest {
             CompanionClaimSelftest.retried(messages) ? Talk.say(letter(":::", ":::")) : Talk.say(CompanionClaimSelftest.claimed)
         }
         defer { harness.store.conversationTurnLoop?.cancel() }
+        harness.store.selectedID = harness.threadID
         let answer = try await CompanionAskedWorkFixture.send(harness, "Write a welcome letter as a document.", conversationID: harness.threadID, typed: true)
         let saved = try harness.repository.messages(conversationID: harness.threadID).last?.text ?? "-"
-        try require(answer.text.hasPrefix("Here's your letter") && saved == answer.text && harness.store.activeArtifact?.content == letterBody,
+        try require(answer.text.hasPrefix("Here's your letter") && saved == answer.text && (try openedLetter(harness.store, harness.repository)),
                     "A document that arrives after a claimed rule change is kept: \(answer.text) / \(saved)")
     }
 
@@ -226,7 +247,7 @@ enum ReplyClaimEveryChatSelftest {
             let id = try chat(harness, place)
             let answer = try await CompanionAskedWorkFixture.send(harness, "Write a story as a document.", conversationID: id, typed: true)
             let shown = answer.text.components(separatedBy: "\n").filter { !$0.isEmpty }
-            try require(shown == ["Here it is."] + (tool ? ["Anything else?"] : []) && harness.store.activeArtifact?.content == letterBody && judged.value == (tool ? 0 : 1),
+            try require(shown == ["Here it is."] + (tool ? ["Anything else?"] : []) && (try openedLetter(harness.store, harness.repository)) && judged.value == (tool ? 0 : 1),
                         "In \(place.rawValue), a document the model never closed with \(open) is shown\(tool ? " beside a tool call" : ""): \(shown)")
         }
     }
@@ -240,11 +261,12 @@ enum ReplyClaimEveryChatSelftest {
         try require(store.sendText("Write a welcome letter as a document.", fromComposer: true), "The message sends")
         if stopped {
             try await NativeSessionFixture.eventually("The letter arrives") { store.selected?.messages.last?.text.hasPrefix("Here's your letter") == true }
+            try require(try openedLetter(store, repository), "The complete letter is saved before the reply ends")
             if let id = store.selected?.messages.last?.id { store.stopAnswer(id) }
         }
         try await NativeSessionFixture.eventually("The reply is interrupted") { store.selected?.messages.last?.state == .interrupted }
         let saved = try repository.messages(conversationID: store.selectedID ?? "").last?.text ?? "-"
-        try require(saved.hasPrefix("Here's your letter") && store.activeArtifact?.content == letterBody,
+        try require(saved.hasPrefix("Here's your letter") && (try openedLetter(store, repository)),
                     "A finished document survives \(stopped ? "a stop" : "a lost connection") on the second try: \(saved)")
     }
 
@@ -263,7 +285,8 @@ enum ReplyClaimEveryChatSelftest {
         }
         try await NativeSessionFixture.eventually("The reply ends") { store.turnExecutions.isEmpty && store.selected?.messages.last?.text.isEmpty == false }
         let saved = try repository.messages(conversationID: store.selectedID ?? "").last?.text ?? "-"
-        try require(saved.hasPrefix("I've emailed it to everyone.") && saved.hasSuffix("# Site") && store.activeArtifact == nil,
+        try require(saved.hasPrefix("I've emailed it to everyone.") && saved.hasSuffix("# Site") && store.activeArtifact == nil &&
+                    store.shownWorkDocument == nil && (try repository.listArtifacts()).isEmpty,
                     "A document that isn't whole yet stays as written and doesn't open at \(stopped ? "a stop" : "a lost connection"): \(saved)")
     }
 

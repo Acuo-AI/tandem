@@ -849,9 +849,10 @@ struct NativeTaskCheckpoint: Codable, Equatable, Hashable, Sendable {
 struct NativeResearchTaskResult: Codable, Equatable, Hashable, Sendable {
     let kind: String
     let query: String
-    let report: String
+    var report: String
     let sources: [NativeTaskSource]
     var title: String? = nil
+    var revisionBase: String? = nil
     var summary: String? = nil
     var shape: String? = nil
     var why: NativeRuleWhy? = nil
