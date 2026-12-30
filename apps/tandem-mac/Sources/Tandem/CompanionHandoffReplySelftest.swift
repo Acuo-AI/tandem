@@ -117,18 +117,50 @@ extension CompanionAskedWorkFixture {
         let south = "Get weather for South Riverton."
         let hills = "Get weather for Riverton Hills."
         let fresh = "Get fresh weather for New Haven."
+        let river = "Get weather for Riverton (today)."
+        let lake = "Get weather for Lakeside (tomorrow)."
+        let both = river + " " + lake
         let city = "Use Riverton, Oregon as the test city. Get the current weather there. Do not use device location."
         let again = city + " Please make a fresh Apple Weather lookup now, without reusing the earlier result."
         let expanded = city + "\n\nThe place is Riverton, Oregon (River County, USA). Make a fresh, current lookup now. " +
             "Do not reuse any earlier result. Report the observation time, wind and humidity."
         let reordered = "Get the latest Apple Weather conditions for Riverton, OR. Include the time of observation and units."
         let compact = "Riverton, Oregon weather. Retrieve a new observation. Report time and units."
+        let detailed = "Get the current weather in Riverton, OR, USA now (as of Friday 10:15 local time). " +
+            "Do a completely fresh lookup. Do not reuse past results (an earlier reading said cloudy, 58 degrees). " +
+            "Report any active weather alerts for the Riverton, Oregon area. Include the source (prefer Apple Weather if available)."
+        let reorderedDetails = "Do not reuse the previous reading (previously clear at 9:05). " +
+            "Fetch live weather for Riverton, Oregon (River County, USA). Include the time and wind speed."
         let reads = NativeChatRulesCounter()
         let source = NativeWeatherSource(available: { true }, fetch: { _ in
             reads.hit()
             throw NativeWeatherFailure.unavailable
         })
+        var failures = [String]()
         for (request, work, covered) in [(again, expanded, true), (again, reordered, true), (again, compact, true),
+                                         (fresh, "Get weather for New Haven (fresh lookup).", true),
+                                         ("Get weather for Riverton today.", "Get weather for Riverton (tomorrow).", false),
+                                         ("Get weather for Riverton tomorrow.", "Get weather for Riverton (tomorrow).", true),
+                                         ("Get weather for Riverton today and tomorrow.", "Get weather for Riverton tomorrow.", false),
+                                         (both, "Get weather for Riverton (tomorrow). Get weather for Lakeside (today).", false),
+                                         (both, lake + " " + river, true),
+                                         (both, river + " Get weather for Lakeside.", false),
+                                         (both, "Get weather for Riverton. Get weather for Lakeside (today and tomorrow).", false),
+                                         (both, "Get weather for Lakeside tomorrow. Get weather for Riverton today.", true),
+                                         (both, "Get weather (tomorrow) for Lakeside. Get weather (today) for Riverton.", true),
+                                         (fresh, "Get weather for New Haven. Do not reuse the previous result (fresh lookup last night).", false),
+                                         (fresh, "Get weather for New Haven (cached reading).", false),
+                                         (again, detailed, true), (again, reorderedDetails, true),
+                                         (again, detailed + " Get conditions in South Riverton instead.", false),
+                                         (again, detailed + " Use the old reading.", false),
+                                         (again, detailed + " Do not check Riverton.", false),
+                                         (again, detailed + " (Use Riverton Hills instead.)", false),
+                                         (again, detailed + " (Change to South Riverton.)", false),
+                                         (again, detailed + " Use the latest Garden Status now.", false),
+                                         (again, detailed + " Use a fresh South Riverton reading now.", false),
+                                         (again, detailed + " Report conditions only for Lakeside.", false),
+                                         (again, detailed + " Switch to Garden Status.", false),
+                                         (again + " Check Garden Status too.", detailed, false),
                                          (again, "Check conditions in Riverton, Oregon via Apple Weather. Use a new reading.", true),
                                          (again, "Do not reuse the earlier result. Refresh current weather for Riverton, Oregon.", true),
                                          (again, again + " Use South Riverton instead.", false),
@@ -168,13 +200,17 @@ extension CompanionAskedWorkFixture {
             let references = try references(test)
             let payload = references.first?.request.dot
             let expected = NativeCompanionHandoff.startedWork + (covered ? "" : "\nIt wasn’t possible to check the weather directly.")
-            try NativeTaskFixture.require(activity.count == 2 && activity[0].state == .failed &&
+            let recorded = activity.count == 2 && activity[0].state == .failed &&
                 NativeTaskTools.outcome(activity[1]) == .started && test.posts.count == 1 && reads.count == 0 &&
                 references.count == 1 && payload?.said == request && payload?.readsMessage == true &&
-                payload?.assignment == work && payload?.inReply == true && saved.text == visible?.text && saved.text == expected,
-                "Check the saved and visible reply in \(way) for \(request) and \(work): \(saved.text)")
+                payload?.assignment == work && payload?.inReply == true
+            guard recorded && saved.text == visible?.text && saved.text == expected else {
+                failures.append("Check the saved and visible reply in \(way) for \(request) and \(work): \(saved.text)")
+                continue
+            }
             if request == town && work == south { try coveredRead(activity[0], town: town, south: south, hills: hills) }
         }
+        try NativeTaskFixture.require(failures.isEmpty, failures.joined(separator: "\n"))
     }
 
     static func coveredRead(_ proposal: NativeToolActivity, town: String, south: String, hills: String) throws {
@@ -224,7 +260,8 @@ extension CompanionAskedWorkFixture {
                                            (today, "Get coastal weather today. Do not get Riverton weather today.", false),
                                            (today, "Read the library hours. Riverton weather today is unrelated.", false)] {
             let start = NativeCompanionHandoff.Pending(id: "request", started: true, objective: work, title: nil)
-            let replaces = NativeCompanionHandoff.replacesProposal(proposal, read: "check the weather", asked: request, start: start)
+            let handoff = try NativeCompanionTaskPayload(assignment: work, mode: "manual", said: request, readsMessage: true).answeringInReply()
+            let replaces = NativeCompanionHandoff.replacesProposal(proposal, read: "check the weather", asked: request, start: start, handoff: handoff)
             try NativeTaskFixture.require(replaces == expected, "Check the scope of \(request) against \(work)")
         }
     }
@@ -385,6 +422,22 @@ extension CompanionAskedWorkFixture {
                     activity.map(\.name) == ["garden_status", NativeTaskTools.toolName] && activity[0].state == .failed &&
                     activity[0].result?.contains("unknown_tool") == true && NativeTaskTools.outcome(activity[1]) == .started,
                     "The rejected proposal and one real start are recorded in order, attempts \(attempts.count), assignments \(references.count)")
+        guard let payload = NativeCompanionHandoff.accepted(in: references, for: turn), payload == reference.request.dot,
+              let start = NativeCompanionHandoff.pending(activity).first else {
+            throw NativeTaskFixture.Failure.assertion("The accepted request belongs to this turn")
+        }
+        let different = NativeCompanionHandoff.Pending(id: start.id, started: true, objective: ask, title: nil)
+        try require(!NativeCompanionHandoff.replacesProposal(activity[0], read: "check the garden", asked: work, start: start, handoff: payload) &&
+                    !NativeCompanionHandoff.replacesProposal(activity[0], read: "check the garden", asked: ask, start: different, handoff: payload),
+                    "The accepted work must carry the original request and match the proposed assignment")
+        var pending = reference
+        pending.deliveryState = .pending
+        var canceled = reference
+        canceled.cancelRequested = true
+        try require(NativeCompanionHandoff.accepted(in: [pending], for: turn) == nil &&
+                    NativeCompanionHandoff.accepted(in: [canceled], for: turn) == nil &&
+                    NativeCompanionHandoff.accepted(in: references + [pending], for: turn) == nil,
+                    "Pending, canceled or split work does not replace an unavailable read")
         let checks = transport.records.filter { $0.messages.first?.content == NativeReplyMatch.handoffPrompt }
         try require(checks.count == (retry ? 0 : 1), "One sentence review replaces the draft check for a nonempty reply")
         try require(saved.text == NativeCompanionHandoff.startedWork && saved.text == visible.text &&
