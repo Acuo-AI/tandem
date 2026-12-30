@@ -363,7 +363,7 @@ final class ChatStore: ObservableObject {
     var nativeTaskTracker: NativeTaskTracker?
     let nativeTaskTrackingClient: NativeTaskClient
     @Published var nativeTaskReferences: [NativeTaskReference] = []
-    nonisolated static let researchReplyRule = "Start longer research when the current request calls for it, and answer a quick question directly. When you start it, reply with one short first-person sentence that says what you'll do in the person's terms, without identifiers, implementation details, or saying where or how the result will arrive; it arrives in this conversation by itself. Report real blockers when relevant. Never wait for its report or claim it is complete."
+    nonisolated static let researchReplyRule = "Start requested research before searching, even for a short report in chat. Answer quick lookups directly. When you start it, reply with one short first-person sentence that says what you'll do in the person's terms, without identifiers, implementation details, or saying where or how the result will arrive; it arrives in this conversation by itself. Report real blockers when relevant. Never wait for its report or claim it is complete."
     var nativeTaskResultDeliveries: [UUID: UUID?] = [:]
     var nativeTaskLibrarySaves: Set<UUID> = []
     @Published var highlightedTaskID: String?
