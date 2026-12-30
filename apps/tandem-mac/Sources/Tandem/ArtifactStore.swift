@@ -47,6 +47,7 @@ struct ArtifactDetails: Hashable, Codable, Sendable {
     var producerOrder: ArtifactProducerOrder? = nil
     var unfinished: Bool = false
     var edited: Bool = false
+    var replySource: String?
 
     init(
         filePath: String? = nil, changeKind: NativeFileChangeKind? = nil, movedFrom: String? = nil,
@@ -87,6 +88,7 @@ struct ArtifactDetails: Hashable, Codable, Sendable {
         producerOrder = try? container.decodeIfPresent(ArtifactProducerOrder.self, forKey: .producerOrder)
         unfinished = (try? container.decodeIfPresent(Bool.self, forKey: .unfinished)) ?? false
         edited = (try? container.decodeIfPresent(Bool.self, forKey: .edited)) ?? false
+        replySource = try? container.decodeIfPresent(String.self, forKey: .replySource)
     }
 }
 
@@ -512,10 +514,14 @@ extension LocalChatRepository: ArtifactRepository {
     }
 
     private static func fetchArtifactVersion(_ db: Database, sourceKey: String) throws -> ArtifactVersion? {
-        try Row.fetchOne(
+        let direct = try Row.fetchOne(
             db, sql: "SELECT * FROM artifact_versions WHERE source_key = ? ORDER BY ordinal DESC, created_at DESC LIMIT 1",
             arguments: [sourceKey])
             .flatMap(decodeArtifactVersion)
+        guard direct == nil, sourceKey.hasPrefix(NativeReplyDocument.prefix),
+              let message = sourceKey.dropFirst(NativeReplyDocument.prefix.count).split(separator: ":").first else { return direct }
+        return try Row.fetchAll(db, sql: "SELECT * FROM artifact_versions WHERE message_id = ?", arguments: [String(message)])
+            .compactMap(decodeArtifactVersion).first { $0.details.replySource == sourceKey }
     }
 
     private static func decodeArtifact(_ row: Row) -> ArtifactRecord? {

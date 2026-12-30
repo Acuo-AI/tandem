@@ -27,11 +27,18 @@ extension NativeDocumentQuestionsSelftest {
         ":::tandem-artifact id=\"draft\" type=\"markdown\" title=\"\(title)\"\n\(text)\n:::"
     }
 
-    enum Route: CaseIterable { case preview, worker, laterEdit }
+    enum Route: CaseIterable { case preview, pending, rejected, worker, laterEdit }
     enum Conflict: CaseIterable { case repeated, otherTrain, otherField }
+    enum Repetition: CaseIterable { case automatic, allow, decline, stop }
 
     static func editableDocument(_ require: Require) async throws {
+        let repeated = try await laterTitle(require, title: "Monday")
+        let distinct = try await laterTitle(require, title: "Tuesday")
+        try require(repeated == ["Tuesday B", "Monday A"] && distinct == ["Monday A", "Tuesday B", "Tuesday A"],
+                    "Each title keeps its own drafts, got \(repeated) and \(distinct)")
         for route in Route.allCases { try await checklistVersions(require, route: route) }
+        for outcome in EarlyResult.allCases { try await workerFirst(require, outcome: outcome) }
+        for repetition in Repetition.allCases { try await checklistVersions(require, route: .preview, repetition: repetition) }
         for route in [Route.preview, .worker] {
             try await checklistVersions(require, route: route, field: "platform number")
             for conflict in Conflict.allCases { try await checklistVersions(require, route: route, conflict: conflict) }
@@ -136,7 +143,8 @@ extension NativeDocumentQuestionsSelftest {
                     "The delivered version opens for editing after reopening the conversation")
     }
 
-    static func checklistVersions(_ require: Require, route: Route, field: String = "platform", conflict: Conflict? = nil) async throws {
+    static func checklistVersions(_ require: Require, route: Route, field: String = "platform", conflict: Conflict? = nil,
+                                  repetition: Repetition? = nil) async throws {
         let web = NativeWebTools.definitions(searchBase: { base }, searchClient: NativeWebSearchClient { _, _ in throw NativeToolError.unavailable },
                                              fetchClient: NativePageFetchClient { _, _, _ in throw NativeToolError.unavailable })
         let images = NativeImageTools.definitions(base: { base }, attachments: NativeAttachmentStore(directory: .temporaryDirectory),
@@ -153,6 +161,8 @@ extension NativeDocumentQuestionsSelftest {
         let edited = checklist.replacingOccurrences(of: originalLine, with: line) + "\n\n" + paperMap + "\n"
         let proposal = conflict == .otherField ? edited.replacingOccurrences(of: "carriage 6", with: "carriage 9")
             : "# \(retitled)\n\n## New heading\n\nPlatform 9."
+        let postcard = "# Postcard\n\nAll aboard!"
+        let alternate = "# Postcard\n\nSee you soon!"
         let answer: Talk.Reply = { user, messages, _ in
             if messages.first?.content == NativeRequestAuthorizer.confirmPrompt { return Talk.say(notAuthorized) }
             if let claim = Rule.claimed(messages) { return claim }
@@ -161,12 +171,22 @@ extension NativeDocumentQuestionsSelftest {
             }
             if user.hasSuffix(checklistChange) {
                 if route != .preview {
-                    if Talk.answered(messages) { return Talk.say(Rule.onIt) }
+                    if Talk.answered(messages) {
+                        let mixed = conflict == nil && field == "platform"
+                        return Talk.say(mixed ? preview("Departure", "Departure platform 9.") : Rule.onIt)
+                    }
                     return Talk.hand([Talk.call(NativeTaskTools.toolName, titled(retitled, "Revise the checklist to change only the platform"))])
                 }
-                return Talk.say(preview(retitled, proposal))
+                let draft = preview(retitled, proposal)
+                guard repetition != nil else { return Talk.say(draft) }
+                let other = preview("Departure", "Departure platform 9.").replacingOccurrences(of: "draft", with: "second")
+                return Talk.say([draft, repetition == .allow ? draft : other].joined(separator: "\n\n"))
             }
-            if user.hasSuffix("Rewrite as a postcard.") { return Talk.say(preview("Postcard", "# Postcard\n\nAll aboard!")) }
+            if user.hasSuffix("Give me two postcard drafts.") {
+                let first = preview("Postcard", postcard)
+                return Talk.say([first, preview("Postcard", alternate), first].joined(separator: "\n\n"))
+            }
+            if user.hasSuffix("Rewrite as a postcard.") { return Talk.say(preview("Postcard", postcard)) }
             return Talk.say("Ready.")
         }
         let first = try CompanionAskedWorkFixture.harness(enabled: requested, extra: web + images, reply: answer)
@@ -197,7 +217,14 @@ extension NativeDocumentQuestionsSelftest {
         }
         first.store.closeWorkDocument()
         drop(first)
-        let next = try reopen(first, reply: answer)
+        let waiting = NativeDocumentQuestionsBox(route == .pending)
+        let available = client()
+        let service = NativeTaskClient { method, url, body, timeout in
+            if waiting.value { throw NativeTaskHTTPError.unavailable }
+            if route == .rejected { throw NativeTaskHTTPError.status(422) }
+            return try await available.request(method, url, body, timeout)
+        }
+        let next = try reopen(first, client: service, reply: answer)
         defer { drop(next) }
         try loaded(next, id)
         next.store.selectedID = id
@@ -208,15 +235,41 @@ extension NativeDocumentQuestionsSelftest {
         next.store.openWorkDocument(reopened)
         try require(next.store.shownWorkDocument?.text == edited && next.store.artifactData(original) == Data(checklist.utf8),
                     "Reopening shows the hand edit with the first download intact")
+        let asks = repetition != nil && repetition != .automatic
+        if asks { _ = try Rule.plant(next) }
         next.store.reviseArtifact(record, change: checklistChange)
+        if asks {
+            try await NativeSessionFixture.eventually("The repeated edit waits for approval") { !next.store.turnConfirmations.isEmpty }
+            guard let (reply, card) = next.store.turnConfirmations.first else { throw fail("The edit needs approval") }
+            try require(try next.repository.artifactVersions(record.id) == [original, manual], "No version precedes approval")
+            if repetition == .stop { next.store.stopAnswer(reply, by: .person) }
+            else { next.store.resolveTurnConfirmation(reply, approved: repetition == .allow, requestID: card.id) }
+        }
         try await ArtifactProducerSelftest.waitForReply(next.store, conversationID: id)
+        if repetition == .decline || repetition == .stop {
+            let last = try next.repository.messages(conversationID: id).last
+            try require(try next.repository.artifactVersions(record.id) == [original, manual] &&
+                        last?.displayBlocks.isEmpty == true && last?.state == (repetition == .stop ? .interrupted : .complete) &&
+                        next.store.turnConfirmations.isEmpty && holds(next).waiting().isEmpty && holds(next).owed().isEmpty,
+                        "Declining or stopping once leaves no copy, link or second question")
+            return
+        }
         let expected = edited.replacingOccurrences(of: field + " 6", with: field + " 9")
         let later = edited + "\nA later change by hand."
-        if route != .preview {
+        if route == .pending || route == .rejected {
+            let tasks = try Rule.references(next)
+            let state: NativeTaskDeliveryState = route == .pending ? .pending : .rejected
+            try require(tasks.count == 1 && tasks[0].deliveryState == state && tasks[0].remoteTaskID == nil &&
+                        next.store.shownWorkDocument?.text == expected, "The available preview survives an unsuccessful start")
+            waiting.value = false
+            await next.store.nativeTaskService?.recoverPending()
+        }
+        if route != .preview && route != .rejected {
             let tasks = try Rule.references(next)
             guard tasks.count == 1, let task = tasks.first, let remote = task.remoteTaskID else { throw fail("The revision starts exactly once") }
+            let draft = try next.repository.artifactVersions(record.id).last
             if route == .laterEdit {
-                guard case .saved = try next.repository.saveDocumentEdit(artifactID: record.id, text: later, from: manual.id, force: false) else {
+                guard let draft, case .saved = try next.repository.saveDocumentEdit(artifactID: record.id, text: later, from: draft.id, force: false) else {
                     throw fail("An edit saves after the revision was requested")
                 }
             }
@@ -226,6 +279,18 @@ extension NativeDocumentQuestionsSelftest {
             guard let update = try next.repository.projectTask(id: task.id, snapshot: result) else { throw fail("The revised document projects") }
             next.store.applyNativeTaskUpdates([update])
             try next.repository.recheckSavedDocuments()
+            if !ambiguous {
+                let copies = try next.repository.artifactVersions(record.id).filter { next.store.artifactText($0) == expected }
+                let links = documentLinks(try next.repository.messages(conversationID: id)).filter { $0.report == expected }
+                try require(copies.count == 1 && links.count == 1,
+                            "A started revision and its preview left \(copies.count) matching versions and \(links.count) matching links")
+                if field == "platform" {
+                    guard let draft, let open = next.store.shownWorkDocument else { throw fail("The preview stays open") }
+                    let same = try next.repository.artifactVersion(sourceKey: draft.sourceKey)
+                    try require(copies[0].id == draft.id && same == copies.first && next.store.documentEditing(open).artifactID == record.id &&
+                                open.text == (route == .laterEdit ? later : expected), "The open editor still uses the saved version after delivery")
+                }
+            }
             let projected = try next.repository.taskProjection(id: task.id)?.snapshot?.result
             let status: NativeDocumentCheck.Status = ambiguous ? .unclear : route == .laterEdit ? .superseded : .saved
             try require(projected?.report == (ambiguous ? edited : expected) && projected?.title == record.title &&
@@ -242,14 +307,18 @@ extension NativeDocumentQuestionsSelftest {
         }
         try require(versions.count == (route == .laterEdit ? 4 : 3) && versions[1] == manual && next.store.artifactText(manual) == edited &&
                     next.store.artifactText(versions[2]) == expected && (try next.repository.listArtifacts()).map(\.title) == [record.title],
-                    "Only the requested \(field) changes in the hand edit, including after a proposed rewrite")
+                    "Only the requested \(field) changes once in the hand edit, got \(versions.count) versions")
+        if repetition != nil {
+            try require(next.store.selected?.messages.last?.displayBlocks.count == 1 && next.store.turnConfirmations.isEmpty &&
+                        (try holds(next).owed()).isEmpty, "Equivalent drafts leave one link and no further approval")
+        }
         drop(next)
         let final = try reopen(next, reply: answer)
         defer { drop(final) }
         try loaded(final, id)
         final.store.selectedID = id
         final.store.reloadArtifacts()
-        guard let last = final.store.selected?.messages.last, TranscriptVisibility.shows(last),
+        guard let last = final.store.selected?.messages.last, TranscriptVisibility.shows(last), last.displayBlocks.count == 1,
               case .artifact(let updated)? = last.displayBlocks.first, updated.isDocument, updated.report == expected,
               updated.title == record.title else { throw fail("The visible chat result holds only the corrected version") }
         final.store.openWorkDocument(updated)
@@ -259,16 +328,124 @@ extension NativeDocumentQuestionsSelftest {
         try require(result.text == current && DocumentDownload.markdown(revised) == Data(current.utf8)
                     && final.store.artifactData(original) == Data(checklist.utf8) && final.store.artifactData(manual) == Data(edited.utf8),
                     "The current download and both earlier copies remain available after restart")
-        if route == .preview && field == "platform number" {
+        let links = documentLinks(final.store.selected?.messages ?? [])
+        try require(try final.repository.artifactVersions(record.id) == versions && links == [linked, updated],
+                    "Reopening keeps the original and one revision link across the reply and any later delivery")
+        if repetition == .automatic {
+            final.store.reviseArtifact(record, change: "Give me two postcard drafts.")
+            try await ArtifactProducerSelftest.waitForReply(final.store, conversationID: id)
+            let drafts = try final.repository.artifactVersions(record.id)
+            try require(drafts.count == 5 && final.store.artifactText(drafts[3]) == postcard && final.store.artifactText(drafts[4]) == alternate &&
+                        final.store.selected?.messages.last?.displayBlocks.count == 2, "Each distinct postcard has one version and link")
+            final.store.reviseArtifact(record, change: "Rewrite as a postcard.")
+            try await ArtifactProducerSelftest.waitForReply(final.store, conversationID: id)
+            let restored = try final.repository.artifactVersions(record.id)
+            try require(restored.count == 6 && restored.dropLast().elementsEqual(drafts) && final.store.artifactText(restored[5]) == postcard,
+                        "A later request can return to earlier wording")
+        } else if route == .preview && field == "platform number" {
             try await stoppedRevision(final, record: record, require)
-        } else if route == .preview {
+        } else if route == .preview && repetition == nil {
             final.store.reviseArtifact(record, change: "Rewrite as a postcard.")
             try await ArtifactProducerSelftest.waitForReply(final.store, conversationID: id)
             let rewritten = try final.repository.artifactVersions(record.id)
-            try require(rewritten.count == 4 && final.store.artifactText(rewritten[3]) == "# Postcard\n\nAll aboard!" &&
+            try require(rewritten.count == 4 && final.store.artifactText(rewritten[3]) == postcard &&
                         (try final.repository.listArtifacts()).map(\.title) == ["Postcard"],
                         "A broader rewrite can still change the title and structure")
         }
+    }
+
+    private static func documentLinks(_ messages: [Message]) -> [NativeResearchArtifact] {
+        messages.flatMap(\.displayBlocks).compactMap { block in
+            if case .artifact(let item) = block, item.isDocument { return item }
+            return nil
+        }
+    }
+
+    private static func laterTitle(_ require: Require, title: String) async throws -> [String] {
+        let change = "Write updates for Monday and Tuesday."
+        let first = try CompanionAskedWorkFixture.harness(client: client()) { user, messages, _ in
+            if messages.first?.content == NativeRequestAuthorizer.confirmPrompt { return Talk.say(notAuthorized) }
+            if let claim = Rule.claimed(messages) { return claim }
+            if !user.hasSuffix(change) { return Talk.say(preview("Notes", "Original")) }
+            if Talk.answered(messages) { return Talk.say(preview("Monday", "A") + "\n\n" + preview("Tuesday", "B")) }
+            return Talk.hand([Talk.call(NativeTaskTools.toolName, titled(title, "Write the update for \(title)"))])
+        }
+        defer { drop(first) }
+        let id = try focusedChat(first)
+        _ = try await CompanionAskedWorkFixture.send(first, "Create a document titled Notes.", conversationID: id, typed: true)
+        let local = first.repository
+        guard let record = try local.listArtifacts().first else { throw fail("Notes is saved") }
+        first.store.reviseArtifact(record, change: change)
+        try await ArtifactProducerSelftest.waitForReply(first.store, conversationID: id)
+        guard let task = try Rule.references(first).first, let remote = task.remoteTaskID else { throw fail("An update starts") }
+        let earlier = try local.artifactVersions(record.id)
+        try require(earlier.compactMap { first.store.artifactText($0) } == ["Original", "A", "B"], "Both updates are saved")
+        let result = try NativeTaskDeliverySelftest.snapshot(task, remote: remote, state: "completed",
+            result: ["kind": "document_report", "query": task.request.objective, "report": "A", "sources": []])
+        _ = try local.acknowledgeTaskReference(id: task.id, snapshot: result)
+        guard let update = try local.projectTask(id: task.id, snapshot: result) else { throw fail("The update arrives") }
+        first.store.applyNativeTaskUpdates([update])
+        let links = documentLinks(try local.messages(conversationID: id)).dropFirst().map { $0.title + " " + $0.report }
+        let versions = try local.artifactVersions(record.id)
+        try require(versions.count == links.count + 1 && Set(earlier.map(\.id)).isSubset(of: versions.map(\.id)),
+                    "Each update keeps a version and link")
+        return links
+    }
+
+    private enum EarlyResult: CaseIterable { case unclear, saved, canceled, different }
+
+    private static func workerFirst(_ require: Require, outcome: EarlyResult) async throws {
+        let original = "Count as of Monday: 6"
+        let expected = "Count as of Monday: 9"
+        let first = try CompanionAskedWorkFixture.harness { _, messages, _ in
+            if messages.first?.content == NativeRequestAuthorizer.confirmPrompt { return Talk.say(notAuthorized) }
+            if let claim = Rule.claimed(messages) { return claim }
+            return Talk.say(preview("Counts", original))
+        }
+        defer { drop(first) }
+        let id = try focusedChat(first)
+        _ = try await CompanionAskedWorkFixture.send(first, "Create a document titled Counts.", conversationID: id, typed: true)
+        let store = first.store
+        let local = first.repository
+        guard let record = try local.listArtifacts().first, let service = store.nativeTaskService else { throw fail("Counts is saved") }
+        let different = outcome == .different
+        let change = different ? "Give me two updates titled Monday." : "Change only the count from 6 to 9."
+        store.suspendsTurnScheduling = true
+        store.reviseArtifact(record, change: change)
+        guard let pending = try local.conversationTurns().last(where: { $0.state == .pending }),
+              let turn = try local.claimTurn(pending.id, attempt: UUID()) else { throw fail("The count revision starts") }
+        store.turnExecutions[turn.id] = NativeTurnExecution(turn)
+        store.carryArtifactRevisionTarget(from: turn.userMessageID.uuidString, to: turn.assistantMessageID.uuidString)
+        let origin = NativeTaskOrigin(conversationID: id, userMessageID: turn.userMessageID, assistantMessageID: turn.assistantMessageID)
+        let request = try NativeResearchTaskRequest(objective: change, deliverables: [], workerType: "document", title: different ? "Monday" : "Updated count")
+        let task = try await service.submit(origin: origin, request: request)
+        guard let remote = task.remoteTaskID else { throw fail("The count revision is accepted") }
+        let canceled = outcome == .canceled
+        let report = outcome == .saved ? expected : "A new list."
+        let result = try NativeTaskDeliverySelftest.snapshot(task, remote: remote, state: canceled ? "canceled" : "completed",
+            result: canceled ? nil : ["kind": "document_report", "query": change, "report": report, "sources": []],
+            canceled: canceled)
+        _ = try local.acknowledgeTaskReference(id: task.id, snapshot: result)
+        guard let update = try local.projectTask(id: task.id, snapshot: result) else { throw fail("The count result arrives") }
+        store.applyNativeTaskUpdates([update])
+        let check = try local.taskProjection(id: task.id)?.snapshot?.result?.documentCheck
+        let status: NativeDocumentCheck.Status? = switch outcome {
+        case .canceled: nil
+        case .unclear: .unclear
+        case .saved, .different: .saved
+        }
+        let before = try local.artifactVersions(record.id)
+        try require(check?.status == status && before.count == (status == .saved ? 2 : 1),
+                    "Before the preview, \(outcome) left \(before.count) versions with status \(check?.status.rawValue ?? "absent")")
+        try await store.finishCanvas(NativeCanvasReply(waiting: preview("Monday", expected)), turn: turn, said: change,
+                                     askFirst: false, answered: false, revising: record.id)
+        let versions = try local.artifactVersions(record.id)
+        let links = documentLinks(try local.messages(conversationID: id)).map(\.report)
+        let saved = different ? [original, report, expected] : [original, expected]
+        let shown = different ? [original, expected, report] : [original, expected]
+        let history = versions.compactMap { store.artifactText($0) }
+        try require(history == saved && links == shown,
+                    "After \(outcome) each distinct revision appears once, got history \(history) and links \(links)")
     }
 
     static func stoppedRevision(_ harness: Harness, record: ArtifactRecord, _ require: Require) async throws {
@@ -292,6 +469,17 @@ extension NativeDocumentQuestionsSelftest {
     }
 
     static func mixedReplies(_ require: Require) async throws {
+        let pair = try CompanionAskedWorkFixture.harness { _, messages, _ in
+            if messages.first?.content == NativeRequestAuthorizer.confirmPrompt { return Talk.say(notAuthorized) }
+            if let claim = Rule.claimed(messages) { return claim }
+            return Talk.say(preview("Seeds", guide) + "\n\n" + preview("Beans", guide))
+        }
+        defer { drop(pair) }
+        let chat = try focusedChat(pair)
+        let message = try await CompanionAskedWorkFixture.send(pair, "Create two documents titled Seeds and Beans.", conversationID: chat, typed: true)
+        let titles = try pair.repository.listArtifacts().filter { $0.kind == .document }.map(\.title)
+        try require(message.displayBlocks.count == 2 && titles.sorted() == ["Beans", "Seeds"],
+                    "Two requested documents with the same text keep their own links and Library entries")
         for reversed in [false, true] {
             let request = reversed ? "Create a Canvas titled Seeds and a document titled Seeds Guide."
                 : "Create a document titled Seeds Guide and a Canvas titled Seeds."
