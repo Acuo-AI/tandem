@@ -1758,7 +1758,7 @@ struct NativeToolLoop: Sendable {
                                 }
                                 try Task.checkCancellation()
                                 repairs.settled(repairKey)
-                                let displayed = try NativeToolResultBudget.serialized(value, maximumBytes: resultBudget)
+                                let displayed = try NativeToolResultBudget.serialized(value, maximumBytes: resultBudget, tool: call.name)
                                 try await host?.run.observe(call.id, result: displayed, value: value)
                                 unsuccessful = host != nil && NativeCompanionWorker.ranWithFailure(value)
                                 let interrupted = host != nil && NativeCompanionWorker.interrupted(value)

@@ -28,7 +28,8 @@ enum NativeToolResultBudget {
         for index in result.indices where total > room && result[index].role == "tool" && result[index].content.utf8.count > defaultBytes {
             let message = result[index]
             let value = (try? NativeJSONValue.readJSON(Data(message.content.utf8), maximumBytes: NativeMCPSDKConnection.responseBytes)) ?? .string(message.content)
-            guard let shorter = try? serialized(value, maximumBytes: defaultBytes) else { continue }
+            let tool = history[..<index].last(where: { $0.role == "assistant" })?.toolCalls.first(where: { $0.id == message.toolCallID })?.name
+            guard let shorter = try? serialized(value, maximumBytes: defaultBytes, tool: tool) else { continue }
             total += shorter.utf8.count - message.content.utf8.count
             result[index] = NativeChatMessage(role: message.role, content: shorter, toolCallID: message.toolCallID, toolCalls: message.toolCalls, images: message.images)
         }
@@ -57,9 +58,14 @@ enum NativeToolResultBudget {
         return try serialized(.object(fields), maximumBytes: maximumBytes)
     }
 
-    static func serialized(_ value: NativeJSONValue, maximumBytes: Int) throws -> String {
+    static func serialized(_ value: NativeJSONValue, maximumBytes: Int, tool: String? = nil) throws -> String {
         guard maximumBytes >= 0 else { throw NativeToolError.failed("The tool result byte budget is invalid") }
-        let original = try NativeToolLoop.serializedResult(value)
+        func encode(_ item: NativeJSONValue) throws -> String {
+            guard tool == NativeFolderTools.readName else { return try NativeToolLoop.serializedResult(item) }
+            let data = try JSONSerialization.data(withJSONObject: item.any, options: [.sortedKeys, .fragmentsAllowed, .withoutEscapingSlashes])
+            return String(decoding: data, as: UTF8.self)
+        }
+        let original = try encode(value)
         if original.utf8.count <= maximumBytes { return original }
         let reason = "Serialized tool result exceeded \(maximumBytes) bytes; trailing content was omitted."
         func render(_ value: NativeJSONValue) throws -> String {
@@ -68,7 +74,7 @@ enum NativeToolResultBudget {
             else { fields = ["result": value] }
             fields["truncated"] = .bool(true)
             fields["truncation_reason"] = .string(reason)
-            return try NativeToolLoop.serializedResult(.object(fields))
+            return try encode(.object(fields))
         }
         var reduced = value
         for _ in 0..<64 {
@@ -106,7 +112,7 @@ enum NativeToolResultBudget {
         }
         let bytes = Data(original.utf8)
         func fallback(_ count: Int) throws -> String {
-            try NativeToolLoop.serializedResult(.object([
+            try encode(.object([
                 "text": .string(prefix(bytes, count: count)),
                 "truncated": .bool(true), "truncation_reason": .string(reason),
             ]))
