@@ -4,6 +4,51 @@ import GRDB
 enum NativeReplyDocument {
     static let prefix = "reply-document:"
 
+    private static func completedDraft(_ db: Database, reference: NativeTaskReference, snapshot: NativeTaskSnapshot) throws -> ArtifactDraft? {
+        guard snapshot.state == .completed, reference.request.workerType == "document", reference.request.scheduleID == nil,
+              reference.remoteTaskID == snapshot.id, reference.revoked != true, reference.replacedBy == nil, reference.pendingChange == nil,
+              snapshot.result?.kind == "document_report", snapshot.result?.stop == nil, snapshot.result?.documentCheck?.status != .missing else { return nil }
+        return try NativeTaskDelivery.libraryDraft(db, reference: reference, snapshot: snapshot, conversationID: reference.origin.conversationID)
+    }
+
+    static func adoptRevision(_ db: Database, directory: URL, reference: NativeTaskReference,
+                              snapshot: NativeTaskSnapshot, blocks: [NativeDisplayBlock]) throws -> ArtifactVersion? {
+        let message = reference.origin.assistantMessageID.uuidString
+        guard snapshot.state == .completed, reference.request.workerType == "document",
+              let target = try LocalChatRepository.revisionTarget(db, messageID: message),
+              let draft = try completedDraft(db, reference: reference, snapshot: snapshot),
+              try LocalChatRepository.artifactVersion(db, sourceKey: draft.sourceKey) == nil else { return nil }
+        for block in blocks {
+            guard case .artifact(let link) = block, link.isDocument, link.id.hasPrefix(prefix + message + ":"),
+                  link.title == draft.title, link.report.utf8.elementsEqual(draft.data),
+                  let version = try LocalChatRepository.artifactVersion(db, sourceKey: link.id),
+                  version.artifactID == target, version.messageID == message, version.sourceKey == link.id, !version.details.unfinished,
+                  version.contentHash == LocalChatRepository.contentHash(draft.data),
+                  LocalChatRepository.versionText(version, directory: directory)?.utf8.elementsEqual(draft.data) == true else { continue }
+            var details = version.details
+            details.replySource = version.sourceKey
+            try db.execute(sql: "UPDATE artifact_versions SET source_key = ?, details_json = ? WHERE id = ?",
+                           arguments: [draft.sourceKey, String(decoding: try nativeTaskEncoded(details), as: UTF8.self), version.id])
+            return version
+        }
+        return nil
+    }
+
+    static func projectedRevision(_ db: Database, message: UUID, target: String, title: String, content: Data) throws -> Bool {
+        guard try LocalChatRepository.revisionTarget(db, messageID: message.uuidString) == target else { return false }
+        let ids = try String.fetchAll(db, sql: """
+            SELECT p.reference_id FROM native_task_projections p JOIN native_task_outbox o ON o.id = p.reference_id
+            WHERE p.message_id = ? AND o.orphaned = 0
+            """, arguments: [message.uuidString])
+        for id in ids.compactMap(UUID.init(uuidString:)) {
+            guard let reference = try LocalChatRepository.readTaskReference(db, id: id), reference.origin.assistantMessageID == message,
+                  let snapshot = try LocalChatRepository.readTaskProjection(db, id: id)?.snapshot,
+                  let saved = try completedDraft(db, reference: reference, snapshot: snapshot) else { continue }
+            if saved.title == title && saved.data == content { return true }
+        }
+        return false
+    }
+
     static func precedingDraft(_ db: Database, reference: NativeTaskReference, snapshot: NativeTaskSnapshot) throws -> ArtifactVersion? {
         guard reference.createRequest.workerType == "document", reference.request.scheduleID == nil,
               reference.remoteTaskID == snapshot.id, snapshot.state == .completed,
@@ -11,6 +56,7 @@ enum NativeReplyDocument {
               result.revisionBase == nil, !result.report.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
               let title = reference.request.title?.trimmingCharacters(in: .whitespacesAndNewlines), !title.isEmpty else { return nil }
         let message = reference.origin.assistantMessageID.uuidString
+        guard try LocalChatRepository.revisionTarget(db, messageID: message) == nil else { return nil }
         let rows = try Row.fetchAll(db, sql: """
             SELECT v.*, a.title FROM artifact_versions v JOIN artifacts a ON a.id = v.artifact_id
             WHERE v.message_id = ? AND a.conversation_id = ? AND a.kind = ? ORDER BY v.ordinal DESC
@@ -74,6 +120,9 @@ extension LocalChatRepository {
                                          arguments: [messageID.uuidString, draft.conversationID]) else { throw DocumentEditError.missing }
         let bytes: Data? = row["display_blocks_json"]
         var blocks = try bytes.map { try JSONDecoder().decode([NativeDisplayBlock].self, from: $0) } ?? []
+        if let target, try NativeReplyDocument.projectedRevision(db, message: messageID, target: target, title: draft.title, content: draft.data) {
+            return blocks
+        }
         var draft = draft
         try NativeDocumentRevision.keepSources(db, directory: directory, draft: &draft, target: target, base: base)
         let saved = try recordArtifact(db, directory: directory, draft: draft, revising: target)

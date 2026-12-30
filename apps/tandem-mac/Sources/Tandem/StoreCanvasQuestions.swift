@@ -105,6 +105,7 @@ extension ChatStore {
         let revision = revising.flatMap { try? artifactRepository?.artifact($0) }?.kind == .document
         var allowed: [Artifact] = []
         var inline: [String] = []
+        var revisionsByTitle: [String: Set<Data>] = [:]
         var status: String?
         let declined = execution.declinedDocument
         for (index, proposed) in parts.artifacts.enumerated() {
@@ -124,20 +125,24 @@ extension ChatStore {
             }
             if document != nil, let location = turnLocation(turn) {
                 let message = conversations[location.conversation].messages[location.reply]
-                if pending.alreadySaved(item, at: index) || NativeReplyDocument.started(item, in: message) { continue }
+                if pending.alreadySaved(item, at: index) || (!revision && NativeReplyDocument.started(item, in: message)) { continue }
             }
             var start = NativeDocumentHoldStart(index: document == nil ? allowed.count : index, canvas: item, revising: revising)
             if document != nil {
                 start.asDocument = true
                 if let revising, let local = repository as? LocalChatRepository {
                     let directory = local.artifactDirectory
-                    let proposal = item.content
-                    let edit = try await local.database.read { db in
-                        try NativeDocumentRevision.resolve(db, directory: directory, conversationID: turn.conversationID,
-                                                           reply: turn.assistantMessageID, user: turn.userMessageID,
-                                                           target: revising, proposal: proposal)
+                    let (edit, delivered) = try await local.database.read { db in
+                        let edit = try NativeDocumentRevision.resolve(db, directory: directory, conversationID: turn.conversationID,
+                                                                     reply: turn.assistantMessageID, user: turn.userMessageID,
+                                                                     target: revising, proposal: proposed.content)
+                        let delivered = try NativeReplyDocument.projectedRevision(db, message: turn.assistantMessageID, target: revising,
+                                                                                  title: edit?.title ?? proposed.title,
+                                                                                  content: Data((edit?.text ?? proposed.content).utf8))
+                        return (edit, delivered)
                     }
                     try await ensureTurnCurrent(turn)
+                    if delivered { continue }
                     if let edit {
                         if edit.unclear {
                             status = NativeDocumentRevision.clarify
@@ -149,6 +154,7 @@ extension ChatStore {
                         start.revisionBase = edit.base.id
                     }
                 }
+                if revision, !revisionsByTitle[item.title, default: []].insert(Data(item.content.utf8)).inserted { continue }
             }
             let outcome = canvasDecision(turn, said: said)
             if outcome.decision == .handOff {

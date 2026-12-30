@@ -232,7 +232,9 @@ extension LocalChatRepository: NativeTaskProjectionRepository {
             var envelope = NativeMessageEnvelope(spokenText: row["spoken_text"] ?? "",
                 displayBlocks: try bytes.map { try JSONDecoder().decode([NativeDisplayBlock].self, from: $0) } ?? [])
             let oldBlocks = envelope.displayBlocks
-            if let canonical, let draft = try NativeReplyDocument.precedingDraft(db, reference: reference, snapshot: canonical) {
+            if let canonical, let draft = try NativeReplyDocument.adoptRevision(db, directory: self.artifactDirectory, reference: reference,
+                                                                               snapshot: canonical, blocks: oldBlocks)
+                ?? NativeReplyDocument.precedingDraft(db, reference: reference, snapshot: canonical) {
                 envelope.displayBlocks.removeAll { $0.id == "artifact:" + draft.sourceKey }
             }
             let settledBefore = try NativeTaskDelivery.isSettledBefore(db, id: id)
