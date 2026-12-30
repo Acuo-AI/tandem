@@ -112,9 +112,9 @@ struct NativeCompanionPromiseCheck: Sendable {
         let review = NativeWeatherReview(reply, history: weather)
         let input = NativeCompanionClaim.messages(said: assignment, reply: reply, earlier: ran, saidEarlier: saidEarlier,
             saved: saved, remembered: NativeCompanionClaim.remembered(await remembered()), supplied: supplied, weather: review)
-        guard let answer = try await asked(input) else { return (.unknown, nil, nil) }
-        let checked = review?.checked(answer)
-        guard let claimed = NativeCompanionClaim.parse(checked?.verdict ?? answer) else { return (.unknown, nil, nil) }
+        let answer = try await asked(input) ?? ""
+        let checked = review?.checked(answer, earlierReplyTo: assignment)
+        guard let claimed = NativeCompanionClaim.parse(checked?.verdict ?? answer) else { return (.unknown, nil, checked?.correction?.answer) }
         switch claimed.kind {
         case .outcome: return (.finished, nil, checked?.correction?.answer)
         case .promise: return (.promise, claimed.place, nil)

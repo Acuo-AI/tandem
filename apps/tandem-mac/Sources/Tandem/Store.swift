@@ -3235,7 +3235,8 @@ final class ChatStore: ObservableObject {
                 NativeInterruptedHistory.started(by: reply, in: references, interrupted: interrupted)
             }
             check.earlier = NativeCompanionClaim.earlier(settled)
-            check.weather = NativeWeatherHistory(NativeWeatherHistory.settled(settled, snapshot: turn.history, current: turn.userMessageID), now: nativePromptNow())
+            let observations = NativeWeatherHistory.settled(settled, snapshot: turn.history, current: turn.userMessageID)
+            check.weather = NativeWeatherHistory(observations, references: references, now: nativePromptNow())
         }
         check.earlier += progress
         check.saidEarlier = NativeCompanionClaim.typedBefore(history: turn.history, current: turn.userMessageID,
