@@ -195,10 +195,34 @@ struct NativeReplyMatch: Sendable {
         return kept.joined(separator: "\n\n")
     }
 
-    private func messages(_ reply: String) -> [NativeChatMessage] {
+    func checkedAfterFailure(_ text: String, weather: NativeWeatherHistory?) async throws -> String {
+        let prose = NativeServiceDisplay.review(text, keepingInlineCode: true).prose
+        if !notDone.isEmpty, let review = NativeWeatherReview(text, history: weather) {
+            if prose.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                return review.earlierDisplay(asked: asked).map { $0.isEmpty ? line : Self.added(line, to: $0) } ?? text
+            }
+            let answer = try await ask(messages(review.input, extra: NativeWeatherReview.instruction))
+            let checked = answer.map(review.checked)
+            if let checked, let claims = Self.parseClaims(checked.verdict) {
+                if let correction = checked.correction {
+                    if claims {
+                        let verified = try await reconciled(correction.remainder, rejected: correction.remainder)
+                        return correction.combining(verified)
+                    }
+                    return correction.remainder.isEmpty ? correction.combining(line) : correction.answer
+                }
+                if !claims { return text }
+            }
+        } else if try await verdict(prose) == .matches {
+            return text
+        }
+        return try await reconciled(text, rejected: text)
+    }
+
+    private func messages(_ reply: String, extra: String = "") -> [NativeChatMessage] {
         let fields: [String: NativeJSONValue] = ["asked": .string(asked), "done": .array(done.map(NativeJSONValue.string)),
                                                  "not_done": .array(notDone.map(NativeJSONValue.string)), "reply": .string(reply)]
-        return [NativeChatMessage(role: "system", content: Self.claimPrompt),
+        return [NativeChatMessage(role: "system", content: Self.claimPrompt + extra),
                 NativeChatMessage(role: "user", content: NativeEffectProposal.canonicalArguments(.object(fields)))]
     }
 

@@ -3229,12 +3229,14 @@ final class ChatStore: ObservableObject {
         check.retryWork = retry
         check.startsWork = previous.isEmpty && isCompanionThread(turn.conversationID)
         let references = nativeTaskReferences
-        check.earlier = turnLocation(turn).map { location in
+        if let location = turnLocation(turn) {
             let before = Array(conversations[location.conversation].messages.prefix(location.user ?? location.reply))
-            return NativeCompanionClaim.earlier(NativeInterruptedHistory.settled(before, history: turn.history) { reply, interrupted in
+            let settled = NativeInterruptedHistory.settled(before, history: turn.history) { reply, interrupted in
                 NativeInterruptedHistory.started(by: reply, in: references, interrupted: interrupted)
-            })
-        } ?? []
+            }
+            check.earlier = NativeCompanionClaim.earlier(settled)
+            check.weather = NativeWeatherHistory(NativeWeatherHistory.settled(settled, snapshot: turn.history, current: turn.userMessageID), now: nativePromptNow())
+        }
         check.earlier += progress
         check.saidEarlier = NativeCompanionClaim.typedBefore(history: turn.history, current: turn.userMessageID,
                                                              marked: (try? turnRepository?.typedMessageIDs(conversationID: turn.conversationID)) ?? [])
@@ -3485,6 +3487,7 @@ final class ChatStore: ObservableObject {
                 var turnMessages = turn.history.map(\.message)
                 if let location = turnLocation(turn), let userIndex = location.user, let current = turnMessages.firstIndex(where: { $0.id == turn.userMessageID }) {
                     turnMessages[current].routeNote = conversations[location.conversation].messages[userIndex].routeNote
+                    turnMessages = NativeWeatherHistory.restoring(turnMessages, from: conversations[location.conversation].messages[..<userIndex])
                 }
                 turnMessages = NativeInterruptedHistory.settled(turnMessages, history: turn.history) { [nativeTaskReferences] reply, interrupted in
                     NativeInterruptedHistory.started(by: reply, in: nativeTaskReferences, interrupted: interrupted)

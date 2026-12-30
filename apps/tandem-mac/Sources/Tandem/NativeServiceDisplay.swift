@@ -142,6 +142,10 @@ struct NativeServiceDisplay {
         return marked
     }
 
+    static func protectedSpans(_ text: String) -> [NSRange] {
+        literals(text).held.rangeView.map { NSRange($0) }
+    }
+
     static func review(_ text: String, keepingInlineCode: Bool = false) -> (prose: String, kept: String) {
         let source = text as NSString
         var prose = text
