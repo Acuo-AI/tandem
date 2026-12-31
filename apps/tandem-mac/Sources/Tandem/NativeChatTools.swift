@@ -235,6 +235,7 @@ struct NativeToolDefinition: Sendable {
     var service: NativeServiceTool? = nil
     var serviceName: String? = nil
     var serviceID: String? = nil
+    var readingSource: String? = nil
     var servicePrompt: NativeToolSchema? = nil
     var receiptScope: String? = nil
     var connectionPermission: (@Sendable () -> Bool)? = nil
@@ -864,8 +865,10 @@ struct NativeToolLoop: Sendable {
         return loop
     }
 
-    private func fitRoom(_ history: [NativeChatMessage], schemas: [NativeToolSchema], rules: Int,
+    private func fitRoom(_ messages: [NativeChatMessage], activities: [NativeToolActivity], schemas: [NativeToolSchema], rules: Int,
                          window: NativeModelWindow?) throws -> NativeHistoryFit {
+        let compact = activities.contains { $0.reads == true } && budget(messages, schemas: schemas, rules: rules, window: window).over
+        let history = compact ? NativeServiceResults.compact(messages, activities: activities) : messages
         if rules == 0 && reportFit == nil {
             return NativeHistoryFit(history: history, budget: budget(history, schemas: schemas, rules: rules, window: window))
         }
@@ -1070,15 +1073,16 @@ struct NativeToolLoop: Sendable {
                             let measure: @Sendable ([NativeChatMessage]) -> NativeChatBudget = {
                                 budget(presented($0), schemas: schemas, rules: ruleBytes, window: served)
                             }
-                            history = NativeToolResultBudget.fitted(refreshed.history, budget: measure(refreshed.history))
+                            history = NativeServiceResults.fitting(refreshed.history, activities: activities, measure: measure)
                             let deferSummary = companion && !waitingForResult.isEmpty && NativeCompanionHandoff.hasRoom(measure(history), receiptOnly: handedOff)
                             if let compaction, !deferSummary, let shorter = try await compaction(history, measure) {
-                                history = NativeToolResultBudget.fitted(shorter, budget: measure(shorter))
+                                history = NativeServiceResults.fitting(shorter, activities: activities, measure: measure)
                             }
                             let standing = beside?() ?? []
                             let opening = history.prefix(1).filter { $0.role == "system" }
                             let guided = presented(history)
-                            let fit = try fitRoom(NativePreferenceBeside.attached(guided, preferences: standing), schemas: schemas, rules: refreshed.rules, window: served)
+                            let fit = try fitRoom(NativePreferenceBeside.attached(guided, preferences: standing), activities: activities,
+                                                  schemas: schemas, rules: refreshed.rules, window: served)
                             let recalled = NativeChatLookBack.includingExcerpts(await recall?(), in: fit) {
                                 budget($0, schemas: schemas, rules: ruleBytes, window: served)
                             }
@@ -1463,10 +1467,13 @@ struct NativeToolLoop: Sendable {
                             let resultBudget: Int
                             if let set = definitions[call.name]?.resultByteBudget { resultBudget = set }
                             else {
+                                let reads = NativeToolNames.reads(definitions[call.name]) == true
+                                let prior = reads ? NativeServiceResults.compact(history, activities: activities) : history
                                 resultBudget = NativeToolResultBudget.sized(contextTokens: context, outputTokens: outputTokens,
-                                                                            used: NativeChatBudget.cost(history) + NativeChatBudget.cost(sentSchemas))
+                                                                           used: NativeChatBudget.cost(prior) + NativeChatBudget.cost(sentSchemas))
                             }
                             let result: String
+                            var requestResult: String?
                             let state: NativeToolActivityState
                             var why: NativeRuleWhy?
                             let reasonSink = NativeToolReasonSink()
@@ -1763,7 +1770,8 @@ struct NativeToolLoop: Sendable {
                                 }
                                 try Task.checkCancellation()
                                 repairs.settled(repairKey)
-                                let displayed = try NativeToolResultBudget.serialized(value, maximumBytes: resultBudget, tool: call.name)
+                                let received = try NativeServiceResults.receiving(value, definition: definition, budget: resultBudget)
+                                let displayed = received.saved
                                 try await host?.run.observe(call.id, result: displayed, value: value)
                                 unsuccessful = host != nil && NativeCompanionWorker.ranWithFailure(value)
                                 let interrupted = host != nil && NativeCompanionWorker.interrupted(value)
@@ -1776,6 +1784,7 @@ struct NativeToolLoop: Sendable {
                                 }
                                 result = displayed
                                 state = failed ? .failed : .succeeded
+                                if !failed { requestResult = received.prompt }
                                 if state == .succeeded { evidence.observe(definition, value: value, arguments: arguments, result: result) }
                                 if state == .failed, CompanionTalkTools.names.contains(call.name), !CompanionTalkTools.already(value) { refused = true }
                                 if let askedKey, unconfirmedWrites.contains(askedKey) {
@@ -1870,7 +1879,7 @@ struct NativeToolLoop: Sendable {
                             }
                             if usesStart { otherToolRan = true }
                             try Task.checkCancellation()
-                            history.append(NativeChatMessage(role: "tool", content: result, toolCallID: call.id))
+                            history.append(NativeChatMessage(role: "tool", content: requestResult ?? result, toolCallID: call.id))
                             continuation.yield(working(content, activities))
                         }
                         if retryingStop, let result = promise?.settledLookup(content, activities: activities, atHandoff: true) {
@@ -2100,10 +2109,12 @@ struct NativeToolLoop: Sendable {
         do {
             var opening = base
             let refreshed = try await current(history, base: &opening)
-            let fitted = NativeToolResultBudget.fitted(refreshed.history, budget: budget(refreshed.history, schemas: [], rules: refreshed.rules, window: served))
+            let fitted = NativeServiceResults.fitting(refreshed.history, activities: activities) {
+                budget($0, schemas: [], rules: refreshed.rules, window: served)
+            }
             let carried = NativePreferenceBeside.attached(fitted, preferences: beside?() ?? [])
             let asked = askedAgain ? carried + [NativeChatMessage(role: "user", content: Self.plainAnswerInstruction)] : carried
-            let fit = try fitRoom(NativeRequestShape.withOpeningInstruction(asked, instruction),
+            let fit = try fitRoom(NativeRequestShape.withOpeningInstruction(asked, instruction), activities: activities,
                                   schemas: [], rules: refreshed.rules, window: served)
             let finalHistory = fit.history
             measured?(fit.budget)

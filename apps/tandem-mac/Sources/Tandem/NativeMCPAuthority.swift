@@ -548,6 +548,7 @@ actor NativeMCPAuthority: NativeRuntimeToolServing {
                 outputSchema: record.outputSchema, checksOwnResult: true)
             definition.serviceName = NativeToolRepair.plain(record.server.name)
             definition.servicePrompt = prompts[record.id]
+            if !change { definition.readingSource = record.server.ruleTag }
             if scope == "focused" { definition.serviceID = record.server.id }
             if change {
                 definition.connectionPermission = {

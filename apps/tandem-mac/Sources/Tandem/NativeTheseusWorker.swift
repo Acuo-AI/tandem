@@ -183,7 +183,8 @@ enum NativeTheseusWorker {
     }
 
     static func current(_ messages: [NativeTaskGenerationMessage], opening: String, fresh: String, previous: String? = nil, passThrough: Bool = false,
-                        protected: NativeDelegatedHistory? = nil, tools: [NativeToolSchema]?, contextTokens: Int, outputTokens: Int) throws -> [NativeTaskGenerationMessage] {
+                        protected: NativeDelegatedHistory? = nil, serviceReads: Set<String> = [],
+                        tools: [NativeToolSchema]?, contextTokens: Int, outputTokens: Int) throws -> [NativeTaskGenerationMessage] {
         guard let index = messages.firstIndex(where: { $0.role == "system" }),
               let range = messages[index].content.range(of: opening) ?? previous.flatMap({ messages[index].content.range(of: $0) }) else {
             if passThrough { return messages }
@@ -197,8 +198,12 @@ enum NativeTheseusWorker {
         }
         if let protected { result = try protected.restoring(result) }
         let ruled = fresh.contains(NativeRulePrompt.header)
-        if (ruled || protected?.knownWindow == true) && requestTokens(result, tools: tools) > contextTokens - outputTokens {
-            throw NativeTaskGenerationFailure(code: ruled ? NativeRulePrompt.tooLargeCode : "input_limit")
+        let checked = ruled || protected?.knownWindow == true
+        if (checked || !serviceReads.isEmpty) && requestTokens(result, tools: tools) > contextTokens - outputTokens {
+            result = NativeServiceResults.compact(result, reads: serviceReads)
+            if checked && requestTokens(result, tools: tools) > contextTokens - outputTokens {
+                throw NativeTaskGenerationFailure(code: ruled ? NativeRulePrompt.tooLargeCode : "input_limit")
+            }
         }
         return result
     }
@@ -363,6 +368,7 @@ enum NativeTheseusWorker {
             let outputTokens = run.currentBudget?.outputTokens ?? defaultOutputTokens(contextTokens: contextTokens)
             guard outputTokens < contextTokens else { throw NativeTheseusFailure(code: "output_limit") }
             let offered = run.offered
+            let serviceReads = run.serviceReads
             let startedAt = environment.now()
             let previous = checkpoint.previousOpening
             let stoppedOnRepairs = checkpoint.stoppedOnRepairs
@@ -393,7 +399,7 @@ enum NativeTheseusWorker {
                 let protected = compaction ? nil : held
                 let fresh = try run.systemPrompt(finishing: closing, stoppedOnRepairs: stoppedOnRepairs, now: startedAt)
                 let base = try current(request.messages, opening: opening, fresh: fresh, previous: previous, passThrough: compaction,
-                                       protected: protected, tools: tools, contextTokens: contextTokens, outputTokens: outputTokens)
+                                       protected: protected, serviceReads: serviceReads, tools: tools, contextTokens: contextTokens, outputTokens: outputTokens)
                 @Sendable func annotated(_ prompt: [NativeTaskGenerationMessage]) -> [NativeTaskGenerationMessage] {
                     guard !compaction else { return prompt }
                     return run.addingProgress(run.progressLines(beforeReply), to: prompt, tools: tools, closing: closing, window: contextTokens, output: outputTokens)
@@ -407,7 +413,8 @@ enum NativeTheseusWorker {
                         plain[i] = base[i]
                     }
                     let updated = try current(plain, opening: fresh, fresh: try run.systemPrompt(finishing: closing, stoppedOnRepairs: stoppedOnRepairs, now: startedAt),
-                                              previous: previous, passThrough: compaction, protected: protected, tools: tools, contextTokens: contextTokens, outputTokens: outputTokens)
+                                              previous: previous, passThrough: compaction, protected: protected, serviceReads: serviceReads,
+                                              tools: tools, contextTokens: contextTokens, outputTokens: outputTokens)
                     try issued.prepared(before, run.liveRevisions())
                     return annotated(updated)
                 }
@@ -419,7 +426,10 @@ enum NativeTheseusWorker {
                 guard result.finishReason != "length" else { throw NativeTheseusFailure(code: "response_cut_short") }
                 guard ["stop", "tool_calls"].contains(result.finishReason) else { throw NativeTheseusFailure(code: "incomplete") }
                 if !compaction, result.toolCalls.isEmpty {
-                    let display = NativeServiceDisplay.received(request: run.typedRequest, messages: messages, tools: run.context.tools)
+                    let history = serviceReads.isEmpty || !NativeServiceCounts.mentionsCounts(result.content) ? messages :
+                        NativeServiceCounts.history(messages, taskID: task.id, snapshot: snapshot, checkpoint: beforeReply,
+                                                    store: states, tools: run.context.tools)
+                    let display = NativeServiceDisplay.received(request: run.typedRequest, messages: history, tools: run.context.tools)
                     delivered.withLock { $0 = display }
                 }
                 return try nativeTaskEncoded(NativeTheseusModelResult(id: request.id, content: result.content,

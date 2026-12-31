@@ -2,6 +2,11 @@ import Foundation
 
 struct NativeServiceEvidence {
     static let purposeGuidance = "Report only the functions the service confirms. A label, model, setting or temperature alone cannot establish what a controller operates."
+    static let selectionGuidance = """
+        Match the requested device kind and location. If a filter misses, try a broader lookup by kind or area. A nearby sensor cannot confirm another device’s reading. \
+        Directory matches may include groups. Before counting individual devices, use direct states and membership, with a bulk lookup where available. \
+        If membership is unclear, report matches and explain the uncertainty.
+        """
     static let guidance = """
         For a current status question read the connected service now, even for a repeat. Earlier answers are historical. \
         Keep identifiers with observations until you finish checking them. Read direct states by exact identifier. \
@@ -11,8 +16,8 @@ struct NativeServiceEvidence {
         Prefer direct state and filtered update reads over summaries and calculated attributes. \
         A group state proves nothing about an individual. Keep the findings you verified and say which checks are missing. \
         Answer a simple current reading directly with the requested value and units. Skip unrelated readings and history. \
-        Count individual lights once, excluding their group. Use display names unless asked for identifiers. \
-        \(purposeGuidance) Omit internal action names and local addresses. \
+        Count individual lights once. Include groups in totals only if asked. Use display names unless asked for identifiers. \
+        \(selectionGuidance) \(purposeGuidance) Omit internal action names and local addresses. \
         If the person declines a change, respect that decision without offering another attempt.
         """
 
@@ -22,6 +27,8 @@ struct NativeServiceEvidence {
         let purpose: String?
         let state: String?
         let members: [String]
+        var directoryMatch = false
+        let group: Bool?
         let readings: [String: NativeJSONValue]
         var isUpdate: Bool { id.hasPrefix("update.") }
         var hasReading: Bool {
@@ -39,6 +46,7 @@ struct NativeServiceEvidence {
             purpose = attributes.field("purpose").stringValue ?? row.field("purpose").stringValue ??
                 attributes.field("controlled_device").stringValue ?? row.field("controlled_device").stringValue
             state = row.field("state").stringValue
+            if case .bool(let value) = row.field("is_group") { group = value } else { group = nil }
             var measured = [String: NativeJSONValue]()
             for key in ["current_temperature", "temperature", "target_temp_low", "target_temp_high", "current_humidity", "brightness"] {
                 if case .number(let value) = attributes.field(key) { measured[key] = .number(value) }
@@ -59,6 +67,8 @@ struct NativeServiceEvidence {
             if let name { fields["name"] = .string(name) }
             if let purpose { fields["purpose"] = .string(purpose) }
             if let state { fields["state"] = .string(state) }
+            if directoryMatch { fields["directory_match"] = .bool(true) }
+            if let group { fields["is_group"] = .bool(group) }
             if !members.isEmpty { fields["members"] = .array(members.map(NativeJSONValue.string)) }
             return .object(fields)
         }
@@ -262,9 +272,10 @@ struct NativeServiceEvidence {
         if checkedUpdates || !records.isEmpty { checkedAnswer = false }
         if services.contains(service) || checkedUpdates || !records.isEmpty { usedStateService = true }
         for var row in records {
+            row.directoryMatch = !searches.isEmpty
             if row.name == nil { row.name = states[service]?[row.id]?.name }
             states[service, default: [:]][row.id] = row
-            display.observe(row)
+            display.observe(row, source: definition.readingSource)
         }
     }
 
@@ -332,7 +343,9 @@ struct NativeServiceEvidence {
                 Use the direct readings including attributes. A current temperature is the reading, not the target setting. \
                 Count individual devices separately from their group. Does this answer claim a current state without evidence about that exact device's own state, or infer a member's state \
                 from a group? An unavailable auxiliary feature or a similar name isn't evidence that the device is offline or in error. \
-                Reporting an issue with just that specific feature is fine.
+                Reporting an issue with just that specific feature is fine. Answer yes if the answer substitutes a different kind of device \
+                for the requested one, or counts directory matches as individual devices without verifying which are groups. \
+                Reporting matches as matches or explaining that a check was inconclusive is fine.
                 """
         let sources = Set(states.keys).union(readings.keys).sorted()
         let facts = sources.map { source in
@@ -356,7 +369,7 @@ struct NativeServiceEvidence {
         let answer = try await promise.asked([NativeChatMessage(role: "system", content: prompt), NativeChatMessage(role: "user", content: payload)], checkingReadings: true)
         guard answer?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "yes" else { return nil }
         if hasReadings && !priorOnly {
-            let scope = canRead ? "Use the returned states. Check only missing evidence if needed." : Self.closed
+            let scope = canRead ? "Use the returned states. Check only missing evidence if needed. " + Self.selectionGuidance : Self.closed
             return scope + " Replace all prose from this turn, including headings. Keep the other verified findings and report each relevant available update once. Existing code and documents are kept separately. " + Self.consistency
         }
         if !canRead { return Self.closed }

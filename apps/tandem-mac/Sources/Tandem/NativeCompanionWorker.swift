@@ -890,7 +890,11 @@ enum NativeCompanionWorker {
     }
 
     static func transcriptBytes(_ checkpoint: NativeCompanionCheckpoint) -> Int {
-        checkpoint.transcript.reduce(0) { $0 + $1.content.utf8.count + ($1.toolCalls ?? []).reduce(0) { $0 + $1.arguments.utf8.count + NativeResourcePolicy.companionCallOverheadBytes } + NativeResourcePolicy.companionMarkerBytes }
+        transcriptBytes(checkpoint.transcript)
+    }
+
+    private static func transcriptBytes(_ messages: [NativeTaskGenerationMessage], marker: Int = NativeResourcePolicy.companionMarkerBytes) -> Int {
+        messages.reduce(0) { $0 + $1.content.utf8.count + ($1.toolCalls ?? []).reduce(0) { $0 + $1.arguments.utf8.count + NativeResourcePolicy.companionCallOverheadBytes } + marker }
     }
 
     static func resultLimit(_ checkpoint: NativeCompanionCheckpoint, definition: NativeToolDefinition, budget: NativeCompanionWorkerBudget, room: NativeCompanionResultRoom = NativeCompanionResultRoom()) -> Int {
@@ -898,11 +902,39 @@ enum NativeCompanionWorker {
         return max(NativeResourcePolicy.companionShortestResultBytes, min(definition.resultByteBudget ?? NativeToolResultBudget.sized(contextTokens: room.contextTokens, outputTokens: room.outputTokens, used: transcriptBytes(checkpoint) + room.besideBytes), remaining))
     }
 
+    static func readResult(_ value: NativeJSONValue, checkpoint: NativeCompanionCheckpoint, definition: NativeToolDefinition,
+                           budget: NativeCompanionWorkerBudget, room: NativeCompanionResultRoom) -> String {
+        let normal = resultLimit(checkpoint, definition: definition, budget: budget, room: room)
+        guard definition.readingSource != nil, definition.effect == .read, room.serviceReads.contains(definition.name) else {
+            return bounded(value, bytes: normal)
+        }
+        let limit = min(normal, definition.resultByteBudget ?? normal)
+        guard let context = room.contextTokens, context > 0, definition.resultByteBudget == nil,
+              !NativeToolLoop.resultFailed(value, toolName: definition.name) else { return bounded(value, bytes: limit) }
+        let full = NativeEffectProposal.canonicalArguments(value)
+        let size = full.utf8.count
+        guard size > limit else { return full }
+        let remaining = budget.transcriptBytes - NativeResourcePolicy.companionToolReserveBytes - transcriptBytes(checkpoint)
+        guard size + NativeResourcePolicy.companionMarkerBytes <= remaining else { return bounded(value, bytes: limit) }
+        let prior = NativeServiceResults.compact(checkpoint.transcript, reads: room.serviceReads)
+        let allowance = NativeToolResultBudget.sized(contextTokens: context, outputTokens: room.outputTokens,
+                                                     used: transcriptBytes(prior) + room.besideBytes)
+        if size <= allowance || NativeServiceResults.singleCopy(full).map({ $0.utf8.count <= allowance }) == true { return full }
+        return bounded(value, bytes: limit)
+    }
+
     static func fitted(_ messages: [NativeTaskGenerationMessage], room: NativeCompanionResultRoom) -> [NativeTaskGenerationMessage] {
         guard let context = room.contextTokens, context > 0 else { return messages }
         let limit = NativeToolResultBudget.promptRoom(context, room.outputTokens)
         var result = messages
-        var total = room.besideBytes + messages.reduce(0) { $0 + $1.content.utf8.count + ($1.toolCalls ?? []).reduce(0) { $0 + $1.arguments.utf8.count + NativeResourcePolicy.companionCallOverheadBytes } }
+        func cost(_ history: [NativeTaskGenerationMessage]) -> Int {
+            room.besideBytes + transcriptBytes(history, marker: 0)
+        }
+        var total = cost(result)
+        if total > limit && !room.serviceReads.isEmpty {
+            result = NativeServiceResults.compact(result, reads: room.serviceReads)
+            total = cost(result)
+        }
         for index in result.indices where total > limit && result[index].role == "tool" && result[index].content.utf8.count > NativeToolResultBudget.defaultBytes {
             let before = result[index].content
             var cut = String(decoding: Data(before.utf8.prefix(NativeToolResultBudget.defaultBytes - NativeResourcePolicy.companionMarkerBytes)), as: UTF8.self)
@@ -1081,6 +1113,7 @@ struct NativeCompanionResultRoom: Equatable, Sendable {
     var contextTokens: Int? = nil
     var outputTokens: Int? = nil
     var besideBytes = 0
+    var serviceReads: Set<String> = []
 }
 
 struct NativeCompanionRun {
@@ -1190,11 +1223,16 @@ struct NativeCompanionRun {
         return NativeSpokenAskCard.subject(subject)
     }
 
+    var serviceReads: Set<String> {
+        Set(context.tools.filter { $0.effect == .read && NativeMCPServerConfiguration.isServiceTool($0.id) }.map(\.name))
+    }
+
     var resultRoom: NativeCompanionResultRoom {
         let binding = currentBudget
         let tools = NativeToolAdapter.offered(context.tools, for: .handedOffWork).schemas
         return NativeCompanionResultRoom(contextTokens: binding?.contextTokens, outputTokens: binding?.outputTokens,
-                                         besideBytes: ((try? nativeTaskEncoded(tools))?.count ?? 0) + dot.assignment.utf8.count)
+                                         besideBytes: ((try? nativeTaskEncoded(tools))?.count ?? 0) + dot.assignment.utf8.count,
+                                         serviceReads: serviceReads)
     }
 
     func cardPlace(_ authority: NativeCompanionWorkerAuthority) -> NativeCardPlace {
@@ -1306,11 +1344,12 @@ struct NativeCompanionRun {
             scheduled
                 ? "Use the assignment's supplied facts directly, including inline lists and records. Follow its requested answer format. Only claim an action or a fresh observation if a tool result confirms it."
                 : "Only report what tool results show. Never claim an action happened unless its tool result confirms it. If something was declined, not done or uncertain, say so plainly.",
-            "For a simple reading, give only the requested facts with units in a short sentence. Use the person's own question to determine the detail they want. Use display names. Leave out tables, internal identifiers and unrelated measurements unless requested. Count individual lights only once, excluding their groups.",
+            "For a simple reading, give only the requested facts with units in a short sentence. Use the person's own question to determine the detail they want. Use display names. Leave out tables, internal identifiers and unrelated measurements unless requested. Count individual lights once. Include groups in totals only if asked.",
             NativeCompanionWorker.privacyRule,
         ]
         if !origin.unattended, !summaryOnly { lines.insert(NativeCompanionWorker.askWithTheToolRule, at: 2) }
         if context.tools.contains(where: { $0.effect == .read && NativeMCPServerConfiguration.isServiceTool($0.id) }) {
+            lines.append(NativeServiceEvidence.selectionGuidance)
             lines.append(NativeServiceEvidence.purposeGuidance)
         }
         lines.append("When you used web results, cite them with the bracket numbers shown on the results, like [1], right after the sentence they support. Do not list web addresses at the end; the app adds the list of sources.")
@@ -2121,7 +2160,8 @@ struct NativeCompanionRun {
                     let details = [checked] + references.map { "[\($0.n)]" }
                     recordProgress("Checked: " + details.joined(separator: " "), in: &checkpoint)
                 }
-                checkpoint.answer(call, NativeCompanionWorker.bounded(value, bytes: NativeCompanionWorker.resultLimit(checkpoint, definition: definition, budget: environment.budget, room: resultRoom)))
+                let result = NativeCompanionWorker.readResult(value, checkpoint: checkpoint, definition: definition, budget: environment.budget, room: resultRoom)
+                checkpoint.answer(call, result)
                 return
             } catch {
                 if error is NativeCompanionStopped { throw CancellationError() }

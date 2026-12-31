@@ -68,6 +68,8 @@ Discovery lists every tool the service offers, as it describes them. A tool with
 
 For large catalogs, Tandem shortens the descriptions and omits schema annotations in model requests to leave room for the conversation and service results. Each enabled tool still has its own name and arguments. Tandem checks calls against the original schema and applies the same permissions.
 
+Some services return the same reading as structured data and as a JSON text block. When a request runs out of room, Tandem can send that reading once as structured data. It keeps the original result in the saved record. Separate notes, annotations and different readings stay in the request.
+
 When you ask about current device states in chat, Tandem asks for a fresh check. If you ask to check every member of a named group, Tandem can read the members together when the same service lists them and has an enabled bulk state lookup. This uses the usual permissions and counts toward the same call limit. The group state alone can't tell you which members are on. An unavailable feature alone can't tell you whether its device is offline.
 
 The persistent workspace offers only reads, never changes. A task whose MCP authorization became stale after disconnect or a permission change stays refused on retry. Start a new explicitly approved task after reconnecting.
