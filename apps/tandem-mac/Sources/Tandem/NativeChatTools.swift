@@ -1028,7 +1028,8 @@ struct NativeToolLoop: Sendable {
                             return NativeToolTurnSnapshot(content: written, activities: activities, isPartial: true, retainsDraft: true)
                         }
                         let result = partial && !retryingStop ? text : try await matched(text)
-                        return NativeToolTurnSnapshot(content: evidence.shown(result, activities: activities), activities: activities, isPartial: partial)
+                        let answer = partial ? result : NativeWeatherAnswer.checked(result, activities: activities)
+                        return NativeToolTurnSnapshot(content: evidence.shown(answer, activities: activities), activities: activities, isPartial: partial)
                     }
                     var correctingAnswer = false
                     let assignment = request?.text ?? promise?.assignment ?? messages.last(where: { $0.role == "user" })?.content ?? ""
@@ -1420,6 +1421,7 @@ struct NativeToolLoop: Sendable {
                                 last = NativeChatStreamSnapshot(content: "", toolCalls: [call], finishReason: "tool_calls")
                                 continuation.yield(NativeToolTurnSnapshot(content: content, activities: activities))
                             } else {
+                                if !unfinished { content = NativeWeatherAnswer.checked(content, activities: activities) }
                                 continuation.yield(NativeToolTurnSnapshot(content: evidence.shown(content, activities: activities), activities: activities, isPartial: unfinished))
                                 continuation.finish()
                                 return

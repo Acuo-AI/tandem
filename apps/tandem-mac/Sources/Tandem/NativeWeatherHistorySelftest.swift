@@ -3,6 +3,12 @@ import Foundation
 extension NativeWeatherSelftest {
     static func earlierReadings() async throws {
         let require = NativeTaskFixture.require
+        try await signedTime()
+        try await receiptChecks()
+        try await delayedRetry(nil, wording: .fresh, withoutRegion: true)
+        try await delayedRetry(nil, wording: .fresh, single: true)
+        try await delayedRetry(#"{"kind":"outcome"}"#, wording: .fresh, single: true)
+        try await delayedRetry(#"{"kind":"outcome"}"#, wording: .fresh)
         try await delayedRetry(nil, wording: .caveat)
         try await delayedRetry("{", wording: .caveat)
         try await delayedRetry(nil, wording: .comparison)
@@ -180,21 +186,24 @@ extension NativeWeatherSelftest {
                     && NativeChatCompactor.rendered(attempted).contains("did not run"), "A real unsuccessful proposal stays unsuccessful in a summary")
     }
 
-    private enum Wording { case original, separate, comparison, caveat }
+    private enum Wording { case original, separate, comparison, caveat, fresh }
 
     @MainActor
-    private static func delayedRetry(_ verdict: String?, wording: Wording = .original, includeOlder: Bool = false) async throws {
+    private static func delayedRetry(_ verdict: String?, wording: Wording = .original, includeOlder: Bool = false, single: Bool = false, withoutRegion: Bool = false) async throws {
         let require = NativeTaskFixture.require
         let observed = try Date("2027-01-15T17:16:18-05:00", strategy: .iso8601)
         let reading = report(place: "Albany", wind: 14, observedAt: observed, timeZone: "America/New_York")
         let older = report(place: reading.place, wind: 31, observedAt: observed.addingTimeInterval(-3600), timeZone: reading.observationTimeZone)
-        let previous = includeOlder ? [older, reading, reading] : [reading, reading]
+        let previous = single ? [reading] : includeOlder ? [older, reading, reading] : [reading, reading]
         let clock = CompanionTalkBox(observed.addingTimeInterval(140))
         let card = "```tandem:stats\n{\"cards\":[{\"label\":\"Seats left\",\"value\":\"3\"}]}\n```"
         let code = "```swift\nlet example = \"2 minutes ago\"\n```"
         let introduction: String
         let station: String
         switch wording {
+        case .fresh:
+            introduction = "Done, here's the fresh Apple Weather lookup for Albany, New York, observed at 5:16 PM."
+            station = "This is a new reading, not a reuse of the earlier one."
         case .original:
             introduction = "Albany, New York, from the lookup you just asked for (observed **5:16 PM local time**, America/New_York, about 2 minutes before now; city given explicitly, no device location):"
             station = "This is the same observation as the reading I just ran, since Apple's station data hasn't refreshed since then."
@@ -245,7 +254,7 @@ extension NativeWeatherSelftest {
         for (ordinal, observation) in previous.enumerated() {
             let receipt = try NativeToolLoop.serializedResult(observation.json())
             var step: [String: Any] = ["tool": NativeWeatherTools.toolID, "line": "Check the weather", "lookup": true]
-            if ordinal < previous.count - 1 { step["subject"] = "Albany, New York" }
+            if !withoutRegion && ordinal < previous.count - 1 { step["subject"] = "Albany, New York" }
             let reference = try OngoingWorkFixture.reference(conversationID: rig.threadID, title: "Weather", workerType: "companion",
                 state: "completed", result: ["kind": "companion_report", "query": "Weather", "report": "Albany was clear.",
                     "sources": [], "shape": NativeCompanionShape.answer, "weatherResult": receipt], checkpoint: ["steps": [step]])
@@ -279,6 +288,21 @@ extension NativeWeatherSelftest {
         try require(wording != .caveat || (text.contains("I can’t tell whether the station has updated.") &&
                     text.contains("Was the observation taken two minutes ago?")), "Keep the caveat and the question.")
         try require(wording != .comparison || text.contains("The last two observations agree."), "A supported comparison stays intact.")
+        if withoutRegion {
+            try require(text == answer.text && !text.contains("Albany, New York") && text.contains("same observation")
+                        && text.contains("5:16") && text.contains("8°C") && text.contains("14 km/h") && text.contains("Take a jacket.")
+                        && !text.contains("fresh Apple Weather") && !text.contains("new reading") && rig.posts.count == 0,
+                        "Identical unqualified readings retain their shared observation without guessing a state: \(text)")
+            return
+        }
+        if single {
+            try require(text == answer.text && text.contains("don’t have a new weather reading") && !text.contains("Albany, New York")
+                        && text.contains("earlier Apple Weather reading for Albany") && text.contains("5:16")
+                        && !text.contains("fresh Apple Weather") && !text.contains("new reading") && text.contains("Take a jacket.")
+                        && checks.count == 1 && rig.posts.count == 0 && answer.toolActivities.isEmpty,
+                        "A lone short city name cannot prove a new reading or a particular state: \(text)")
+            return
+        }
         try require(review.contains("minutesBeforeRequest") && review.contains("2027-01-15T17:16:18-05:00") && review.contains("requestedPlace"),
                     "The existing check received the dated observation and the request clock")
         try require(attempts.count == 2 && checks.count == 1 && rig.posts.count == 0 && answer.toolActivities.isEmpty &&
@@ -289,7 +313,7 @@ extension NativeWeatherSelftest {
                     text.contains("weatherkit.apple.com/legal") && text.contains("same observation") && !text.contains("before now") &&
                     !text.contains("was taken two minutes ago") && !text.contains("31 km/h") && !text.contains("4:16") &&
                     !text.contains("location):") &&
-                    !text.contains("just ran") && !text.contains("just asked for") && !text.contains("refreshed") &&
+                    !text.contains("fresh Apple Weather") && !text.contains("new reading") && !text.contains("just ran") && !text.contains("just asked for") && !text.contains("refreshed") &&
                     text.contains("Take a jacket.") && text.contains("Want me to check again?") && text.contains(code) && text.contains(card),
                     "A delayed reply identifies the earlier observation without claiming another check or station activity: \(text)")
     }

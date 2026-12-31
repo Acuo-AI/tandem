@@ -10,7 +10,12 @@ struct NativeWeatherLookup {
     }
 
     init?(_ definition: NativeToolDefinition, _ arguments: [String: NativeJSONValue]) {
-        guard Self.handles(definition), let request = try? NativeWeatherRequest(arguments) else { return nil }
+        guard Self.handles(definition) else { return nil }
+        self.init(arguments)
+    }
+
+    init?(_ arguments: [String: NativeJSONValue]) {
+        guard let request = try? NativeWeatherRequest(arguments) else { return nil }
         place = request.place.map(Self.parts) ?? []
         days = request.days
         let location = request.place.map { "for " + $0 } ?? "using device location"

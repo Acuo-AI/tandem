@@ -243,7 +243,9 @@ enum NativeTaskDelivery {
         let report = CitationResolver.withoutMatchingList(result.report, sources: references)
         let markers = report.matches(of: /\[([0-9]{1,3})\]/).compactMap { Int($0.1) }
         let compact = !references.isEmpty && Set(markers).count < markers.count
-        let body = result.verificationNote ?? (compact ? report : linked(result.report, sources: sources))
+        let body = result.verificationNote.map { note in
+            workerType == "companion" ? NativeWeatherAnswer.includingReading(note, result: result) : note
+        } ?? (compact ? report : linked(result.report, sources: sources))
         let text: String
         if let title, !scheduled, !opensWithOwnLine(result.report) {
             text = "**" + escapedTitle(title) + "**\n\n" + body

@@ -82,10 +82,10 @@ enum NativeWeatherSelftest {
     }
 
     static func report(place: String = "Paris, France", wind: Double = 10,
-                       observedAt: Date = Date(timeIntervalSince1970: 1_800_000_000), timeZone: String? = nil) -> NativeWeatherReport {
+                       observedAt: Date = Date(timeIntervalSince1970: 1_800_000_000), timeZone: String? = nil, dayCount: Int = 1) -> NativeWeatherReport {
         NativeWeatherReport(place: place, observedAt: observedAt, observationTimeZone: timeZone, condition: "Clear",
             temperature: 8, feelsLike: 7, temperatureUnit: "°C", wind: wind, windUnit: "km/h", rainChance: 0.2,
-            days: [.init(date: "2027-01-15", condition: "Clear", high: 10, low: 5, rainChance: 0.2)],
+            days: (0..<dayCount).map { .init(date: "2027-01-\(15 + $0)", condition: "Clear", high: 10, low: 5, rainChance: 0.2) },
             alerts: [.init(headline: "Wind warning", source: "Example weather agency", url: URL(string: "https://weatherkit.apple.com/alert")!)],
             attribution: .init(legalURL: URL(string: "https://weatherkit.apple.com/legal")!,
                 lightMarkURL: URL(string: "https://weatherkit.apple.com/light.png")!, darkMarkURL: URL(string: "https://weatherkit.apple.com/dark.png")!))
@@ -376,5 +376,199 @@ extension NativeWeatherSelftest {
                         "The receipt-backed weather answer reaches chat without a false correction")
         }
         try require(try NativeCompanionPromiseFixture.delivered(rig.harness, reopened) == 1, "Weather delivers once after restart")
+    }
+}
+
+extension NativeWeatherSelftest {
+    private static func midnightReading() throws -> NativeWeatherReport {
+        report(place: "Portland", observedAt: try Date("2026-12-30T23:41:52-08:00", strategy: .iso8601), timeZone: "America/Los_Angeles")
+    }
+
+    static func signedTime() async throws {
+        let reading = try midnightReading()
+        let tools = NativeWeatherTools.definitions(source: .init(available: { true }, fetch: { _ in reading }))
+        let call = SelfTest.restrictionCall("named", NativeWeatherTools.toolName, #"{"place":"Portland, Oregon"}"#)
+        let draft = "Here's Portland, Oregon right now (observation from 3:41 AM Eastern / 12:41 AM Pacific):\n\nApple Weather update for Portland shows clear skies and 8°C with winds of 10 km/h. The train leaves at 3:41 AM Eastern."
+        let transport = ScriptedNativeToolTransport(rounds: [SelfTest.restrictionRound([call]),
+            [.init(content: draft, toolCalls: [], finishReason: "stop")]])
+        let loop = NativeToolLoop(transport: transport, registry: NativeToolRegistry(definitions: tools))
+        var final: NativeToolTurnSnapshot?
+        for try await answer in loop.stream(messages: [.init(role: "user", content: "Give Portland, Oregon weather with Pacific and Eastern observation times.")],
+                                             model: "local-model", enabledToolIDs: [NativeWeatherTools.toolID]) {
+            final = answer
+        }
+        let text = final?.content ?? ""
+        try NativeTaskFixture.require(text.contains("11:41 PM") && text.contains("2:41 AM") && text.contains("Dec 30") && text.contains("Dec 31")
+            && !text.contains("12:41 AM") && text.contains("Apple Weather update for Portland shows clear skies and 8°C with winds of 10 km/h. The train leaves at 3:41 AM Eastern.")
+            && NativeWeatherAttribution.report(in: final?.activities ?? []) == reading, "Both clocks follow the observation across midnight: \(text)")
+    }
+
+    @MainActor
+    private static func classifiedRead(theseus: Bool, separate: Bool = false, conflict: Bool = false) async throws {
+        let city = conflict ? "Portland, Maine" : "Portland, Oregon"
+        let question = "Use \(city) as the test city. Get the current weather there. Do not use device location. "
+            + "Please make a fresh Apple Weather lookup now, without reusing the earlier result." + (separate ? " Turn off the lamp." : "")
+        let assignment = "Make a fresh, new Apple Weather lookup for the current weather in Portland, Oregon, USA. "
+            + "Report temperature, wind and observation time. "
+            + "Do not use device location." + (separate ? " Turn off the lamp." : "")
+        let draft = "I made the fresh lookup for Portland, Oregon. Apple Weather returned the same observation. The weather station updates hourly. The weather station did not update. The service hasn't refreshed. Clear, 8°C, winds 10 km/h because the weather station hasn't refreshed. Apple Weather update for Portland shows clear skies and 8°C with winds of 10 km/h. Apple's own observation data hasn't updated past the 11:41 PM Pacific reading. Take a jacket."
+        let reading = try midnightReading()
+        let reads = NativeChatRulesCounter()
+        let rig = try NativeHandedOffFixture.rig(rules: [:], ordinals: theseus, script: { messages in
+            NativeCompanionScriptedModel.toolResults(messages).isEmpty
+                ? NativeCompanionScriptedModel.call(NativeWeatherTools.toolName, #"{"place":"Portland, Oregon","days":1}"#)
+                : .text(draft)
+        })
+        rig.harness.model.classifier {
+            .text(separate ? #"{"keep":false,"results":[{"kind":"action","target":"Apple Weather"},{"kind":"action","target":"lamp"}]}"#
+                : #"{"keep":false,"results":[{"kind":"action","target":"Apple Weather"}]}"#)
+        }
+        let weather = NativeWeatherTools.definitions(source: .init(available: { true }, fetch: { _ in
+            reads.hit()
+            return reading
+        }))
+        let thread = rig.harness.thread
+        var environment = rig.harness.environment
+        environment.context = { _ in NativeCompanionWorkerContext(assistantName: nil, threadID: thread.current, tools: weather) }
+        let id = try NativeHandedOffFixture.create(rig, said: question, refusals: .init(items: ["use device location"]), assignment: assignment)
+        _ = try await theseus ? NativeTheseusSelftest.handedOffSettle(environment, rig.model, NativeHandedOffDriverLog())
+                              : NativeHandedOffFixture.settle(rig, environment: environment)
+        let saved = try NativeTaskStore(database: environment.tasks.database).get(id)
+        let result = try JSONDecoder().decode(NativeResearchTaskResult.self, from: saved.result ?? Data())
+        let message = try NativeCompanionPromiseFixture.deliveredMessage(saved)
+        let shown = message?.text ?? ""
+        if conflict {
+            try NativeTaskFixture.require(reads.count == 1 && result.verification?.first?.status == .uncertain
+                && message?.delivery?.finished == false && !shown.contains("8°C"), "The typed city disagrees with the objective: \(shown)")
+            return
+        }
+        try NativeTaskFixture.require(reads.count == 1 && result.verification?.first?.lookup == true
+            && result.verification?.first?.status == .verified && (message?.delivery?.finished == true) == !separate
+            && !shown.contains("whether Apple Weather changed") && (separate ? shown.contains("lamp") : shown.contains(result.report))
+            && NativeWeatherAttribution.report(in: message?.toolActivities ?? []) == reading, "The city read is distinct from a change: \(shown)")
+        let visible = message.map { AssistantBody.writtenText($0) } ?? ""
+        try NativeTaskFixture.require([visible, shown].allSatisfy { value in
+            !value.contains("station updates") && !value.contains("did not update") && value.contains("Clear") && value.contains("8°C") && value.contains("10 km/h") && value.contains("11:41 PM")
+                && (!separate || value.contains("lamp"))
+        }, "The weather and the independent warning belong in chat: \(shown), \(visible)")
+        try NativeTaskFixture.require(!result.report.contains("station updates") && !result.report.contains("did not update")
+            && !result.report.contains("refreshed") && !result.report.contains("published") && !result.report.contains("hasn't updated")
+            && result.report.contains("Clear, 8°C, winds 10 km/h. Apple Weather update for Portland shows clear skies and 8°C with winds of 10 km/h.") && result.report.contains("Take a jacket.") && result.report.contains("11:41 PM"),
+            "The service provided an observation, not its publication schedule: \(result.report)")
+        try NativeTaskFixture.require(try NativeCompanionPromiseFixture.delivered(rig.harness, saved) == 1, "The read is delivered once on reopen")
+    }
+}
+
+extension NativeWeatherSelftest {
+    @MainActor
+    static func receiptChecks() async throws {
+        let require = NativeTaskFixture.require
+        let report = try midnightReading()
+        let source = NativeWeatherSource(available: { true }, fetch: { _ in report })
+        let definition = NativeWeatherTools.definitions(source: source)[0]
+        let city: [String: NativeJSONValue] = ["place": .string("Portland, Oregon"), "days": .number(1)]
+        var check = NativeCompanionCheckpoint()
+        _ = check.numbered(try report.json(), definition: definition, arguments: city)
+        try require(NativeWeatherAnswer(check) == nil, "A saved report without a recorded read cannot verify the lookup")
+        check.stepped(definition, city)
+        let saved = try JSONDecoder().decode(NativeCompanionCheckpoint.self, from: check.encoded())
+        guard let reading = NativeWeatherAnswer(saved) else { throw NativeToolError.failed("Missing confirmed reading") }
+        try require(reading.report == report && reading.matches("Get the weather in Portland, OR.")
+            && !reading.matches("Check Portland, Maine.") && !reading.matches("Get the weather in South Portland, Oregon.")
+            && !reading.matches("Check Apple Weather for Boston. Show the train timetable for Portland, Oregon.")
+            && !reading.matches("Get the 5-day forecast for Portland, Oregon."),
+            "The confirmed city and period must belong to the weather request")
+        let old = "Use Portland, Maine as the old city. Make a fresh Apple Weather lookup for Portland, Oregon."
+        let both = "Get an Apple Weather lookup for Portland, Oregon and Boston, Massachusetts."
+        let maine: [String: NativeJSONValue] = ["place": .string("Portland, Maine")]
+        var other = NativeCompanionCheckpoint()
+        _ = other.numbered(try report.json(), definition: definition, arguments: maine)
+        other.stepped(definition, maine)
+        let prior = NativeWeatherAnswer(other)?.matches(old)
+        let corrected = reading.checked("The weather was observed at 12:41 AM Pacific on December 31, 2026.")
+        let correct = "The weather was observed at 11:41 PM Pacific on December 30, 2026."
+        let short: [String: NativeJSONValue] = ["place": .string("Portland"), "days": .number(1)]
+        var brief = NativeCompanionCheckpoint()
+        _ = brief.numbered(try report.json(), definition: definition, arguments: short)
+        brief.stepped(definition, short)
+        let wrong = NativeWeatherAnswer(brief)?.matches("Check Apple Weather for Portland, Maine.")
+        let additional = reading.matches("Check Apple Weather for Portland, Oregon. Check Apple Weather for Boston.")
+        let paraphrase = "Get current conditions for Portland, Oregon using Apple Weather.\nMake a fresh Apple Weather lookup for Portland, Oregon."
+        try require(wrong == false && !additional && NativeWeatherAnswer.isLookup(.init(kind: .action, target: "Apple Weather"), assignment: paraphrase)
+                    && reading.matches(paraphrase), "Distinguish a missing location from a restatement of the same lookup")
+        let eclipse = "The eclipse was observed at 3:41 AM Eastern."
+        let unrelated = reading.checked(eclipse)
+        var pair = saved
+        pair.stepped(definition, maine)
+        _ = pair.numbered(try report.json(), definition: definition, arguments: city)
+        pair.stepped(definition, city)
+        let clocks = "In Portland, Maine the weather was observed at 10:41 AM Eastern. In Portland, Oregon the weather was observed at 7:41 AM Pacific."
+        let checkedClocks = NativeWeatherAnswer(pair)?.checked(clocks) ?? clocks
+        let local = reading.checked(clocks)
+        try require(local.hasPrefix("In Portland, Maine the weather was observed at 10:41 AM Eastern.") && local.contains("11:41 PM"),
+                    "Correct only the clock for the supported city: \(local)")
+        let shortClock = reading.checked("Here's Portland right now (observation from 3:41 AM Eastern / 12:41 AM Pacific).")
+        let elsewhere = "Observed at 10:41 AM Eastern in Portland, Maine."
+        try require(shortClock.contains("11:41 PM") && shortClock.contains("2:41 AM") && reading.checked(elsewhere) == elsewhere,
+                    "The observed place may be shorter than the request, but a different state must keep its own clock")
+        let update = "Apple Weather update for Portland shows clear skies and 8°C with winds of 10 km/h."
+        try require(reading.checked(update) == update, "Retain a normal update: \(reading.checked(update))")
+        try require(unrelated == eclipse && checkedClocks == clocks, "Do not apply one observation to unrelated or competing clocks")
+        let combined = reading.checked("Clear, 8°C, winds 10 km/h because the weather station hasn't refreshed.")
+        let adjacent = reading.checked("Apple Weather returned the same observation. The service hasn't refreshed.")
+        try require(combined.contains("Clear, 8°C, winds 10 km/h") && !combined.contains("refreshed") && !adjacent.contains("refreshed"),
+                    "Keep measured conditions and remove publication guesses")
+        try require(prior == false && reading.matches(old) && !reading.matches(both)
+                    && !corrected.contains("December 31") && corrected.contains("Dec 30") && reading.checked(correct) == correct,
+                    "Confirm only the full weather request and one observation date")
+        let five = "Check Apple Weather for Portland, Oregon and include the next 5 days."
+        let tomorrow = "Check Apple Weather for Portland, Oregon and include tomorrow."
+        let otherDeadline = "Check Apple Weather for Portland, Oregon and include the meeting deadline tomorrow."
+        var longer = NativeCompanionCheckpoint()
+        let arguments: [String: NativeJSONValue] = ["place": .string("Portland, Oregon"), "days": .number(5)]
+        _ = longer.numbered(try Self.report(place: "Portland", dayCount: 5).json(), definition: definition, arguments: arguments)
+        longer.stepped(definition, arguments)
+        let forecast = NativeWeatherAnswer(longer)
+        let publication = reading.checked("Apple Weather returned the same observation. The weather station updates hourly. The weather station did not update.")
+        try require(!reading.matches(five) && !reading.matches(tomorrow) && reading.matches(otherDeadline)
+                    && forecast?.matches(five) == true && forecast?.matches(tomorrow) == true
+                    && publication.contains("same observation") && !publication.contains("update"),
+                    "One day cannot verify five \(reading.matches(five)) or tomorrow \(reading.matches(tomorrow)). No station claim: \(publication)")
+        check.weatherArguments = nil
+        let legacy = try JSONDecoder().decode(NativeCompanionCheckpoint.self, from: check.encoded())
+        try require(legacy.weatherResult == saved.weatherResult && NativeWeatherAnswer(legacy) == nil,
+                    "Older checkpoints retain the original report without inventing new arguments")
+        check = saved
+        check.weatherResult = nil
+        try require(NativeWeatherAnswer(check) == nil, "A step without a report is not a reading")
+        check = saved
+        check.weatherArguments = ["place": .string("Portland, Maine")]
+        try require(NativeWeatherAnswer(check) == nil, "The fingerprint cannot be reused for another place")
+        check = saved
+        check.steps?[0].lookup = false
+        try require(NativeWeatherAnswer(check) == nil, "Only a read step verifies the weather")
+        let target = NativeRequestedResult(kind: .action, target: "Apple Weather")
+        for assignment in ["Turn off Apple Weather alerts.", "Remove the Apple Weather lookup shortcut.",
+                           "Check Apple Weather and disable Apple Weather alerts."] {
+            try require(!NativeWeatherAnswer.isLookup(target, assignment: assignment), "Preserve a separate change to the same service")
+        }
+        let unchanged = ["The forecast starts at 3:41 AM Eastern.", "The train was observed at 3:41 AM Eastern.",
+                         "Weather in Portland was clear. The train station has updated its board.",
+                         "Does the weather station publish updates every hour?", "I can't tell whether Apple Weather has refreshed.",
+                         "The last two weather lookups returned the same observation.",
+                         "The service published the train timetable.", "Clear. \u{60}observed at 3:41 AM Eastern\u{60}"]
+        for text in unchanged {
+            try require(reading.checked(text) == text, "Keep independent text and supported statements: \(text)")
+        }
+        let explanation = "Apple Weather returned the same observation. The service hasn't published a newer reading for that station, so a new request still resolves to the same timestamp. Apple's own observation data hasn't updated past the prior reading. If you'd like a newer timestamp, the station data would need to refresh on Apple's side, and I can try again later. Bring an umbrella."
+        let checked = reading.checked(explanation)
+        try require(checked.contains("returned the same observation") && checked.contains("Bring an umbrella.")
+                    && !checked.contains("published") && !checked.contains("hasn't updated") && !checked.contains("would need to refresh"),
+                    "Repeated timestamps do not prove an update policy: \(checked)")
+        for theseus in [true, false] {
+            try await classifiedRead(theseus: theseus)
+            try await classifiedRead(theseus: theseus, separate: true)
+            try await classifiedRead(theseus: theseus, conflict: true)
+        }
     }
 }
