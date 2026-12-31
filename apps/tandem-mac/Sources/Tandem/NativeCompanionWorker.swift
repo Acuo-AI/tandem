@@ -2032,7 +2032,9 @@ struct NativeCompanionRun {
                     }
                 } else {
                     let reason = repairs.isClosed(repairKey) ? NativeToolRepair.reason(problem.fault) : "The request was invalid."
-                    let display = environment.host == nil ? title : definition(named: call.name)?.title ?? NativeToolRepair.unknownStep
+                    let definition = definition(named: call.name)
+                    let fallback = environment.host == nil ? title : definition?.title ?? NativeToolRepair.unknownStep
+                    let display = Self.invalidTitle(definition, fallback: fallback)
                     checkpoint.note(action: key, kind: kind(call), display, NativeToolRepair.neverRanOutcome, reason: reason)
                 }
             }
@@ -2047,7 +2049,7 @@ struct NativeCompanionRun {
         if let problem = rejection ?? repair {
             checkpoint.calls += 1
             if problem.fault == nil {
-                checkpoint.note(action: actionIdentity(call), kind: kind(call), definition.title, NativeToolRepair.neverRanOutcome,
+                checkpoint.note(action: actionIdentity(call), kind: kind(call), Self.invalidTitle(definition), NativeToolRepair.neverRanOutcome,
                                 reason: "Another request in the group was invalid.")
                 refuse(problem)
             }
@@ -2437,6 +2439,11 @@ struct NativeCompanionRun {
         return !parts.isEmpty && parts.allSatisfy { part in
             UUID(uuidString: part) == nil && NativeDiagnosticRedaction.console(part) == part && !NativeMemorySafety.containsSensitiveData(part)
         }
+    }
+
+    static func invalidTitle(_ definition: NativeToolDefinition?, fallback: String? = nil) -> String {
+        if let definition, definition.effect == .read, definition.readingSource != nil { return recoveryTitle(definition) }
+        return fallback ?? definition?.title ?? NativeToolRepair.unknownStep
     }
 
     static func recoveryTitle(_ definition: NativeToolDefinition) -> String {

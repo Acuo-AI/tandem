@@ -5,6 +5,7 @@ struct NativeServiceDisplay {
     private var equipment = NativeServiceEquipment()
     private var counts = NativeServiceCounts()
     var request = ""
+    var status: NativeServiceCounts.Status? { counts.status(for: request) }
 
     static func asksForIdentifiers(_ request: String) -> Bool {
         let term = #"\b(?:(?:device|entity|service|internal|raw|technical)[ _-]?)?(?:ids?|identifiers?)\b"#

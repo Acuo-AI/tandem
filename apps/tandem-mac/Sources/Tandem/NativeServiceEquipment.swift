@@ -16,6 +16,7 @@ struct NativeServiceEquipment {
           (?:
              (?:dedicated\s+to|(?:used|meant|designed)\s+for|for|(?:(?:used|meant|designed)\s+)?to\s+(?:heat|cool|control|run|operate|power))\s+
             |(?=(?:[\p{L}/'-]+\s+){0,5}(?:heaters?|coolers?|furnaces?|incubators?|pumps?|boilers?|heat\s+(?:mats?|lamps?)|fans?)\b)
+            |(?=(?:(?:a|an|the)\s+)?(?!(?:a|an|the)\s+controllers?\b)(?:[\p{L}/'-]+\s+){1,5}controllers?\b)
           )
           |(?:controls?|heats?|cools?|powers?|operates?|(?:is|are)\s+(?:heating|cooling))\s+
             (?!(?:mode|set|at|and|or|but|with|from|to|on|since|until|in|is|are|now|right|currently|today|only|for|while|was|when|off)\b)
@@ -26,7 +27,7 @@ struct NativeServiceEquipment {
     private static let label = #"\b(?:controllers?|thermostats?|climate (?:devices?|units?))(?:\s+(?:[a-z]|\d+))?$"#
     private static let uncertain = #"\b(?:unclear|unknown|unsure|cannot|can't|can’t|couldn't|couldn’t|don't|don’t|whether|if|what|which)\b"#
     private static let separator = try! NSRegularExpression(pattern: #"[.!?;](?=\s)|\n"#)
-    private static let clause = try! NSRegularExpression(pattern: #"(?i)(?:[,;:]|\s+(?:but|while|however)\b)(?!\s*(?:\d|which\b|that\b))\s*"#)
+    private static let clause = try! NSRegularExpression(pattern: #"(?i)(?:[,;:]|\s+(?:but|while|however)\b)(?!\s*(?:\d|(?:(?:but|while|however)\s+)?(?:which|that)\b))\s*"#)
     private static let quote = try! NSRegularExpression(pattern: #"“[^”\n]*”|"[^"\n]*"|‘[^’\n]*’|(?<!\w)'[^'\n]*'(?!\w)|(?m:^\s*>.*$)"#)
 
     private static func words(_ text: String) -> [Substring] {
@@ -34,6 +35,8 @@ struct NativeServiceEquipment {
     }
 
     private typealias Entity = NativeServiceEvidence.Entity
+    private static let relative = #"(?i)\s*[,:\p{Pd}]?\s+(?:(?:but|while|however)\s+)?(?:that|which)\s*$"#
+    private static let observedSubject = #"(?i)(?:\s+(?:climate\s+)?(?:device|entity))?(?:\s+(?:showing|reading|at|reporting|set to|with)\s+[-+]?\d+(?:\.\d+)?\s*°[CF])?(?:\#(relative)|\s*$)"#
     private static let conjunction = try! NSRegularExpression(pattern: #"(?i)\s+and\s+(?![^()]*\))"#)
     private struct Subject {
         let start: Int
@@ -66,7 +69,8 @@ struct NativeServiceEquipment {
         var start = 0
         for split in parts {
             let text = source.substring(with: NSRange(start..<split.location))
-            let part = normalized(text.replacingOccurrences(of: #"(?:\([^()]*\)|,?\s+(?:which|that))\s*"#, with: " ", options: [.regularExpression, .caseInsensitive]))
+            let subject = text.replacingOccurrences(of: #"\([^()]*\)"#, with: " ", options: .regularExpression)
+            let part = normalized(subject.replacingOccurrences(of: Self.observedSubject, with: "", options: .regularExpression))
             let rows = observed.values.filter { belongs(part, to: $0) }
             let measured = text.contains("°") && part.range(of: #"\b(?:devices|units)$"#, options: .regularExpression) != nil
             if rows.isEmpty && !measured && part.range(of: Self.label, options: .regularExpression) == nil {
@@ -78,7 +82,7 @@ struct NativeServiceEquipment {
             start = NSMaxRange(split)
         }
         guard let first = subjects.first else { return nil }
-        let prefix = source.substring(from: first.start).lowercased().replacingOccurrences(of: #",\s*which\s*$"#, with: " ", options: .regularExpression)
+        let prefix = source.substring(from: first.start).lowercased().replacingOccurrences(of: Self.relative, with: " ", options: .regularExpression)
         guard prefix.range(of: Self.uncertain, options: .regularExpression) == nil else { return nil }
         let named = subjects.flatMap(\.rows)
         let incomplete = subjects.contains(where: \.missing)
@@ -159,6 +163,12 @@ struct NativeServiceEquipment {
                 let gap = head.prefix { $0.isWhitespace }
                 let lead = head.trimmingCharacters(in: .whitespaces).lowercased().hasPrefix("and ") ? "and " : ""
                 result.replaceSubrange(range, with: gap + lead + note)
+                continue
+            }
+            if trailing == nil, first.text.contains("°"),
+               let tail = prefix.range(of: Self.relative, options: .regularExpression),
+               let range = Range(NSRange(start + NSRange(tail, in: prefix).location..<end), in: result) {
+                result.removeSubrange(range)
                 continue
             }
             let isolated = from == start && (end == source.length || source.substring(with: NSRange(location: end, length: 1)) == ".")

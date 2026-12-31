@@ -863,12 +863,13 @@ struct NativeResearchTaskResult: Codable, Equatable, Hashable, Sendable {
     var usedNoTool: Bool? = nil
     var verification: [NativeTaskVerification]? = nil
     var confirmedCounts: [String: Int]? = nil
+    var confirmedReading: String? = nil
     var documentCheck: NativeDocumentCheck? = nil
     var verificationNote: String? {
         let lines = [NativeTaskVerification.summary(verification ?? []), documentCheck?.notice].compactMap { $0 }
         guard !lines.isEmpty else { return nil }
         let counts = (confirmedCounts ?? [:]).map { "\($0.value) \($0.key)" }.sorted()
-        return (counts + lines).joined(separator: "\n")
+        return ([confirmedReading].compactMap { $0 } + counts + lines).joined(separator: "\n")
     }
 }
 

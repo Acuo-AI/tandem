@@ -131,7 +131,7 @@ enum NativeTheseusWorker {
         guard fields["fault"] == problem.fields["fault"] else { return }
         let identity = work.rejectedIdentity(call)
         guard !checkpoint.effects.contains(where: { $0.action == identity && $0.undone }) else { return }
-        checkpoint.note(action: identity, kind: work.kind(call), definition?.title ?? NativeToolRepair.unknownStep,
+        checkpoint.note(action: identity, kind: work.kind(call), NativeCompanionRun.invalidTitle(definition),
                         NativeToolRepair.neverRanOutcome, reason: "The request was invalid.")
     }
 

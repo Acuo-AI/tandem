@@ -38,7 +38,9 @@ struct NativeServiceCounts {
 
     mutating func observe(_ row: NativeServiceEvidence.Entity, source: String) {
         guard NativeServiceDisplay.identifier(row.id) else { return }
-        sources[source, default: [:]][row.id] = row
+        var current = row
+        if current.name == nil { current.name = sources[source]?[row.id]?.name }
+        sources[source, default: [:]][row.id] = current
     }
 
     static func mentionsCounts(_ text: String) -> Bool {
@@ -99,35 +101,220 @@ struct NativeServiceCounts {
         }
     }
 
-    func checked(_ text: String, request: String) -> String {
-        guard !sources.isEmpty, Self.mentionsCounts(text) else { return text }
-        let terms = Set(request.lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init))
+    private struct Scope {
+        let kind: String
+        let rows: [Entity]
+        let groups: [Entity]
+        let individuals: [Entity]
+        let complete: Bool
+        let subject: Set<String>
+        let label: String
+        let matched: Bool
+
+        func listing(_ noun: String) -> String {
+            guard let span = noun.range(of: #"\s*\([^()]*\)"#, options: .regularExpression) else { return noun }
+            func labels(_ rows: [Entity]) -> Set<String> {
+                Set(rows.flatMap { row in [row.name, row.id].compactMap { $0?.lowercased() } })
+            }
+            let list = String(noun[span]).trimmingCharacters(in: CharacterSet.whitespaces.union(CharacterSet(charactersIn: "()")))
+            let parts = list.replacingOccurrences(of: #"(?i)^including\s+"#, with: "", options: .regularExpression)
+                .split(separator: #/(?i)\s*(?:,\s*(?:and\s+)?|\s+(?:and|&)\s+)\s*/#).map(String.init)
+            let excluded = labels(groups)
+            guard parts.contains(where: { excluded.contains($0.lowercased()) }) else { return noun }
+            let members = labels(individuals)
+            let examples = parts.filter { members.contains($0.lowercased()) && !excluded.contains($0.lowercased()) }
+            let kept = examples.isEmpty ? "" : " (including " + examples.formatted(.list(type: .and)) + ")"
+            return noun.replacingCharacters(in: span, with: kept)
+        }
+    }
+
+    private func scope(_ request: String) -> Scope? {
+        let words = NativeOnItsOwn.tokens(request)
+        let terms = Set(words)
         let scopes = sources.values.flatMap { rows in
             Dictionary(grouping: rows.values, by: { String($0.id.prefix { $0 != "." }) }).filter { kind, _ in
                 terms.contains(kind) || terms.contains(kind + "s") || terms.contains(kind + "es")
             }
         }
-        guard scopes.count == 1, let (kind, rows) = scopes.first, rows.count > 1 else { return text }
+        guard scopes.count == 1, let (kind, results) = scopes.first,
+              let index = words.firstIndex(where: { $0 == kind || $0 == kind + "s" || $0 == kind + "es" }) else { return nil }
+        let boundary: Set<String> = ["the", "my", "our", "a", "an", "these", "those", "all", "any", "what", "which", "how", "many",
+                                     "individual", "each", "of", "in", "for", "count", "check", "show", "list", "are", "is", "on", "off",
+                                     "that", "and", "or", "group", "including", "excluding", "right", "currently", "now", "please",
+                                     "no", "not", "never", "without"]
+        var subject = Set(words[..<index].reversed().prefix { !boundary.contains($0) })
+        let after = words[(index + 1)...]
+        if after.first == "in" {
+            let place = after.dropFirst().drop(while: { ["the", "my", "our"].contains($0) })
+            subject.formUnion(place.prefix { !boundary.contains($0) })
+        }
+        let named = results.filter { subject.isSubset(of: NativeOnItsOwn.tokens(($0.name ?? "") + " " + $0.id)) }
+        let matching = Set(named.map(\.id))
+        let included = matching.union(named.flatMap(\.members))
+        let selected = results.filter { included.contains($0.id) || (!$0.members.isEmpty && matching.isSuperset(of: $0.members)) }
+        let rows = selected.isEmpty ? results : selected
         let groups = rows.filter { !$0.members.isEmpty || $0.group == true }
         let members = Set(groups.flatMap(\.members))
         let individuals = rows.filter { $0.members.isEmpty && $0.group != true }
-        let complete = !groups.isEmpty && !individuals.isEmpty && (rows.allSatisfy { $0.group != nil } ||
+        let complete = !individuals.isEmpty && (rows.allSatisfy { $0.group != nil } ||
             (!members.isEmpty && members == Set(individuals.map(\.id)) && groups.allSatisfy { !$0.members.isEmpty }))
+        let label = words.filter(subject.contains).joined(separator: " ")
+        return Scope(kind: kind, rows: rows, groups: groups, individuals: individuals, complete: complete,
+                     subject: subject, label: label, matched: !selected.isEmpty)
+    }
+
+    private func scopes(_ request: String, answering: Bool = false) -> [Scope] {
+        let clauses = request.split(separator: #/(?i)[.?!;\n]+|\s+and\s+(?=(?:are|is|what|which|how|check|show|list)\b)/#)
+        var found = [Scope]()
+        for clause in clauses {
+            if answering {
+                let terms = Set(NativeOnItsOwn.tokens(String(clause)))
+                guard !terms.isDisjoint(with: ["on", "off", "state", "status"]),
+                      !terms.isDisjoint(with: ["are", "is", "what", "which", "how", "count", "check", "show", "list"]) else { continue }
+            }
+            guard let item = scope(String(clause)), !found.contains(where: { $0.kind == item.kind && $0.subject == item.subject }) else { continue }
+            found.append(item)
+        }
+        return found.filter { item in
+            !item.subject.isEmpty || !found.contains { $0.kind == item.kind && !$0.subject.isEmpty }
+        }
+    }
+
+    struct Status {
+        let readings: [Reading]
+        var text: String { readings.map(\.text).joined(separator: " ") }
+
+        func includingAnswer(_ reply: String) -> String {
+            let protected = NativeServiceDisplay.protectedSpans(reply)
+            var remainder = reply
+            reply.enumerateSubstrings(in: reply.startIndex..<reply.endIndex, options: [.bySentences, .reverse]) { sentence, range, _, _ in
+                guard let sentence, !protected.contains(where: { NSIntersectionRange($0, NSRange(range, in: reply)).length > 0 }) else { return }
+                let separator = #/(?i);\s*|,\s*(?:but|while|whereas)\s+|,?\s+(?:but|while|whereas|and)\s+(?=(?:a|an|i|we|nothing|the|my|our|they|it|all|every|[\w ]+ (?:is|are|was|were|failed))\b)/#
+                let parts = sentence.split(separator: separator).map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                let kept = parts.compactMap { clause -> String? in
+                    for reading in readings {
+                        if let named = reading.namedState(clause) { return named }
+                        if reading.covers(clause) { return nil }
+                    }
+                    return clause
+                }
+                guard kept != parts else { return }
+                let result = kept.map { clause in
+                    clause.prefix(1).uppercased() + clause.dropFirst() + (clause.last?.isPunctuation == true ? "" : ".")
+                }
+                let gap = String(sentence.reversed().prefix(while: \.isWhitespace).reversed())
+                remainder.replaceSubrange(range, with: result.isEmpty ? "" : result.joined(separator: " ") + gap)
+            }
+            let clean = remainder.trimmingCharacters(in: .whitespacesAndNewlines)
+            return clean.isEmpty ? text : NativeReplyMatch.added(clean, to: text)
+        }
+    }
+
+    struct Reading {
+        let text: String
+        let subject: Set<String>
+        let kind: String
+        let distinct: Bool
+        let named: [String: String]
+
+        func namedState(_ clause: String) -> String? {
+            let observation = #/(?i)^(.+?)\s*(?:\s+(?:is|was|reads?|shows?|reports?)\s+|:\s*)(?:(?:currently|still|now)\s+)?(on|off)\b/#
+            guard let match = clause.firstMatch(of: observation),
+                  let state = named[NativeOnItsOwn.plain(String(match.1))] else { return nil }
+            guard state == "on" || state == "off" else { return "I couldn’t verify the state of \(match.1)." }
+            if state == match.2.lowercased(), clause[match.range.upperBound...].allSatisfy({ $0.isPunctuation || $0.isWhitespace }) { return clause }
+            return "\(match.1) is \(state)."
+        }
+
+        func covers(_ clause: String) -> Bool {
+            if clause == "I couldn’t verify which entries were groups." && text.contains(clause) { return true }
+            let phrase = clause.lowercased()
+                .replacingOccurrences(of: #"\([^()]*\)"#, with: "", options: .regularExpression)
+                .replacingOccurrences(of: #"^(?:i|we)\s+(?:couldn['’]t|can['’]t|cannot|could not)\s+(?:verify|confirm|tell|determine)\s+(?:if|whether)\s+"#, with: "", options: .regularExpression)
+                .replacingOccurrences(of: #"^(?:as of|at)\s+\d+(?::\d+)?\s*(?:am|pm)?[,\s]+"#, with: "", options: .regularExpression)
+            guard !phrase.contains(#/\b(?:i|we)\s+(?:switched|turned)\b/#) else { return false }
+            let tokens = NativeOnItsOwn.tokens(phrase)
+            let head = tokens.prefix { $0 != "on" && $0 != "off" }
+            let counted = NativeServiceCounts.mentionsCounts(head.joined(separator: " "))
+            var words = Set(head)
+            if let noun = head.firstIndex(of: kind), let next = head[(noun + 1)...].first, Int(next) != nil { return false }
+            if let place = phrase.firstMatch(of: #/\b(?:on|off)\s+in\s+(?:(?:the|my|our)\s+)?(?!the last|last|past)([\w ]+?)(?=[,.!?]|$|\s+(?:as|since|now|at|right|and)\b)/#) {
+                words.formUnion(NativeOnItsOwn.tokens(String(place.1)))
+            }
+            let named = !words.isDisjoint(with: [kind, kind + "s", kind + "es", "entities", "entry", "entries"])
+            let implicit = !distinct && (counted || !words.isDisjoint(with: ["they", "all", "every", "none"]))
+            guard (named || implicit), head.count != tokens.count || (named && counted) else { return false }
+            let grammar: Set<String> = [kind, kind + "s", kind + "es", "the", "a", "an", "my", "our", "in", "of", "them", "there",
+                                        "all", "every", "each", "none", "no", "yes", "any", "some", "both", "they", "are", "is", "were", "was",
+                                        "individual", "matching", "entities", "entry", "entries", "currently", "now", "still", "as", "reported",
+                                        "show", "shows", "read", "reads", "remain", "remains", "i", "we", "found", "counted", "see", "not",
+                                        "switched", "turned", "have", "has", "been", "report", "reports", "right", "today", "only"]
+            let names = words.subtracting(grammar).filter { !NativeServiceCounts.mentionsCounts($0) }
+            if !named { return implicit && names.isEmpty }
+            return names == subject || (!distinct && names.isEmpty)
+        }
+    }
+
+    func status(for request: String) -> Status? {
+        let requested = scopes(request, answering: true)
+        let readings = requested.compactMap { reading($0, request: request, distinct: requested.count > 1) }
+        return readings.isEmpty ? nil : Status(readings: readings)
+    }
+
+    private func reading(_ scope: Scope, request: String, distinct: Bool) -> Reading? {
+        guard scope.matched else { return nil }
+        let individual = scope.complete && Self.groupScope(request) != true
+        let rows = individual ? scope.individuals : scope.rows
+        let on = rows.count { $0.state == "on" }
+        let off = rows.count { $0.state == "off" }
+        guard on + off > 0 else { return nil }
+        let plural = scope.kind.hasSuffix("ch") || scope.kind.hasSuffix("s") ? scope.kind + "es" : scope.kind + "s"
+        let label = distinct && !scope.label.isEmpty ? scope.label + " " : ""
+        let noun = individual ? "individual " + label + (rows.count == 1 ? scope.kind : plural)
+                              : "matching " + label + (rows.count == 1 ? "entry" : "entries")
+        var result: String
+        if on == rows.count || off == rows.count {
+            let state = on == 0 ? "off" : "on"
+            result = rows.count == 1 ? "One \(noun) is \(state)." : "All \(rows.count) \(noun) are \(state)."
+        } else {
+            let tallies = [(on, "on"), (off, "off")].compactMap { count, state in
+                count > 0 ? "\(count) \(count == 1 ? "is" : "are") \(state)" : nil
+            }
+            result = "Of the \(rows.count) \(noun), " + tallies.joined(separator: " and ") + "."
+            if on + off < rows.count { result += " I couldn’t verify the rest." }
+        }
+        if !scope.complete { result += " I couldn’t verify which entries were groups." }
+        let labels = Dictionary(grouping: scope.rows, by: { NativeOnItsOwn.plain($0.name ?? "") })
+        let named = labels.filter { !$0.key.isEmpty && $0.value.count == 1 }.mapValues { $0[0].state ?? "unknown" }
+        return Reading(text: result, subject: scope.subject, kind: scope.kind, distinct: distinct, named: named)
+    }
+
+    func checked(_ text: String, request: String) -> String {
+        guard !sources.isEmpty, Self.mentionsCounts(text) else { return text }
+        let requested = scopes(request)
+        return requested.reduce(text) { checked($0, request: request, scope: $1, distinct: requested.count > 1) }
+    }
+
+    private func checked(_ text: String, request: String, scope: Scope, distinct: Bool) -> String {
+        guard scope.rows.count > 1 else { return text }
+        let (kind, rows, groups, individuals, complete) = (scope.kind, scope.rows, scope.groups, scope.individuals, scope.complete)
         guard !groups.isEmpty || rows.contains(where: { $0.directoryMatch && $0.group == nil }) else { return text }
         guard rows.allSatisfy({ $0.state == "on" || $0.state == "off" }) else { return text }
         let formatter = NumberFormatter()
         formatter.locale = Locale(identifier: "en_US")
         formatter.numberStyle = .spellOut
         func number(_ value: Int) -> String { formatter.string(from: NSNumber(value: value)) ?? String(value) }
-        let labels = terms.subtracting([kind, kind + "s", kind + "es", "no", "not", "never", "without"])
-        let qualifier = labels.union(["individual"]).sorted().joined(separator: "|")
+        let qualifier = scope.subject.union(["individual"]).sorted().joined(separator: "|")
         let noun = #"(?:(?:\#(qualifier))\s+)*\#(kind)(?:es|s)?\b"#
         let on = rows.count { $0.state == "on" }
         let off = rows.count - on
         let numbers = Set([rows.count, on, off]).sorted().flatMap { [String($0), number($0)] }.joined(separator: "|")
         let label = #"(\s*(?:\#(noun)\s*[:,-]\s*)?)"#
-        let opening = #"((?:(?:there (?:are|is)|I (?:found|counted|see))\s+)?)"#
-        let part = #"(\#(numbers))(\s+\#(noun))?(?:(\s+(?:(?:are|is|currently|show|as|switched|turned)\s+)*)(on|off)\b)?"#
+        let opening = #"((?:(?:there (?:are|is)|I (?:found|counted|see)|all)\s+)?)"#
+        let place = #"(?:\s+in\s+(?:the\s+)?(?:\#(qualifier))(?:\s+(?:\#(qualifier)))*)?"#
+        let detail = #"(?:\s*\([^()]*\))?"#
+        let together = #"(?:,?\s+and\s+(?:every one|each|all)(?: of them)?)?"#
+        let part = #"(\#(numbers))(\s+\#(noun)\#(place)\#(detail))?(?:(\#(together)\s+(?:(?:are|is|currently|show|as|switched|turned)\s+)*)(on|off)\b)?"#
         let join = #"\s*(?:,?\s*and|,|&)\s*"#
         let excluding = #"(?:\s*,?\s+(?:excluding|except|without|not including|not counting)\s+[\w\s'"-]*groups?)?"#
         let shape = #"(?i)^\#(label)\#(opening)\#(part)(?:\#(join)\#(part))?\#(excluding)\s*$"#
@@ -144,6 +331,10 @@ struct NativeServiceCounts {
             let phrase = source.substring(with: clause.range)
             guard let match = totals.firstMatch(in: phrase, range: NSRange(phrase.startIndex..., in: phrase)) else { return nil }
             let claim = Claim(phrase: phrase, match: match)
+            let subjects = [claim.field(1), claim.field(4), claim.field(8)].joined(separator: " ")
+                .replacingOccurrences(of: #"\([^()]*\)"#, with: "", options: .regularExpression)
+            let names = Set(NativeOnItsOwn.tokens(subjects)).subtracting([kind, kind + "s", kind + "es", "in", "the", "individual"])
+            guard names == scope.subject || (!distinct && names.isEmpty) else { return nil }
             if claim.paired {
                 guard Set(claim.parts.map(\.1)) == ["on", "off"] else { return nil }
             } else if !claim.named && claim.field(6).isEmpty { return nil }
@@ -196,14 +387,21 @@ struct NativeServiceCounts {
                 guard let claim = claims[i], claim.named || both,
                       let range = Range(clauses[i].range, in: result) else { continue }
                 let phrase = claim.phrase
+                if !scope.matched {
+                    guard scope.subject.isSubset(of: NativeOnItsOwn.tokens(phrase)) else { continue }
+                    let label = scope.label.isEmpty ? "that count" : "the \(scope.label) count"
+                    result.replaceSubrange(range, with: phrase.prefix(while: \.isWhitespace) + "I couldn’t verify " + label)
+                    continue
+                }
                 let individual = phrase.contains(#/(?i)\bindividuals?\b/#) || Self.groupScope(phrase) == false
-                if !individual && withGroup { continue }
+                if !individual && (withGroup || (complete && Self.groupScope(phrase) == true)) { continue }
                 let field = claim.field
                 let match = claim.match
                 if !complete {
                     let entry = field(3) == "1" || field(3).lowercased() == "one" ? " matching entry" : " matching entries"
+                    let label = field(4).replacingOccurrences(of: #"(?i)^\s+\#(noun)"#, with: entry, options: .regularExpression)
                     let counts = claim.paired ? "Of the \(rows.count) matching entries, \(on) are on and \(off) are off" :
-                        field(2) + field(3) + entry + field(5) + field(6)
+                        field(2) + field(3) + (label.isEmpty ? entry : label) + field(5) + field(6)
                     result.replaceSubrange(range, with: field(1) + counts)
                     unsure = true
                     continue
@@ -214,18 +412,20 @@ struct NativeServiceCounts {
                     let original = field(index)
                     guard original != String(actual), original.lowercased() != number(actual),
                           let digits = Range(match.range(at: index), in: changed) else { continue }
-                    let noun = field(index + 1)
+                    let subjectText = field(index + 1)
                     let verb = field(index + 2)
-                    let end = changed.index(digits.upperBound, offsetBy: noun.count + verb.count)
-                    let spelled = actual == 0 && !noun.isEmpty ? "no" : number(actual)
+                    let end = changed.index(digits.upperBound, offsetBy: subjectText.count + verb.count)
+                    let spelled = actual == 0 && !subjectText.isEmpty ? "no" : number(actual)
                     let value = Int(original) == nil ? spelled : String(actual)
                     let fixed = original.first?.isUppercase == true ? value.prefix(1).uppercased() + value.dropFirst() : value
                     let plural = kind.hasSuffix("ch") || kind.hasSuffix("s") ? kind + "es" : kind + "s"
-                    let subject = noun.replacingOccurrences(of: "(?i)" + kind + "(?:es|s)?$", with: actual == 1 ? kind : plural, options: .regularExpression)
+                    let subject = subjectText.replacingOccurrences(of: #"(?i)^(\s+(?:(?:\#(qualifier))\s+)*)\#(kind)(?:es|s)?\b"#,
+                                                                  with: "$1" + (actual == 1 ? kind : plural), options: .regularExpression)
                     func agree(_ verb: String) -> String {
-                        verb.replacingOccurrences(of: #"\b(?:is|are)\b"#, with: actual == 1 ? "is" : "are", options: .regularExpression)
+                        guard !verb.contains(#/(?i)\b(?:every|each|all)\b/#) else { return verb }
+                        return verb.replacingOccurrences(of: #"\b(?:is|are)\b"#, with: actual == 1 ? "is" : "are", options: .regularExpression)
                     }
-                    changed.replaceSubrange(digits.lowerBound..<end, with: fixed + subject + agree(verb))
+                    changed.replaceSubrange(digits.lowerBound..<end, with: fixed + scope.listing(subject) + agree(verb))
                     if index == 3, let intro = Range(match.range(at: 2), in: changed) {
                         changed.replaceSubrange(intro, with: agree(field(2)))
                     }

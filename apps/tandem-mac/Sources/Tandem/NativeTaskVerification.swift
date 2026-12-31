@@ -589,6 +589,11 @@ extension NativeCompanionRun {
         guard !heldProbe(), !stopProbe() else { throw CancellationError() }
         body["verification"] = try JSONSerialization.jsonObject(with: nativeTaskEncoded(checks))
         body["confirmedCounts"] = checkpoint.confirmedCounts
+        if checks.contains(where: { $0.status != .verified }), let reading = serviceStatus(checkpoint)?.text {
+            let reads = Set(context.tools.filter { $0.readingSource != nil && $0.effect == .read }.map(Self.recoveryTitle))
+            let missed = checkpoint.reportNotes.filter { $0.undone && $0.outcome == NativeToolRepair.neverRanOutcome && reads.contains($0.title) }
+            body["confirmedReading"] = missed.isEmpty ? reading : NativeReplyMatch.added(NativeReplyMatch.line(missed.map(\.title)), to: reading)
+        }
         var checked = result
         checkpoint.requestedResults = requested
         checked.checkpoint = try checkpoint.encoded()
