@@ -752,7 +752,16 @@ extension LocalChatRepository {
                 SELECT m.created_at FROM native_task_deliveries d JOIN messages m ON m.id = d.message_id WHERE d.reference_id = ?
                 """, arguments: [id.uuidString, id.uuidString])
             let times = lines.map { $0["created_at"] as Double } + related + [origin?["created_at"] as Double? ?? 0]
-            guard let text = NativeTaskDelivery.acceptedNote(snapshot.checkpoint.note, reply: reply,
+            var progress = snapshot.checkpoint.note
+            if let target = reference.origin.replacingDraft, let original = try Self.readTaskReference(db, id: target),
+               NativeCompanionHandoff.superseded(original, by: reference), let note = progress,
+               note.text.trimmingCharacters(in: .whitespacesAndNewlines).count <= NativeTaskLineRules.characters {
+                let request = try String.fetchOne(db, sql: "SELECT content FROM messages WHERE id = ? AND conversation_id = ? AND role = 'user'",
+                                                  arguments: [reference.origin.userMessageID.uuidString, conversationID]) ?? ""
+                var prior = NativeCompanionHandoff.RetiredDraft(title: original.request.title ?? "", request: request)
+                progress = NativeTaskNote(text: prior.checked(note.text), at: note.at, openingLookup: note.openingLookup)
+            }
+            guard let text = NativeTaskDelivery.acceptedNote(progress, reply: reply,
                     earlier: lines.map { $0["content"] as String }, lastMessageAt: times.max() ?? 0,
                     count: claimed) else { return [] }
             let rules = NativeOutputRules((try? NativePreferenceStore.active(db)) ?? [])

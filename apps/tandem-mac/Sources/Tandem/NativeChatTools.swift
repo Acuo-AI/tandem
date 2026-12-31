@@ -969,8 +969,13 @@ struct NativeToolLoop: Sendable {
                         guard changeRetried, !profileChanged, let promise else { return nil }
                         return promise.unchanged(claimedRule, kept: kept, saved: savedAskFirst)
                     }
-                    func appending(_ incoming: String) -> String {
-                        Self.join(content, retainedDocument ? Artifact.parse(incoming).clean : incoming)
+                    var retired: NativeCompanionHandoff.RetiredDraft?
+                    func appending(_ incoming: String, settled: Bool = false) -> String {
+                        let words = retainedDocument ? Artifact.parse(incoming).clean : incoming
+                        var prior = retired
+                        let checked = prior?.checked(words) ?? words
+                        if settled { retired = prior }
+                        return Self.join(content, checked)
                     }
                     var waitingForResult = [NativeCompanionHandoff.Pending]()
                     var rejectedStart = false
@@ -1216,7 +1221,7 @@ struct NativeToolLoop: Sendable {
                                                         finishReason: last.finishReason)
                         let earlier = content
                         let incoming = whole ? Artifact.closed(last.content) : Artifact.arriving(last.content)
-                        content = appending(incoming)
+                        content = appending(incoming, settled: true)
                         correctingAnswer = last.toolCalls.isEmpty
                         if last.toolCalls.isEmpty {
                             var promise = self.promise
@@ -1874,6 +1879,13 @@ struct NativeToolLoop: Sendable {
                             }
                             if companion, call.name == NativeTaskTools.toolName {
                                 waitingForResult = NativeCompanionHandoff.pending(activities)
+                            }
+                            if !companion, call.name == NativeTaskTools.toolName, state == .succeeded,
+                               let revision = await host?.confirmedRevision(activities, record: turnRecord), revision.id == call.id,
+                               let fields = NativeToolActivityText.fields(call.arguments) {
+                                var previous = NativeCompanionHandoff.RetiredDraft(title: revision.previous, request: assignment)
+                                content = previous.checked(content, documents: [fields])
+                                retired = previous
                             }
                             if !companion, call.name == NativeTaskTools.toolName, state == .succeeded,
                                let item = activities.first(where: { $0.id == call.id }), NativeResearchHandoff.confirmed(item) {
