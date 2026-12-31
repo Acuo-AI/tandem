@@ -3263,6 +3263,11 @@ final class ChatStore: ObservableObject {
             return .from(history, current: turn.userMessageID, description: note?.route == .bridged ? note?.disclosure : nil, passages: passages)
         }
         check.answered = { document?.answered ?? false }
+        if let local = repository as? LocalChatRepository {
+            check.revision = { drafts in
+                await NativeDocumentRevision.verifiedDraft(drafts, in: local, turn: turn)
+            }
+        }
         return check
     }
 
