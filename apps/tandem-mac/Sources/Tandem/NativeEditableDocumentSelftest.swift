@@ -32,6 +32,12 @@ extension NativeDocumentQuestionsSelftest {
     enum Repetition: CaseIterable { case automatic, allow, decline, stop }
 
     static func editableDocument(_ require: Require) async throws {
+        var failures: [String] = []
+        for reply in Narration.allCases {
+            do { try await narratedRevision(require, reply: reply) }
+            catch { failures.append("\(reply): \(error)") }
+        }
+        guard failures.isEmpty else { throw fail(failures.joined(separator: "\n")) }
         let repeated = try await laterTitle(require, title: "Monday")
         let distinct = try await laterTitle(require, title: "Tuesday")
         try require(repeated == ["Tuesday B", "Monday A"] && distinct == ["Monday A", "Tuesday B", "Tuesday A"],
@@ -48,6 +54,158 @@ extension NativeDocumentQuestionsSelftest {
         for title in ["Trip checklist", "Station map"] { try await lateStart(require, title: title) }
         try await lateStart(require, title: "Trip checklist", edited: true)
         try routing(require)
+    }
+
+    private enum Narration: CaseIterable {
+        case plain, remembered, comma, concise, restated, unrelated, empty, independent, otherChange, wrongValue, interrupted
+        case version, booking, description, recap, wrongTime, wrongStatus, otherWork, negatedStatus, otherTime
+        case namedDeparture, severalTimes
+    }
+
+    private static func narratedRevision(_ require: Require, reply: Narration) async throws {
+        let memory = [.remembered, .comma, .description, .recap].contains(reply)
+        let retrying = NativeDocumentQuestionsBox(false)
+        let title = reply == .booking ? "Trip booking" : "Trip checklist"
+        let request = checklistRequest.replacingOccurrences(of: "Trip checklist", with: title)
+        let named = checklist.replacingOccurrences(of: "Trip checklist", with: title)
+        let document = switch reply {
+        case .negatedStatus: named.replacingOccurrences(of: "unconfirmed", with: "not confirmed")
+        case .otherTime: named + "\n\nArrival time: 10:45."
+        case .namedDeparture:
+            named.replacingOccurrences(of: "Train leaves at **08:45** from **platform 6**.",
+                                       with: "Departure time: 08:45. Departure platform 6. The train arrives at 10:45.")
+        case .severalTimes: named + "\n\nThe train arrives at 10:45."
+        default: named
+        }
+        let baseText = document + "\n\n" + paperMap + "\n"
+        let revised = baseText.replacingOccurrences(of: "platform 6", with: "platform 9")
+        let acknowledgement = switch reply {
+        case .comma: "Here's the revised checklist, with just the platform updated to 9:"
+        case .concise: "Updated the departure platform from 6 to 9."
+        case .restated: "The **departure platform** has been changed to **9**, as requested."
+        case .otherChange: "Updated the booking from 6 to 9."
+        case .wrongValue: "I changed the departure platform from 9 to 6."
+        case .version: "I changed the departure platform from 6 to 9. I updated the document version from 6 to 9."
+        case .booking: "Here’s the revised document. I changed your booking from 6 to 9."
+        case .description: "Here is your edited draft with only the departure platform changed."
+        default: "Here's the revised checklist with just the platform updated to 9:"
+        }
+        let proposed = reply == .unrelated ? "Directions to the museum" : reply == .empty ? "" : revised
+        let extra = reply == .independent ? "\n\nI also sent the tickets." : ""
+        let details = switch reply {
+        case .recap, .severalTimes: "The packing table, the 08:45 departure time and the unconfirmed ticket status remain intact."
+        case .wrongTime, .otherTime, .namedDeparture: "The 10:45 departure time is unchanged."
+        case .wrongStatus, .negatedStatus: "The confirmed ticket status is unchanged."
+        case .otherWork: "Your booking and the paper map sentence are unchanged."
+        default: ""
+        }
+        let annotated = details.isEmpty ? acknowledgement + "\n\n" + preview(title, proposed) + extra :
+            preview(title, proposed) + "\n\nDone. Only the departure platform changed from 6 to 9. " + details
+        let fact = "The paper map collection is at the museum."
+        let web = NativeWebTools.definitions(searchBase: { base }, searchClient: NativeWebSearchClient { _, _ in throw NativeToolError.unavailable },
+                                             fetchClient: NativePageFetchClient { _, _, _ in throw NativeToolError.unavailable })
+        let images = NativeImageTools.definitions(base: { base }, attachments: NativeAttachmentStore(directory: .temporaryDirectory),
+            transport: ComfyUITransport(request: { _, _, _, _ in throw NativeToolError.unavailable }, events: { _ in nil }))
+        let first = try CompanionAskedWorkFixture.harness(enabled: Set((web + images).map(\.id)).union([NativeWebTools.researchToolID]),
+                                                          extra: web + images, client: client()) { user, messages, _ in
+            if messages.first?.content == NativeRequestAuthorizer.confirmPrompt { return Talk.say(notAuthorized) }
+            if let claim = Rule.claimed(messages) { return claim }
+            if messages.first?.content == NativeCompanionClaim.keptPrompt {
+                if memory { return Talk.say(#"{"denies":false,"beyond":"promise"}"#) }
+                return Talk.say(#"{"denies":false,"beyond":"work"}"#)
+            }
+            if reply == .interrupted && user.hasSuffix(checklistChange) && !retrying.value {
+                return NativeChatStreamSnapshot(content: annotated, toolCalls: [], finishReason: "length")
+            }
+            if user.hasSuffix(checklistChange) { return Talk.say(annotated) }
+            if Talk.answered(messages) { return Talk.say(Rule.onIt) }
+            return Talk.hand([Talk.call(NativeTaskTools.toolName, titled(title, request))])
+        }
+        defer { drop(first) }
+        let store = first.store
+        let local = first.repository
+        store.prepareRuleRecords()
+        store.nativeScheduleStore = NativeScheduleStore(database: local.database)
+        let id = try focusedChat(first)
+        _ = try await CompanionAskedWorkFixture.send(first, request, conversationID: id, typed: true)
+        guard let task = try Rule.references(first).first, let remote = task.remoteTaskID else { throw fail("The checklist starts") }
+        let result = try NativeTaskDeliverySelftest.snapshot(task, remote: remote, state: "completed",
+            result: ["kind": "document_report", "query": task.request.objective, "report": document, "sources": []])
+        _ = try local.acknowledgeTaskReference(id: task.id, snapshot: result)
+        guard let update = try local.projectTask(id: task.id, snapshot: result) else { throw fail("The checklist arrives") }
+        store.applyNativeTaskUpdates([update])
+        store.reloadArtifacts()
+        guard let record = try local.listArtifacts().first, record.title == title, let original = try local.artifactVersions(record.id).first,
+              let link = documentLinks(try local.messages(conversationID: id)).first else { throw fail("The first document is saved") }
+        store.openWorkDocument(link)
+        guard let open = store.shownWorkDocument, case .saved(let manual) = store.documentEditing(open).save(baseText, original.id, false) else {
+            throw fail("A note is saved before revising the document")
+        }
+        store.closeWorkDocument()
+        if memory {
+            var settings = NativeMemorySettings.fresh
+            settings.enabled = true
+            let memory = NativeMemoryRecord(id: "maps", title: "Paper map collection", summary: fact, details: [fact],
+                group: .topics, category: .interest, bank: settings.bankScope, durability: .durable, expiry: nil, status: .approved,
+                embedding: nil, sourceConversationID: nil, sourceMessageID: nil, createdAt: Date(), updatedAt: Date())
+            try local.saveMemory(memory, decision: .accepted, note: "Approved")
+            store.updateNativeMemory(settings: settings, service: nil)
+        }
+        var before = first.transport.records.count
+        first.transport.scriptJudge()
+        store.reviseArtifact(record, change: checklistChange)
+        try await ArtifactProducerSelftest.waitForReply(store, conversationID: id)
+        if reply == .interrupted {
+            let cut = try local.messages(conversationID: id).last
+            try require(cut?.state == .interrupted && cut?.failure == ReplyStatus.unfinished &&
+                        (try local.artifactVersions(record.id)) == [original, manual], "An interrupted stream saves no edit")
+            before = first.transport.records.count
+            retrying.value = true
+            store.retryLastTurn(conversationID: id)
+            try await ArtifactProducerSelftest.waitForReply(store, conversationID: id)
+        }
+        let calls = first.transport.records.dropFirst(before)
+        let replies = calls.filter { $0.user.hasSuffix(checklistChange) }
+        let checks = calls.filter { $0.messages.first?.content == NativeCompanionClaim.keptPrompt }
+        let versions = try local.artifactVersions(record.id)
+        let messages = try local.messages(conversationID: id)
+        guard let last = messages.last else { throw fail("The revision has a reply") }
+        try require(!replies.isEmpty && replies.allSatisfy { $0.tools.count == 5 && $0.messages.first?.content.contains(fact) == memory } &&
+                    checks.allSatisfy { !$0.user.contains(fact) && !$0.user.contains(paperMap) },
+                    "The revision sees the expected tools and context")
+        let unsupported = [.unrelated, .empty, .independent, .otherChange, .wrongValue, .booking, .version,
+                           .wrongTime, .wrongStatus, .otherWork, .negatedStatus, .otherTime, .namedDeparture].contains(reply)
+        if unsupported {
+            try require(last.state == .interrupted && last.failure == ReplyStatus.unfinished && last.displayBlocks.isEmpty &&
+                        last.toolActivities.isEmpty && last.text.isEmpty && versions == [original, manual] &&
+                        replies.count == 2 && checks.count == 2, "Unsupported work stays recoverable without a save or false success: \(reply)")
+        } else {
+            try require(replies.count == 1 && checks.count == 1 && last.state == .complete && last.toolActivities.isEmpty &&
+                        versions.count == 3 && versions[1] == manual &&
+                        store.artifactData(versions[2]) == Data(revised.utf8),
+                        "Revision with memory \(memory): \(last.state) \(last.failure ?? ""), \(versions.count) versions, \(replies.count) replies, \(checks.count) checks")
+        }
+        drop(first)
+        let next = try reopen(first)
+        defer { drop(next) }
+        try loaded(next, id)
+        next.store.selectedID = id
+        next.store.reloadArtifacts()
+        let links = documentLinks(next.store.selected?.messages ?? [])
+        guard let changed = links.last else { throw fail("The edited document can be opened") }
+        next.store.openWorkDocument(changed)
+        try require(try next.repository.artifactVersions(record.id) == versions && links.first == link &&
+                    next.store.artifactData(original) == Data(document.utf8) && next.store.artifactData(manual) == Data(baseText.utf8),
+                    "The original link and manual note survive reopening")
+        if unsupported {
+            let reopened = next.store.selected?.messages.last
+            try require(links == [link] && next.store.shownWorkDocument?.text == baseText && reopened?.state == .interrupted &&
+                        reopened?.text.isEmpty == true && reopened?.failure == ReplyStatus.unfinished,
+                        "Reopening shows the unchanged document without claiming a separate action")
+        } else {
+            try require(links.count == 2 && changed.report == revised && next.store.shownWorkDocument?.text == revised,
+                        "One corrected link opens the exact revision")
+        }
     }
 
     private struct PartialDocument: NativeChatTransport {

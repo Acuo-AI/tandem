@@ -72,6 +72,7 @@ struct NativeCompanionPromiseCheck: Sendable {
     var approved: @Sendable () -> [String] = { [] }
     var remembered: @Sendable () async -> [String] = { [] }
     var answered: @Sendable () -> Bool = { false }
+    var revision: (@Sendable ([Artifact]) async -> NativeDocumentRevision?)?
 
     var ran: [String] { earlier + approved() }
 
@@ -91,10 +92,11 @@ struct NativeCompanionPromiseCheck: Sendable {
         let parts = NativeServiceDisplay.review(Artifact.opened(reply))
         let prose = parts.prose.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !prose.isEmpty, !parts.kept.isEmpty else { return nil }
-        let written = "The reply includes the written draft: " + drafts.map(\.title).joined(separator: ", ")
+        let edit = await revision?(drafts)
+        let written = edit?.evidence ?? ("The reply includes the written draft: " + drafts.map(\.title).joined(separator: ", "))
         let facts = (ran + [kept, written].compactMap { $0 }).joined(separator: "\n")
         switch try await verdict(prose, kept: facts) {
-        case .work, .promise: return parts.kept
+        case .work, .promise: return edit?.describesDraft(Artifact.parse(reply).clean) == true ? nil : parts.kept
         default: return nil
         }
     }
