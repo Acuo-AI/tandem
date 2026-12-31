@@ -320,6 +320,15 @@ extension NativeCompanionRun {
         environment.host != nil || checkpoint.usesHistory == true || checkpoint.effects.contains { $0.undone && $0.weatherNoticeID != nil }
     }
 
+    func serviceStatus(_ checkpoint: NativeCompanionCheckpoint) -> NativeServiceCounts.Status? {
+        guard checkpoint.steps?.contains(where: { $0.lookup == true && NativeMCPServerConfiguration.isServiceTool($0.tool) }) == true,
+              let revision = checkpoint.historyRevision else { return nil }
+        let store = NativeTheseusStateStore(database: environment.tasks.database)
+        guard let snapshot = try? JSONDecoder().decode(NativeTaskPlainJSON.self, from: store.load(revision, taskID: task.id)) else { return nil }
+        let messages = NativeServiceCounts.history([], taskID: task.id, snapshot: snapshot, checkpoint: checkpoint, store: store, tools: context.tools)
+        return NativeServiceDisplay.received(request: typedRequest, messages: messages, tools: context.tools)?.status
+    }
+
     func correction(_ checkpoint: NativeCompanionCheckpoint, text: String) async throws -> String? {
         func identity(_ proposal: NativeEffectProposal) -> String {
             NativeCompanionCheckpoint.actionIdentity(toolID: proposal.toolID, function: proposal.function, arguments: proposal.argumentsJSON)
@@ -358,8 +367,9 @@ extension NativeCompanionRun {
         let attempts = checkpoint.effects.filter { $0.weatherNoticeID == nil && ($0.outcome == "failed" || $0.outcome == "done") }
             .map { NativeHostAction.Attempt(title: $0.title, failed: $0.outcome == "failed", outcome: nil) }
         let line = verified && (!failed.isEmpty || environment.host != nil) ? NativeHostAction.report(attempts, skipped: skipped) : NativeReplyMatch.line(skipped)
+        let reading = serviceStatus(checkpoint)
         if verified, text.trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters)).lowercased() == "done" {
-            return line
+            return reading.map { NativeReplyMatch.added(line, to: $0.text) } ?? line
         }
         let phase = "work-\(checkpoint.rounds)"
         let attempt = checkpoint.attempt
@@ -367,6 +377,7 @@ extension NativeCompanionRun {
         let stopped = stopProbe
         let notDone = declined.map(named) + missing.map(\.title) + failed.map { $0 + " failed" }
         var done = ran.map(named)
+        if let reading { done.append("Successful lookups: " + reading.text) }
         if unresolved.contains(where: { $0.weatherNoticeID != nil }) {
             for source in checkpoint.sources ?? [] {
                 let type = source.read == true ? "Read web page" : "Found web search result"
@@ -388,9 +399,15 @@ extension NativeCompanionRun {
                 return nil
             }
         }, requiresVerifiedOutcome: verified)
-        guard try await match.verdict(text) != .matches else { return nil }
-        if !verified { return line }
-        let draft = Artifact.opened(text)
-        return try await match.reconciled(draft, rejected: draft)
+        let reply: String
+        if try await match.verdict(text) == .matches {
+            reply = text
+        } else {
+            if !verified { return line }
+            let draft = Artifact.opened(text)
+            reply = try await match.reconciled(draft, rejected: draft)
+        }
+        let answer = reading?.includingAnswer(reply) ?? reply
+        return answer == text ? nil : answer
     }
 }
