@@ -95,6 +95,7 @@ struct NativeServiceCounts {
 
         var paired: Bool { !field(7).isEmpty }
         var named: Bool { !field(4).isEmpty || !field(1).allSatisfy(\.isWhitespace) }
+        var byName: Bool { field(4).contains(#/(?i)\bwith\b/#) }
         var parts: [(Int, String)] {
             let first = (3, field(6).lowercased())
             return paired ? [first, (7, field(10).lowercased())] : [first]
@@ -310,14 +311,16 @@ struct NativeServiceCounts {
         let off = rows.count - on
         let numbers = Set([rows.count, on, off]).sorted().flatMap { [String($0), number($0)] }.joined(separator: "|")
         let label = #"(\s*(?:\#(noun)\s*[:,-]\s*)?)"#
-        let opening = #"((?:(?:there (?:are|is)|I (?:found|counted|see)|all)\s+)?)"#
-        let place = #"(?:\s+in\s+(?:the\s+)?(?:\#(qualifier))(?:\s+(?:\#(qualifier)))*)?"#
+        let opening = #"((?:(?:yes|no)\s*[,:\p{Pd}]\s*)?(?:(?:there (?:are|is)|I (?:found|counted|see)|all)\s+)?)"#
+        let subject = #"(?:\#(qualifier))(?:\s+(?:\#(qualifier)))*"#
+        let byName = #"\s+with\s+["'“‘]?\#(subject)["'”’]?\s+in\s+(?:their|the)\s+names?"#
+        let place = #"(?:\s+in\s+(?:the\s+)?\#(subject)|\#(byName))?"#
         let detail = #"(?:\s*\([^()]*\))?"#
         let together = #"(?:,?\s+and\s+(?:every one|each|all)(?: of them)?)?"#
         let part = #"(\#(numbers))(\s+\#(noun)\#(place)\#(detail))?(?:(\#(together)\s+(?:(?:are|is|currently|show|as|switched|turned)\s+)*)(on|off)\b)?"#
         let join = #"\s*(?:,?\s*and|,|&)\s*"#
         let excluding = #"(?:\s*,?\s+(?:excluding|except|without|not including|not counting)\s+[\w\s'"-]*groups?)?"#
-        let shape = #"(?i)^\#(label)\#(opening)\#(part)(?:\#(join)\#(part))?\#(excluding)\s*$"#
+        let shape = #"(?i)^\#(label)\#(opening)\#(part)(?:\#(join)\#(part))?\#(excluding)(\s*:\s+.+)?\s*$"#
         guard let totals = try? NSRegularExpression(pattern: shape) else { return text }
         let held = NativeServiceDisplay.protectedSpans(text)
         let sentences = try! NSRegularExpression(pattern: #"(?:[^.!?;\n]|(?<=\d)\.(?=\d))+"#)
@@ -331,9 +334,12 @@ struct NativeServiceCounts {
             let phrase = source.substring(with: clause.range)
             guard let match = totals.firstMatch(in: phrase, range: NSRange(phrase.startIndex..., in: phrase)) else { return nil }
             let claim = Claim(phrase: phrase, match: match)
+            if !claim.field(11).isEmpty && !claim.byName { return nil }
             let subjects = [claim.field(1), claim.field(4), claim.field(8)].joined(separator: " ")
                 .replacingOccurrences(of: #"\([^()]*\)"#, with: "", options: .regularExpression)
-            let names = Set(NativeOnItsOwn.tokens(subjects)).subtracting([kind, kind + "s", kind + "es", "in", "the", "individual"])
+                .replacingOccurrences(of: "'", with: "")
+            let names = Set(NativeOnItsOwn.tokens(subjects)).subtracting([kind, kind + "s", kind + "es", "in", "the", "individual",
+                                                                           "with", "their", "name", "names"])
             guard names == scope.subject || (!distinct && names.isEmpty) else { return nil }
             if claim.paired {
                 guard Set(claim.parts.map(\.1)) == ["on", "off"] else { return nil }
@@ -393,9 +399,21 @@ struct NativeServiceCounts {
                     result.replaceSubrange(range, with: phrase.prefix(while: \.isWhitespace) + "I couldn’t verify " + label)
                     continue
                 }
-                let individual = phrase.contains(#/(?i)\bindividuals?\b/#) || Self.groupScope(phrase) == false
-                if !individual && (withGroup || (complete && Self.groupScope(phrase) == true)) { continue }
                 let field = claim.field
+                let individual = phrase.contains(#/(?i)\bindividuals?\b/#) || Self.groupScope(phrase) == false
+                if claim.byName, !claim.paired, !individual,
+                   field(3) == String(rows.count) || field(3).lowercased() == number(rows.count) {
+                    let plural = kind.hasSuffix("ch") || kind.hasSuffix("s") ? kind + "es" : kind + "s"
+                    let members = "\(individuals.count) individual \(individuals.count == 1 ? kind : plural)"
+                    let group = "\(groups.count) \(groups.count == 1 ? "group" : "groups")"
+                    let breakdown = complete ? " (\(members) and \(group))" : ""
+                    let named = field(4).replacingOccurrences(of: #"(?i)^\s+\#(noun)"#, with: " matching entries", options: .regularExpression)
+                    let counted = [field(1), field(2), field(3), named, breakdown, field(5), field(6), field(11)]
+                    result.replaceSubrange(range, with: counted.joined())
+                    unsure = unsure || !complete
+                    continue
+                }
+                if !individual && (withGroup || (complete && Self.groupScope(phrase) == true)) { continue }
                 let match = claim.match
                 if !complete {
                     let entry = field(3) == "1" || field(3).lowercased() == "one" ? " matching entry" : " matching entries"
