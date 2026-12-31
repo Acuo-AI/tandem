@@ -687,9 +687,24 @@ enum NativeAssignmentSelftest {
             next = try await theseus ? NativeTheseusSelftest.step(harness) : harness.step()
         }
         let read = seen.requests.compactMap { $0.last?.content }.filter { $0.hasPrefix("Read part") }
-        try require(read.count > 2 && read.filter { $0.hasPrefix("Read part 1 ") }.count == 1
-                    && read.contains { $0.contains("Keep totals.") } && read.contains { $0.contains("Sort the second page.") }
-                    && read.contains { $0.contains("Leave column F alone.") }, "every part was read across restart")
+        try require(read.count > 2, "the request spans multiple pages")
+        var restored = Data()
+        for (index, part) in read.enumerated() {
+            let fields = part.split(separator: "\n", maxSplits: 2, omittingEmptySubsequences: false)
+            try require(fields.count == 3 && fields[0].hasPrefix("Read part \(index + 1) of \(read.count) "),
+                        "the first page and every resumed page were read once in order")
+            let page = try JSONDecoder().decode(String.self, from: Data(fields[2].utf8))
+            let section = index == 0 ? "Current assignment" : NativeAskedRequest.wordsLead
+            let start = restored.count
+            try require(!page.isEmpty && fields[1] == "\(section), bytes \(start)..<\(start + page.utf8.count):",
+                        "the reported byte ranges cover each section without gaps or overlaps")
+            if index == 0 {
+                try require(page.utf8.elementsEqual(dot.assignment.utf8), "the first page contains the assignment")
+            } else {
+                restored.append(contentsOf: page.utf8)
+            }
+        }
+        try require(restored.elementsEqual(text.utf8), "every part was read across restart")
         let plan = planning.requests.first?.last?.content ?? ""
         try require(planning.requests.count == 1 && plan.contains(theseus ? text : "Review the request before sorting.")
                     && !plan.contains(NativeAssignmentBrief.readName) && seen.requests.last?.first?.content.contains(advice) == true,
