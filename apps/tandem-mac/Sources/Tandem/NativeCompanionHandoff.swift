@@ -10,7 +10,29 @@ enum NativeCompanionHandoff {
         activities.contains { $0.name == NativeTaskTools.toolName && $0.state == .failed && !recorded.contains($0.id) }
     }
 
-    static func correctedStarts(_ activities: [NativeToolActivity], record: NativeToolTurnRecord) -> [String: NativeToolActivity] {
+    static func replacement(in references: [NativeTaskReference], for turn: NativeConversationTurn) -> NativeTaskReference? {
+        let current = references.filter { $0.origin.conversationID == turn.conversationID && $0.origin.userMessageID == turn.userMessageID }
+        guard current.count == 1, let draft = current.first, draft.origin.assistantMessageID == turn.assistantMessageID,
+              draft.deliveryState == .accepted, draft.isActiveDraft, let state = draft.snapshot?.state, state == .running || state == .queued,
+              let original = draft.origin.replacingDraft, let old = references.first(where: { $0.id == original }),
+              old.origin.conversationID == turn.conversationID, old.correctionMessageID == turn.assistantMessageID,
+              old.replacedBy == draft.id, old.cancelRequested, old.revoked == true else { return nil }
+        return draft
+    }
+
+    static func revisionStart(_ activities: [NativeToolActivity], record: NativeToolTurnRecord, draft: NativeTaskReference) -> String? {
+        let starts = activities.filter { item in
+            guard item.name == NativeTaskTools.toolName, NativeTaskTools.outcome(item) == .started,
+                  record.changed.contains(where: { $0.id == item.id }), let fields = NativeToolActivityText.fields(item.request),
+                  NativeTaskTools.createsDocument(fields) else { return false }
+            let key = NativeTaskCallLedger.key(fields)
+            return key.objective == draft.request.objective && key.deliverables.filter({ !$0.isEmpty }) == draft.request.deliverables
+        }
+        return starts.count == 1 ? starts.first?.id : nil
+    }
+
+    static func correctedStarts(_ activities: [NativeToolActivity], record: NativeToolTurnRecord, revision: String? = nil,
+                                asked: String = "") -> [String: NativeToolActivity] {
         let requests = activities.filter { $0.toolID == NativeTaskTools.toolID && $0.name == NativeTaskTools.toolName }
         var starts = requests.filter { item in
             NativeTaskTools.outcome(item) == .started && record.changed.contains { $0.id == item.id }
@@ -20,11 +42,56 @@ enum NativeCompanionHandoff {
             guard !starts.isEmpty, let result = proposal.result.flatMap(NativeToolActivityText.fields),
                   result["not_run"] == .bool(true), result["fault"] == .string(NativeToolCallFault.invalidArguments.rawValue),
                   result["problems"] != nil, let fields = NativeToolActivityText.fields(proposal.request) else { continue }
-            if let index = starts.firstIndex(where: { $0.round > proposal.round && sameWork(fields, as: $0) }) {
+            if let index = starts.firstIndex(where: {
+                $0.round > proposal.round && (sameWork(fields, as: $0) || ($0.id == revision && sameRevision(fields, as: $0, asked: asked)))
+            }) {
                 corrected[proposal.id] = starts.remove(at: index)
             }
         }
         return corrected
+    }
+
+    private static func sameRevision(_ original: [String: NativeJSONValue], as start: NativeToolActivity, asked: String) -> Bool {
+        guard !asked.isEmpty, original["worker_type"] == nil, original[NativeTaskTools.placeKey] == .string(NativeTaskTools.asDocument),
+              NativeActionDescription.string(original, "title") != nil, let accepted = NativeToolActivityText.fields(start.request),
+              original.allSatisfy({ $0.key == "objective" || $0.key == "deliverables" || accepted[$0.key] == $0.value }),
+              case .array(let before)? = original["deliverables"], before.allSatisfy({ $0.stringValue != nil }) else { return false }
+        let first = NativeTaskCallLedger.key(original)
+        let second = NativeTaskCallLedger.key(accepted)
+        let items = second.deliverables.filter { !$0.isEmpty }
+        guard !items.isEmpty, items.allSatisfy(first.deliverables.contains), first.objective != nil else { return false }
+        let requested = Set(NativeTaskCallLedger.subjectTerms(asked))
+        func requirements(_ key: NativeTaskCallLedger.Key) -> (included: Set<String>, excluded: Set<String>) {
+            let negative: Set<String> = ["no", "not", "never", "without", "don't", "skip", "omit", "remove", "exclude", "avoid",
+                                         "omitted", "removed", "excluded"]
+            var included = Set<String>()
+            var excluded = Set<String>()
+            for line in [key.objective ?? ""] + key.deliverables {
+                let tagger = NLTagger(tagSchemes: [.lexicalClass])
+                tagger.string = line
+                for sentence in line.split(whereSeparator: { ".!?,;:".contains($0) || $0.isNewline }) {
+                    var instructions = [Substring]()
+                    for phrase in sentence.split(separator: #/(?i)\s+(?:and|but|then|yet|while)\s+/#) {
+                        let first = tagger.tag(at: phrase.startIndex, unit: .word, scheme: .lexicalClass).0
+                        if let last = instructions.last, first != .verb && first != .adverb {
+                            instructions[instructions.count - 1] = sentence[last.startIndex..<phrase.endIndex]
+                        } else {
+                            instructions.append(phrase)
+                        }
+                    }
+                    for instruction in instructions {
+                        let words = NativeOnItsOwn.tokens(String(instruction).replacingOccurrences(of: "’", with: "'"))
+                        let topics = requested.intersection(words)
+                        if negative.isDisjoint(with: words) { included.formUnion(topics) }
+                        else { excluded.formUnion(topics) }
+                    }
+                }
+            }
+            return (included, excluded)
+        }
+        let proposal = requirements(first)
+        let replacement = requirements(second)
+        return !proposal.included.isEmpty && proposal.included.isSubset(of: replacement.included) && proposal.excluded == replacement.excluded
     }
 
     private static func sameWork(_ original: [String: NativeJSONValue], as start: NativeToolActivity) -> Bool {
@@ -51,22 +118,51 @@ enum NativeCompanionHandoff {
     }
 
     static func documentReply(_ text: String, documents: [[String: NativeJSONValue]], outcome: String) -> String {
-        let names = documents.compactMap { NativeActionDescription.string($0, "title") } + [NativeTaskTools.toolName]
-        let subjects = Set(["document", "file", "draft", "pdf", "work", "request", "it", "it's"]).union(names.compactMap { NativeOnItsOwn.tokens($0).last })
+        let names = documents.compactMap { NativeActionDescription.string($0, "title") }
+        let headings = names.map { title in
+            NativeOnItsOwn.tokens(String(title.prefix { !":(,".contains($0) })).prefix { !["for", "to", "on", "about", "with"].contains($0) }
+        }
+        let titles = Set(headings.compactMap(\.last))
+        let formats: Set<String> = ["document", "file", "draft", "pdf", "markdown"]
+        let documents = titles.union(formats).union(["it", "it's"])
+        let subjects = documents.union(["work", "request"]).union(NativeOnItsOwn.tokens(NativeTaskTools.toolName).suffix(1))
         let status: Set<String> = ["start", "started", "starting", "begin", "began", "begun", "finish", "finished", "complete", "completed",
+                                   "reworked", "revised", "edited", "rewrote", "rewritten", "updated", "redrafted", "replaced",
                                    "done", "ready", "create", "created", "written", "wrote", "prepared", "saved", "queued", "failed", "running", "underway"]
-        let boundary: Set<String> = ["for", "before", "after", "without", "from", "with", "because", "if", "when", "unless", "about"]
-        let preceding: Set<String> = ["is", "was", "has", "been", "now", "already", "just", "not", "isn't", "wasn't", "t", "isn", "wasn", "s"]
+        let modifiers: Set<String> = ["a", "an", "the", "my", "our", "your", "its", "this", "that", "new", "updated", "finished", "requested",
+                                      "original", "revised", "replacement", "final", "already", "now", "just", "also"]
+        let qualifier: Set<String> = ["for", "before", "after", "without", "from", "with", "because", "if", "when", "unless", "about", "on", "of"]
+        let destination: Set<String> = ["in", "into", "to", "at", "under", "as", "inside", "on", "onto"]
+        let versions: Set<String> = ["version", "draft", "revision", "rewrite", "copy", "edition", "update"]
+        let linking: Set<String> = ["is", "was", "has", "had", "been", "now", "already", "just", "not", "isn't", "wasn't", "t", "isn", "wasn", "s"]
+        func namesDraft(_ phrase: ArraySlice<String>) -> Bool {
+            for index in phrase.indices where subjects.contains(phrase[index]) {
+                let before = phrase[..<index]
+                guard before.indices.allSatisfy({ position in
+                    let word = before[position]
+                    return !qualifier.contains(word) || (word == "of" && before[..<position].last.map(versions.contains) == true)
+                }) else { continue }
+                let suffix = phrase[(index + 1)...].drop { formats.contains($0) || (titles.contains(phrase[index]) && versions.contains($0)) }
+                if let next = suffix.first, !linking.contains(next), !next.hasSuffix("ing"),
+                   !(destination.contains(next) && documents.contains(phrase[index])),
+                   !(titles.contains(phrase[index]) && qualifier.contains(next)) { continue }
+                if before.isEmpty || before.last.map(modifiers.contains) == true { return true }
+                if headings.contains(where: { $0.count > 1 && phrase[...index].suffix($0.count).elementsEqual($0) }) { return true }
+            }
+            return false
+        }
+        func claimsStatus(_ words: [String]) -> Bool {
+            for index in words.indices where status.contains(words[index]) {
+                if namesDraft(words[..<index]) || namesDraft(words[(index + 1)...]) { return true }
+            }
+            return false
+        }
         func describesStart(_ clause: Substring) -> Bool {
             if outcome.contains(clause) { return true }
             let words = NativeOnItsOwn.tokens(String(clause))
-            if words == ["done"] || words == ["all", "done"] { return true }
-            for index in words.indices where status.contains(words[index]) {
-                if let subject = words[..<index].last(where: { !preceding.contains($0) }), subjects.contains(subject) { return true }
-                let object = words[(index + 1)...].prefix { !boundary.contains($0) }
-                if !subjects.isDisjoint(with: object) { return true }
-            }
-            return false
+            if words == ["done"] || words == ["all", "done"] || claimsStatus(words) { return true }
+            let parts = clause.split { ",:".contains($0) }
+            return parts.count > 1 && parts.contains { claimsStatus(NativeOnItsOwn.tokens(String($0))) }
         }
         let draft = NativeServiceDisplay.review(Artifact.opened(text), keepingInlineCode: true)
         var kept = draft.prose
@@ -87,9 +183,19 @@ enum NativeCompanionHandoff {
                     tag == .noun || (tag == .pronoun && !["i", "we"].contains(phrase[range].lowercased()))
                 }
             }
+            func continuesDescription(_ part: Substring, after previous: Substring) -> Bool {
+                let join = sentence[previous.endIndex..<part.startIndex]
+                guard join.localizedCaseInsensitiveContains("and"),
+                      previous.contains(#/(?i)\b\w+ing\b/#), part.contains(#/(?i)^\w+ing\b/#) else { return false }
+                let phrase = words.filter { $0.1.lowerBound >= part.startIndex && $0.1.lowerBound < part.endIndex }
+                return !phrase.dropFirst().contains { tag, range in
+                    tag == .verb && !part[range].hasSuffix("ing") && (range == phrase.last?.1 || part[range].hasSuffix("s") || part[range].hasSuffix("ed"))
+                }
+            }
             var clauses = [Substring]()
             for part in parts {
-                if let previous = clauses.last, predicate(part), !namesObject(previous) || (describesStart(previous) && !namesObject(part)) {
+                if let previous = clauses.last, predicate(part),
+                   !namesObject(previous) || (describesStart(previous) && (!namesObject(part) || continuesDescription(part, after: previous))) {
                     clauses[clauses.count - 1] = sentence[previous.startIndex..<part.endIndex]
                 } else {
                     clauses.append(part)
@@ -101,7 +207,8 @@ enum NativeCompanionHandoff {
                 guard let first = group.first, let last = group.last else { return nil }
                 var fragment = String(sentence[first.startIndex..<last.endIndex])
                 if first.startIndex != sentence.startIndex {
-                    if predicate(first), let actor = words.first.map({ sentence[$0.1] }), ["i", "we"].contains(actor.lowercased()) {
+                    if predicate(first), !first.contains(#/(?i)^\w+ing\b/#),
+                       let actor = words.first.map({ sentence[$0.1] }), ["i", "we"].contains(actor.lowercased()) {
                         fragment = actor + " " + fragment
                     } else {
                         fragment = fragment.prefix(1).uppercased() + fragment.dropFirst()

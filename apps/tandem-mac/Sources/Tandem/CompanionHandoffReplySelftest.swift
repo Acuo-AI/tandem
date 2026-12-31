@@ -1,7 +1,179 @@
 import Foundation
 
 extension CompanionAskedWorkFixture {
+    static func revisedDocument(_ way: NativeCompanionPromiseFixture.Way, reply: String? = nil, keeping warning: String? = nil,
+                                blanks: [String] = []) async throws -> String? {
+        typealias Talk = CompanionAskedWorkTransport
+        typealias Delivery = NativeTaskDeliverySelftest
+        let require = NativeTaskFixture.require
+        let initial = "Start a document. Draft a guide for new campers with four sections on tents, packing, water and departure. Do not send it anywhere."
+        let correction = "Change the camping guide in progress to address experienced hikers. Add a water filter check. Keep all four original sections. Draft only."
+        let name = "Camping Guide for Experienced Hikers: Tents, Packing, Water (incl. Filter Check), Departure"
+        let sections = ["Four original sections kept: Tents, Packing, Water, Departure", "Add a water filter check for experienced hikers."] + blanks
+        let boundary = "Draft only: no delivery to any recipient"
+        let first = Talk.call(NativeTaskTools.toolName, NativeDocumentQuestionsSelftest.titled("New camper guide", initial))
+        let proposed: [String: NativeJSONValue] = [
+            "title": .string(name), NativeTaskTools.placeKey: .string(NativeTaskTools.asDocument),
+            "objective": .string("Revise the camping guide for experienced hikers. Keep all four sections. Add a water filter check. Draft only."),
+            "deliverables": .array((sections + ["Add beginner notes where useful.", boundary]).map(NativeJSONValue.string))
+        ]
+        let accepted: [String: NativeJSONValue] = [
+            "title": .string(name), NativeTaskTools.placeKey: .string(NativeTaskTools.asDocument), "worker_type": .string("document"),
+            "objective": .string("Revise the in-progress camping guide for experienced hikers. Keep all four original sections, including a water filter check. Draft only."),
+            "deliverables": .array((sections + [boundary]).map(NativeJSONValue.string))
+        ]
+        let draft = reply ?? "Done, I've reworked the guide for experienced hikers, keeping the four original sections and adding a water filter check, with the draft staying in your Library and going nowhere else."
+        let invalid = Talk.call(NativeTaskTools.toolName, proposed)
+        let replacement = Talk.call(NativeTaskTools.toolName, accepted)
+        let test = try harness { user, messages, _ in
+            if messages.first?.content == NativeRequestAuthorizer.confirmPrompt { return Talk.say(NativeDocumentQuestionsSelftest.authorized) }
+            if user.contains(correction) {
+                if !Talk.answered(messages) { return Talk.hand([invalid]) }
+                if messages.last?.content.contains("invalid_arguments") == true { return Talk.hand([replacement]) }
+                return Talk.say(draft)
+            }
+            return Talk.answered(messages) ? Talk.say("I’ve started the draft.") : Talk.hand([first])
+        }
+        defer { test.store.conversationTurnLoop?.cancel() }
+        test.store.chatComparison = NativeChatComparison(arguments: way == .direct ? ["Tandem"] : ["Tandem", "--compare-chat"])
+        let chat = try NativeDocumentQuestionsSelftest.focusedChat(test)
+        let original = try await send(test, initial, conversationID: chat, typed: true)
+        let answer = try await send(test, correction, conversationID: chat, typed: true)
+        let activity = answer.toolActivities
+        let records = try references(test)
+        guard let old = records.first(where: { $0.origin.assistantMessageID == original.id }),
+              let new = records.first(where: { $0.origin.assistantMessageID == answer.id }), let remote = new.remoteTaskID else {
+            throw NativeTaskFixture.Failure.assertion("The original and replacement are recorded in \(way): \(activity)")
+        }
+        try require(test.posts.count == 2 && records.count == 2 && old.revoked == true && old.cancelRequested && old.replacedBy == new.id &&
+                    new.origin.replacingDraft == old.id && new.isActiveDraft && new.request.deliverables.contains(boundary) &&
+                    new.deliveryState == .accepted && new.snapshot?.state == .running, "Only the new draft continues in \(way)")
+        try require(activity.map(\.id) == [invalid.id, replacement.id] && activity[0].state == .failed &&
+                    activity[0].result?.contains("Missing required field 'worker_type'") == true &&
+                    NativeTaskTools.outcome(activity[1]) == .started, "Both attempts stay in activity in \(way)")
+        let shown = Delivery.shownReply(test.store, new.origin)
+        let report = "# Camping Guide\n\nTents\n\nPacking\n\nWater filter check\n\nDeparture"
+        let finished = try Delivery.snapshot(new, remote: remote, state: "completed",
+            result: ["kind": "document_report", "query": new.request.objective, "report": report, "sources": []])
+        _ = try test.repository.projectTask(id: new.id, snapshot: finished)
+        _ = try test.repository.deliverTaskMessages(id: new.id)
+        NativeDocumentQuestionsSelftest.drop(test)
+        let again = try NativeDocumentQuestionsSelftest.reopen(test)
+        defer { again.store.conversationTurnLoop?.cancel() }
+        again.store.loadMessagesIfNeeded(chat)
+        let reopened = Delivery.shownReply(again.store, new.origin)
+        let results = try Delivery.delivered(again.repository, chat).filter { $0.delivery?.isResult == true }
+        try require(try again.repository.deliverTaskMessages(id: new.id).isEmpty && again.repository.deliverTaskMessages(id: old.id).isEmpty &&
+                    results.count == 1 && results.first?.delivery?.referenceID == new.id.uuidString && Delivery.hasDocument(results.first) &&
+                    reopened?.toolActivities == activity && test.posts.count == 2, "Exactly one result survives reopening in \(way)")
+        let expected = [warning, "I’ve started revising the document."].compactMap { $0 }.joined(separator: "\n\n")
+        if answer.text != expected || shown?.text != expected || reopened?.text != expected {
+            return "\(way) expected \(expected) for \(draft). Saved \(answer.text), shown \(shown?.text ?? ""), reopened \(reopened?.text ?? "")"
+        }
+        if reply != nil { return nil }
+        var record = NativeToolTurnRecord()
+        record.ran(activity[1].id, activity[1].title, change: true)
+        let checked = NativeCompanionHandoff.revisionStart(activity, record: record, draft: new)
+        try require(checked == replacement.id && NativeCompanionHandoff.revisionStart(activity, record: record, draft: old) == nil,
+                    "Only the accepted revision matches the start")
+        let failed = activity[0]
+        func repairs(_ proposal: NativeToolActivity, asked: String, revision: String?) -> Bool {
+            NativeCompanionHandoff.correctedStarts([proposal, activity[1]], record: record, revision: revision, asked: asked)[proposal.id] != nil
+        }
+        try require(repairs(failed, asked: correction, revision: checked) && !repairs(failed, asked: correction, revision: nil) &&
+                    !repairs(failed, asked: correction + " Include beginner notes.", revision: checked),
+                    "A changed proposal needs an accepted revision and must still cover the request")
+        var different = failed
+        different.request = failed.request.replacingOccurrences(of: name, with: "Trip checklist")
+        try require(!repairs(different, asked: correction, revision: checked), "Leave a separate rejected draft unresolved")
+        print("  \(way) revision: both attempts saved, original retired, one active replacement, one document after reopening. \(answer.text)")
+        let warning = "The campsite is still unconfirmed."
+        let other = "I updated the map."
+        let rules = "I changed the instructions for the guide."
+        let examples = [
+            ("I’ve reworked the guide, but the campsite is still unconfirmed.", warning),
+            ("The guide has already been rewritten. " + other, other),
+            ("The guide is complete and ready to download. " + warning, warning),
+            ("I updated the map and revised the guide.", other),
+            ("I revised the guide. I updated the map file.", "I updated the map file."),
+            ("I revised the guide. The trail document was not saved.", "The trail document was not saved."),
+            ("I saved the camping guide PDF file in your Library. The map PDF failed.", "The map PDF failed."),
+            ("The camping guide draft is done. The trail document draft was not saved.", "The trail document draft was not saved."),
+            ("The camping guide map file was not updated. I revised the guide.", "The camping guide map file was not updated."),
+            ("The map for the camping guide PDF is ready. The guide draft is ready.", "The map for the camping guide PDF is ready."),
+            ("The latest version of the camping guide PDF is ready. " + other, other),
+            ("I updated the instructions for the guide. The guide is complete.", "I updated the instructions for the guide."),
+            ("The map for the guide was not saved. I revised the guide.", "The map for the guide was not saved."),
+            ("The request to book a campsite failed. The guide is ready.", "The request to book a campsite failed."),
+            ("For the trip, I saved your guide. The map file was not updated.", "The map file was not updated."),
+            ("The latest draft of the guide is complete. " + rules, rules),
+            ("I saved the updated version of the camping guide to your Library. " + other, other),
+            ("The guide is complete. " + warning + " I haven’t sent anything.", warning + " I haven’t sent anything."),
+            ("I saved the guide. " + other + " I couldn’t open the itinerary.", other + " I couldn’t open the itinerary."),
+            ("I revised the guide and sending the email failed.", "Sending the email failed."),
+            ("I revised the guide, keeping its sections and adding a checklist. " + rules, rules),
+            ("I finished revising the guide. " + rules, rules),
+            ("I couldn’t confirm the dates but rewrote the guide.", "I couldn’t confirm the dates.")
+        ]
+        var failures = examples.compactMap { source, retained -> String? in
+            let result = NativeCompanionHandoff.documentReply(source, documents: [accepted], outcome: expected)
+            return result == retained + "\n\n" + expected ? nil : "Retain \(retained) in \(source). Got \(result)."
+        }
+        let saved = new.request.deliverables
+        for (items, matches) in [
+            ([" \n"] + saved.map { " " + $0 + "\t" } + [""], true),
+            (Array(saved.reversed()), false),
+            (saved.map { $0.uppercased() }, false),
+            (saved + ["Write an additional letter."], false)
+        ] {
+            var edited = activity[1]
+            var changed = accepted
+            changed["deliverables"] = .array(items.map(NativeJSONValue.string))
+            edited.request = try NativeToolLoop.serializedResult(.object(changed))
+            let id = NativeCompanionHandoff.revisionStart([edited], record: record, draft: new)
+            if (id == edited.id) != matches { failures.append("Expected matching saved items \(matches) for \(items)") }
+        }
+        for (request, change, covered) in [(correction + " Include beginner notes.", "Include beginner notes.", true),
+                                          (correction + " Include beginner notes.", "Include beginner notes and do not send anything.", true),
+                                          (correction + " Include beginner notes.", "Do not send anything and include beginner notes.", true),
+                                          (correction + " Include beginner notes.", "Do not include beginner notes.", false),
+                                          (correction, "Omit the water filter check.", false),
+                                          (correction, "Omit the beginner notes and the water filter check.", false),
+                                          (correction, "The water filter check should not be included.", false)] {
+            var changed = activity[1]
+            var contrary = accepted
+            contrary["objective"] = .string(new.request.objective + " " + change)
+            changed.request = try NativeToolLoop.serializedResult(.object(contrary))
+            let repaired = NativeCompanionHandoff.correctedStarts([failed, changed], record: record, revision: checked, asked: request)
+            if repaired.isEmpty == covered { failures.append("Expected coverage \(covered) for \(change)") }
+        }
+        return failures.isEmpty ? nil : failures.joined(separator: "\n")
+    }
+
     static func correctedStarts() async throws {
+        var failures = [String]()
+        for way in NativeCompanionPromiseFixture.Way.allCases {
+            let warning = "The map file was not updated."
+            let permit = "The request for a campsite permit failed."
+            let examples: [(String?, String?)] = [
+                (nil, nil),
+                ("The camping guide for experienced hikers is complete.", nil),
+                ("The camping guide for experienced hikers has been saved.", nil),
+                ("I revised the guide. " + warning, warning),
+                ("I’ve reworked the four-section camping guide. " + permit, permit),
+                ("I saved the camping guide in your Library.", nil),
+                ("I saved it to your Library. " + warning, warning),
+                ("The revised version of the camping guide is ready.", nil),
+                ("The camping guide draft has been saved.", nil),
+                ("I’ve completed the guide PDF. " + warning, warning),
+                ("For your trip, the guide is ready. " + permit, permit),
+                ("I can confirm the guide is complete.", nil)
+            ]
+            for (draft, kept) in examples {
+                if let problem = try await revisedDocument(way, reply: draft, keeping: kept) { failures.append(problem) }
+            }
+            if let problem = try await revisedDocument(way, reply: "Done.", blanks: ["  \n\t"]) { failures.append(problem) }
+        }
         typealias Talk = CompanionAskedWorkTransport
         let require = NativeTaskFixture.require
         let checklist = "Create a short one-page document titled Trip checklist. Keep it under 180 words. " +
@@ -40,6 +212,11 @@ extension CompanionAskedWorkFixture {
             (document, brief + ".", "Done.", started),
             (weather, lookup, "Done.", checking),
             (document, original, "I finished the checklist.", started),
+            (document, original, "I saved the checklist in your Library.", started),
+            (document, original, "The revised version of the checklist is ready.", started),
+            (document, original, "Your Trip checklist PDF is ready.", started),
+            (document, original, "The Trip checklist draft has been saved, but the tickets are still unconfirmed.", tickets),
+            (document, original, "For your trip, the checklist is ready.", started),
             (document, original, "I couldn’t start the checklist.", started),
             (document, original, "I finished the checklist. " + separate, separate + "\n\n" + started),
             (document, original, warning + " The checklist is ready.", warning + "\n\n" + started),
@@ -65,7 +242,6 @@ extension CompanionAskedWorkFixture {
              "The tickets are still unconfirmed. " + separate + "\n\n" + started),
             (reference, changedPath, "Done.", started + "\n" + NativeReplyMatch.line(["Start work"]))
         ]
-        var failures = [String]()
         for (fields, objective, draft, expected) in examples {
             let companion = fields != document
             let kind = companion ? NativeTaskTools.generalWorkerType : "document"
