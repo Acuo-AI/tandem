@@ -14,6 +14,7 @@ struct NativeHostChat: Sendable {
     let ledger: NativeEffectLedgerStore
     var companionReads: [String: String] = [:]
     var acceptedHandoff: (@MainActor @Sendable () -> NativeCompanionTaskPayload?)?
+    var acceptedRevision: (@MainActor @Sendable () -> NativeTaskReference?)?
     var messageID: String?
     var authorizeProgress: (@Sendable () async -> Bool)?
     let approved = OSAllocatedUnfairLock<[String: (NativeHostSource, NativeChatEffectRevisions)]>(initialState: [:])
@@ -43,15 +44,15 @@ struct NativeHostChat: Sendable {
     }
 
     func attempts(_ activities: [NativeToolActivity], record: NativeToolTurnRecord, failures: Set<String>,
-                  missing: Set<String> = []) -> [NativeHostAction.Attempt] {
+                  missing: Set<String> = [], revision: String? = nil) -> [NativeHostAction.Attempt] {
         let mixed = NativeCompanionHandoff.mixedOutcomes(NativeCompanionHandoff.pending(activities), asked: input)
         return activities.compactMap { activity in
             guard !missing.contains(activity.id) else { return nil }
             let failed = failures.contains(activity.id)
             let entry = record.changed.first { $0.id == activity.id }
             guard failed || entry != nil else { return nil }
-            return NativeHostAction.Attempt(title: entry?.line ?? activity.title, failed: failed,
-                                            outcome: mixed[activity.id] ?? NativeTaskTranscript.handoff(activity))
+            let result = activity.id == revision ? "I’ve started revising the document." : mixed[activity.id] ?? NativeTaskTranscript.handoff(activity)
+            return NativeHostAction.Attempt(title: entry?.line ?? activity.title, failed: failed, outcome: result)
         }
     }
 
@@ -203,7 +204,14 @@ struct NativeHostChat: Sendable {
                             rejected[$0.id]?.fault == .unknownTool && companionReads[$0.name] != nil
                     }
                     let direct = unavailable.compactMap { companionReads[$0.name] }
-                    let corrected = NativeCompanionHandoff.correctedStarts(activities, record: record)
+                    let revision: String?
+                    if reply.toolCalls.isEmpty, activities.contains(where: { NativeTaskTools.outcome($0) == .started }),
+                       let draft = await acceptedRevision?() {
+                        revision = NativeCompanionHandoff.revisionStart(activities, record: record, draft: draft)
+                    } else {
+                        revision = nil
+                    }
+                    let corrected = NativeCompanionHandoff.correctedStarts(activities, record: record, revision: revision, asked: input)
                     let unresolved = invalid.subtracting(unavailable.map(\.id)).subtracting(corrected.keys)
                     let uncorrected = Self.unresolvedChanges(unresolved, activities: activities, record: record)
                     let skipped = activities.filter {
@@ -231,7 +239,8 @@ struct NativeHostChat: Sendable {
                     }
                     let bare = text.trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters)).lowercased() == "done"
                     let writing = activities.compactMap { item -> [String: NativeJSONValue]? in
-                        guard let start = corrected[item.id], let fields = NativeToolActivityText.fields(start.request),
+                        guard item.id == revision || corrected.values.contains(where: { $0.id == item.id }),
+                              let fields = NativeToolActivityText.fields(item.request),
                               NativeTaskTools.createsDocument(fields) else { return nil }
                         return fields
                     }
@@ -251,7 +260,7 @@ struct NativeHostChat: Sendable {
                                           let handoff = await acceptedHandoff?() {
                             NativeCompanionHandoff.replacesProposal(proposal, read: read, asked: input, start: repaired, handoff: handoff)
                         } else { false }
-                        let actions = attempts(activities, record: record, failures: failures) + (replaced ? [] : direct).map {
+                        let actions = attempts(activities, record: record, failures: failures, revision: revision) + (replaced ? [] : direct).map {
                             NativeHostAction.Attempt(title: $0, failed: true, outcome: "It wasn’t possible to " + NativeToolLoop.escapedEvidence($0) + " directly.")
                         }
                         let retryOutcome: String?
@@ -388,6 +397,10 @@ extension ChatStore {
                               acceptedHandoff: { [weak self] in
                                   guard let self else { return nil }
                                   return NativeCompanionHandoff.accepted(in: self.nativeTaskReferences, for: turn)
+                              },
+                              acceptedRevision: { [weak self] in
+                                  guard let self else { return nil }
+                                  return NativeCompanionHandoff.replacement(in: self.nativeTaskReferences, for: turn)
                               },
                               messageID: turn.assistantMessageID.uuidString.lowercased(), authorizeProgress: { [weak self] in
                                   guard let self else { return false }
