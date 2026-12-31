@@ -127,6 +127,9 @@ struct NativeWeatherReview: Sendable {
         if words.range(of: #"(?:^|\bthe )(?:station|provider)"# + change, options: .regularExpression) != nil {
             if NativeOnItsOwn.tokens(previous).contains("weather") || NativeOnItsOwn.tokens(words).contains("weather") { return true }
         }
+        if words.contains(#/\b(?:here(?:'s| is)|this is|that is|here are) (?:the |a |your )?(?:fresh|new) (?:apple )?weather (?:lookup|check|reading|report|observation)\b/#) { return true }
+        if words.contains(#/\b(?:this|that|it) (?:is|was) (?:a )?(?:fresh|new) (?:reading|observation)\b/#),
+           words.contains(#/\b(?:weather|reuse|earlier|previous|station)\b/#) { return true }
         let lookup = #"\b(?:i|we)(?:'ve| have)? (?:just |now )?(?:ran|run|made|pulled|got|checked|fetched|completed) (?:a |the )?(?:fresh |new |another )?(?:apple )?weather\b"#
         return words.split(separator: #/\b(?:and|but|as|than|since)\b/#).contains { clause in
             guard let claim = clause.range(of: lookup, options: .regularExpression) else { return false }
@@ -151,6 +154,7 @@ struct NativeWeatherReview: Sendable {
         }
         guard !fragments.isEmpty else { return nil }
         let index: Int?
+        var fallback = "I don’t have a new weather reading."
         if let selected {
             index = selected.observation
         } else {
@@ -161,7 +165,16 @@ struct NativeWeatherReview: Sendable {
                 let lead = asked[..<span.lowerBound].last
                 return lead == nil || ["at", "for", "in", "from", "near", "use", "check"].contains(lead)
             }
-            guard !matches.isEmpty else { return nil }
+            if matches.isEmpty {
+                let unnamedRegion = history.readings.indices.filter { index in
+                    let city = NativeOnItsOwn.tokens(history.readings[index].place)
+                    return history.places[index].isEmpty && !city.isEmpty && asked.firstRange(of: city) != nil
+                }
+                guard !unnamedRegion.isEmpty && asked.contains("weather") else { return nil }
+                if let first = unnamedRegion.first, unnamedRegion.allSatisfy({ history.readings[$0] == history.readings[first] }) {
+                    fallback += " " + Self.recap(history.readings[first], repeated: unnamedRegion.count > 1)
+                }
+            }
             index = Set(matches.map { history.places[$0] }).count == 1
                 ? matches.max { history.readings[$0].observedAt < history.readings[$1].observedAt } : nil
         }
@@ -173,7 +186,7 @@ struct NativeWeatherReview: Sendable {
         } ?? false
         for number in selected?.unsupported ?? [] { fragments[number] = "" }
         let decision = Decision(unsupported: Array(fragments.keys), observation: index)
-        return correcting(decision, repeated: repeated, fragments: fragments)
+        return correcting(decision, fallback: fallback, repeated: repeated, fragments: fragments)
     }
 
     func earlierDisplay(asked: String) -> String? {

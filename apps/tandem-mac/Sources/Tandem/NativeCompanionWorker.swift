@@ -118,6 +118,7 @@ struct NativeCompanionCheckpoint: Codable, Equatable, Sendable {
     var confirmedCounts: [String: Int]?
     var sources: [NativeTaskSource]?
     var weatherResult: String?
+    var weatherArguments: [String: NativeJSONValue]?
     var aliases: [String: Int]?
     var refused: [String]?
     var refusals: [String]?
@@ -147,7 +148,7 @@ struct NativeCompanionCheckpoint: Codable, Equatable, Sendable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case workerReader, portableRevision, assignmentProgress, transcript, rounds, calls, attempt, pending, effects, keep, requestedResults, confirmedCounts, sources, aliases, note, finishing, carriedOn, needsReport, summaryOnly, repairs, weatherResult, steps, workPlan, workingNotes
+        case workerReader, portableRevision, assignmentProgress, transcript, rounds, calls, attempt, pending, effects, keep, requestedResults, confirmedCounts, sources, aliases, note, finishing, carriedOn, needsReport, summaryOnly, repairs, weatherResult, weatherArguments, steps, workPlan, workingNotes
         case historyRevision = "dshRevision"
         case usesHistory = "dsh"
         case modelAttempt = "dshAttempt"
@@ -188,6 +189,7 @@ struct NativeCompanionCheckpoint: Codable, Equatable, Sendable {
         plain.earlierUndone = nil
         plain.steps = nil
         plain.workingNotes = nil
+        plain.weatherArguments = nil
         for index in plain.effects.indices {
             plain.effects[index].action = nil
             plain.effects[index].settled = nil
@@ -262,10 +264,12 @@ struct NativeCompanionCheckpoint: Codable, Equatable, Sendable {
             decoder.dateDecodingStrategy = .iso8601
             if let report = try? decoder.decode(NativeWeatherReport.self, from: data) {
                 weatherResult = String(decoding: data, as: UTF8.self)
+                weatherArguments = nil
                 if let lookup = NativeWeatherLookup(definition, arguments) {
                     let confirmed = lookup.confirmed(by: report, request: typedRequest)
                     for action in confirmed { settle(action) }
                     if !confirmed.isEmpty {
+                        weatherArguments = arguments
                         let noticeID = lookup.noticeIdentity(request: typedRequest)
                         let retries = effects.filter {
                             $0.weatherNoticeID == noticeID && ($0.outcome == "failed" || $0.reason == NativeHandedOffGate.unsure.reason)
@@ -1628,6 +1632,7 @@ struct NativeCompanionRun {
                        NativeCompanionWorker.notRunLine(remaining), correction,
                        checkpoint.repairs?.askedForUnavailable == true ? NativeTheseusWorker.unavailableStepMessage : nil].compactMap { $0 }
         if text.isEmpty, shown, !notices.isEmpty, unresolved.contains(where: { $0.weatherNoticeID != nil }) { text = notices.removeFirst() }
+        if stop == nil, let reading = NativeWeatherAnswer(checkpoint) { text = reading.checked(text) }
         let finished = try NativeCompanionWorker.report(checkpoint, assignment: dot.assignment, text: text, keep: checkpoint.keep, stop: stop, notices: shown ? notices : [],
                                                         usedNoTool: usedNoTool && checkpoint.keep != true, inReply: dot.inReply)
         let standing = authority()

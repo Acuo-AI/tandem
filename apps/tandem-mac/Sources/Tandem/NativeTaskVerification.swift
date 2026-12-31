@@ -576,6 +576,12 @@ extension NativeCompanionRun {
                 }
                 checks.append(try await verifyFile(request, assignment: assignment, record: record, records: records, requests: requested, checkpoint: &checkpoint))
             case .action:
+                if NativeWeatherAnswer.isLookup(request, assignment: assignment) {
+                    let read = NativeWeatherAnswer(checkpoint)
+                    let matched = read?.matches(assignment) == true && body["weatherResult"] as? String == checkpoint.weatherResult
+                    checks.append(.init(label: NativeWeatherAnswer.label, status: matched ? .verified : .uncertain, receipt: nil, lookup: true))
+                    continue
+                }
                 let record = records.last { item in
                     guard !used.contains(item.digest), let definition = definition(named: item.proposal.function) else { return false }
                     return item.checks(request, definition: definition)
