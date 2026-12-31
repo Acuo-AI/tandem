@@ -53,7 +53,8 @@ struct NativeServiceEquipment {
 
     private func unsupported(_ claim: String, subject: String, location: Bool) -> Check? {
         func normalized(_ name: String) -> String {
-            name.lowercased().split(whereSeparator: \.isWhitespace).joined(separator: " ")
+            name.lowercased().replacingOccurrences(of: #"["“”]"#, with: "", options: .regularExpression)
+                .split(whereSeparator: \.isWhitespace).joined(separator: " ")
                 .trimmingCharacters(in: CharacterSet.whitespacesAndNewlines.union(.punctuationCharacters))
         }
         func belongs(_ part: String, to row: NativeServiceEvidence.Entity) -> Bool {
@@ -133,8 +134,37 @@ struct NativeServiceEquipment {
         return (kept + [unknown]).joined(separator: " ")
     }
 
-    func supported(_ text: String) -> String {
-        guard !observed.isEmpty else { return text }
+    private static let explanation = try! NSRegularExpression(pattern: #"""
+        (?ix)\s+\((?:(?:likely|probably|apparently|possibly|presumably)\s+)?
+        (?:(?:used|meant|designed)\s+)?(?:for|to)\s+([^()\n°]+)\)
+        (?:\s+rather\s+than\s+(?:[\w'-]+\s+){0,4}(?:thermostats?|controllers?|devices?|room)\b)?
+        """#)
+
+    private func checkedAsides(_ text: String) -> String {
+        let source = text as NSString
+        let whole = NSRange(location: 0, length: source.length)
+        let asides = Self.explanation.matches(in: text, range: whole)
+        guard !asides.isEmpty else { return text }
+        let held = NativeServiceDisplay.protectedSpans(text) + Self.quote.matches(in: text, range: whole).map(\.range)
+        let claims = Self.claim.matches(in: text, range: whole)
+        let breaks = Self.separator.matches(in: text, range: whole)
+        var result = text
+        for aside in asides.reversed() where !held.contains(where: { NSLocationInRange(aside.range.location, $0) }) {
+            let end = claims.last(where: { NSMaxRange($0.range) == aside.range.location })?.range.location ?? aside.range.location
+            let start = breaks.last(where: { $0.range.location < end }).map { NSMaxRange($0.range) } ?? 0
+            let clause = Self.clause.matches(in: text, range: NSRange(start..<end)).last
+            let subject = source.substring(with: NSRange((clause.map { NSMaxRange($0.range) } ?? start)..<end))
+            let claim = source.substring(with: aside.range(at: 1))
+            if unsupported(claim, subject: subject, location: false) != nil, let range = Range(aside.range, in: result) {
+                result.removeSubrange(range)
+            }
+        }
+        return result
+    }
+
+    func supported(_ original: String) -> String {
+        guard !observed.isEmpty else { return original }
+        let text = checkedAsides(original)
         let source = text as NSString
         let whole = NSRange(location: 0, length: source.length)
         let claims = Self.claim.matches(in: text, range: whole)

@@ -118,6 +118,12 @@ struct NativeServiceEvidence {
     private var usedStateService = false
     private var services = Set<String>()
     private var display = NativeServiceDisplay()
+    private var temperature: NativeServiceTemperature?
+    var temperatureFallback: NativeChatToolCall? { temperature?.fallback }
+
+    mutating func temperatureCall(offered: [NativeToolDefinition], activities: [NativeToolActivity]) -> NativeChatToolCall? {
+        temperature?.next(offered, activities: activities, states: states)
+    }
 
     private static func acceptsList(_ schema: NativeJSONValue) -> Bool {
         let type = schema.field("type")
@@ -125,8 +131,10 @@ struct NativeServiceEvidence {
         return ["anyOf", "oneOf"].contains { schema.field($0).arrayValue?.contains(where: acceptsList) == true }
     }
 
-    mutating func prepare(_ history: [NativeChatMessage], offered: [NativeToolDefinition]) -> [NativeChatMessage] {
-        display.request = history.last(where: { $0.role == "user" })?.content ?? ""
+    mutating func prepare(_ history: [NativeChatMessage], offered: [NativeToolDefinition], assignment: String? = nil) -> [NativeChatMessage] {
+        let user = history.filter { $0.role == "user" }
+        display.request = user.last?.content ?? ""
+        temperature = NativeServiceTemperature(assignment ?? display.request, previous: user.dropLast().last?.content)
         reads = Set(offered.filter { $0.effect == .read }.map(\.id))
         let connected = offered.filter { $0.serviceID != nil && $0.effect == .read }
         for tool in connected {
@@ -322,6 +330,11 @@ struct NativeServiceEvidence {
     }
 
     mutating func correction(_ reply: String, activities: [NativeToolActivity], promise: NativeCompanionPromiseCheck?, canRead: Bool) async throws -> String? {
+        let note = try await review(reply, activities: activities, promise: promise, canRead: canRead)
+        return canRead ? temperature?.correction(note) ?? note : note
+    }
+
+    private mutating func review(_ reply: String, activities: [NativeToolActivity], promise: NativeCompanionPromiseCheck?, canRead: Bool) async throws -> String? {
         let stale = !priorServices.isEmpty && !priorServices.contains { service in
             states[service]?.values.contains(where: \.hasReading) == true
         }
@@ -380,6 +393,6 @@ struct NativeServiceEvidence {
     static let closed = "Use only observations already in hand. Keep verified findings, distinguish earlier results from current ones, and say which checks are missing. Report each feature's state separately from the device and each member separately from the group."
 
     func shown(_ text: String, activities: [NativeToolActivity]) -> String {
-        display.shown(text, activities: activities)
+        display.shown(temperature?.checked(text, states: states) ?? text, activities: activities)
     }
 }

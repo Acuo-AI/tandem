@@ -73,6 +73,7 @@ enum NativeServiceContextSelftest {
     }
 
     static func run() async throws {
+        try await readingSource()
         try await serviceAnswers()
         try await longRead()
         let records = catalog()
