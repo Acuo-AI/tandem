@@ -73,6 +73,7 @@ enum NativeServiceContextSelftest {
     }
 
     static func run() async throws {
+        try await longRead()
         let records = catalog()
         let server = try NativeMCPServerConfiguration(id: Fixture.serverID, name: serviceName, endpoint: Fixture.endpoint,
             readTools: Set(records.map(\.name)).subtracting([write]), actTools: [write], scopes: ["focused", IntegrationsText.ownWorkScope])

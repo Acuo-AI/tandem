@@ -3,6 +3,7 @@ import Foundation
 struct NativeServiceDisplay {
     private var names: [String: String] = [:]
     private var equipment = NativeServiceEquipment()
+    private var counts = NativeServiceCounts()
     var request = ""
 
     static func asksForIdentifiers(_ request: String) -> Bool {
@@ -33,7 +34,12 @@ struct NativeServiceDisplay {
             display.rememberEntities(arguments)
             guard let value = try? NativeJSONValue.readJSON(Data(message.content.utf8), maximumBytes: NativeMCPSDKConnection.responseBytes) else { continue }
             let direct = reads[call.name].flatMap { NativeServiceEvidence.directID($0, arguments: arguments) }
-            for record in NativeServiceEvidence.Entity.records(value, direct: direct) { display.observe(record) }
+            var listed = false
+            let records = NativeServiceEvidence.Entity.records(value, direct: direct) { _ in listed = true }
+            for var record in records {
+                record.directoryMatch = listed
+                display.observe(record, source: reads[call.name]?.readingSource)
+            }
         }
         return display.names.isEmpty ? nil : display
     }
@@ -61,13 +67,14 @@ struct NativeServiceDisplay {
         String(id.split(separator: ".").last ?? "").replacingOccurrences(of: "_", with: " ").capitalized
     }
 
-    mutating func observe(_ row: NativeServiceEvidence.Entity, current: Bool = true) {
+    mutating func observe(_ row: NativeServiceEvidence.Entity, current: Bool = true, source: String? = nil) {
         for member in row.members where Self.identifier(member) && names[member] == nil { names[member] = Self.label(member) }
         guard Self.identifier(row.id) else { return }
         let name = NativeToolRepair.plain(row.name ?? "")
         let safe = !name.isEmpty && name.allSatisfy { $0.isLetter || $0.isNumber || " '-".contains($0) }
         names[row.id] = safe ? name : names[row.id] ?? Self.label(row.id)
         if current { equipment.observe(row) }
+        if current, let source { counts.observe(row, source: source) }
     }
 
     static func subject(_ value: String?) -> String? {
@@ -103,7 +110,7 @@ struct NativeServiceDisplay {
         if Self.asksForIdentifiers(request) {
             display.names = display.names.filter { !Self.identifier($0.key) }
         }
-        let supported = display.equipment.supported(text)
+        let supported = display.equipment.supported(display.counts.checked(text, request: request))
         return Self.clean(supported, names: display.names, marked: Self.literals(supported))
     }
 
