@@ -4,7 +4,11 @@ extension NativeWeatherSelftest {
     static func earlierReadings() async throws {
         let require = NativeTaskFixture.require
         try await signedTime()
+        try await delayedRetry(#"{"kind":"outcome"}"#, wording: .split)
+        try await delayedRetry(nil, wording: .split)
         try await receiptChecks()
+        try await delayedRetry(#"{"kind":"outcome"}"#, wording: .unchanged)
+        try await delayedRetry(nil, wording: .unchanged)
         try await delayedRetry(nil, wording: .fresh, withoutRegion: true)
         try await delayedRetry(nil, wording: .fresh, single: true)
         try await delayedRetry(#"{"kind":"outcome"}"#, wording: .fresh, single: true)
@@ -68,6 +72,8 @@ extension NativeWeatherSelftest {
         for reply in ["The observation was 104 minutes old when you asked. I can’t tell whether the station has updated.",
                       "Has the weather station updated since then?", "The train station has updated the departure board.",
                       "Was the observation taken two minutes ago?",
+                      "I just ran a fresh lookup for train tickets. Apple Weather returned the same observation.",
+                      "The last lookup returned no newer observation.", "I can’t tell whether Apple Weather recorded anything newer.",
                       "The office thermometer reading was taken two minutes ago.", "I didn’t run a new weather check.",
                       "I ran a fresh Apple Weather lookup earlier.", "Want me to run a new weather check?",
                       "Earlier I ran a fresh Apple Weather lookup and reported what it returned.",
@@ -186,7 +192,7 @@ extension NativeWeatherSelftest {
                     && NativeChatCompactor.rendered(attempted).contains("did not run"), "A real unsuccessful proposal stays unsuccessful in a summary")
     }
 
-    private enum Wording { case original, separate, comparison, caveat, fresh }
+    private enum Wording { case original, separate, comparison, caveat, fresh, unchanged, split }
 
     @MainActor
     private static func delayedRetry(_ verdict: String?, wording: Wording = .original, includeOlder: Bool = false, single: Bool = false, withoutRegion: Bool = false) async throws {
@@ -201,6 +207,11 @@ extension NativeWeatherSelftest {
         let introduction: String
         let station: String
         switch wording {
+        case .unchanged, .split:
+            let link = wording == .split ? ". " : ", and it returned the same latest observation still on file - "
+            introduction = "I just ran a fresh lookup a moment ago" + link
+                + "Apple Weather hadn't recorded anything newer. So the current conditions in Albany, New York are:"
+            station = "Observation time: 5:16 PM Eastern, Jan 15, 2027."
         case .fresh:
             introduction = "Done, here's the fresh Apple Weather lookup for Albany, New York, observed at 5:16 PM."
             station = "This is a new reading, not a reuse of the earlier one."
@@ -288,6 +299,11 @@ extension NativeWeatherSelftest {
         try require(wording != .caveat || (text.contains("I can’t tell whether the station has updated.") &&
                     text.contains("Was the observation taken two minutes ago?")), "Keep the caveat and the question.")
         try require(wording != .comparison || text.contains("The last two observations agree."), "A supported comparison stays intact.")
+        if wording == .unchanged || wording == .split {
+            try require(!text.contains("just ran") && !text.contains("still on file") && !text.contains("recorded anything newer")
+                        && !text.contains("current conditions") && text.contains("earlier") && text.contains("Jan 15, 2027"),
+                        "A repeated observation does not prove another lookup or anything about the provider's records: \(text)")
+        }
         if withoutRegion {
             try require(text == answer.text && !text.contains("Albany, New York") && text.contains("same observation")
                         && text.contains("5:16") && text.contains("8°C") && text.contains("14 km/h") && text.contains("Take a jacket.")

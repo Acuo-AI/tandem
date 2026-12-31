@@ -114,10 +114,12 @@ struct NativeWeatherReview: Sendable {
         return (verdict, checkingTime(request, selected: selected) ?? selected.map { correcting($0) })
     }
 
-    private func unsupportedTime(_ passage: String, after previous: String) -> Bool {
+    private func unsupportedTime(_ passage: String, after previous: String, weatherLookup: Bool) -> Bool {
         guard !passage.hasSuffix("?") else { return false }
         let words = NativeOnItsOwn.plain(passage.replacingOccurrences(of: "’", with: "'"))
         guard words.range(of: #"\b(?:whether|if|unclear|unknown)\b"#, options: .regularExpression) == nil else { return false }
+        if NativeWeatherAnswer.claimsInventory(words, after: previous) { return true }
+        if weatherLookup && words.contains(#/^(?:i|we)(?:'ve)? (?:just )?(?:ran|run|made|completed) (?:a |the )?(?:new|fresh) (?:lookup|query|check)(?: a moment ago| just now)?$/#) { return true }
         let age = #"\b(?:seconds?|minutes?|hours?|days?|mins?|hrs?) (?:ago|before (?:now|this (?:answer|reply)))\b"#
         if words.range(of: age, options: .regularExpression) != nil,
            words.range(of: #"\b(?:weather|observed|observation|(?:the|this) reading)\b"#, options: .regularExpression) != nil { return true }
@@ -142,11 +144,23 @@ struct NativeWeatherReview: Sendable {
         var fragments = [Int: String]()
         var previous = ""
         let boundary = #/(?i)(?:(?:,?\s+(?:but|while|whereas|although)|,\s+and|;)\s+|\s+and\s+(?=i\b|we\b|the\b|this\b))(?![^()]*\))/#
+        let askedForWeather = request.contains(#/(?i)\b(?:weather|forecast)\b/#)
+        var rejectedLookup = false
         for (number, passage) in passages.enumerated() {
+            let nearby = passages[max(0, number - 1)..<min(passages.count, number + 2)]
+            let weather = passage.contains(#/(?i)\bweather\b/#)
+                || askedForWeather && nearby.contains { $0.contains(#/(?i)\b(?:weather|observation)\b/#) }
+            let previousLookup = rejectedLookup
+            rejectedLookup = false
             let clauses = passage.split(separator: boundary)
             let kept = clauses.map(String.init).filter { clause in
                 defer { previous = clause }
-                return !unsupportedTime(clause, after: previous)
+                if previousLookup && NativeOnItsOwn.plain(clause).contains(#/^(?:so )?(?:the )?current (?:weather|conditions) (?:in|for) .+ (?:is|are)$/#) { return false }
+                if unsupportedTime(clause, after: previous, weatherLookup: weather) {
+                    rejectedLookup = weather
+                    return false
+                }
+                return true
             }
             if kept.count < clauses.count {
                 fragments[number] = kept.map { $0.last?.isPunctuation == true ? $0 : $0 + "." }.joined(separator: " ")
