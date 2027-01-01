@@ -155,6 +155,40 @@ extension NativeServiceContextSelftest {
         let supported = "Controller A controls the aquarium pump."
         let purposeRead = try await readReport(delegated, window: automatic, request: request, path: [[studio, known]], draft: answer + " " + supported)
         try require(purposeRead == answer + " " + supported, "Keep a purpose explicitly supplied by the connected service")
+        let path = [[studio, device, known]]
+        let paired = answer + " Studio Blue Controller reads 76.4 °F. Controller A reads 75 °F."
+        let reversed = answer + " Studio Blue Controller reads 75 °F. Controller A reads 76.4 °F."
+        let conflict = answer + " Studio Blue Controller is in cool mode. The studio thermostat reads 76.4 °F."
+        let consistent = try await readReport(delegated, window: small, request: request, path: path, draft: paired)
+        let crossed = try await readReport(delegated, window: small, request: request, path: path, draft: reversed)
+        let duplicate = try await readReport(delegated, window: small, request: request, path: path, draft: conflict)
+        let sent = try await temperatureTurn(direct, small, request, [studio, device, known], reversed)
+        print("  paired readings \(consistent) | \(crossed) | \(duplicate) | \(sent.content)")
+        try require(consistent == paired && crossed == paired && sent.content == paired &&
+                    duplicate == answer + " Studio Blue Controller is in cool mode.",
+                    "Keep each reported temperature with its own device even when another has the reported value")
+        let written = paired.replacingOccurrences(of: "°F", with: "degrees Fahrenheit")
+        let swapped = reversed.replacingOccurrences(of: "°F", with: "degrees Fahrenheit")
+        let inconsistent = conflict.replacingOccurrences(of: "°F", with: "degrees Fahrenheit")
+        let preserved = try await readReport(delegated, window: small, request: request, path: path, draft: written)
+        let reordered = try await readReport(delegated, window: small, request: request, path: path, draft: swapped)
+        let removed = try await readReport(delegated, window: small, request: request, path: path, draft: inconsistent)
+        let checked = try await temperatureTurn(direct, small, request, [list], inconsistent)
+        print("  written units \(preserved) | \(reordered) | \(removed) | \(checked.content)")
+        let failure = "A separate state lookup failed for the unknown light."
+        let unavailableLight = NativeChatToolCall(id: "unavailable", name: read, arguments: #"{"entity_id":"light.unknown"}"#)
+        var partialReports = [String]()
+        for space in [" ", "\n\n"] {
+            let report = try await readReport(delegated, window: small, request: request, path: path + [[unavailableLight]],
+                                              draft: reversed + space + failure)
+            let chat = try await temperatureTurn(direct, small, request, path[0], reversed + space + failure, then: [[unavailableLight]])
+            print("  corrected notices \(report) | \(chat.content)")
+            partialReports += [report, chat.content]
+        }
+        try require(preserved == written && reordered == written && removed == duplicate && checked.content == duplicate,
+                    "Written temperature units keep each measurement with its instrument")
+        try require(partialReports.allSatisfy { $0.contains(paired) && $0.components(separatedBy: failure).count == 2 },
+                    "One warning survives when the same line or a separate line needs a correction")
         let grouped = NativeChatToolCall(id: "members", name: read, arguments: #"{"entity_id":"light.kitchen_0"}"#)
         let allConfirmed = try await singleRead(direct, window: automatic, request: kitchen, call: grouped, draft: all, result: members)
         try require(allConfirmed.contains("9 individual lights and 1 group") && allConfirmed.contains("on") && allConfirmed.contains("Kitchen 0"),
@@ -262,11 +296,12 @@ extension NativeServiceContextSelftest {
 
     static func temperatureTurn(_ tools: [NativeToolDefinition], _ window: NativeModelWindow, _ request: String, _ proposals: [NativeChatToolCall],
                                 _ draft: String, after history: [NativeChatMessage] = [], worker: NativeHostWorker? = nil,
-                                stop: String? = nil, flag: Bool = false, directory: Bool = false, direct: Bool = false) async throws -> NativeToolTurnSnapshot {
+                                stop: String? = nil, flag: Bool = false, directory: Bool = false, direct: Bool = false,
+                                then later: [[NativeChatToolCall]] = []) async throws -> NativeToolTurnSnapshot {
         let recovery = directory ? Calls.step([("list", search, #"{"domain_filter":"climate"}"#)]) : Calls.say(draft)
         let final = direct ? Calls.step([("measured", read, #"{"entity_id":"climate.studio"}"#)]) : Calls.say(draft)
-        let transport = ScriptedNativeToolTransport(rounds: [[NativeChatStreamSnapshot(content: "", toolCalls: proposals, finishReason: "tool_calls")],
-                                                             Calls.say(draft), recovery, final, Calls.say(draft)])
+        let rounds = ([proposals] + later).map { [NativeChatStreamSnapshot(content: "", toolCalls: $0, finishReason: "tool_calls")] }
+        let transport = ScriptedNativeToolTransport(rounds: rounds + [Calls.say(draft), recovery, final, Calls.say(draft)])
         let repository = try LocalChatRepository(inMemory: true)
         let adapter = worker.map { NativeHostChat(run: NativeHostRun($0), conversation: "readings", turn: UUID().uuidString,
             attempt: "first", input: request, ledger: NativeEffectLedgerStore(database: repository.database)) }

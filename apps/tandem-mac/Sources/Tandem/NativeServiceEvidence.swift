@@ -26,10 +26,11 @@ struct NativeServiceEvidence {
         var name: String?
         let purpose: String?
         let state: String?
-        let members: [String]
+        var members: [String]
         var directoryMatch = false
+        var directReading = false
         let group: Bool?
-        let readings: [String: NativeJSONValue]
+        var readings: [String: NativeJSONValue]
         var isUpdate: Bool { id.hasPrefix("update.") }
         var hasReading: Bool {
             state?.isEmpty == false || readings.contains { key, value in
@@ -250,6 +251,11 @@ struct NativeServiceEvidence {
         return records.allSatisfy(\.isUpdate) && Set(records.map(\.id)).count == records.count
     }
 
+    static func search(_ name: String) -> Bool {
+        guard let raw = NativeToolNames.toolPart(name)?.lowercased() else { return false }
+        return raw == "search" || raw.hasSuffix("_search")
+    }
+
     static func directID(_ definition: NativeToolDefinition, arguments: [String: NativeJSONValue]) -> String? {
         guard NativeMCPServerConfiguration.isServiceTool(definition.id), definition.effect == .read,
               let action = NativeToolNames.toolPart(definition.name),
@@ -262,6 +268,7 @@ struct NativeServiceEvidence {
         guard let service = definition.serviceID, definition.effect == .read else { return }
         var searches = [NativeJSONValue]()
         let direct = Self.directID(definition, arguments: arguments)
+        display.observeRequest(arguments, source: definition.readingSource)
         let records = Entity.records(value, direct: direct) { searches.append($0) }
         if services.contains(service), let result,
            let visible = try? NativeJSONValue.readJSON(Data(result.utf8), maximumBytes: NativeMCPSDKConnection.responseBytes) {
@@ -281,10 +288,19 @@ struct NativeServiceEvidence {
         if services.contains(service) || checkedUpdates || !records.isEmpty { usedStateService = true }
         for var row in records {
             row.directoryMatch = !searches.isEmpty
+            row.directReading = records.count == 1 && row.id == direct && !row.directoryMatch
             if row.name == nil { row.name = states[service]?[row.id]?.name }
             states[service, default: [:]][row.id] = row
-            display.observe(row, source: definition.readingSource)
+            display.observe(row, source: definition.readingSource, searched: Self.search(definition.name))
         }
+    }
+
+    func membershipCall(offered: [NativeToolDefinition], activities: [NativeToolActivity]) -> NativeChatToolCall? {
+        guard !activities.isEmpty, activities.allSatisfy({ $0.state == .succeeded && $0.reads == true }) else { return nil }
+        guard let call = display.membershipCall(offered),
+              let id = NativeToolActivityText.fields(call.arguments)?["entity_id"],
+              !activities.contains(where: { $0.name == call.name && NativeToolActivityText.fields($0.request)?["entity_id"] == id }) else { return nil }
+        return call
     }
 
     private static func bulk(_ tool: NativeToolDefinition, members: [String]) -> NativeChatToolCall? {

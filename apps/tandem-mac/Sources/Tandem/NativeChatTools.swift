@@ -1062,7 +1062,9 @@ struct NativeToolLoop: Sendable {
                             group = activities.allSatisfy { $0.reads == true && $0.state == .succeeded }
                                 ? try await evidence.groupCall(offered: offered, promise: promise) : nil
                         }
-                        let temperatureFallback = evidence.temperatureFallback
+                        let membership = !companion && group == nil && round <= Self.maximumRounds && callCount < Self.maximumCalls
+                            ? evidence.membershipCall(offered: offered, activities: activities) : nil
+                        let readingFallback = evidence.temperatureFallback ?? membership
                         let research = !companion && activities.contains(where: NativeResearchHandoff.confirmed)
                         let handedOff = companion && round == 2 && !waitingForResult.isEmpty && !failedStart() && recordedRefusals.isEmpty &&
                             NativeCompanionHandoff.completeQuestion(activities, asked: promise?.assignment ?? "", content: content,
@@ -1131,7 +1133,7 @@ struct NativeToolLoop: Sendable {
                                     }
                                     timing?.mark(reason)
                                     let stream = transport.askingUsage().stream(messages: request.history, model: model, tools: schemas, validateRequest: validate)
-                                    if let temperatureFallback { return NativeServiceTemperature.retry(stream, fallback: temperatureFallback) }
+                                    if let readingFallback { return NativeServiceTemperature.retry(stream, fallback: readingFallback) }
                                     guard round == 1, publicSearch == nil else { return stream }
                                     return NativeResearchSelection.selecting(stream, request: searchRequest, offered: offered, promise: promise)
                                 }

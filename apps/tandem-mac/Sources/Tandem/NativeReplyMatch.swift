@@ -320,7 +320,7 @@ extension NativeCompanionRun {
         environment.host != nil || checkpoint.usesHistory == true || checkpoint.effects.contains { $0.undone && $0.weatherNoticeID != nil }
     }
 
-    func serviceStatus(_ checkpoint: NativeCompanionCheckpoint) -> NativeServiceCounts.Status? {
+    func serviceStatus(_ checkpoint: NativeCompanionCheckpoint) -> NativeServiceDisplay.Status? {
         guard checkpoint.steps?.contains(where: { $0.lookup == true && NativeMCPServerConfiguration.isServiceTool($0.tool) }) == true,
               let revision = checkpoint.historyRevision else { return nil }
         let store = NativeTheseusStateStore(database: environment.tasks.database)
@@ -407,7 +407,7 @@ extension NativeCompanionRun {
             let draft = Artifact.opened(text)
             reply = try await match.reconciled(draft, rejected: draft)
         }
-        let answer = reading?.includingAnswer(reply) ?? reply
+        let answer = reading?.includingAnswer(reply, outcome: line, original: ran.isEmpty ? text : nil) ?? reply
         return answer == text ? nil : answer
     }
 }
