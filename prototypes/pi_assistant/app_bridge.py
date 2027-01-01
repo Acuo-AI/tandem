@@ -35,14 +35,15 @@ async def serve(boot: dict) -> None:
         app = create_app(Path(boot['root']), boot['node'], instance_id=boot['channel'], model_transport=transport, ui_capability=boot['ui_capability'], persistent=boot.get('persistent', False))
         server = uvicorn.Server(uvicorn.Config(app, access_log=False, log_level='warning', timeout_graceful_shutdown=2))
         async def supervise() -> None:
-            while not server.started:
-                if transport.closed.is_set():
-                    server.should_exit = True
-                    return
-                await asyncio.sleep(.01)
-            transport.send({'op': 'ready', 'channel': boot['channel'], 'port': listener.getsockname()[1]})
-            await transport.closed.wait()
-            server.should_exit = True
+            try:
+                while not server.started:
+                    if transport.closed.is_set():
+                        return
+                    await asyncio.sleep(.01)
+                transport.send({'op': 'ready', 'channel': boot['channel'], 'port': listener.getsockname()[1]})
+                await transport.closed.wait()
+            finally:
+                server.should_exit = True
         watcher = asyncio.create_task(supervise())
         try:
             await server.serve(sockets=[listener])

@@ -3,10 +3,25 @@ import json
 import os
 import re
 import uuid
+from collections import deque
+from dataclasses import dataclass
 from typing import Any, Protocol
 
 from .native import NativeMockTransport, identifier
 from .process import PiFailure
+
+
+_OUTPUT = 1
+_WRITE_TIMEOUT = .5
+
+
+@dataclass
+class _Frame:
+    data: memoryview
+    request_id: str | None
+    deadline: float
+    offset: int = 0
+    waiter: asyncio.Future[dict[str, Any]] | None = None
 
 
 class ModelTransport(Protocol):
@@ -51,6 +66,8 @@ class AppModelTransport:
         self.closed = asyncio.Event()
         self.scope_changed = asyncio.Event()
         self.buffer = bytearray()
+        self.outgoing: deque[_Frame] = deque()
+        self.write_timer: asyncio.TimerHandle | None = None
         self.started = False
 
     async def start(self) -> None:
@@ -58,7 +75,7 @@ class AppModelTransport:
             raise PiFailure('app_started')
         self.started = True
         os.set_blocking(0, False)
-        os.set_blocking(1, False)
+        os.set_blocking(_OUTPUT, False)
         asyncio.get_running_loop().add_reader(0, self.readable)
 
     def readable(self) -> None:
@@ -99,7 +116,10 @@ class AppModelTransport:
             ok = frame.get('ok')
             if type(ok) is not bool or set(frame) != {'op', 'id', 'ok', 'result' if ok else 'error'}:
                 raise PiFailure('app_reply')
-            future = self.pending.pop(identifier(frame['id']), None)
+            request_id = identifier(frame['id'])
+            if any(item.request_id == request_id for item in self.outgoing):
+                raise PiFailure('app_reply')
+            future = self.pending.pop(request_id, None)
             if future is None or future.done():
                 raise PiFailure('app_reply')
             if ok and isinstance(frame['result'], dict):
@@ -115,12 +135,83 @@ class AppModelTransport:
         data = json.dumps(value, separators=(',', ':'), allow_nan=False).encode() + b'\n'
         if len(data) > 65536:
             raise PiFailure('app_frame')
+        deadline = asyncio.get_running_loop().time() + _WRITE_TIMEOUT
+        request_id = None if value.get('op') == 'cancel' else value.get('id')
+        self.outgoing.append(_Frame(memoryview(data), request_id, deadline))
+        if len(self.outgoing) == 1:
+            self._flush()
+            if self.closed.is_set():
+                raise PiFailure('app_closed')
+
+    def _stop_writing(self) -> None:
+        if self.write_timer is not None:
+            self.write_timer.cancel()
+            self.write_timer = None
+            asyncio.get_running_loop().remove_writer(_OUTPUT)
+
+    def _flush(self) -> None:
+        loop = asyncio.get_running_loop()
         try:
-            if os.write(1, data) != len(data):
-                raise PiFailure('app_write')
-        except (OSError, PiFailure):
+            while self.outgoing:
+                frame = self.outgoing[0]
+                if loop.time() >= frame.deadline:
+                    raise TimeoutError
+                if frame.waiter is not None and frame.waiter.cancelled():
+                    return
+                try:
+                    count = os.write(_OUTPUT, frame.data[frame.offset:])
+                except (BlockingIOError, InterruptedError):
+                    if self.write_timer is None:
+                        self.write_timer = loop.call_at(frame.deadline, self.close)
+                        loop.add_writer(_OUTPUT, self._flush)
+                    return
+                if not 0 < count <= len(frame.data) - frame.offset:
+                    raise BrokenPipeError
+                frame.offset += count
+                if frame.offset == len(frame.data):
+                    self.outgoing.popleft()
+                    self._stop_writing()
+        except (OSError, ValueError, RuntimeError):
             self.close()
-            raise PiFailure('app_closed') from None
+
+    def _cancel(self, request_id: str) -> None:
+        for index, frame in enumerate(self.outgoing):
+            if frame.request_id == request_id:
+                self.pending.pop(request_id).cancel()
+                if frame.offset:
+                    self.close()
+                else:
+                    del self.outgoing[index]
+                    if index == 0:
+                        self._stop_writing()
+                        self._flush()
+                return
+        try:
+            self.send({'op': 'cancel', 'id': request_id, 'channel': self.channel})
+        except PiFailure:
+            self.close()
+
+    async def _request(self, frame: dict[str, Any], timeout: float) -> dict[str, Any]:
+        request_id = frame['id']
+        future = asyncio.get_running_loop().create_future()
+        self.pending[request_id] = future
+        try:
+            self.send(frame)
+        except BaseException:
+            self.pending.pop(request_id, None)
+            if future.done():
+                future.exception()
+            raise
+        waiter = asyncio.shield(future)
+        if self.outgoing and self.outgoing[-1].request_id == request_id:
+            self.outgoing[-1].waiter = waiter
+        try:
+            return await asyncio.wait_for(waiter, timeout)
+        except (asyncio.CancelledError, asyncio.TimeoutError):
+            future.add_done_callback(lambda done: done.exception() if not done.cancelled() else None)
+            if not future.done():
+                self._cancel(request_id)
+            raise
 
     def validate_scope(self, subject: str, role: str, mode: str, assistant: str, conversation: str) -> None:
         scope = self.scopes.get((subject, role))
@@ -152,21 +243,8 @@ class AppModelTransport:
                 if any(not isinstance(block, dict) or set(block) != {'type', 'text'} or block['type'] != 'text' or not isinstance(block['text'], str) for block in blocks):
                     raise PiFailure('app_text_only')
                 message['content'] = ''.join(block['text'] for block in blocks)
-        future = asyncio.get_running_loop().create_future()
-        self.pending[request_id] = future
         self.seen.add(request_id)
-        try:
-            self.send({'op': 'complete', 'id': request_id, 'channel': self.channel, **scope, 'messages': messages})
-            return await asyncio.wait_for(asyncio.shield(future), self.request_timeout)
-        except (asyncio.CancelledError, asyncio.TimeoutError):
-            if not future.done():
-                self.send({'op': 'cancel', 'id': request_id, 'channel': self.channel})
-                future.add_done_callback(lambda done: done.exception() if not done.cancelled() else None)
-            raise
-        except BaseException:
-            if future.done():
-                future.exception()
-            raise
+        return await self._request({'op': 'complete', 'id': request_id, 'channel': self.channel, **scope, 'messages': messages}, self.request_timeout)
 
     async def tools(self, subject: str, role: str, mode: str) -> list[dict[str, Any]]:
         result = await self.tool_request('tool_catalog', subject, role, mode)
@@ -199,23 +277,11 @@ class AppModelTransport:
         if scope is None or scope['mode'] != mode or self.closed.is_set():
             raise PiFailure('app_unauthorized')
         request_id = str(uuid.uuid4())
-        future = asyncio.get_running_loop().create_future()
-        self.pending[request_id] = future
-        try:
-            self.send({'op': op, 'id': request_id, 'channel': self.channel, **scope, **(payload or {})})
-            return await asyncio.wait_for(asyncio.shield(future), 23)
-        except (asyncio.CancelledError, asyncio.TimeoutError):
-            if not future.done():
-                if not self.closed.is_set():
-                    self.send({'op': 'cancel', 'id': request_id, 'channel': self.channel})
-                future.add_done_callback(lambda done: done.exception() if not done.cancelled() else None)
-            raise
-        except BaseException:
-            if future.done():
-                future.exception()
-            raise
+        return await self._request({'op': op, 'id': request_id, 'channel': self.channel, **scope, **(payload or {})}, 23)
 
     def close(self) -> None:
+        self._stop_writing()
+        self.outgoing.clear()
         if self.started:
             asyncio.get_running_loop().remove_reader(0)
         self.closed.set()
