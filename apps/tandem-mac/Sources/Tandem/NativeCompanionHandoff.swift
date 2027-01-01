@@ -127,10 +127,12 @@ enum NativeCompanionHandoff {
     }
 
     struct RetiredDraft {
-        private(set) var mentioned = false
+        private(set) var subject = Reference.other
         let title: [String]
         let subjects: Set<String>
         let requested: [String]?
+        let scope: Set<String>
+        static let edits: Set<String> = ["replace", "change", "revise", "rewrite", "edit", "update"]
         static let earlier: Set<String> = ["original", "first", "old", "previous", "earlier", "initial", "current", "existing", "prior"]
         static let articles: Set<String> = ["the", "your", "my", "our", "that", "this"]
 
@@ -141,10 +143,13 @@ enum NativeCompanionHandoff {
             subjects = Set(["document", "draft", "job", "work", "one", "version", "request"])
                 .union([heading].compactMap { $0 }).union(NativeOnItsOwn.tokens(NativeTaskTools.toolName).suffix(1))
             let words = NativeOnItsOwn.tokens(request.replacingOccurrences(of: "’", with: "'"))
-            let edits: Set<String> = ["replace", "change", "revise", "rewrite", "edit", "update"]
+            let tagger = NLTagger(tagSchemes: [.lexicalClass])
+            tagger.string = request
+            let tags = tagger.tags(in: request.startIndex..<request.endIndex, unit: .word, scheme: .lexicalClass)
+            scope = Set(tags.compactMap { tag, range in tag == .noun ? request[range].lowercased() : nil })
             let aliases = words.indices.compactMap { index -> [String]? in
                 let stop = words[index] == "stop" || words[index] == "cancel"
-                guard stop || edits.contains(words[index]) else { return nil }
+                guard stop || Self.edits.contains(words[index]) else { return nil }
                 let phrase = words[(index + 1)...].drop { Self.articles.contains($0) }
                     .prefix { !["and", "then", "with", "instead", "for", "to", "in"].contains($0) }
                 guard let heading, phrase.last == heading else { return nil }
@@ -159,19 +164,32 @@ enum NativeCompanionHandoff {
 
         mutating func checked(_ text: String, documents: [[String: NativeJSONValue]] = []) -> String {
             let result = reviewedDocument(text, documents: documents, outcome: nil, retired: self)
-            mentioned = result.mentions
+            subject = result.subject
             return result.text
         }
 
-        enum Reference { case other, accurate, contradiction }
+        enum Reference {
+            case other, accurate, contradiction, both, joined, offer, started, separate, otherPair
 
-        func reference(_ clause: Substring, follows: Bool) -> Reference {
+            var previous: Bool { self == .accurate || self == .contradiction }
+            var pair: Bool { self == .both || self == .joined }
+        }
+
+        func reference(_ clause: Substring, after antecedent: Reference) -> Reference {
             let words = NativeOnItsOwn.tokens(String(clause).replacingOccurrences(of: "’", with: "'"))
             func previous(_ phrase: ArraySlice<String>) -> Bool {
                 let target = phrase.drop { Self.articles.contains($0) }
                 guard let first = target.first else { return false }
                 if target.elementsEqual(title) || requested == Array(target) { return true }
-                if follows && target.elementsEqual(["it"]) { return true }
+                if antecedent.previous && target.elementsEqual(["it"]) { return true }
+                if let kind = target.last, subjects.contains(kind),
+                   target.dropLast().drop(while: { ["already", "still", "currently"].contains($0) }).elementsEqual(["running"]) { return true }
+                if subjects.contains(first) {
+                    let state = target.dropFirst().drop { ["that", "that's", "which", "is", "already", "still", "currently", "now"].contains($0) }
+                    if state.elementsEqual(["running"]) || state.elementsEqual(["underway"]) || state.elementsEqual(["in", "progress"]) {
+                        return true
+                    }
+                }
                 let named = Self.earlier.contains(first)
                 var rest = named ? target.dropFirst() : target
                 if named, ["draft", "version", "copy"].contains(rest.first ?? ""), rest.dropFirst().first == "of" {
@@ -180,14 +198,76 @@ enum NativeCompanionHandoff {
                 if rest.elementsEqual(title) || requested == Array(rest) { return true }
                 return named && (rest.isEmpty || (rest.count == 1 && subjects.contains(rest[rest.startIndex])))
             }
+            func pair(_ phrase: ArraySlice<String>) -> Reference? {
+                func current(_ phrase: ArraySlice<String>) -> Bool {
+                    let target = phrase.drop { Self.articles.contains($0) || $0 == "its" }
+                    guard let name = target.first, ["new", "replacement", "revised", "updated", "it"].contains(name) else { return false }
+                    guard target.count > 1 else { return true }
+                    guard target.count == 2, let noun = target.last else { return false }
+                    return subjects.contains(noun) || (noun.hasSuffix("s") && subjects.contains(String(noun.dropLast())))
+                }
+                let reference = phrase.drop { Self.articles.contains($0) }
+                if let join = reference.firstIndex(of: "and") {
+                    let left = reference[..<join].drop { $0 == "both" }
+                    let right = reference[(join + 1)...]
+                    return (previous(left) && current(right)) || (current(left) && previous(right)) ? .joined : nil
+                }
+                guard let quantity = reference.first, quantity == "both" || quantity == "two" else { return nil }
+                let names = reference.dropFirst().drop { Self.articles.contains($0) || $0 == "of" }
+                if names.isEmpty || names.elementsEqual(["them"]) {
+                    if antecedent == .otherPair { return .otherPair }
+                    return antecedent.previous || antecedent == .started ? .both : nil
+                }
+                guard names.count == 1, let name = names.first, name.hasSuffix("s"),
+                      subjects.contains(String(name.dropLast())) || name == "copies" else { return nil }
+                return antecedent == .otherPair ? .otherPair : .both
+            }
+            func revision(_ phrase: ArraySlice<String>, proposed: Bool) -> Reference {
+                let forms: Set<String> = ["revising", "rewriting", "fresh", "new", "revised", "replacement"]
+                let target = phrase.drop {
+                    Self.articles.contains($0) || ["a", "an", "writing", "drafting", "preparing"].contains($0) || forms.contains($0)
+                }
+                let length: Int
+                if let requested, !requested.isEmpty, target.starts(with: requested) {
+                    length = requested.count
+                } else if let noun = target.first, subjects.contains(noun) {
+                    guard noun == title.last || (["one", "version", "draft", "document"].contains(noun) &&
+                          !forms.isDisjoint(with: phrase[..<target.startIndex])) else { return .separate }
+                    length = 1
+                } else {
+                    return .other
+                }
+                let rest = target.dropFirst(length)
+                if let next = rest.first {
+                    let about = rest.drop { $0 == "aimed" || $0 == "intended" }
+                    if let topic = about.first, ["for", "on", "about", "at"].contains(topic) {
+                        let named = about.dropFirst().prefix { !["with", "using", "and", "including", "in", "from", "at", "near"].contains($0) }
+                            .filter { !Self.articles.contains($0) && !["a", "an"].contains($0) }
+                        if !named.isEmpty && scope.isDisjoint(with: named) { return .separate }
+                    } else if !["to", "with", "in", "now", "instead", "as"].contains(next), !next.hasSuffix("ed"), !next.hasSuffix("ing") {
+                        return .other
+                    }
+                }
+                return proposed ? .offer : .started
+            }
             func denied(_ terms: ArraySlice<String>) -> Bool {
                 terms.contains { ["no", "not", "cannot", "unable", "failed", "never"].contains($0) || $0.hasSuffix("n't") }
             }
             func object(after index: Int) -> Bool {
                 let phrase = words[(index + 1)...]
                 if previous(phrase) { return true }
-                let endings = [["from", "here"], ["in", "this", "chat"], ["here"], ["directly"], ["now"], ["right", "now"]]
+                let endings = [["from", "here"], ["in", "this", "chat"], ["here"], ["too"], ["as", "well"], ["directly"], ["now"], ["right", "now"]]
                 return endings.contains { phrase.suffix($0.count).elementsEqual($0) && previous(phrase.dropLast($0.count)) }
+            }
+            let edit: Set<String> = ["change", "modify", "update", "revise", "edit", "replace", "rewrite", "amend"]
+            if let action = words.firstIndex(where: edit.contains), object(after: action), denied(words[..<action]) {
+                return .contradiction
+            }
+            if let action = words.firstIndex(where: { ["start", "begin", "started", "began", "begun", "starting"].contains($0) }),
+               let actor = words.first, ["i", "i've", "i'm", "i'll", "we", "we've", "we're", "we'll"].contains(actor),
+               words[1..<action].allSatisfy({ ["can", "could", "will", "have", "already", "just", "now", "also"].contains($0) }) {
+                let proposed = ["start", "begin"].contains(words[action]) || words[1..<action].contains { ["can", "could", "will"].contains($0) }
+                return revision(words[(action + 1)...], proposed: proposed)
             }
             let stopped: Set<String> = ["stopped", "canceled", "cancelled", "halted", "pulled", "withdrawn"]
             let cancel = stopped.union(["stop", "cancel", "halt", "pull", "withdraw"])
@@ -204,26 +284,36 @@ enum NativeCompanionHandoff {
                     return .contradiction
                 }
             }
-            let auxiliary: Set<String> = ["can", "cannot", "could", "will", "may", "might", "was", "is", "has", "still"]
-            let subject = words.prefix { !auxiliary.contains($0) && !$0.hasSuffix("n't") }
+            let auxiliary: Set<String> = ["can", "cannot", "could", "will", "should", "would", "may", "might", "was", "is", "are", "has", "still"]
+            let intended = clause.contains(#/(?i)\bto\s+be\s+delivered\b/#)
+            let subject = words.prefix { !auxiliary.contains($0) && !$0.hasSuffix("n't") && !(intended && $0 == "to") }
             if !stopped.isDisjoint(with: words), previous(subject) {
                 return denied(words[...]) ? .contradiction : .accurate
             }
-            guard !denied(words[...]), words.contains(where: { ["still", "may", "might", "could", "will"].contains($0) }) else { return .other }
-            if let receive = words.firstIndex(where: { ["receive", "get"].contains($0) }) {
-                return object(after: receive) ? .contradiction : .other
+            guard !denied(words[...]) else { return .other }
+            let future = words.contains { ["still", "may", "might", "could", "will", "would", "should"].contains($0) || $0.hasSuffix("'ll") }
+            if future, let receive = words.firstIndex(where: { ["receive", "get", "see", "send", "deliver", "show"].contains($0) }) {
+                let target = words[(receive + 1)...].drop { $0 == "you" }.prefix { !["here", "soon", "later", "when"].contains($0) }
+                if let pair = pair(target) { return pair }
+                if object(after: receive) { return .contradiction }
             }
-            let delivery = words.contains { ["arrive", "appear", "delivered"].contains($0) } || clause.contains(#/(?i)\b(?:show\s+up|come\s+through)\b/#)
-            return previous(subject) && delivery ? .contradiction : .other
+            let pending = clause.contains(#/(?i)\b(?:is|are)\s+(?:still\s+)?(?:running|underway|coming|in\s+progress|on\s+the\s+way|being\s+(?:written|delivered))\b/#)
+            let delivery = words.contains { ["arrive", "appear", "deliver", "delivered", "finish"].contains($0) } ||
+                clause.contains(#/(?i)\b(?:show\s+up|come\s+through|reach\s+you)\b/#)
+            guard pending || intended || (future && delivery) else { return .other }
+            if let pair = pair(subject) { return pair }
+            return previous(subject) ? .contradiction : .other
         }
     }
 
-    static func documentReply(_ text: String, documents: [[String: NativeJSONValue]], outcome: String) -> String {
-        reviewedDocument(text, documents: documents, outcome: outcome, retired: nil).text
+    static let revisionReceipt = "I’ve started revising the document."
+
+    static func documentReply(_ text: String, documents: [[String: NativeJSONValue]], outcome: String, retired: RetiredDraft? = nil) -> String {
+        reviewedDocument(text, documents: documents, outcome: outcome, retired: retired).text
     }
 
     private static func reviewedDocument(_ text: String, documents: [[String: NativeJSONValue]], outcome: String?,
-                                         retired: RetiredDraft?) -> (text: String, mentions: Bool) {
+                                         retired: RetiredDraft?) -> (text: String, subject: RetiredDraft.Reference) {
         let names = documents.compactMap { NativeActionDescription.string($0, "title") }
         let headings = names.map(documentHeading)
         let titles = Set(headings.compactMap(\.last))
@@ -271,12 +361,13 @@ enum NativeCompanionHandoff {
         }
         let draft = NativeServiceDisplay.review(Artifact.opened(text), keepingInlineCode: true)
         var changes = [(Range<String.Index>, String)]()
-        var follows = retired?.mentioned == true
+        var antecedent = retired?.subject ?? .other
+        var announced = false
         draft.prose.enumerateSubstrings(in: draft.prose.startIndex..<draft.prose.endIndex, options: .bySentences) { part, range, _, _ in
             guard let sentence = part?.trimmingCharacters(in: .whitespacesAndNewlines), !sentence.isEmpty else { return }
             let parts = retired == nil
                 ? sentence.split(separator: #/(?i);\s*|,?\s+(?:but|and|yet|while|although|however),?\s+/#)
-                : sentence.split(separator: #/(?i);\s*|\s+\p{Pd}\s+|,?\s+(?:but|and|yet|while|although|however|so|because),?\s+/#)
+                : sentence.split(separator: #/(?i)(?:;\s*|\s+\p{Pd}\s+)(?:(?:but|and|yet|while|although|however|so|because),?\s+)?|,?\s+(?:but|and|yet|while|although|however|so|because),?\s+/#)
             let tagger = NLTagger(tagSchemes: [.lexicalClass])
             tagger.string = sentence
             let words = tagger.tags(in: sentence.startIndex..<sentence.endIndex, unit: .word, scheme: .lexicalClass,
@@ -302,23 +393,86 @@ enum NativeCompanionHandoff {
             }
             var clauses = [Substring]()
             for part in parts {
-                if let previous = clauses.last, predicate(part),
-                   !namesObject(previous) || (describesStart(previous) && (!namesObject(part) || continuesDescription(part, after: previous))) {
+                if let previous = clauses.last, let retired, !previous.contains(#/(?i)\band\b/#),
+                   sentence[previous.endIndex..<part.startIndex].localizedCaseInsensitiveContains("and"),
+                   retired.reference(sentence[previous.startIndex..<part.endIndex], after: antecedent) == .joined {
+                    clauses[clauses.count - 1] = sentence[previous.startIndex..<part.endIndex]
+                } else if let previous = clauses.last, predicate(part),
+                          !namesObject(previous) || (describesStart(previous) && (!namesObject(part) || continuesDescription(part, after: previous))) {
                     clauses[clauses.count - 1] = sentence[previous.startIndex..<part.endIndex]
                 } else {
                     clauses.append(part)
                 }
             }
-            let independent = clauses.split { clause in
-                let subject = retired?.reference(clause, follows: follows) ?? .other
-                follows = subject != .other
-                return subject == .contradiction || describesStart(clause)
+            var describingStart = false
+            let statements = clauses.flatMap { clause -> [Substring] in
+                guard outcome == revisionReceipt, let retired else { return [clause] }
+                if retired.reference(clause, after: antecedent) == .started { describingStart = true }
+                guard describingStart else { return [clause] }
+                return clause.split(separator: #/(?i)(?:,\s*|\s+)(?:with|which(?:\s+means)?|meaning|so(?:\s+that)?)\s+|,\s+/#)
             }
-            guard independent.first?.count != clauses.count else { return }
+            func otherPair(_ clause: Substring, after previous: Substring?) -> Bool {
+                guard let retired else { return false }
+                let forms: Set<String> = ["documents", "copies", "drafts", "files", "versions"]
+                func namesAnother(_ part: Substring) -> Bool {
+                    words.contains { tag, range in
+                        guard tag == .noun, range.lowerBound >= part.startIndex, range.upperBound <= part.endIndex else { return false }
+                        let name = part[range].lowercased()
+                        let root = name.hasSuffix("s") ? String(name.dropLast()) : name
+                        return !forms.contains(name) && !RetiredDraft.edits.contains(root) && !retired.title.contains(root) &&
+                            !retired.scope.contains(name) && !retired.scope.contains(root) && !retired.subjects.contains(root)
+                    }
+                }
+                guard namesAnother(clause) else { return false }
+                let terms = words.filter { $0.1.lowerBound >= clause.startIndex && $0.1.upperBound <= clause.endIndex }
+                if let count = terms.firstIndex(where: { ["two", "both"].contains(clause[$0.1].lowercased()) }) {
+                    let named = terms[(count + 1)...].prefix { $0.0 != .verb }
+                    if let kind = named.prefix(while: { $0.0 != .preposition }).last, forms.contains(clause[kind.1].lowercased()),
+                       let end = named.last?.1.upperBound, namesAnother(clause[terms[count].1.upperBound..<end]) { return true }
+                    guard terms[..<count].allSatisfy({ $0.0 == .determiner }) else { return false }
+                } else {
+                    guard let previous, sentence[previous.endIndex..<clause.startIndex].contains(#/(?i)\band\b/#),
+                          namesAnother(previous) else { return false }
+                }
+                guard let subject = terms.firstIndex(where: { $0.0 == .noun }) else { return false }
+                let predicate = terms[(subject + 1)...].drop { $0.0 != .verb }
+                let outcomes = status.union(["pending", "requested", "ordered", "approved", "canceled", "cancelled", "sent", "coming",
+                                             "submitted", "delayed", "delivered", "received", "issued", "rejected", "stopped"])
+                return predicate.contains { outcomes.contains(clause[$0.1].lowercased()) }
+            }
+            var previous: Substring?
+            var singular = Set<String.Index>()
+            let independent = statements.split { clause in
+                defer { previous = clause }
+                let subject = retired?.reference(clause, after: antecedent) ?? .other
+                if subject == .other, !describesStart(clause), otherPair(clause, after: previous) {
+                    antecedent = .otherPair
+                    return false
+                }
+                if (antecedent.pair || (antecedent.previous && announced)) && clause.contains(#/(?i)^neither\s+will\s+be\s+(sent|shared|posted|published)\b/#) {
+                    singular.insert(clause.startIndex)
+                }
+                if antecedent == .started, subject == .other, let retired {
+                    let details = NativeOnItsOwn.tokens(String(clause))
+                    if let first = details.first, linking.contains(first), !details.contains("being"), claimsStatus(["it"] + details) { return true }
+                    if !retired.scope.isDisjoint(with: details) && !describesStart(clause) { return false }
+                }
+                antecedent = subject
+                if subject.pair || subject == .contradiction || (subject == .offer && !names.isEmpty) { return true }
+                if subject == .separate { return false }
+                if subject == .started, outcome == revisionReceipt {
+                    defer { announced = true }
+                    return announced
+                }
+                return describesStart(clause)
+            }
+            guard independent.first?.count != statements.count || !singular.isEmpty else { return }
             let remaining = independent.compactMap { group -> String? in
                 guard let first = group.first, let last = group.last else { return nil }
                 var fragment = String(sentence[first.startIndex..<last.endIndex])
-                if first.startIndex != sentence.startIndex {
+                if singular.contains(first.startIndex), let lead = fragment.firstMatch(of: #/(?i)^neither\s+will\b/#) {
+                    fragment.replaceSubrange(lead.range, with: "The draft won’t")
+                } else if first.startIndex != sentence.startIndex {
                     if predicate(first), !first.contains(#/(?i)^\w+ing\b/#),
                        let actor = words.first.map({ sentence[$0.1] }), ["i", "we"].contains(actor.lowercased()) {
                         fragment = actor + " " + fragment
@@ -335,11 +489,11 @@ enum NativeCompanionHandoff {
                 changes.append((body, remaining.joined(separator: " ")))
             }
         }
-        if outcome == nil, changes.isEmpty { return (text, follows) }
+        if outcome == nil, changes.isEmpty { return (text, antecedent) }
         var kept = draft.prose
         for (range, words) in changes.reversed() { kept.replaceSubrange(range, with: words) }
-        let result = [kept.trimmingCharacters(in: .whitespacesAndNewlines), draft.kept, outcome ?? ""].filter { !$0.isEmpty }.joined(separator: "\n\n")
-        return (result, follows)
+        let result = [kept.trimmingCharacters(in: .whitespacesAndNewlines), draft.kept, announced ? "" : outcome ?? ""].filter { !$0.isEmpty }.joined(separator: "\n\n")
+        return (result, antecedent)
     }
 
     static let startedWork = "Work has started. The answer will appear here."
