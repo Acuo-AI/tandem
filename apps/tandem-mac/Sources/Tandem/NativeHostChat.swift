@@ -14,10 +14,16 @@ struct NativeHostChat: Sendable {
     let ledger: NativeEffectLedgerStore
     var companionReads: [String: String] = [:]
     var acceptedHandoff: (@MainActor @Sendable () -> NativeCompanionTaskPayload?)?
-    var acceptedRevision: (@MainActor @Sendable () -> NativeTaskReference?)?
+    var acceptedRevision: (@MainActor @Sendable () -> (draft: NativeTaskReference, previous: String)?)?
     var messageID: String?
     var authorizeProgress: (@Sendable () async -> Bool)?
     let approved = OSAllocatedUnfairLock<[String: (NativeHostSource, NativeChatEffectRevisions)]>(initialState: [:])
+
+    func confirmedRevision(_ activities: [NativeToolActivity], record: NativeToolTurnRecord) async -> (id: String, previous: String)? {
+        guard activities.contains(where: { NativeTaskTools.outcome($0) == .started }), let replacement = await acceptedRevision?(),
+              let id = NativeCompanionHandoff.revisionStart(activities, record: record, draft: replacement.draft) else { return nil }
+        return (id, replacement.previous)
+    }
 
     func source(_ round: Int) -> NativeHostSource {
         NativeHostSource(conversation: conversation, task: NativeEffectProposal.turnTaskID(turn), turn: turn, attempt: attempt, round: round)
@@ -204,13 +210,7 @@ struct NativeHostChat: Sendable {
                             rejected[$0.id]?.fault == .unknownTool && companionReads[$0.name] != nil
                     }
                     let direct = unavailable.compactMap { companionReads[$0.name] }
-                    let revision: String?
-                    if reply.toolCalls.isEmpty, activities.contains(where: { NativeTaskTools.outcome($0) == .started }),
-                       let draft = await acceptedRevision?() {
-                        revision = NativeCompanionHandoff.revisionStart(activities, record: record, draft: draft)
-                    } else {
-                        revision = nil
-                    }
+                    let revision = reply.toolCalls.isEmpty ? await confirmedRevision(activities, record: record)?.id : nil
                     let corrected = NativeCompanionHandoff.correctedStarts(activities, record: record, revision: revision, asked: input)
                     let unresolved = invalid.subtracting(unavailable.map(\.id)).subtracting(corrected.keys)
                     let uncorrected = Self.unresolvedChanges(unresolved, activities: activities, record: record)
