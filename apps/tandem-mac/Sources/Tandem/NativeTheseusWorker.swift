@@ -425,6 +425,14 @@ enum NativeTheseusWorker {
                 try run.checkReply(issued, draft: !compaction && result.toolCalls.isEmpty ? beforeReply : nil)
                 guard result.finishReason != "length" else { throw NativeTheseusFailure(code: "response_cut_short") }
                 guard ["stop", "tool_calls"].contains(result.finishReason) else { throw NativeTheseusFailure(code: "incomplete") }
+                if !compaction, !closing, tools != nil, request.toolChoice != "none", !serviceReads.isEmpty,
+                   let answer = run.verifiedLighting(result, checkpoint: beforeReply, history: {
+                       NativeServiceCounts.history(messages, taskID: task.id, snapshot: snapshot, checkpoint: beforeReply,
+                                                   store: states, tools: run.context.tools, requireEvidence: true)
+                   }), runtimeTokens(answer.utf8.count) <= outputTokens {
+                    try run.checkReply(issued, draft: beforeReply)
+                    return try nativeTaskEncoded(NativeTheseusModelResult(id: request.id, content: answer, tool_calls: [], finish_reason: "stop"))
+                }
                 if !compaction, result.toolCalls.isEmpty {
                     let history = serviceReads.isEmpty ? messages :
                         NativeServiceCounts.history(messages, taskID: task.id, snapshot: snapshot, checkpoint: beforeReply,

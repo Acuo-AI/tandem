@@ -998,7 +998,10 @@ struct NativeToolLoop: Sendable {
                         changeRetried = false
                         await promise.settle(nil)
                     }
-                    func matched(_ text: String) async throws -> String {
+                    func matched(_ reply: String) async throws -> String {
+                        let text = companion && waitingForResult.contains(where: \.started)
+                            ? NativeTaskDelivery.checkingHistory(reply, asked: request?.text ?? promise?.assignment ?? "",
+                                                                results: promise?.deliveries ?? [:]) : reply
                         if retryingStop, let promise {
                             let verified = try await promise.checkedRetry(text, activities: activities, record: turnRecord)
                             return try await NativeCompanionHandoff.checked(verified, pending: waitingForResult, failedStart: failedStart(), promise: promise)

@@ -471,6 +471,58 @@ enum NativeTaskDelivery {
         return modelLead + quoted + modelTail
     }
 
+    static func earlierResults(_ messages: [Message], history: [NativeTurnHistoryMessage], current: UUID) -> [String: String] {
+        let results = messages.filter { $0.role == .assistant && $0.state == .complete && $0.delivery?.isResult == true }
+        guard !results.isEmpty else { return [:] }
+        let displayed = Dictionary(results.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        var verified = [String: String]()
+        for entry in history.prefix(while: { $0.id != current }) {
+            guard let row = displayed[entry.id], entry.role == row.role.rawValue, entry.interrupted == nil,
+                  entry.text == NativeTurnHistoryMessage(row).text else { continue }
+            verified[entry.text] = row.text
+        }
+        return verified
+    }
+
+    static func checkingHistory(_ reply: String, asked: String, results: [String: String]) -> String {
+        guard reply.contains(modelLead), reply.contains(modelTail) else { return reply }
+        let literal = NativeServiceDisplay.protectedSpans(reply)
+        var cursor = reply.startIndex
+        var searchFrom = cursor
+        var output = ""
+        while let lead = reply.range(of: modelLead, range: searchFrom..<reply.endIndex) {
+            searchFrom = lead.upperBound
+            guard let newline = reply[searchFrom...].firstIndex(where: \.isNewline), reply[newline...].hasPrefix(modelTail),
+                  let words = try? JSONDecoder().decode(String.self, from: Data(reply[searchFrom..<newline].utf8)) else { continue }
+            let end = reply.index(newline, offsetBy: modelTail.count)
+            searchFrom = end
+            let span = lead.lowerBound..<end
+            guard !asked.contains(reply[span]), !literal.contains(where: { NSLocationInRange(NSRange(lead, in: reply).location, $0) }) else { continue }
+            output += reply[cursor..<lead.lowerBound]
+            cursor = end
+            if let displayed = results[modelText(words)] {
+                output += displayed
+                continue
+            }
+            let line = output.lastIndex(where: \.isNewline).map { output.index(after: $0) } ?? output.startIndex
+            let prefix = output[line...].trimmingCharacters(in: .whitespaces)
+            if prefix.isEmpty || prefix.wholeMatch(of: #/(?:[-*+]|\d+[.)])/#) != nil {
+                output.removeSubrange(line...)
+                if reply[cursor...].hasPrefix("\n\n") && output.hasSuffix("\n\n") {
+                    cursor = reply.index(cursor, offsetBy: 2)
+                } else if cursor < reply.endIndex, reply[cursor].isNewline {
+                    cursor = reply.index(after: cursor)
+                }
+            } else if cursor == reply.endIndex || reply[cursor].isWhitespace {
+                while let last = output.last, last.isWhitespace && !last.isNewline { output.removeLast() }
+            }
+            searchFrom = cursor
+        }
+        guard cursor != reply.startIndex else { return reply }
+        output += reply[cursor...]
+        return output.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
     static let notePrompt = "You may add a \"note\" string. Leave it empty unless something useful happened or changed that the person would want to know now. If you add one, write one short first-person sentence in the person's terms that stands by itself by naming the thing it's about, for example: I'm checking each library's own page for the quiet reading spaces, since the review sites disagree about opening hours. Not: I'm looking it up now. If the sentence could be about anything, leave the note empty. Never narrate routine steps and never repeat what you already told them."
 
     static func note(in response: String, at: Date = Date()) -> NativeTaskNote? {

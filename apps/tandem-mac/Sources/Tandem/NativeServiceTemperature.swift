@@ -4,6 +4,7 @@ struct NativeServiceTemperature {
     private let place: [String]
     private let whole: Bool
     private let followUp: Bool
+    private let named: Bool
     private var searchID: String?
     private var chosen: (service: String, id: String)?
     private var pendingSensor = false
@@ -39,6 +40,8 @@ struct NativeServiceTemperature {
         whole = area == ["rest", "house"] || area == ["rest", "home"] || area == ["whole", "house"] || area == ["whole", "home"]
         guard !place.isEmpty, !related || whole || words.contains("thermostat") || words.contains("in") || words.contains("at") else { return nil }
         followUp = related
+        let before = words.prefix(while: { $0 != "thermostat" })
+        named = explicit && before.suffix(place.count).elementsEqual(place)
     }
 
     func matches(_ row: NativeServiceEvidence.Entity) -> Bool {
@@ -66,60 +69,34 @@ struct NativeServiceTemperature {
         let fields: [String: NativeJSONValue]
     }
 
-    private struct Page {
-        let source: String
-        let selection: [String: NativeJSONValue]
-        let ids: Set<String>
-        let minimum: Double
-        let complete: Bool
-
-        init(source: String, fields: [String: NativeJSONValue], list: NativeJSONValue, records: [NativeServiceEvidence.Entity]) {
-            self.source = source
-            var result = fields.filter { !["fields", "limit", "offset", "entity_offset"].contains($0.key) && $0.value != .null }
-            for key in ["query", "area_filter"] {
-                guard let text = result[key]?.stringValue else { continue }
-                let lower = text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-                result[key] = lower.isEmpty ? nil : .string(lower)
-            }
-            selection = result
-            ids = Set(records.map(\.id))
-            let returned = list.field("entities").arrayValue?.count ?? 0
-            let offsets = ["offset", "entity_offset"].flatMap { [fields[$0] ?? .null, list.field($0)] }
-            let more = ["has_more", "entity_has_more"].contains { list.field($0) == .bool(true) } ||
-                list.field("next_offset") != .null || list.field("entity_next_offset") != .null
-            let start = offsets.reduce(0.0) { offset, value in
-                if case .number(let position) = value { return max(offset, position) }
-                return offset
-            }
-            var size = Double(returned)
-            if case .number(let count) = list.field("count") { size = max(size, count) }
-            let through = start > Double.greatestFiniteMagnitude - size ? Double.greatestFiniteMagnitude : start + size
-            var lowerBound = more ? through + 1 : through
-            for key in ["entity_total_matches", "total_matches"] {
-                if case .number(let total) = list.field(key) { lowerBound = max(lowerBound, total) }
-            }
-            minimum = lowerBound
-            complete = returned > 0 && returned == ids.count && !more && list.field("partial") != .bool(true) &&
-                offsets.allSatisfy { $0 == .null || $0 == .number(0) }
-        }
-    }
-
-    private var pages: [Page] = []
+    private var pages: [NativeServiceEvidence.Page] = []
     private var directory: Directory?
     var needsDirectory: Bool { directory != nil }
+    private(set) var uncertainFilter = false
+
+    private func encodedClimate(_ arguments: [String: NativeJSONValue], tool: NativeToolDefinition) -> Bool {
+        guard let filter = arguments["domain_filter"]?.stringValue,
+              tool.parameters.field("properties").field("domain_filter") != .null,
+              let domains = try? JSONDecoder().decode([String].self, from: Data(filter.utf8)),
+              domains.contains("climate"), Set(domains).isSubset(of: ["climate", "sensor"]) else { return false }
+        let kind = arguments["device_class_filter"] ?? .null
+        return kind == .null || kind == .string("temperature") || kind == .array([.string("temperature")])
+    }
 
     mutating func observe(_ tool: NativeToolDefinition, arguments: [String: NativeJSONValue], value: NativeJSONValue,
                           searches: [NativeJSONValue], records: [NativeServiceEvidence.Entity]) {
         guard let source = tool.readingSource else { return }
         if searches.count == 1, let list = searches.first {
-            pages.append(Page(source: source, fields: arguments, list: list, records: records))
+            pages.append(NativeServiceEvidence.Page(source: source, fields: arguments, list: list, records: records))
         }
-        guard records.isEmpty, Self.action(tool, "search"), arguments["domain_filter"] == .string("climate") else { return }
+        guard records.isEmpty, Self.action(tool, "search") else { return }
+        let encoded = encodedClimate(arguments, tool: tool)
+        guard encoded || arguments["domain_filter"] == .string("climate") else { return }
         let response = value.field("content")
         let result = response.field("structuredContent")
         guard response.field("isError") != .bool(true), result.field("success") == .bool(true) else { return }
         if searches.count != 1 {
-            pages.append(Page(source: source, fields: arguments, list: result, records: []))
+            pages.append(NativeServiceEvidence.Page(source: source, fields: arguments, list: result, records: []))
         }
         guard directory == nil,
               case .number(let count) = result.field("count"), count >= 0, count.rounded() == count,
@@ -129,13 +106,23 @@ struct NativeServiceTemperature {
         let extra = area.count > place.count && area.indices.contains { area[$0...].starts(with: place) }
         guard query.isEmpty || query == place, area.isEmpty || area == place || extra else { return }
         let projected = arguments["fields"]?.arrayValue?.contains(.string("entity_id")) == true
-        guard count == 0 ? extra : projected else { return }
+        guard count == 0 ? (extra || encoded) : projected else { return }
         var fields = arguments
+        if encoded {
+            fields["domain_filter"] = .string("climate")
+            fields["device_class_filter"] = nil
+            uncertainFilter = true
+        }
         if extra { fields["area_filter"] = nil }
         if projected { fields["fields"] = nil }
         if !whole, query.isEmpty, tool.parameters.field("properties").field("query") != .null {
             fields["query"] = .string(place.joined(separator: " "))
         }
+        if encoded && named, !whole, area == place, fields["query"]?.stringValue != nil,
+           tool.parameters.field("required").arrayValue?.contains(.string("area_filter")) != true {
+            fields["area_filter"] = nil
+        }
+        guard Self.call(tool, fields) != nil else { return }
         directory = Directory(source: source, searchID: tool.id, fields: fields)
     }
 

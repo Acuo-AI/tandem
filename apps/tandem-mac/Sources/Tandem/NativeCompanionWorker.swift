@@ -1496,6 +1496,23 @@ struct NativeCompanionRun {
                              data: try NativeTaskStore.canonical(["rounds": checkpoint.rounds, "calls": checkpoint.calls]))
     }
 
+    func verifiedLighting(_ result: NativeTaskGenerationCompletion, checkpoint: NativeCompanionCheckpoint,
+                          history: () -> [NativeTaskGenerationMessage]) -> String? {
+        guard dot.mode == "manual", !origin.unattended, dot.inReply, dot.refusals == nil,
+              brief?.priorTasks.isEmpty != false, !needsReport, !summaryOnly, workPlan == nil,
+              result.finishReason == "tool_calls", result.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              result.toolCalls.count == 1, let call = result.toolCalls.first, NativeTaskGenerationJob.validCall(call),
+              NativeServiceEvidence.search(call.name),
+              let steps = checkpoint.steps, steps.count == checkpoint.calls, !steps.isEmpty, steps.allSatisfy({ $0.lookup == true }),
+              checkpoint.reportNotes.isEmpty, checkpoint.finishing != true, checkpoint.pending == nil,
+              checkpoint.earlierUndone != true, checkpoint.requestedResults?.isEmpty != false,
+              checkpoint.refusals?.isEmpty != false, checkpoint.refused?.isEmpty != false else { return nil }
+        let tools = NativeToolAdapter.carried(advertised, for: .handedOffWork).definitions
+        guard let display = NativeServiceDisplay.received(request: typedRequest, messages: history(), tools: tools) else { return nil }
+        guard let reply = display.completeLighting(insteadOf: result.toolCalls, tools: tools, steps: steps) else { return nil }
+        return display.shown(reply, activities: [])
+    }
+
     func verificationCall(_ checkpoint: NativeCompanionCheckpoint, display: NativeServiceDisplay?) -> NativeChatToolCall? {
         guard let display, dot.mode == "manual", !origin.unattended, checkpoint.calls > 0,
               let steps = checkpoint.steps, steps.count == checkpoint.calls,

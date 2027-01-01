@@ -2,12 +2,12 @@ import Foundation
 
 struct NativeServiceCounts {
     static func history(_ original: [NativeTaskGenerationMessage], taskID: String, snapshot: NativeTaskPlainJSON?,
-                        checkpoint: NativeCompanionCheckpoint, store: NativeTheseusStateStore, tools: [NativeToolDefinition]) -> [NativeTaskGenerationMessage] {
+                        checkpoint: NativeCompanionCheckpoint, store: NativeTheseusStateStore, tools: [NativeToolDefinition], requireEvidence: Bool = false) -> [NativeTaskGenerationMessage] {
         let steps = checkpoint.steps ?? []
         guard steps.contains(where: { $0.lookup == true && NativeMCPServerConfiguration.isServiceTool($0.tool) }),
               let revision = checkpoint.historyRevision, case .number(let p) = snapshot?.value.field("position"),
               let count = Int(exactly: p), count > 0,
-              let events = try? store.evidence(taskID: taskID, revision: revision, range: 0..<count) else { return original }
+              let events = try? store.evidence(taskID: taskID, revision: revision, range: 0..<count) else { return requireEvidence ? [] : original }
         let available = Dictionary(tools.filter { $0.effect == .read && $0.readingSource != nil }.map { ($0.name, $0) },
                                    uniquingKeysWith: { first, _ in first })
         var calls = [Double: NativeChatToolCall]()
@@ -57,7 +57,7 @@ struct NativeServiceCounts {
         if let prior = sources[source]?[row.id] {
             if current.name == nil { current.name = prior.name }
             if current.directoryMatch {
-                if current.members.isEmpty && current.group == nil { current.members = prior.members }
+                if current.members.isEmpty && current.group != false { current.members = prior.members }
                 if prior.directReading, current.readings["current_temperature"] == nil,
                    current.state != "unavailable", current.state != "unknown" {
                     current.directReading = true
@@ -139,6 +139,56 @@ struct NativeServiceCounts {
         let label: String
         let matched: Bool
 
+        var partialMembership: (members: [Entity], others: [Entity])? {
+            guard !complete, !groups.isEmpty else { return nil }
+            let groupIDs = Set(groups.map(\.id))
+            let ids = Set(groups.flatMap(\.members)).subtracting(groupIDs)
+            let members = individuals.filter { ids.contains($0.id) }
+            let others = rows.filter { !groupIDs.contains($0.id) && !ids.contains($0.id) }
+            return (members, others)
+        }
+
+        var membershipNote: String {
+            guard let (members, others) = partialMembership else { return "I couldn’t verify which entries were groups." }
+            func memberStates(_ ids: [String]) -> String? {
+                let subjects = Set(ids).subtracting(groups.map(\.id))
+                let observed = members.filter { subjects.contains($0.id) }
+                return NativeServiceCounts.summary(observed, noun: subjects.count == 1 ? "member" : "members", members: subjects.count)
+            }
+            let labels = groups.map { entry -> String in
+                guard let name = entry.name, !name.isEmpty, name.allSatisfy({ $0.isLetter || $0.isNumber || " '-".contains($0) }) else {
+                    return "group"
+                }
+                return name + (name.lowercased().hasSuffix(" group") ? "" : " group")
+            }
+            var details = [String]()
+            if Set(labels.map(NativeOnItsOwn.plain)).count == groups.count {
+                for (group, label) in zip(groups, labels).sorted(by: { $0.1 < $1.1 }) {
+                    if let state = group.state, state == "on" || state == "off" {
+                        details.append("The \(label) is \(state).")
+                    } else {
+                        details.append("I couldn’t verify whether the \(label) is on.")
+                    }
+                    if group.members.isEmpty {
+                        details.append("I couldn’t verify the members of the \(label).")
+                    } else if let states = memberStates(group.members) {
+                        details.append(states)
+                    }
+                }
+            } else {
+                if let states = NativeServiceCounts.summary(groups, noun: "groups") { details.append(states) }
+                if let states = memberStates(groups.flatMap(\.members)) { details.append(states) }
+            }
+            if let extra = NativeServiceCounts.summary(others, noun: others.count == 1 ? "other match" : "other matches") {
+                details.append(extra)
+            }
+            if others.contains(where: { $0.group == nil }) {
+                details.append(others.count == 1 ? "I couldn’t verify whether that match is a group." :
+                    "I couldn’t verify which other matches are groups.")
+            }
+            return details.joined(separator: " ")
+        }
+
         func listing(_ noun: String) -> String {
             guard let span = noun.range(of: #"\s*\([^()]*\)"#, options: .regularExpression) else { return noun }
             func labels(_ rows: [Entity]) -> Set<String> {
@@ -181,10 +231,11 @@ struct NativeServiceCounts {
         let included = matching.union(named.flatMap(\.members))
         let selected = results.filter { included.contains($0.id) || (!$0.members.isEmpty && matching.isSuperset(of: $0.members)) }
         let rows = selected.isEmpty ? results : selected
-        let groups = rows.filter { !$0.members.isEmpty || $0.group == true }
+        let groups = rows.filter { $0.group == true || ($0.group == nil && !$0.members.isEmpty) }
         let members = Set(groups.flatMap(\.members))
         let individuals = rows.filter { $0.members.isEmpty && $0.group != true }
-        let complete = !individuals.isEmpty && (rows.allSatisfy { $0.group != nil } ||
+        let complete = !individuals.isEmpty && members.isSubset(of: Set(rows.map(\.id))) &&
+            individuals.count + groups.count == rows.count && (rows.allSatisfy { $0.group != nil } ||
             (!members.isEmpty && members == Set(individuals.map(\.id)) && groups.allSatisfy { !$0.members.isEmpty }))
         let label = words.filter(subject.contains).joined(separator: " ")
         return Scope(kind: kind, rows: rows, groups: groups, individuals: individuals, complete: complete,
@@ -233,6 +284,17 @@ struct NativeServiceCounts {
         return (source, scope, entry)
     }
 
+    func completeLighting(for request: String, coverage: NativeServiceLighting, next: [NativeChatToolCall],
+                          tools: [NativeToolDefinition], steps: [NativeRunStep]) -> String? {
+        guard let (source, scope, entry) = area(request, forLookup: true),
+              scope.complete, scope.groups.count == 1, entry.directReading, entry.group != false,
+              !entry.members.isEmpty, entry.members.count == scope.individuals.count,
+              Set(entry.members) == Set(scope.individuals.map(\.id)),
+              coverage.redundant(next, tools: tools, steps: steps, service: source, area: scope.label,
+                                 expected: Set(scope.rows.map(\.id))) else { return nil }
+        return verifiedAnswer(for: request)
+    }
+
     func candidate(for request: String) -> (String, String)? {
         guard let (source, scope, entry) = area(request, forLookup: true), !scope.complete,
               entry.directoryMatch, entry.members.isEmpty, entry.group == nil else { return nil }
@@ -249,7 +311,7 @@ struct NativeServiceCounts {
                 return "Which thermostat should I check?"
             }
             let unsupported = draft.map {
-                Self.mentionsCounts($0) || (target.needsDirectory && $0.contains(#/(?i)\b(?:I['’]ll|let me|I will|I['’]m going to|I['’]m checking)\b/#))
+                target.uncertainFilter || Self.mentionsCounts($0) || (target.needsDirectory && $0.contains(#/(?i)\b(?:I['’]ll|let me|I will|I['’]m going to|I['’]m checking)\b/#))
             } == true
                 ? "I couldn’t verify the current temperature from that thermostat." : nil
             guard let (source, row) = matches.first, requested[source]?.contains(row.id) == true else { return unsupported }
@@ -264,12 +326,20 @@ struct NativeServiceCounts {
         if scope.complete && !entry.members.isEmpty, let state = entry.state, state == "on" || state == "off" {
             text += " The \(scope.label.capitalized) group is \(state)."
         }
-        let rows = scope.complete ? scope.individuals : scope.rows
-        for state in ["on", "off"] {
-            let names = rows.filter { $0.state == state }.compactMap(\.name).filter {
-                !$0.isEmpty && $0.allSatisfy { $0.isLetter || $0.isNumber || " '-".contains($0) }
-            }.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
-            if !names.isEmpty { text += "\n\n\(state.capitalized): " + names.formatted(.list(type: .and)) + "." }
+        func list(_ rows: [Entity], label: String? = nil) {
+            for state in ["on", "off"] {
+                let names = rows.filter { $0.state == state }.compactMap(\.name).filter {
+                    !$0.isEmpty && $0.allSatisfy { $0.isLetter || $0.isNumber || " '-".contains($0) }
+                }.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+                let title = label.map { $0 + " " + state } ?? state.capitalized
+                if !names.isEmpty { text += "\n\n\(title): " + names.formatted(.list(type: .and)) + "." }
+            }
+        }
+        if let split = scope.partialMembership {
+            list(split.members, label: "Members")
+            list(split.others, label: "Other matches")
+        } else {
+            list(scope.complete ? scope.individuals : scope.rows)
         }
         return text
     }
@@ -355,29 +425,41 @@ struct NativeServiceCounts {
         return readings.isEmpty ? nil : Status(readings: readings)
     }
 
+    private static func summary(_ rows: [Entity], noun: String, members: Int? = nil) -> String? {
+        let on = rows.count { $0.state == "on" }
+        let off = rows.count { $0.state == "off" }
+        let count = members ?? rows.count
+        if on + off == 0 {
+            guard members != nil, count > 0 else { return nil }
+            return count == 1 ? "I couldn’t verify the member’s state." : "I couldn’t verify the states of the \(count) members."
+        }
+        if on == count || off == count {
+            let state = on == 0 ? "off" : "on"
+            return count == 1 ? "One \(noun) is \(state)." : "All \(count) \(noun) are \(state)."
+        }
+        let tallies = [(on, "on"), (off, "off")].compactMap { count, state in
+            count > 0 ? "\(count) \(count == 1 ? "is" : "are") \(state)" : nil
+        }
+        var result = "Of the \(count) \(noun), " + tallies.joined(separator: " and ") + "."
+        let unknown = count - on - off
+        if unknown > 0 {
+            if members == nil { result += " I couldn’t verify the rest." }
+            else if unknown == 1 { result += " I couldn’t verify one member’s state." }
+            else { result += " I couldn’t verify the states of \(unknown) members." }
+        }
+        return result
+    }
+
     private func reading(_ scope: Scope, request: String, distinct: Bool) -> Reading? {
         guard scope.matched else { return nil }
         let individual = scope.complete && Self.groupScope(request) != true
         let rows = individual ? scope.individuals : scope.rows
-        let on = rows.count { $0.state == "on" }
-        let off = rows.count { $0.state == "off" }
-        guard on + off > 0 else { return nil }
         let plural = scope.kind.hasSuffix("ch") || scope.kind.hasSuffix("s") ? scope.kind + "es" : scope.kind + "s"
         let label = distinct && !scope.label.isEmpty ? scope.label + " " : ""
         let noun = individual ? "individual " + label + (rows.count == 1 ? scope.kind : plural)
                               : "matching " + label + (rows.count == 1 ? "entry" : "entries")
-        var result: String
-        if on == rows.count || off == rows.count {
-            let state = on == 0 ? "off" : "on"
-            result = rows.count == 1 ? "One \(noun) is \(state)." : "All \(rows.count) \(noun) are \(state)."
-        } else {
-            let tallies = [(on, "on"), (off, "off")].compactMap { count, state in
-                count > 0 ? "\(count) \(count == 1 ? "is" : "are") \(state)" : nil
-            }
-            result = "Of the \(rows.count) \(noun), " + tallies.joined(separator: " and ") + "."
-            if on + off < rows.count { result += " I couldn’t verify the rest." }
-        }
-        if !scope.complete { result += " I couldn’t verify which entries were groups." }
+        guard var result = Self.summary(rows, noun: noun) else { return nil }
+        if !scope.complete { result += " " + scope.membershipNote }
         let labels = Dictionary(grouping: scope.rows, by: { NativeOnItsOwn.plain($0.name ?? "") })
         let named = labels.filter { !$0.key.isEmpty && $0.value.count == 1 }.mapValues { $0[0].state ?? "unknown" }
         return Reading(text: result, subject: scope.subject, kind: scope.kind, distinct: distinct, named: named)
@@ -544,7 +626,7 @@ struct NativeServiceCounts {
                 if changed != phrase { result.replaceSubrange(range, with: changed) }
             }
         }
-        if unsure { result += " I couldn’t verify which entries were groups." }
+        if unsure { result += " " + scope.membershipNote }
         return result
     }
 }
