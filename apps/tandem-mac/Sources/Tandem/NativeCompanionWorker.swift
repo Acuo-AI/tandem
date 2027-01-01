@@ -1496,6 +1496,18 @@ struct NativeCompanionRun {
                              data: try NativeTaskStore.canonical(["rounds": checkpoint.rounds, "calls": checkpoint.calls]))
     }
 
+    func membershipCall(_ checkpoint: NativeCompanionCheckpoint, display: NativeServiceDisplay?) -> NativeChatToolCall? {
+        guard let display, dot.mode == "manual", !origin.unattended, checkpoint.calls > 0,
+              let steps = checkpoint.steps, steps.count == checkpoint.calls,
+              steps.allSatisfy({ $0.lookup == true && NativeMCPServerConfiguration.isServiceTool($0.tool) }),
+              checkpoint.reportNotes.isEmpty, checkpoint.finishing != true else { return nil }
+        let tools = NativeToolAdapter.carried(advertised, for: .handedOffWork).definitions
+        guard let call = display.membershipCall(tools), let tool = tools.first(where: { $0.name == call.name }),
+              let fields = NativeToolActivityText.fields(call.arguments), let fingerprint = NativeRunStep.fingerprint(fields),
+              !steps.contains(where: { $0.tool == tool.id && $0.call == fingerprint }) else { return nil }
+        return call
+    }
+
     func round(_ checkpoint: inout NativeCompanionCheckpoint) async throws -> NativeTaskStepResult {
         try requireCoverage(checkpoint)
         let schemas = offered
@@ -1508,7 +1520,7 @@ struct NativeCompanionRun {
         let refresh = refreshing(prompt, finishing: false, stoppedOnRepairs: checkpoint.stoppedOnRepairs, now: now, tools: tools, issued: issued, checkpoint: checkpoint)
         let round = checkpoint.rounds
         let attempt = environment.host == nil ? checkpoint.attempt : checkpoint.modelAttempt ?? checkpoint.attempt
-        let completion = try await NativeTaskRequestPreparation.$prepare.withValue(refresh) {
+        var completion = try await NativeTaskRequestPreparation.$prepare.withValue(refresh) {
             if let host = environment.host {
                 return try await host.infer(self, checkpoint, prompt: prompt, now: now) { _ in
                     try await scoped(model("work-\(round)", attempt, 0, prompt, tools, "auto"))
@@ -1517,6 +1529,10 @@ struct NativeCompanionRun {
             return try await scoped(model("work-\(round)", attempt, 0, prompt, tools, "auto"))
         }
         try checkReply(issued, draft: completion.toolCalls.isEmpty ? checkpoint : nil)
+        if tools != nil, completion.toolCalls.isEmpty, completion.finishReason == "stop", !serviceReads.isEmpty,
+           let call = membershipCall(checkpoint, display: NativeServiceDisplay.received(request: typedRequest, messages: prompt, tools: context.tools)) {
+            completion = NativeTaskGenerationCompletion(content: "", toolCalls: [call], finishReason: "tool_calls")
+        }
         var next = checkpoint
         next.rounds += 1
         next.automaticRetryRound = nil
@@ -2029,7 +2045,7 @@ struct NativeCompanionRun {
         }
         func count(_ problem: NativeToolCallProblem, title: String) {
             let answer = repairs.answer(problem, key: repairKey)
-            if repairs.isClosed(repairKey) || environment.host != nil || checkpoint.usesHistory == true {
+            if repairs.isClosed(repairKey) || environment.host != nil || checkpoint.usesHistory == true || definition(named: call.name)?.readingSource != nil {
                 let key = rejectedIdentity(call)
                 if let previous = checkpoint.effects.lastIndex(where: { $0.action == key && $0.undone }) {
                     if repairs.isClosed(repairKey), checkpoint.effects[previous].outcome == NativeToolRepair.neverRanOutcome {

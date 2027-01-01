@@ -1,7 +1,6 @@
 import Foundation
 
 struct NativeServiceTemperature {
-    private typealias Entity = NativeServiceEvidence.Entity
     private let place: [String]
     private let whole: Bool
     private let followUp: Bool
@@ -42,7 +41,7 @@ struct NativeServiceTemperature {
         followUp = related
     }
 
-    private func matches(_ row: Entity) -> Bool {
+    func matches(_ row: NativeServiceEvidence.Entity) -> Bool {
         guard row.id.hasPrefix("climate."), NativeServiceDisplay.identifier(row.id) else { return false }
         let label = row.name ?? NativeServiceDisplay.label(row.id)
         let words = Array(NativeOnItsOwn.tokens(label).drop(while: { $0 == "the" })).filter { $0 != "thermostat" }
@@ -99,6 +98,18 @@ struct NativeServiceTemperature {
                 if !query.isEmpty && query != place {
                     repairSearch = true
                     if !whole && query.filter({ $0 != "thermostat" }) == place { narrower = place.joined(separator: " ") }
+                }
+            }
+            if search && (args["domain_filter"] == nil || args["domain_filter"] == .null) {
+                let query = NativeOnItsOwn.tokens(args["query"]?.stringValue ?? "")
+                let area = NativeOnItsOwn.tokens(args["area_filter"]?.stringValue ?? "")
+                let terms = ["thermostat", "temperature", "temp"]
+                let kind = args["device_class_filter"]
+                let temperature = kind == .string("temperature") || kind == .array([.string("temperature")])
+                if (query.contains(where: terms.contains) && query.filter({ !terms.contains($0) }) == place) ||
+                    (area == place && temperature) {
+                    repairSearch = true
+                    if !whole { narrower = place.joined(separator: " ") }
                 }
             }
             if search && args["domain_filter"] == .string("sensor") { sensorDirectory = true }
@@ -176,31 +187,90 @@ struct NativeServiceTemperature {
         }
     }
 
+    private static func subject(_ text: String) -> [String] {
+        let verbs = ["is", "currently", "reads", "shows", "reports", "reading", "showing", "at"]
+        let words = NativeOnItsOwn.tokens(text).drop(while: { ["the", "your", "and", "while", "but"].contains($0) })
+        return Array(words.reversed().drop(while: verbs.contains).reversed())
+    }
+
+    private static func device(_ text: String, among rows: [NativeServiceEvidence.Entity]) -> NativeServiceEvidence.Entity? {
+        let words = subject(text)
+        let target = words.lastIndex(of: "named").map { Array(words.dropFirst($0 + 1)) } ?? words
+        let matches = rows.filter { row in
+            let name = NativeOnItsOwn.tokens(row.name ?? NativeServiceDisplay.label(row.id))
+            return !name.isEmpty && (target == name || target == name + ["thermostat"] || target == name + ["device"])
+        }
+        return matches.count == 1 ? matches.first : nil
+    }
+
+    private static func scale(_ text: Substring) -> String? {
+        let unit = text.lowercased()
+        if unit.contains("f") { return "°F" }
+        if unit.contains("c") { return "°C" }
+        return nil
+    }
+
+    private static func formatted(_ value: Double) -> String {
+        String(format: "%.15g", locale: Locale(identifier: "en_US_POSIX"), value)
+    }
+
+    static func measured(_ row: NativeServiceEvidence.Entity, answer: String?, others: [NativeServiceEvidence.Entity] = []) -> String? {
+        guard case .number(let value) = row.readings["current_temperature"], value.isFinite,
+              row.state != "unavailable", row.state != "unknown" else { return nil }
+        let unit = (row.readings["temperature_unit"] ?? row.readings["unit_of_measurement"])?.stringValue?.uppercased()
+        let reading = formatted(value)
+        guard let unit, ["°C", "°F"].contains(unit) else {
+            return "The thermostat reads \(reading). The service didn’t report the unit."
+        }
+        let corrected = "The thermostat reads \(reading) \(unit)."
+        let temperature = #/(?i)([-+]?\d+(?:\.\d+)?)\s*((?:(?:°|degrees?)\s*)?(?:celsius|fahrenheit|[cf])\b|°|degrees?\b)/#
+        guard let answer, let first = answer.firstMatch(of: temperature),
+              Double(first.1).map(formatted) == reading, scale(first.2) == unit else { return corrected }
+        let subject = subject(String(answer[..<first.range.lowerBound]))
+        let name = NativeOnItsOwn.tokens(row.name ?? NativeServiceDisplay.label(row.id))
+        guard subject.isEmpty || subject == ["thermostat"] || subject == name || subject == name + ["thermostat"] else { return corrected }
+        let rest = String(answer[first.range.upperBound...])
+        if NativeOnItsOwn.tokens(rest).isEmpty { return answer }
+        let additional = others.filter { device in
+            guard device.id != row.id, let label = device.name, !label.isEmpty, device.hasReading else { return false }
+            return rest.localizedCaseInsensitiveContains(label)
+        }
+        guard !additional.isEmpty else { return corrected }
+        var changes = [(Range<String.Index>, String)]()
+        var previous = first.range.upperBound
+        for next in answer[previous...].matches(of: temperature) {
+            let prefix = answer[previous..<next.range.lowerBound]
+            let boundary = prefix.lastIndex { ".!?;\n".contains($0) }
+            let start = boundary.map { answer.index(after: $0) } ?? previous
+            let clause = String(answer[start..<next.range.lowerBound])
+            guard let device = device(clause, among: [row] + additional),
+                  device.state != "unavailable", device.state != "unknown",
+                  case .number(let number) = device.readings["current_temperature"], number.isFinite,
+                  let unit = (device.readings["temperature_unit"] ?? device.readings["unit_of_measurement"])?.stringValue?.uppercased(),
+                  ["°C", "°F"].contains(unit) else { return corrected }
+            if device.id == row.id, boundary != nil, NativeOnItsOwn.tokens(String(answer[next.range.upperBound...])).isEmpty {
+                changes.append((start..<answer.endIndex, ""))
+            } else if scale(next.2) != unit {
+                changes.append((next.range, "\(formatted(number)) \(unit)"))
+            } else if Double(next.1).map(formatted) != formatted(number) {
+                changes.append((next.1.startIndex..<next.1.endIndex, formatted(number)))
+            }
+            previous = next.range.upperBound
+        }
+        var checked = answer
+        for (range, value) in changes.reversed() { checked.replaceSubrange(range, with: value) }
+        return checked.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
     func checked(_ draft: String, states: [String: [String: NativeServiceEvidence.Entity]]) -> String {
         guard let chosen, let row = states[chosen.service]?[chosen.id], matches(row), !row.directoryMatch,
               !draft.isEmpty else { return draft }
-        let notices = draft.components(separatedBy: "\n").filter { $0.hasPrefix("Not run:") }
-        func withNotices(_ text: String) -> String { ([text] + notices).joined(separator: "\n\n") }
-        let unit = (row.readings["temperature_unit"] ?? row.readings["unit_of_measurement"])?.stringValue?.uppercased()
-        let scale = unit.flatMap { ["°C", "°F"].contains($0) ? " " + $0 : nil } ?? ""
-        guard case .number(let value) = row.readings["current_temperature"], value.isFinite,
-              row.state != "unavailable", row.state != "unknown" else {
-            if draft.contains(#/(?i)\d\s*(?:°|degrees?\b|celsius\b|fahrenheit\b)|\b(?:reads?|shows?|reports?)\s+[-+]?\d/#) {
-                return withNotices("I couldn’t verify the current temperature from that thermostat.")
-            }
-            return draft
+        func withNotices(_ text: String) -> String { NativeServiceDisplay.Status.verified(text).includingAnswer(draft) }
+        let others = states[chosen.service]?.values.filter { $0.id != row.id } ?? []
+        if let reading = Self.measured(row, answer: draft, others: others) { return reading == draft ? draft : withNotices(reading) }
+        if draft.contains(#/(?i)\d\s*(?:°|degrees?\b|celsius\b|fahrenheit\b)|\b(?:reads?|shows?|reports?)\s+[-+]?\d/#) {
+            return withNotices("I couldn’t verify the current temperature from that thermostat.")
         }
-        let reading = NSNumber(value: value).stringValue
-        let concise = reading.hasSuffix(".0") ? String(reading.dropLast(2)) : reading
-        let answer = draft.components(separatedBy: "\n").filter { !notices.contains($0) }.joined(separator: "\n")
-        if let first = answer.firstMatch(of: #/(?i)([-+]?\d+(?:\.\d+)?)\s*(°[cf])\b/#), Double(first.1) == value,
-           first.2.uppercased() == unit, NativeOnItsOwn.tokens(String(answer[first.range.upperBound...])).isEmpty {
-            let prefix = NativeOnItsOwn.tokens(String(answer[..<first.range.lowerBound])).drop(while: { ["the", "your"].contains($0) })
-            let verbs = ["is", "currently", "reads", "shows", "reports", "reading", "showing", "at"]
-            let subject = Array(prefix.reversed().drop(while: verbs.contains).reversed())
-            let name = NativeOnItsOwn.tokens(row.name ?? NativeServiceDisplay.label(row.id))
-            if subject.isEmpty || subject == ["thermostat"] || subject == name || subject == name + ["thermostat"] { return draft }
-        }
-        return withNotices("The thermostat reads \(concise)\(scale).")
+        return draft
     }
 }

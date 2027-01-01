@@ -426,10 +426,14 @@ enum NativeTheseusWorker {
                 guard result.finishReason != "length" else { throw NativeTheseusFailure(code: "response_cut_short") }
                 guard ["stop", "tool_calls"].contains(result.finishReason) else { throw NativeTheseusFailure(code: "incomplete") }
                 if !compaction, result.toolCalls.isEmpty {
-                    let history = serviceReads.isEmpty || !NativeServiceCounts.mentionsCounts(result.content) ? messages :
+                    let history = serviceReads.isEmpty ? messages :
                         NativeServiceCounts.history(messages, taskID: task.id, snapshot: snapshot, checkpoint: beforeReply,
                                                     store: states, tools: run.context.tools)
                     let display = NativeServiceDisplay.received(request: run.typedRequest, messages: history, tools: run.context.tools)
+                    if !closing, tools != nil, request.toolChoice != "none", result.finishReason == "stop",
+                       let call = run.membershipCall(beforeReply, display: display) {
+                        return try nativeTaskEncoded(NativeTheseusModelResult(id: request.id, content: "", tool_calls: [call], finish_reason: "tool_calls"))
+                    }
                     delivered.withLock { $0 = display }
                 }
                 return try nativeTaskEncoded(NativeTheseusModelResult(id: request.id, content: result.content,

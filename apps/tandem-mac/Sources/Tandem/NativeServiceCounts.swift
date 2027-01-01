@@ -35,11 +35,33 @@ struct NativeServiceCounts {
 
     private typealias Entity = NativeServiceEvidence.Entity
     private var sources = [String: [String: Entity]]()
+    private var listed = [String: Set<String>]()
+    private var requested = [String: Set<String>]()
 
-    mutating func observe(_ row: NativeServiceEvidence.Entity, source: String) {
+    mutating func observeRequest(_ fields: [String: NativeJSONValue], source: String?) {
+        guard let source, let value = fields["entity_id"] else { return }
+        for id in (value.arrayValue ?? [value]).compactMap(\.stringValue) where id.hasPrefix("climate.") && NativeServiceDisplay.identifier(id) {
+            requested[source, default: []].insert(id)
+        }
+    }
+
+    mutating func observe(_ row: NativeServiceEvidence.Entity, source: String, searched: Bool = false) {
         guard NativeServiceDisplay.identifier(row.id) else { return }
+        if searched && row.directoryMatch { listed[source, default: []].insert(row.id) }
         var current = row
-        if current.name == nil { current.name = sources[source]?[row.id]?.name }
+        if let prior = sources[source]?[row.id] {
+            if current.name == nil { current.name = prior.name }
+            if current.directoryMatch {
+                if current.members.isEmpty && current.group == nil { current.members = prior.members }
+                if prior.directReading, current.readings["current_temperature"] == nil,
+                   current.state != "unavailable", current.state != "unknown" {
+                    current.directReading = true
+                    for key in ["current_temperature", "temperature_unit", "unit_of_measurement"] {
+                        current.readings[key] = prior.readings[key]
+                    }
+                }
+            }
+        }
         sources[source, default: [:]][row.id] = current
     }
 
@@ -179,6 +201,70 @@ struct NativeServiceCounts {
         return found.filter { item in
             !item.subject.isEmpty || !found.contains { $0.kind == item.kind && !$0.subject.isEmpty }
         }
+    }
+
+    private func area(_ request: String, forLookup: Bool = false) -> (source: String, scope: Scope, entry: Entity)? {
+        guard sources.count == 1, let source = sources.keys.first,
+              request == NativeTurnToolAuthority.literalMask(request),
+              let scope = scope(request), scope.matched, !scope.label.isEmpty, scope.rows.count > 1,
+              scope.kind == "light", let listed = listed[source], scope.rows.allSatisfy({ listed.contains($0.id) }),
+              Self.groupScope(request) != true else { return nil }
+        let terms = Set(NativeOnItsOwn.tokens(request))
+        let framing: Set<String> = ["are", "is", "the", "my", "our", "any", "all", "of", "on", "off", "in", "light", "lights",
+                                    "current", "currently", "right", "now", "what", "status", "state", "check", "please", "which",
+                                    "how", "many", "count", "number", "individual"]
+        let qualifiers: Set<String> = ["search", "results", "directory", "list", "only", "use", "using", "just", "from", "entries",
+                                       "do", "not", "look", "up", "anything", "else", "another", "call", "make", "any", "read", "again"]
+        let extra = terms.subtracting(framing).subtracting(scope.subject)
+        guard !terms.isDisjoint(with: ["on", "off", "status", "state"]),
+              forLookup ? extra.isEmpty && !request.contains(#/[.!?;]\s+\S|\n/#) : extra.isSubset(of: qualifiers),
+              scope.subject.isDisjoint(with: ["without", "not", "skip", "no", "avoid", "never", "except", "only", "don't", "and", "or"]) else { return nil }
+        let subject = NativeOnItsOwn.tokens(scope.label)
+        let entries = scope.rows.filter { row in
+            let label = NativeOnItsOwn.tokens(row.name ?? NativeServiceDisplay.label(row.id))
+            return label == subject || label == subject + [scope.kind + "s"]
+        }
+        guard entries.count == 1, let entry = entries.first else { return nil }
+        return (source, scope, entry)
+    }
+
+    func candidate(for request: String) -> (String, String)? {
+        guard let (source, scope, entry) = area(request, forLookup: true), !scope.complete,
+              entry.directoryMatch, entry.members.isEmpty, entry.group == nil else { return nil }
+        return (source, entry.id)
+    }
+
+    func verifiedAnswer(for request: String, draft: String? = nil) -> String? {
+        if let target = NativeServiceTemperature(request, previous: nil) {
+            guard !requested.isEmpty else { return nil }
+            let matches = sources.flatMap { source, rows in rows.values.filter(target.matches).map { (source, $0) } }
+            if matches.count > 1 {
+                guard let draft else { return nil }
+                if draft.trimmingCharacters(in: .whitespacesAndNewlines).hasSuffix("?") && !draft.contains(where: \.isNumber) { return nil }
+                return "Which thermostat should I check?"
+            }
+            let unsupported = draft.map { NativeServiceCounts.mentionsCounts($0) } == true
+                ? "I couldn’t verify the current temperature from that thermostat." : nil
+            guard let (source, row) = matches.first, requested[source]?.contains(row.id) == true else { return unsupported }
+            let others = sources[source]?.values.filter { $0.id != row.id } ?? []
+            guard let measured = NativeServiceTemperature.measured(row, answer: draft, others: others) else { return unsupported }
+            guard row.directReading, measured != draft else { return nil }
+            return measured
+        }
+        guard let (_, scope, entry) = area(request),
+              let answer = reading(scope, request: request, distinct: false) else { return nil }
+        var text = answer.text
+        if scope.complete && !entry.members.isEmpty, let state = entry.state, state == "on" || state == "off" {
+            text += " The \(scope.label.capitalized) group is \(state)."
+        }
+        let rows = scope.complete ? scope.individuals : scope.rows
+        for state in ["on", "off"] {
+            let names = rows.filter { $0.state == state }.compactMap(\.name).filter {
+                !$0.isEmpty && $0.allSatisfy { $0.isLetter || $0.isNumber || " '-".contains($0) }
+            }.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+            if !names.isEmpty { text += "\n\n\(state.capitalized): " + names.formatted(.list(type: .and)) + "." }
+        }
+        return text
     }
 
     struct Status {
