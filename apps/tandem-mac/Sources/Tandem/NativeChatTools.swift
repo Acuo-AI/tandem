@@ -1139,7 +1139,7 @@ struct NativeToolLoop: Sendable {
                                 }
                                 let stream = host?.stream(round: round, messages: request.history, budget: request.budget, window: served,
                                                           offered: offered, activities: activities, record: turnRecord, promise: promise,
-                                                          sourceScope: sourceScope,
+                                                          sourceScope: sourceScope, retired: retired,
                                                           validate: validate, validateProgress: { try await check(true) }, model: requestStream) ?? requestStream()
                                 var recorded = false
                                 for try await snapshot in stream {

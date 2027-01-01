@@ -1,7 +1,7 @@
 import Foundation
 
 extension CompanionAskedWorkFixture {
-    enum GuideStart { case corrected, replacement, separate }
+    enum GuideStart { case corrected, replacement, redirect, separate }
 
     static func matchesNote(_ message: Message?, expected: String, answer: String) -> Bool {
         guard let message, let work = ReplyWorkModel.work(message) else { return false }
@@ -16,12 +16,13 @@ extension CompanionAskedWorkFixture {
     }
 
     static func revisedDocument(_ way: NativeCompanionPromiseFixture.Way, reply: String? = nil, keeping warning: String? = nil,
-                                blanks: [String] = [], start: GuideStart = .corrected, before: String = "") async throws -> String? {
+                                blanks: [String] = [], start: GuideStart = .corrected, before: String = "",
+                                receipt: String = "I’ve started revising the document.") async throws -> String? {
         typealias Talk = CompanionAskedWorkTransport
         typealias Delivery = NativeTaskDeliverySelftest
         let require = NativeTaskFixture.require
         let initial = "Start a document. Draft a guide for new campers with four sections on tents, packing, water and departure. Do not send it anywhere."
-        let correction = start == .corrected
+        let correction = start == .corrected || start == .redirect
             ? "Change the camping guide in progress to address experienced hikers. Add a water filter check. Keep all four original sections. Draft only."
             : "Stop the current beginner guide and start one replacement document for experienced hikers instead. Keep the same four sections on tents, packing, water and departure. Add a water filter check. Draft only. Do not send it anywhere."
         let name = "Camping Guide for Experienced Hikers: Tents, Packing, Water (incl. Filter Check), Departure"
@@ -40,7 +41,12 @@ extension CompanionAskedWorkFixture {
         ]
         let draft = reply ?? "Done, I've reworked the guide for experienced hikers, keeping the four original sections and adding a water filter check, with the draft staying in your Library and going nowhere else."
         let invalid = Talk.call(NativeTaskTools.toolName, proposed)
-        let revision = NativeDocumentQuestionsSelftest.titled("Experienced hiker guide",
+        let revision = start == .redirect ? [
+            "worker_type": .string("document"), "title": .string("Experienced Hikers Camping Guide"),
+            "objective": .string("Draft a guide written for experienced hikers preparing for a camping trip. Draft only. Do not send or share it anywhere."),
+            "deliverables": .array(["Tents", "Packing", "Water, including a water filter check", "Departure"].map(NativeJSONValue.string)),
+            NativeTaskTools.placeKey: .string(NativeTaskTools.asDocument)
+        ] : NativeDocumentQuestionsSelftest.titled("Experienced hiker guide",
             "Write a guide for experienced hikers covering tents, packing, water and departure. Add a water filter check. Draft only. Do not send it anywhere.")
         let replacement = Talk.call(NativeTaskTools.toolName, start == .corrected ? accepted : revision)
         let test = try harness { user, messages, _ in
@@ -82,8 +88,9 @@ extension CompanionAskedWorkFixture {
             try require(new.request.objective == revision["objective"]?.stringValue, "The draft instructions stay in the new assignment")
         }
         let progress = "I'm building the Experienced Hiker Guide as a fresh draft with the water filter check built in"
-        let note = progress + ", and I've left the beginner guide where it was rather than pulling it."
-        let expectedNote = start == .separate ? note : progress + "."
+        let note = start == .redirect ? progress + ". I’m incorporating both requested changes. Both versions will arrive here." :
+            progress + ", and I've left the beginner guide where it was rather than pulling it."
+        let expectedNote = start == .separate ? note : progress + (start == .redirect ? ". I’m incorporating both requested changes." : ".")
         var posted = [NativeTaskDeliveredPost]()
         if start != .corrected {
             let later = Date().addingTimeInterval(NativeTaskLineRules.spacingSeconds + 10)
@@ -122,7 +129,6 @@ extension CompanionAskedWorkFixture {
         try require(try again.repository.deliverTaskMessages(id: new.id).isEmpty && again.repository.deliverTaskMessages(id: old.id).isEmpty &&
                     results.count == 1 && results.first?.delivery?.referenceID == new.id.uuidString && Delivery.hasDocument(results.first) &&
                     reopened?.toolActivities == activity && test.posts.count == 2, "Exactly one result survives reopening in \(way)")
-        let receipt = "I’ve started revising the document."
         let expected = [warning, receipt].compactMap { $0 }.joined(separator: ReplyWorkModel.separator)
         let visible = before == warning ? receipt : expected
         let noteMatches = updates.count == posted.count && (updates + posted.map(\.message)).allSatisfy {
@@ -238,6 +244,75 @@ extension CompanionAskedWorkFixture {
                 if let problem = try await revisedDocument(way, reply: draft, keeping: kept) { failures.append(problem) }
             }
             if let problem = try await revisedDocument(way, reply: "Done.", blanks: ["  \n\t"]) { failures.append(problem) }
+            let preface = "I can't modify the draft that's already running, but I can start a fresh one with the revised scope, and the original will still deliver the beginner version here for comparison."
+            let details = "I've started a revised guide aimed at experienced hikers, with the water filter check folded into the water section and all four original sections kept"
+            let promise = details + "; both drafts will arrive here, and neither will be sent anywhere."
+            let accurate = details + ". The draft won’t be sent anywhere."
+            if let problem = try await revisedDocument(way, reply: promise, start: .redirect, before: preface, receipt: accurate) {
+                failures.append(problem)
+            }
+            if let problem = try await revisedDocument(way, reply: promise, start: .separate, before: preface) { failures.append(problem) }
+            let independent = "The separate permit draft may still arrive."
+            let start = "I've started the revised guide for experienced hikers."
+            if let problem = try await revisedDocument(way, reply: start + " You’ll receive both versions here. " + independent,
+                    start: .redirect, before: "I couldn't revise the old guide.", receipt: start + " " + independent) {
+                failures.append(problem)
+            }
+            let otherPair = "The map and permit are ready. Both will arrive here."
+            for (pair, remainder) in [("You will receive both the old and the new draft.", ""), ("Both will arrive here.", ""),
+                                      ("It will arrive here.", " It will arrive here."), (otherPair, " " + otherPair)] {
+                if let problem = try await revisedDocument(way, reply: start + " " + pair, start: .redirect, receipt: start + remainder) {
+                    failures.append(problem)
+                }
+            }
+            let permits = "I couldn't stop the two permit drafts."
+            let caution = "Both drafts may still arrive. Neither will be shared."
+            for pair in ["The map and permit are ready. Both documents will arrive here.", permits + " " + caution,
+                         permits + " Both may still arrive. Neither will be shared."] {
+                let answer = start + " " + pair
+                if let problem = try await revisedDocument(way, reply: answer, start: .redirect, receipt: answer) { failures.append(problem) }
+            }
+            if let problem = try await revisedDocument(way, reply: caution + " " + start, keeping: permits,
+                    start: .redirect, before: permits, receipt: caution + " " + start) {
+                failures.append(problem)
+            }
+            let arriving = " Both drafts will arrive here."
+            for wrong in ["The revised guide is complete with both requested changes.", "The guide was completed two minutes ago."] {
+                if let problem = try await revisedDocument(way, reply: wrong + arriving, start: .redirect) { failures.append(problem) }
+            }
+            let update = "I’m incorporating both requested changes."
+            if let problem = try await revisedDocument(way, reply: update + arriving + " " + start,
+                    start: .redirect, receipt: update + " " + start) { failures.append(problem) }
+            let writing = "I've started writing the revised guide for experienced hikers."
+            if let problem = try await revisedDocument(way, reply: writing + " The first draft will also arrive.",
+                    start: .redirect, before: "The old draft and its replacement will be delivered.", receipt: writing) {
+                failures.append(problem)
+            }
+            for unrelated in ["I’ve started a new request for the parking permit.", "I’ve started a revised guide for the fishing team."] {
+                if let problem = try await revisedDocument(way, reply: unrelated, keeping: unrelated, start: .redirect, before: preface) {
+                    failures.append(problem)
+                }
+            }
+            for fishing in ["I’ve started a revised guide for the fishing team in Oregon.", "I’ve started a revised guide for experienced fishers."] {
+                for (answer, accepted) in [(fishing, fishing + ReplyWorkModel.separator + "I’ve started revising the document."),
+                                           (fishing + " " + start, fishing + " " + start), (start + " " + fishing, start + " " + fishing)] {
+                    if let problem = try await revisedDocument(way, reply: answer, start: .redirect, before: preface, receipt: accepted) {
+                        failures.append(problem)
+                    }
+                }
+            }
+            let both = details + "; both will arrive here, and neither will be sent anywhere."
+            let lead = String(start.dropLast())
+            let pending = lead + ", which is still being written."
+            let kept = lead + ", with the map already saved in your Library."
+            for (answer, accepted) in [(lead + ", with the completed document already saved in your Library.", start),
+                                       (lead + ", which means both drafts will arrive here.", start),
+                                       (lead + ", which has already been completed.", start),
+                                       (both, accurate), (pending, pending), (kept, kept)] {
+                if let problem = try await revisedDocument(way, reply: answer, start: .redirect, before: preface, receipt: accepted) {
+                    failures.append(problem)
+                }
+            }
             let stopped = "I can't stop the first draft from here. I don't have a way to cancel it, so it may still arrive. I'll start the replacement guide for experienced hikers now."
             let plan = "I'll draft the experienced-hiker guide with the four sections plus the water filter check, as a draft only."
             let booking = "I couldn’t cancel the campsite reservation."
@@ -270,6 +345,9 @@ extension CompanionAskedWorkFixture {
         let map = "I left the trail map where it was."
         let included = "I kept the beginner guide's checklist intact."
         let corrected = "Stop the current beginner guide and start a new one."
+        let separatePair = "The map and permit are ready. Both documents will arrive here."
+        let bothPermits = "I couldn't stop the two permit drafts. Both drafts may still arrive. Neither will be shared."
+        let bothPermitsShort = "I couldn't stop the two permit drafts. Both may still arrive. Neither will be shared."
         let notes = [
             ("I can't stop the first draft. You may still get it. " + progress, progress),
             ("I stopped the first draft. It may still arrive. " + progress, "I stopped the first draft. " + progress),
@@ -282,6 +360,32 @@ extension CompanionAskedWorkFixture {
             (map + " The original draft might still arrive.", map),
             (permit, permit),
             (negative, negative),
+            (progress + " Both drafts will be delivered.", progress),
+            ("I’m incorporating both requested changes. Both drafts will arrive here.", "I’m incorporating both requested changes."),
+            ("Two minutes have passed. Both drafts will arrive here.", "Two minutes have passed."),
+            ("I’m adding two notes to the drafts. Both drafts will arrive here.", "I’m adding two notes to the drafts."),
+            ("The two checks are included. Both drafts will arrive here.", "The two checks are included."),
+            ("Both requested changes are ready. Both drafts will arrive here.", "Both requested changes are ready."),
+            ("The two edits are ready. Both drafts will arrive here.", "The two edits are ready."),
+            ("The map and permit are complete. Both documents will arrive.", "The map and permit are complete. Both documents will arrive."),
+            (separatePair, separatePair),
+            (bothPermits, bothPermits),
+            (bothPermitsShort, bothPermitsShort),
+            (progress + " You’ll receive the original guide, too.", progress),
+            ("I can’t modify the already-running draft. " + progress, progress),
+            ("Both versions to be delivered here.", ""),
+            ("You’ll get both guides here. " + progress, progress),
+            ("The old draft is still running. " + progress, progress),
+            ("The original guide will deliver a separate copy. " + progress, progress),
+            ("Both fishing guides may still arrive.", "Both fishing guides may still arrive."),
+            ("The two drafts of the permit will arrive.", "The two drafts of the permit will arrive."),
+            ("I can’t edit the permit that’s running.", "I can’t edit the permit that’s running."),
+            ("The other draft should still arrive.", "The other draft should still arrive."),
+            ("The old and new guides will both arrive, but the trail permit is ready.", "The trail permit is ready."),
+            ("Both the original and the replacement will be delivered.", ""),
+            ("Both versions are on the way. Neither will be shared.", "The draft won’t be shared."),
+            ("You will receive both versions for the permit.", "You will receive both versions for the permit."),
+            ("Your separate fishing guide will still arrive.", "Your separate fishing guide will still arrive."),
             (included, included),
             (progress + " The map should still arrive.", progress + " The map should still arrive."),
             ("I couldn't cancel the first guide. " + caution, caution),

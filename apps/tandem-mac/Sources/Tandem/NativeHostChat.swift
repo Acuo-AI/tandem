@@ -57,7 +57,7 @@ struct NativeHostChat: Sendable {
             let failed = failures.contains(activity.id)
             let entry = record.changed.first { $0.id == activity.id }
             guard failed || entry != nil else { return nil }
-            let result = activity.id == revision ? "I’ve started revising the document." : mixed[activity.id] ?? NativeTaskTranscript.handoff(activity)
+            let result = activity.id == revision ? NativeCompanionHandoff.revisionReceipt : mixed[activity.id] ?? NativeTaskTranscript.handoff(activity)
             return NativeHostAction.Attempt(title: entry?.line ?? activity.title, failed: failed, outcome: result)
         }
     }
@@ -120,7 +120,7 @@ struct NativeHostChat: Sendable {
 
     func stream(round: Int, messages: [NativeChatMessage], budget: NativeChatBudget, window: NativeModelWindow?, offered: [NativeToolDefinition],
                 activities: [NativeToolActivity], record: NativeToolTurnRecord, promise: NativeCompanionPromiseCheck?,
-                sourceScope: NativeApprovedSourceScope = .init(nil),
+                sourceScope: NativeApprovedSourceScope = .init(nil), retired: NativeCompanionHandoff.RetiredDraft? = nil,
                 validate: @escaping @Sendable () async throws -> Void,
                 validateProgress: (@Sendable () async throws -> Void)? = nil,
                 model: @escaping @Sendable () -> AsyncThrowingStream<NativeChatStreamSnapshot, Error>) -> AsyncThrowingStream<NativeChatStreamSnapshot, Error> {
@@ -210,7 +210,8 @@ struct NativeHostChat: Sendable {
                             rejected[$0.id]?.fault == .unknownTool && companionReads[$0.name] != nil
                     }
                     let direct = unavailable.compactMap { companionReads[$0.name] }
-                    let revision = reply.toolCalls.isEmpty ? await confirmedRevision(activities, record: record)?.id : nil
+                    let replacement = reply.toolCalls.isEmpty ? await confirmedRevision(activities, record: record) : nil
+                    let revision = replacement?.id
                     let corrected = NativeCompanionHandoff.correctedStarts(activities, record: record, revision: revision, asked: input)
                     let unresolved = invalid.subtracting(unavailable.map(\.id)).subtracting(corrected.keys)
                     let uncorrected = Self.unresolvedChanges(unresolved, activities: activities, record: record)
@@ -280,7 +281,8 @@ struct NativeHostChat: Sendable {
                                              line: outcome, ask: { try await judge.asked($0) })
                         }
                         if !outstanding {
-                            text = NativeCompanionHandoff.documentReply(text, documents: writing, outcome: outcome)
+                            let previous = replacement.map { retired ?? NativeCompanionHandoff.RetiredDraft(title: $0.previous, request: input) }
+                            text = NativeCompanionHandoff.documentReply(text, documents: writing, outcome: outcome, retired: previous)
                         } else if !bare, known, let match, repaired != nil || !writing.isEmpty {
                             let objectives = writing.compactMap { NativeActionDescription.string($0, "objective") }
                             text = try await match.reconciled(text, rejected: nil, started: starts.map(\.objective) + objectives)
