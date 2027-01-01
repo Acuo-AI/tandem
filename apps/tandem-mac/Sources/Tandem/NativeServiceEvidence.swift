@@ -119,11 +119,10 @@ struct NativeServiceEvidence {
     private var usedStateService = false
     private var services = Set<String>()
     private var display = NativeServiceDisplay()
-    private var temperature: NativeServiceTemperature?
-    var temperatureFallback: NativeChatToolCall? { temperature?.fallback }
+    var temperatureFallback: NativeChatToolCall? { display.temperature?.fallback }
 
     mutating func temperatureCall(offered: [NativeToolDefinition], activities: [NativeToolActivity]) -> NativeChatToolCall? {
-        temperature?.next(offered, activities: activities, states: states)
+        display.temperature?.next(offered, activities: activities, states: states)
     }
 
     private static func acceptsList(_ schema: NativeJSONValue) -> Bool {
@@ -135,7 +134,7 @@ struct NativeServiceEvidence {
     mutating func prepare(_ history: [NativeChatMessage], offered: [NativeToolDefinition], assignment: String? = nil) -> [NativeChatMessage] {
         let user = history.filter { $0.role == "user" }
         display.request = user.last?.content ?? ""
-        temperature = NativeServiceTemperature(assignment ?? display.request, previous: user.dropLast().last?.content)
+        display.temperature = NativeServiceTemperature(assignment ?? display.request, previous: user.dropLast().last?.content)
         reads = Set(offered.filter { $0.effect == .read }.map(\.id))
         let connected = offered.filter { $0.serviceID != nil && $0.effect == .read }
         for tool in connected {
@@ -270,6 +269,7 @@ struct NativeServiceEvidence {
         let direct = Self.directID(definition, arguments: arguments)
         display.observeRequest(arguments, source: definition.readingSource)
         let records = Entity.records(value, direct: direct) { searches.append($0) }
+        display.temperature?.observe(definition, arguments: arguments, value: value, searches: searches, records: records)
         if services.contains(service), let result,
            let visible = try? NativeJSONValue.readJSON(Data(result.utf8), maximumBytes: NativeMCPSDKConnection.responseBytes) {
             let text = Self.textReadings(visible)
@@ -347,7 +347,7 @@ struct NativeServiceEvidence {
 
     mutating func correction(_ reply: String, activities: [NativeToolActivity], promise: NativeCompanionPromiseCheck?, canRead: Bool) async throws -> String? {
         let note = try await review(reply, activities: activities, promise: promise, canRead: canRead)
-        return canRead ? temperature?.correction(note) ?? note : note
+        return canRead ? display.temperature?.correction(note) ?? note : note
     }
 
     private mutating func review(_ reply: String, activities: [NativeToolActivity], promise: NativeCompanionPromiseCheck?, canRead: Bool) async throws -> String? {
@@ -409,6 +409,6 @@ struct NativeServiceEvidence {
     static let closed = "Use only observations already in hand. Keep verified findings, distinguish earlier results from current ones, and say which checks are missing. Report each feature's state separately from the device and each member separately from the group."
 
     func shown(_ text: String, activities: [NativeToolActivity]) -> String {
-        display.shown(temperature?.checked(text, states: states) ?? text, activities: activities)
+        display.shown(display.temperature?.checked(text, states: states) ?? text, activities: activities)
     }
 }

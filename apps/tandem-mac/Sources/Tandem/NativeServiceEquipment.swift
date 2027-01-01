@@ -51,18 +51,29 @@ struct NativeServiceEquipment {
         var incomplete: Bool { subjects.contains(where: \.missing) }
     }
 
-    private func unsupported(_ claim: String, subject: String, location: Bool) -> Check? {
-        func normalized(_ name: String) -> String {
-            name.lowercased().replacingOccurrences(of: #"["“”]"#, with: "", options: .regularExpression)
-                .split(whereSeparator: \.isWhitespace).joined(separator: " ")
-                .trimmingCharacters(in: CharacterSet.whitespacesAndNewlines.union(.punctuationCharacters))
-        }
-        func belongs(_ part: String, to row: NativeServiceEvidence.Entity) -> Bool {
+    private func normalized(_ name: String) -> String {
+        name.lowercased().replacingOccurrences(of: #"["“”]"#, with: "", options: .regularExpression)
+            .split(whereSeparator: \.isWhitespace).joined(separator: " ")
+            .trimmingCharacters(in: CharacterSet.whitespacesAndNewlines.union(.punctuationCharacters))
+    }
+
+    private func exact(_ part: String) -> [NativeServiceEvidence.Entity] {
+        guard !part.isEmpty else { return [] }
+        return observed.values.filter { $0.id == part || normalized($0.name ?? "") == part }
+    }
+
+    private func matching(_ part: String) -> [NativeServiceEvidence.Entity] {
+        let exact = exact(part)
+        guard exact.isEmpty else { return exact }
+        return observed.values.filter { row in
             [row.id, row.name ?? ""].contains { label in
                 let name = normalized(label)
-                return !name.isEmpty && (part == name || part.hasSuffix(" " + name))
+                return !name.isEmpty && part.hasSuffix(" " + name)
             }
         }
+    }
+
+    private func unsupported(_ claim: String, subject: String, location: Bool) -> Check? {
         let source = subject as NSString
         let bounds = NSRange(location: 0, length: source.length)
         let parts = Self.conjunction.matches(in: subject, range: bounds).map(\.range) + [NSRange(location: source.length, length: 0)]
@@ -72,7 +83,7 @@ struct NativeServiceEquipment {
             let text = source.substring(with: NSRange(start..<split.location))
             let subject = text.replacingOccurrences(of: #"\([^()]*\)"#, with: " ", options: .regularExpression)
             let part = normalized(subject.replacingOccurrences(of: Self.observedSubject, with: "", options: .regularExpression))
-            let rows = observed.values.filter { belongs(part, to: $0) }
+            let rows = matching(part)
             let measured = text.contains("°") && part.range(of: #"\b(?:devices|units)$"#, options: .regularExpression) != nil
             if rows.isEmpty && !measured && part.range(of: Self.label, options: .regularExpression) == nil {
                 subjects.removeAll()
@@ -140,10 +151,42 @@ struct NativeServiceEquipment {
         (?:\s+rather\s+than\s+(?:[\w'-]+\s+){0,4}(?:thermostats?|controllers?|devices?|room)\b)?
         """#)
 
+    private static let reportedUse = try! NSRegularExpression(pattern: #"""
+        (?ix)\h+\(
+        (?:(?:also|likely|probably|apparently|possibly|presumably)\s+)?
+        (?:(?:is|appears?\s+to\s+be|seems?\s+to\s+be|looks?\s+like)\s+)?
+        (?:(?:also|likely|probably|apparently|possibly|presumably)\s+)?
+        (?:(?:a|an|the)\s+)?
+        ((?:(?!(?:a|an|the|for|to)\s)[\p{L}/'-]+\s+){0,5}(?:controllers?|heaters?|coolers?|pumps?|boilers?|fans?))
+        (?:,\s*(?:despite|given|based\s+on)\s+(?:the|its)\s+(?:name|label|settings?))?\)
+        """#)
+
+    private static let entry = try! NSRegularExpression(pattern: #"""
+        (?ix)(?:^|[,;]|\b(?:and|but|while)\b)\h*(?:(?:[-*+]|\d+[.)])\h+)?
+        ([^,\n;]+?)\h*(?:(?<!\d)\p{Pd}|\p{Pd}(?!\d)|:|,(?=\h*[-+]?\d)|\h+(?:reads?|shows?|at|is)\h+)\h*
+        (?=[-+]?\d+(?:\.\d+)?\b|(?:in\h+)?(?:heat(?:ing)?|cool(?:ing)?|auto|off|mode|target|set[ -]?point)\b)
+        """#)
+
+    private func unsupportedEntry(_ claim: String, text: String, range: NSRange) -> Bool? {
+        let labels = Self.entry.matches(in: text, range: range).map { normalized((text as NSString).substring(with: $0.range(at: 1))) }
+        let setting = #/^(?:target|set[ -]?point|range|reading|temperature|temp|mode|unit|humidity|current)(?:\s|$)/#
+        guard let owner = labels.last(where: { !$0.contains(setting) || !exact($0).isEmpty }) else { return nil }
+        let rows = exact(owner)
+        if rows.isEmpty {
+            return labels.contains(where: { !exact($0).isEmpty }) ? true : nil
+        }
+        let words = Self.words(claim)
+        return !rows.allSatisfy { row in
+            guard let purpose = row.purpose else { return false }
+            return words.allSatisfy(Self.words(purpose).contains)
+        }
+    }
+
     private func checkedAsides(_ text: String) -> String {
         let source = text as NSString
         let whole = NSRange(location: 0, length: source.length)
-        let asides = Self.explanation.matches(in: text, range: whole)
+        let asides = (Self.explanation.matches(in: text, range: whole) + Self.reportedUse.matches(in: text, range: whole))
+            .sorted { $0.range.location < $1.range.location }
         guard !asides.isEmpty else { return text }
         let held = NativeServiceDisplay.protectedSpans(text) + Self.quote.matches(in: text, range: whole).map(\.range)
         let claims = Self.claim.matches(in: text, range: whole)
@@ -155,7 +198,10 @@ struct NativeServiceEquipment {
             let clause = Self.clause.matches(in: text, range: NSRange(start..<end)).last
             let subject = source.substring(with: NSRange((clause.map { NSMaxRange($0.range) } ?? start)..<end))
             let claim = source.substring(with: aside.range(at: 1))
-            if unsupported(claim, subject: subject, location: false) != nil, let range = Range(aside.range, in: result) {
+            let unverified = unsupportedEntry(claim, text: text, range: NSRange(start..<end)) ??
+                (unsupported(claim, subject: subject, location: false) != nil)
+            if unverified, claim.range(of: Self.uncertain, options: [.regularExpression, .caseInsensitive]) == nil,
+               let range = Range(aside.range, in: result) {
                 result.removeSubrange(range)
             }
         }
