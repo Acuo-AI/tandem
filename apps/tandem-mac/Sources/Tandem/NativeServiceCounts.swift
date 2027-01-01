@@ -38,6 +38,11 @@ struct NativeServiceCounts {
     private var listed = [String: Set<String>]()
     private var requested = [String: Set<String>]()
 
+    func directoryRows(_ source: String) -> [NativeServiceEvidence.Entity]? {
+        guard requested.isEmpty, sources.keys.allSatisfy({ $0 == source }) else { return nil }
+        return Array(sources[source, default: [:]].values)
+    }
+
     mutating func observeRequest(_ fields: [String: NativeJSONValue], source: String?) {
         guard let source, let value = fields["entity_id"] else { return }
         for id in (value.arrayValue ?? [value]).compactMap(\.stringValue) where id.hasPrefix("climate.") && NativeServiceDisplay.identifier(id) {
@@ -234,22 +239,24 @@ struct NativeServiceCounts {
         return (source, entry.id)
     }
 
-    func verifiedAnswer(for request: String, draft: String? = nil) -> String? {
-        if let target = NativeServiceTemperature(request, previous: nil) {
-            guard !requested.isEmpty else { return nil }
+    func verifiedAnswer(for request: String, draft: String? = nil, temperature: NativeServiceTemperature? = nil) -> String? {
+        if let target = temperature ?? NativeServiceTemperature(request, previous: nil) {
+            guard !requested.isEmpty || target.needsDirectory else { return nil }
             let matches = sources.flatMap { source, rows in rows.values.filter(target.matches).map { (source, $0) } }
             if matches.count > 1 {
                 guard let draft else { return nil }
                 if draft.trimmingCharacters(in: .whitespacesAndNewlines).hasSuffix("?") && !draft.contains(where: \.isNumber) { return nil }
                 return "Which thermostat should I check?"
             }
-            let unsupported = draft.map { NativeServiceCounts.mentionsCounts($0) } == true
+            let unsupported = draft.map {
+                Self.mentionsCounts($0) || (target.needsDirectory && $0.contains(#/(?i)\b(?:I['’]ll|let me|I will|I['’]m going to|I['’]m checking)\b/#))
+            } == true
                 ? "I couldn’t verify the current temperature from that thermostat." : nil
             guard let (source, row) = matches.first, requested[source]?.contains(row.id) == true else { return unsupported }
             let others = sources[source]?.values.filter { $0.id != row.id } ?? []
             guard let measured = NativeServiceTemperature.measured(row, answer: draft, others: others) else { return unsupported }
-            guard row.directReading, measured != draft else { return nil }
-            return measured
+            guard row.directReading else { return target.needsDirectory ? unsupported : nil }
+            return measured == draft ? nil : measured
         }
         guard let (_, scope, entry) = area(request),
               let answer = reading(scope, request: request, distinct: false) else { return nil }

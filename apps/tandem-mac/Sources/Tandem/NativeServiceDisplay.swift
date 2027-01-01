@@ -4,6 +4,7 @@ struct NativeServiceDisplay {
     private var names: [String: String] = [:]
     private var equipment = NativeServiceEquipment()
     private var counts = NativeServiceCounts()
+    var temperature: NativeServiceTemperature?
     var request = ""
 
     enum Status {
@@ -48,6 +49,10 @@ struct NativeServiceDisplay {
         return counts.status(for: request).map(Status.counted)
     }
 
+    func verificationCall(_ tools: [NativeToolDefinition]) -> NativeChatToolCall? {
+        temperature?.directoryCall(tools, counts: counts) ?? membershipCall(tools)
+    }
+
     func membershipCall(_ tools: [NativeToolDefinition]) -> NativeChatToolCall? {
         guard let (source, id) = counts.candidate(for: request) else { return nil }
         let fields: [String: NativeJSONValue] = ["entity_id": .string(id)]
@@ -75,6 +80,7 @@ struct NativeServiceDisplay {
         let present = Set(tools.map(\.name))
         var display = Self()
         display.request = request
+        display.temperature = NativeServiceTemperature(request, previous: nil)
         var pending = [String: NativeChatToolCall]()
         for message in messages {
             if message.role == "assistant" {
@@ -89,17 +95,21 @@ struct NativeServiceDisplay {
             display.observeRequest(arguments, source: reads[call.name]?.readingSource)
             guard let value = try? NativeJSONValue.readJSON(Data(message.content.utf8), maximumBytes: NativeMCPSDKConnection.responseBytes) else { continue }
             let direct = reads[call.name].flatMap { NativeServiceEvidence.directID($0, arguments: arguments) }
-            var listed = false
-            let records = NativeServiceEvidence.Entity.records(value, direct: direct) { _ in listed = true }
+            var searches = [NativeJSONValue]()
+            let records = NativeServiceEvidence.Entity.records(value, direct: direct) { searches.append($0) }
+            let valid = !NativeToolLoop.resultFailed(value, toolName: call.name) &&
+                (try? reads[call.name]?.validatedArguments(call.arguments)) != nil
+            if valid, let tool = reads[call.name] {
+                display.temperature?.observe(tool, arguments: arguments, value: value, searches: searches, records: records)
+            }
             for var record in records {
-                record.directoryMatch = listed
-                record.directReading = !listed && records.count == 1 && record.id == direct &&
-                    !NativeToolLoop.resultFailed(value, toolName: call.name) && (try? reads[call.name]?.validatedArguments(call.arguments)) != nil
+                record.directoryMatch = !searches.isEmpty
+                record.directReading = valid && searches.isEmpty && records.count == 1 && record.id == direct
                 display.observe(record, source: reads[call.name]?.readingSource,
                                 searched: NativeServiceEvidence.search(call.name))
             }
         }
-        return display.names.isEmpty ? nil : display
+        return display.names.isEmpty && display.temperature?.needsDirectory != true ? nil : display
     }
 
     static func identifier(_ value: String) -> Bool {
@@ -168,12 +178,13 @@ struct NativeServiceDisplay {
             guard let service = ReplyWorkModel.service(activity) else { continue }
             display.remember(activity.name, raw: service.tool, service: service.name, arguments: activity.request)
         }
-        guard !display.names.isEmpty else { return text }
+        guard !display.names.isEmpty || display.temperature?.needsDirectory == true else { return text }
         if Self.asksForIdentifiers(request) {
             display.names = display.names.filter { !Self.identifier($0.key) }
         }
         let supported: String
-        if let answer = display.counts.verifiedAnswer(for: request, draft: text) {
+        let pending = display.temperature?.needsDirectory == true ? display.temperature : nil
+        if let answer = display.counts.verifiedAnswer(for: request, draft: text, temperature: pending) {
             supported = display.equipment.supported(Status.verified(answer).includingAnswer(text))
         } else {
             supported = display.equipment.supported(display.counts.checked(text, request: request))

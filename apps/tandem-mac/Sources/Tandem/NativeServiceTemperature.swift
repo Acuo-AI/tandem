@@ -60,6 +60,112 @@ struct NativeServiceTemperature {
         return NativeChatToolCall(id: UUID().uuidString, name: definition.name, arguments: json)
     }
 
+    private struct Directory {
+        let source: String
+        let searchID: String
+        let fields: [String: NativeJSONValue]
+    }
+
+    private struct Page {
+        let source: String
+        let selection: [String: NativeJSONValue]
+        let ids: Set<String>
+        let minimum: Double
+        let complete: Bool
+
+        init(source: String, fields: [String: NativeJSONValue], list: NativeJSONValue, records: [NativeServiceEvidence.Entity]) {
+            self.source = source
+            var result = fields.filter { !["fields", "limit", "offset", "entity_offset"].contains($0.key) && $0.value != .null }
+            for key in ["query", "area_filter"] {
+                guard let text = result[key]?.stringValue else { continue }
+                let lower = text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                result[key] = lower.isEmpty ? nil : .string(lower)
+            }
+            selection = result
+            ids = Set(records.map(\.id))
+            let returned = list.field("entities").arrayValue?.count ?? 0
+            let offsets = ["offset", "entity_offset"].flatMap { [fields[$0] ?? .null, list.field($0)] }
+            let more = ["has_more", "entity_has_more"].contains { list.field($0) == .bool(true) } ||
+                list.field("next_offset") != .null || list.field("entity_next_offset") != .null
+            let start = offsets.reduce(0.0) { offset, value in
+                if case .number(let position) = value { return max(offset, position) }
+                return offset
+            }
+            var size = Double(returned)
+            if case .number(let count) = list.field("count") { size = max(size, count) }
+            let through = start > Double.greatestFiniteMagnitude - size ? Double.greatestFiniteMagnitude : start + size
+            var lowerBound = more ? through + 1 : through
+            for key in ["entity_total_matches", "total_matches"] {
+                if case .number(let total) = list.field(key) { lowerBound = max(lowerBound, total) }
+            }
+            minimum = lowerBound
+            complete = returned > 0 && returned == ids.count && !more && list.field("partial") != .bool(true) &&
+                offsets.allSatisfy { $0 == .null || $0 == .number(0) }
+        }
+    }
+
+    private var pages: [Page] = []
+    private var directory: Directory?
+    var needsDirectory: Bool { directory != nil }
+
+    mutating func observe(_ tool: NativeToolDefinition, arguments: [String: NativeJSONValue], value: NativeJSONValue,
+                          searches: [NativeJSONValue], records: [NativeServiceEvidence.Entity]) {
+        guard let source = tool.readingSource else { return }
+        if searches.count == 1, let list = searches.first {
+            pages.append(Page(source: source, fields: arguments, list: list, records: records))
+        }
+        guard records.isEmpty, Self.action(tool, "search"), arguments["domain_filter"] == .string("climate") else { return }
+        let response = value.field("content")
+        let result = response.field("structuredContent")
+        guard response.field("isError") != .bool(true), result.field("success") == .bool(true) else { return }
+        if searches.count != 1 {
+            pages.append(Page(source: source, fields: arguments, list: result, records: []))
+        }
+        guard directory == nil,
+              case .number(let count) = result.field("count"), count >= 0, count.rounded() == count,
+              result.field("entities") == .null || result.field("entities") == .array([]) else { return }
+        let area = NativeOnItsOwn.tokens(arguments["area_filter"]?.stringValue ?? "")
+        let query = NativeOnItsOwn.tokens(arguments["query"]?.stringValue ?? "")
+        let extra = area.count > place.count && area.indices.contains { area[$0...].starts(with: place) }
+        guard query.isEmpty || query == place, area.isEmpty || area == place || extra else { return }
+        let projected = arguments["fields"]?.arrayValue?.contains(.string("entity_id")) == true
+        guard count == 0 ? extra : projected else { return }
+        var fields = arguments
+        if extra { fields["area_filter"] = nil }
+        if projected { fields["fields"] = nil }
+        if !whole, query.isEmpty, tool.parameters.field("properties").field("query") != .null {
+            fields["query"] = .string(place.joined(separator: " "))
+        }
+        directory = Directory(source: source, searchID: tool.id, fields: fields)
+    }
+
+    private func complete(_ row: NativeServiceEvidence.Entity, source: String) -> Bool {
+        guard row.directoryMatch else { return false }
+        let listings = pages.filter { $0.source == source }
+        return listings.contains { page in
+            guard page.complete, page.ids.contains(row.id) else { return false }
+            return listings.allSatisfy { other in
+                other.selection != page.selection || (Double(page.ids.count) >= other.minimum && other.ids.isSubset(of: page.ids))
+            }
+        }
+    }
+
+    private static func stateTool(_ tools: [NativeToolDefinition]) -> NativeToolDefinition? {
+        let reads = tools.filter { action($0, "(?:get|read)_?state") && $0.parameters.field("properties").field("entity_id") != .null }
+        return reads.count == 1 ? reads.first : nil
+    }
+
+    func directoryCall(_ offered: [NativeToolDefinition], counts: NativeServiceCounts) -> NativeChatToolCall? {
+        guard let directory, let rows = counts.directoryRows(directory.source) else { return nil }
+        let tools = offered.filter { $0.readingSource == directory.source }
+        guard let read = Self.stateTool(tools),
+              let search = tools.first(where: { $0.id == directory.searchID && Self.action($0, "search") }) else { return nil }
+        let matches = rows.filter(self.matches)
+        guard let row = matches.first else { return Self.call(search, directory.fields) }
+        guard matches.count == 1, complete(row, source: directory.source) else { return nil }
+        return Self.call(read, ["entity_id": .string(row.id)])
+    }
+
     mutating func correction(_ note: String?) -> String? {
         guard pendingSensor else { return note }
         checkingSensor = true
@@ -116,12 +222,15 @@ struct NativeServiceTemperature {
             if let id = NativeServiceEvidence.directID(tool, arguments: args), id.hasPrefix("sensor.") { sensor = true }
         }
         let recovered = activities.contains { $0.id == searchID && $0.round == activities.last?.round }
-        guard repairSearch || scopedLookup || recovered || sensor || sensorDirectory else { return nil }
+        let missing = directory.flatMap { item in
+            item.source == source && activities.contains { $0.toolID == item.searchID && $0.round == activities.last?.round } ? item : nil
+        }
+        guard repairSearch || scopedLookup || recovered || sensor || sensorDirectory || missing != nil else { return nil }
         let rows = states[service, default: [:]].values.filter(matches)
-        let reads = tools.filter { Self.action($0, "(?:get|read)_?state") && $0.parameters.field("properties").field("entity_id") != .null }
-        guard reads.count == 1, let read = reads.first else { return nil }
+        guard let read = Self.stateTool(tools) else { return nil }
         if let row = rows.first {
-            guard rows.count == 1, row.directoryMatch, row.readings["current_temperature"] == nil,
+            guard rows.count == 1, complete(row, source: source),
+                  needsDirectory || row.readings["current_temperature"] == nil,
                   let call = Self.call(read, ["entity_id": .string(row.id)]) else { return nil }
             chosen = (service, row.id)
             if modelCorrection && !recovered {
@@ -130,7 +239,14 @@ struct NativeServiceTemperature {
             }
             return call
         }
-        guard searchID == nil, repairSearch || sensor || sensorDirectory else { return nil }
+        guard searchID == nil, repairSearch || sensor || sensorDirectory || missing != nil else { return nil }
+        if let missing {
+            guard let tool = tools.first(where: { $0.id == missing.searchID }),
+                  !activities.contains(where: { $0.toolID == tool.id && NativeToolActivityText.fields($0.request) == missing.fields }),
+                  let call = Self.call(tool, missing.fields) else { return nil }
+            searchID = call.id
+            return call
+        }
         let searches = tools.filter { Self.action($0, "search") && $0.parameters.field("properties").field("domain_filter") != .null }
         guard searches.count == 1, let tool = searches.first else { return nil }
         var fields: [String: NativeJSONValue] = ["domain_filter": .string("climate")]
