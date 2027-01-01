@@ -107,6 +107,45 @@ struct NativeServiceEvidence {
         }
     }
 
+    struct Page {
+        let source: String
+        let selection: [String: NativeJSONValue]
+        let ids: Set<String>
+        let minimum: Double
+        let complete: Bool
+
+        init(source: String, fields: [String: NativeJSONValue], list: NativeJSONValue, records: [NativeServiceEvidence.Entity]) {
+            self.source = source
+            var result = fields.filter { !["fields", "limit", "offset", "entity_offset"].contains($0.key) && $0.value != .null }
+            for key in ["query", "area_filter"] {
+                guard let text = result[key]?.stringValue else { continue }
+                let lower = text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                result[key] = lower.isEmpty ? nil : .string(lower)
+            }
+            selection = result
+            ids = Set(records.map(\.id))
+            let returned = list.field("entities").arrayValue?.count ?? 0
+            let offsets = ["offset", "entity_offset"].flatMap { [fields[$0] ?? .null, list.field($0)] }
+            let more = ["has_more", "entity_has_more"].contains { list.field($0) == .bool(true) } ||
+                list.field("next_offset") != .null || list.field("entity_next_offset") != .null
+            let start = offsets.reduce(0.0) { offset, value in
+                if case .number(let position) = value { return max(offset, position) }
+                return offset
+            }
+            var size = Double(returned)
+            if case .number(let count) = list.field("count") { size = max(size, count) }
+            let through = start > Double.greatestFiniteMagnitude - size ? Double.greatestFiniteMagnitude : start + size
+            var lowerBound = more ? through + 1 : through
+            for key in ["entity_total_matches", "total_matches"] {
+                if case .number(let total) = list.field(key) { lowerBound = max(lowerBound, total) }
+            }
+            minimum = lowerBound
+            complete = returned > 0 && returned == ids.count && !more && list.field("partial") != .bool(true) &&
+                list.field("truncated") != .bool(true) &&
+                offsets.allSatisfy { $0 == .null || $0 == .number(0) }
+        }
+    }
+
     private var states: [String: [String: Entity]] = [:]
     private var updateCoverage: [String: Bool] = [:]
     private var readings: [String: [NativeJSONValue]] = [:]

@@ -67,6 +67,7 @@ struct NativeCompanionPromiseCheck: Sendable {
     var earlier: [String] = []
     var weather: NativeWeatherHistory?
     var saidEarlier: [String] = []
+    var deliveries: [String: String] = [:]
     var supply: @Sendable ([NativeChatMessage]) async throws -> NativeCompanionClaim.Supplied = { _ in .init() }
     var supplied = NativeCompanionClaim.Supplied()
     var approved: @Sendable () -> [String] = { [] }

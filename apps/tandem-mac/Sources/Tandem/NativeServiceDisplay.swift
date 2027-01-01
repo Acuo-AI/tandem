@@ -4,6 +4,7 @@ struct NativeServiceDisplay {
     private var names: [String: String] = [:]
     private var equipment = NativeServiceEquipment()
     private var counts = NativeServiceCounts()
+    private var lighting = NativeServiceLighting()
     var temperature: NativeServiceTemperature?
     var request = ""
 
@@ -47,6 +48,10 @@ struct NativeServiceDisplay {
     var status: Status? {
         if let answer = counts.verifiedAnswer(for: request) { return .verified(answer) }
         return counts.status(for: request).map(Status.counted)
+    }
+
+    func completeLighting(insteadOf calls: [NativeChatToolCall], tools: [NativeToolDefinition], steps: [NativeRunStep]) -> String? {
+        counts.completeLighting(for: request, coverage: lighting, next: calls, tools: tools, steps: steps)
     }
 
     func verificationCall(_ tools: [NativeToolDefinition]) -> NativeChatToolCall? {
@@ -101,6 +106,7 @@ struct NativeServiceDisplay {
                 (try? reads[call.name]?.validatedArguments(call.arguments)) != nil
             if valid, let tool = reads[call.name] {
                 display.temperature?.observe(tool, arguments: arguments, value: value, searches: searches, records: records)
+                display.lighting.observe(tool, arguments: arguments, value: value, searches: searches, records: records)
             }
             for var record in records {
                 record.directoryMatch = !searches.isEmpty
