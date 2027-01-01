@@ -1,5 +1,6 @@
 import Foundation
 import GRDB
+import Synchronization
 
 final class NativeTaskHeldOutbox: NativeTaskRepository, @unchecked Sendable {
     let base: LocalChatRepository
@@ -88,12 +89,13 @@ enum NativeTaskStartTimeoutSelftest {
         let repository: LocalChatRepository
         let held: NativeTaskHeldOutbox
         let service: NativeTaskHandoffService
-        let tool: NativeToolDefinition
+        var tool: NativeToolDefinition
         let origin: NativeTaskOrigin
         let pacing: NativeTaskStartPacing
     }
 
-    static func harness(_ repository: LocalChatRepository, origin given: NativeTaskOrigin? = nil) throws -> Harness {
+    static func harness(_ repository: LocalChatRepository, origin given: NativeTaskOrigin? = nil,
+                        onSave: (@Sendable (NativeTaskReference) async -> Void)? = nil) throws -> Harness {
         let engine = NativeTaskLocalEngine(database: repository.database, pollSeconds: 60, workers: { _ in
             ["document": NativeTaskWorker(timeoutSeconds: 60) { task in NativeTaskStepResult(checkpoint: task.checkpoint) }]
         })
@@ -117,7 +119,8 @@ enum NativeTaskStartTimeoutSelftest {
                 if wait > 0 { try await Task.sleep(for: .seconds(wait)) }
                 return try NativeResearchTaskRequest(objective: assignment, deliverables: [], workerType: "document", title: "Seed list")
             },
-            didSave: { _ in
+            didSave: { reference in
+                await onSave?(reference)
                 let wait = pacing.takeSavingDelay()
                 if wait > 0 { await Task.detached { try? await Task.sleep(for: .seconds(wait)) }.value }
             })
@@ -192,15 +195,83 @@ enum NativeTaskStartTimeoutSelftest {
     }
 
     static func savedAfterTheSettleBound() async throws {
-        let h = try harness(LocalChatRepository(inMemory: true))
-        h.pacing.set(saving: 1.0)
-        let started = ContinuousClock.now
-        let value = try await call(h, "Plan the spring beds.", position: 0)
-        let waited = started.duration(to: .now)
+        struct SavedStart: Equatable {
+            let row: UUID
+            let task: String?
+        }
+        struct Observation {
+            var saves: [SavedStart] = []
+            var canceledAt: ContinuousClock.Instant?
+            var wait: Duration?
+            var returned = false
+        }
+
+        let observed = Mutex(Observation())
+        let release = NativeEffectBarrier()
+        let drained = NativeEffectBarrier()
+        var h = try harness(LocalChatRepository(inMemory: true)) { reference in
+            let first = observed.withLock {
+                $0.saves.append(SavedStart(row: reference.id, task: reference.remoteTaskID))
+                return $0.saves.count == 1
+            }
+            guard first else { return }
+            await withTaskCancellationHandler {
+                await release.wait()
+            } onCancel: {
+                observed.withLock { $0.canceledAt = .now }
+            }
+            observed.withLock { $0.returned = true }
+        }
+        let execute = h.tool.execute
+        h.tool.execute = { arguments in
+            defer { drained.open() }
+            return try await execute(arguments)
+        }
+        guard let recover = h.tool.settledAfterTimeout else {
+            throw NativeTaskFixture.Failure.assertion("A start reconciles its saved work after timing out")
+        }
+        let limit = budget
+        let lookupLimit = h.tool.timeout ?? limit
+        let watchdog = Task.detached {
+            try await Task.sleep(for: limit * 4)
+            if observed.withLock({ $0.wait != nil }) { try await Task.sleep(for: lookupLimit) }
+            release.open()
+        }
+        h.tool.settledAfterTimeout = { arguments, outcome in
+            let arrived = ContinuousClock.now
+            try observed.withLock { record in
+                guard let canceled = record.canceledAt, !record.returned, record.wait == nil, outcome == nil else {
+                    throw NativeTaskFixture.Failure.assertion("Recovery must see a canceled start still waiting for its first save notification, without a result")
+                }
+                record.wait = canceled.duration(to: arrived)
+            }
+            return try await recover(arguments, outcome)
+        }
+        let objective = "Plan the spring beds."
+        let result = await Task { try await call(h, objective, position: 0) }.result
+        watchdog.cancel()
+        let recovered = observed.withLock { $0 }
+        release.open()
+        if !recovered.saves.isEmpty { await drained.wait() }
+        _ = await watchdog.result
+        let value = try result.get()
+        guard let wait = recovered.wait, !recovered.returned, let saved = recovered.saves.first,
+              saved.task != nil, recovered.saves == [saved, saved] else {
+            throw NativeTaskFixture.Failure.assertion("Recovery must find the same saved start before the original notification returns")
+        }
+        try require(wait >= budget && wait < budget * 2, "Settlement waits one tool budget before the recovery lookup: \(wait)")
         let after = try await counts(h)
-        try require(message(value).text == NativeTaskTools.startTheRest && after.rows == 1 && after.tasks == 1,
-                    "When the work outlasts the wait, the saved row is found and reported as saved: \(value)")
-        try require(waited < budget * 4, "The wait after the budget is bounded by the tool's own budget: \(waited)")
+        let seen = message(value)
+        try require(seen.text == NativeTaskTools.startTheRest && seen.started == true && after.rows == 1 && after.tasks == 1 && after.keyed,
+                    "When the work outlasts the wait, the saved row is found and reported as saved: \(value), \(after)")
+        await h.service.recoverPending()
+        let repeats = NativeToolRepeatSink()
+        let again = try await call(h, objective, position: 1, repeats: repeats)
+        let later = try await counts(h)
+        let saves = observed.withLock { $0.saves }
+        try require(again == value && repeats.reused && later.rows == 1 && later.tasks == 1 && later.keyed && saves == [saved, saved, saved],
+                    "Recovery and a repeat keep one piece of work under the original key: \(later)")
+        print("  start settlement after cancellation: \(wait), saved result recovered and reused")
     }
 
     static func timedOutBeforeAnythingWasSaved() async throws {
