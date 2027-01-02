@@ -24,12 +24,17 @@ struct NativeServiceEvidence {
     struct Entity: Sendable {
         let id: String
         var name: String?
-        let purpose: String?
-        let state: String?
+        var purpose: String?
+        var product: String?
+        var state: String?
+        let omittedState: Bool
+        let omittedMembership: Bool
+        let omittedTemperature: Bool
+        var readingSource: String?
         var members: [String]
         var directoryMatch = false
         var directReading = false
-        let group: Bool?
+        var group: Bool?
         var readings: [String: NativeJSONValue]
         var isUpdate: Bool { id.hasPrefix("update.") }
         var hasReading: Bool {
@@ -46,7 +51,13 @@ struct NativeServiceEvidence {
             name = row.field("friendly_name").stringValue ?? attributes.field("friendly_name").stringValue ?? row.field("name").stringValue
             purpose = attributes.field("purpose").stringValue ?? row.field("purpose").stringValue ??
                 attributes.field("controlled_device").stringValue ?? row.field("controlled_device").stringValue
+            product = ["product_name", "model_name", "model"].lazy.compactMap {
+                attributes.field($0).stringValue ?? row.field($0).stringValue
+            }.first
             state = row.field("state").stringValue
+            omittedState = row.objectValue?["state"] == nil
+            omittedTemperature = attributes.objectValue?["current_temperature"] == nil
+            omittedMembership = row.objectValue?["member_entity_ids"] == nil && attributes.objectValue?["entity_id"] == nil
             if case .bool(let value) = row.field("is_group") { group = value } else { group = nil }
             var measured = [String: NativeJSONValue]()
             for key in ["current_temperature", "temperature", "target_temp_low", "target_temp_high", "current_humidity", "brightness"] {
@@ -59,7 +70,38 @@ struct NativeServiceEvidence {
             let listed = row.field("member_entity_ids").arrayValue ?? attributes.field("entity_id").arrayValue ?? []
             let ids = listed.compactMap(\.stringValue)
             members = ids.count == listed.count && !ids.contains(id) ? ids : []
-            if !hasReading, members.isEmpty, name == nil { return nil }
+            let light = id.hasPrefix("light.") && (!omittedState || !omittedMembership || group != nil)
+            let climate = id.hasPrefix("climate.") && (purpose != nil || product != nil || !omittedTemperature || !omittedState)
+            guard hasReading || !members.isEmpty || name != nil || light || climate else { return nil }
+        }
+
+        private var available: Bool {
+            guard let state else { return omittedState }
+            return !["", "unavailable", "unknown"].contains(state.trimmingCharacters(in: .whitespacesAndNewlines).lowercased())
+        }
+
+        mutating func includeEarlier(_ prior: Self, projection: StateProjection?) {
+            guard prior.id == id else { return }
+            name = name ?? prior.name
+            guard prior.name == nil || name == prior.name else { return }
+            let selected = projection.flatMap { $0.ids.contains(id) ? $0 : nil }
+            if id.hasPrefix("light."), let selected {
+                if selected.omitsState, omittedState { state = prior.state }
+                if selected.omitsMembers, omittedMembership, group != false {
+                    group = group ?? prior.group
+                    members = prior.members
+                    directoryMatch = prior.directoryMatch
+                }
+            }
+            guard id.hasPrefix("climate."), omittedTemperature else { return }
+            if selected?.omitsState == true, omittedState { state = prior.state }
+            guard available, prior.available,
+                  selected?.omitsTemperature == true || (directoryMatch && prior.directReading),
+                  case .number(let measured) = prior.readings["current_temperature"], measured.isFinite else { return }
+            directReading = prior.directReading
+            for key in ["current_temperature", "temperature_unit", "unit_of_measurement"] {
+                readings[key] = prior.readings[key]
+            }
         }
 
         var summary: NativeJSONValue {
@@ -74,11 +116,14 @@ struct NativeServiceEvidence {
             return .object(fields)
         }
 
-        static func records(_ value: NativeJSONValue, key: String? = nil, direct: String? = nil, depth: Int = 0,
-                            search: ((NativeJSONValue) -> Void)? = nil) -> [Self] {
+        static func records(_ value: NativeJSONValue, key: String? = nil, direct: String? = nil, projection: StateProjection? = nil,
+                            depth: Int = 0, search: ((NativeJSONValue) -> Void)? = nil) -> [Self] {
             guard depth < 16 else { return [] }
             let hint = (value.arrayValue?.count ?? 0) > 1 ? nil : direct
-            func inside(_ child: NativeJSONValue) -> [Self] { records(child, direct: hint, depth: depth + 1, search: search) }
+            let selected = projection.flatMap { $0.matches(value, target: hint) ? $0 : nil }
+            func inside(_ child: NativeJSONValue) -> [Self] {
+                records(child, direct: hint, projection: selected, depth: depth + 1, search: search)
+            }
             if let rows = value.arrayValue { return rows.flatMap(inside) }
             guard let object = value.objectValue, object["isError"] != .bool(true) else { return [] }
             if object["success"] == .bool(false) {
@@ -88,6 +133,7 @@ struct NativeServiceEvidence {
             }
             if let row = Self(value, key: key) { return [row] }
             if let direct, object["entity_id"] == nil, let row = Self(value, key: direct), row.hasReading { return [row] }
+            if let direct, let row = selected?.metadata(object, target: direct) { return [row] }
             if let states = object["states"]?.objectValue {
                 return states.keys.sorted().flatMap { records(value.field("states").field($0), key: $0, depth: depth + 1, search: search) }
             }
@@ -302,12 +348,78 @@ struct NativeServiceEvidence {
         return id
     }
 
+    struct StateProjection {
+        let ids: Set<String>
+        let omitsMembers: Bool
+        let omitsState: Bool
+        let omitsTemperature: Bool
+        private let fields: Set<String>
+        private let attributes: Set<String>
+        private let tool: String
+
+        func matches(_ value: NativeJSONValue, target: String?) -> Bool {
+            guard let target, ids == [target], !NativeToolLoop.resultFailed(value, toolName: tool) else { return false }
+            guard let object = value.objectValue else { return true }
+            guard object["entity_id"] == nil, object["entities"] == nil, object["states"] == nil, object["domain_stats"] == nil,
+                  object["success"] == nil || object["success"] == .bool(true),
+                  object["isError"] == nil || object["isError"] == .bool(false) else { return false }
+            return ["structuredContent", "data", "result", "results"].count { object[$0] != nil } <= 1
+        }
+
+        func metadata(_ object: [String: NativeJSONValue], target: String) -> Entity? {
+            let wrappers = ["structuredContent", "data", "content", "result", "results", "text"]
+            guard wrappers.allSatisfy({ object[$0] == nil }) else { return nil }
+            func allowed(_ key: String, _ value: NativeJSONValue, nested: Bool) -> Bool {
+                if target.hasPrefix("light.") {
+                    if !nested, key == "is_group", case .bool = value { return true }
+                    if !nested, key == "state" { return value == .null }
+                    guard key == (nested ? "entity_id" : "member_entity_ids"), let list = value.arrayValue else { return false }
+                    return list.allSatisfy { $0.stringValue.map(NativeServiceDisplay.identifier) == true }
+                }
+                guard target.hasPrefix("climate.") else { return false }
+                if key == (nested ? "current_temperature" : "state") { return value == .null }
+                let descriptions = ["model", "model_name", "product_name", "controlled_device", "purpose"]
+                return descriptions.contains(key) && value.stringValue?.isEmpty == false
+            }
+            var data = object.filter { fields.contains($0.key) && allowed($0.key, $0.value, nested: false) }
+            let details = object["attributes"]?.objectValue?.filter {
+                let selected = fields.isEmpty || fields.contains("attributes") || fields.contains("attributes." + $0.key)
+                return selected && (attributes.isEmpty || attributes.contains($0.key)) && allowed($0.key, $0.value, nested: true)
+            }
+            if let details, !details.isEmpty { data["attributes"] = .object(details) }
+            return data.isEmpty ? nil : Entity(.object(data), key: target)
+        }
+
+        init?(_ definition: NativeToolDefinition, _ arguments: [String: NativeJSONValue]) {
+            guard let selected = arguments["entity_id"] ?? arguments["entity_ids"],
+                  let action = NativeToolNames.toolPart(definition.name),
+                  action.range(of: #"(?:^|_)(?:get|read)_?states?$"#, options: [.regularExpression, .caseInsensitive]) != nil else { return nil }
+            func names(_ key: String) -> Set<String> {
+                guard let value = arguments[key] else { return [] }
+                let items = value.arrayValue ?? [value]
+                let values = items.compactMap(\.stringValue)
+                return values.count == items.count ? Set(values) : []
+            }
+            fields = names("fields")
+            attributes = names("attribute_keys")
+            guard !fields.isEmpty || !attributes.isEmpty else { return nil }
+            tool = definition.name
+            omitsMembers = (!fields.isEmpty && fields.isDisjoint(with: ["attributes", "attributes.entity_id", "member_entity_ids"])) ||
+                (!attributes.isEmpty && !attributes.contains("entity_id"))
+            omitsState = !fields.contains("state")
+            omitsTemperature = (!fields.isEmpty && fields.isDisjoint(with: ["attributes", "attributes.current_temperature", "current_temperature"])) ||
+                (!attributes.isEmpty && !attributes.contains("current_temperature"))
+            ids = Set((selected.arrayValue ?? [selected]).compactMap(\.stringValue))
+        }
+    }
+
     mutating func observe(_ definition: NativeToolDefinition, value: NativeJSONValue, arguments: [String: NativeJSONValue] = [:], result: String? = nil) {
         guard let service = definition.serviceID, definition.effect == .read else { return }
         var searches = [NativeJSONValue]()
         let direct = Self.directID(definition, arguments: arguments)
         display.observeRequest(arguments, source: definition.readingSource)
-        let records = Entity.records(value, direct: direct) { searches.append($0) }
+        let projection = StateProjection(definition, arguments)
+        let records = Entity.records(value, direct: direct, projection: projection) { searches.append($0) }
         display.temperature?.observe(definition, arguments: arguments, value: value, searches: searches, records: records)
         if services.contains(service), let result,
            let visible = try? NativeJSONValue.readJSON(Data(result.utf8), maximumBytes: NativeMCPSDKConnection.responseBytes) {
@@ -327,10 +439,13 @@ struct NativeServiceEvidence {
         if services.contains(service) || checkedUpdates || !records.isEmpty { usedStateService = true }
         for var row in records {
             row.directoryMatch = !searches.isEmpty
-            row.directReading = records.count == 1 && row.id == direct && !row.directoryMatch
-            if row.name == nil { row.name = states[service]?[row.id]?.name }
+            row.directReading = records.count == 1 && row.id == direct && !row.directoryMatch && (row.hasReading || !row.members.isEmpty)
+            row.readingSource = definition.readingSource
+            if let prior = states[service]?[row.id], prior.readingSource == row.readingSource {
+                row.includeEarlier(prior, projection: projection)
+            }
             states[service, default: [:]][row.id] = row
-            display.observe(row, source: definition.readingSource, searched: Self.search(definition.name))
+            display.observe(row, source: definition.readingSource, searched: Self.search(definition.name), projection: projection)
         }
     }
 

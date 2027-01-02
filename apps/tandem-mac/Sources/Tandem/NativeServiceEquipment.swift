@@ -1,22 +1,36 @@
 import Foundation
 
 struct NativeServiceEquipment {
-    private var observed: [String: NativeServiceEvidence.Entity] = [:]
+    private struct Device: Hashable {
+        let source: String?
+        let id: String
+    }
 
-    mutating func observe(_ row: NativeServiceEvidence.Entity) {
-        if row.id.hasPrefix("climate.") { observed[row.id] = row }
+    private var observed: [Device: NativeServiceEvidence.Entity] = [:]
+
+    mutating func observe(_ row: NativeServiceEvidence.Entity, source: String?, projection: NativeServiceEvidence.StateProjection?) {
+        guard row.id.hasPrefix("climate.") else { return }
+        let key = Device(source: source, id: row.id)
+        var stored = row
+        if let prior = observed[key], prior.name == nil || row.name == nil || prior.name == row.name {
+            stored.includeEarlier(prior, projection: projection)
+            stored.purpose = row.purpose ?? prior.purpose
+            stored.product = row.product ?? prior.product
+        }
+        observed[key] = stored
     }
 
     private static let claim = try! NSRegularExpression(pattern: #"""
         (?ix)
         \b(?:(?:likely|probably|apparently|possibly|presumably)\s+)?
         (?:
-          (?:is|are|seems?\s+to\s+be|appears?\s+to\s+be|looks?\s+like)\s+
+          (?:is|are|(?<=\b(?:it|this|that))['’]s|seems?\s+to\s+be|appears?\s+to\s+be|looks?\s+like)\s+
           (?:(?:likely|probably|apparently|possibly|presumably)\s+)?
           (?:
              (?:dedicated\s+to|(?:used|meant|designed)\s+for|for|(?:(?:used|meant|designed)\s+)?to\s+(?:heat|cool|control|run|operate|power))\s+
             |(?=(?:[\p{L}/'-]+\s+){0,5}(?:heaters?|coolers?|furnaces?|incubators?|pumps?|boilers?|heat\s+(?:mats?|lamps?)|fans?)\b)
             |(?=(?:(?:a|an|the)\s+)?(?!(?:a|an|the)\s+controllers?\b)(?:[\p{L}/'-]+\s+){1,5}controllers?\b)
+            |(?=[\p{L}\p{N}/'-]+(?:\h+[\p{L}\p{N}/'-]+)*,\h*not\h+(?:[\p{L}'-]+\h+){0,4}(?:thermostat|controller|device)\b)
           )
           |(?:controls?|heats?|cools?|powers?|operates?|(?:is|are)\s+(?:heating|cooling))\s+
             (?!(?:mode|set|at|and|or|but|with|from|to|on|since|until|in|is|are|now|right|currently|today|only|for|while|was|when|off)\b)
@@ -73,7 +87,24 @@ struct NativeServiceEquipment {
         }
     }
 
-    private func unsupported(_ claim: String, subject: String, location: Bool) -> Check? {
+    private static func identifies(_ verb: String) -> Bool {
+        verb.contains(#/(?i)^(?:is|are|['’]s|seems? to be|appears? to be|looks? like)\h+$/#)
+    }
+
+    private static func supports(_ claim: String, row: Entity, identifying: Bool) -> Bool {
+        if identifying {
+            let title = NativeOnItsOwn.plain(claim)
+            let name = title.replacingOccurrences(of: #"^(?:a|an|the)\h+"#, with: "", options: .regularExpression)
+            if [row.name, row.product].compactMap({ $0 }).contains(where: {
+                let value = NativeOnItsOwn.plain($0)
+                return !value.isEmpty && (value == title || value == name)
+            }) { return true }
+        }
+        guard let purpose = row.purpose else { return false }
+        return words(claim).allSatisfy(words(purpose).contains)
+    }
+
+    private func unsupported(_ claim: String, subject: String, location: Bool, identifying: Bool) -> Check? {
         let source = subject as NSString
         let bounds = NSRange(location: 0, length: source.length)
         let parts = Self.conjunction.matches(in: subject, range: bounds).map(\.range) + [NSRange(location: source.length, length: 0)]
@@ -104,8 +135,7 @@ struct NativeServiceEquipment {
         if location && !incomplete && named.isEmpty && candidates.contains(where: { words.allSatisfy(Self.words($0.name ?? "").contains) }) { return nil }
         let supported = candidates.allSatisfy { row in
             if location && words.allSatisfy(Self.words(row.name ?? "").contains) { return true }
-            guard let purpose = row.purpose else { return false }
-            return words.allSatisfy(Self.words(purpose).contains)
+            return Self.supports(claim, row: row, identifying: identifying)
         }
         return incomplete || !supported ? Check(devices: candidates, subjects: subjects) : nil
     }
@@ -167,7 +197,7 @@ struct NativeServiceEquipment {
         (?=[-+]?\d+(?:\.\d+)?\b|(?:in\h+)?(?:heat(?:ing)?|cool(?:ing)?|auto|off|mode|target|set[ -]?point)\b)
         """#)
 
-    private func unsupportedEntry(_ claim: String, text: String, range: NSRange) -> Bool? {
+    private func unsupportedEntry(_ claim: String, text: String, range: NSRange, identifying: Bool) -> Bool? {
         let labels = Self.entry.matches(in: text, range: range).map { normalized((text as NSString).substring(with: $0.range(at: 1))) }
         let setting = #/^(?:target|set[ -]?point|range|reading|temperature|temp|mode|unit|humidity|current)(?:\s|$)/#
         guard let owner = labels.last(where: { !$0.contains(setting) || !exact($0).isEmpty }) else { return nil }
@@ -175,11 +205,7 @@ struct NativeServiceEquipment {
         if rows.isEmpty {
             return labels.contains(where: { !exact($0).isEmpty }) ? true : nil
         }
-        let words = Self.words(claim)
-        return !rows.allSatisfy { row in
-            guard let purpose = row.purpose else { return false }
-            return words.allSatisfy(Self.words(purpose).contains)
-        }
+        return !rows.allSatisfy { Self.supports(claim, row: $0, identifying: identifying) }
     }
 
     private func checkedAsides(_ text: String) -> String {
@@ -198,14 +224,84 @@ struct NativeServiceEquipment {
             let clause = Self.clause.matches(in: text, range: NSRange(start..<end)).last
             let subject = source.substring(with: NSRange((clause.map { NSMaxRange($0.range) } ?? start)..<end))
             let claim = source.substring(with: aside.range(at: 1))
-            let unverified = unsupportedEntry(claim, text: text, range: NSRange(start..<end)) ??
-                (unsupported(claim, subject: subject, location: false) != nil)
+            let identifying = aside.regularExpression == Self.reportedUse
+            let unverified = unsupportedEntry(claim, text: text, range: NSRange(start..<end), identifying: identifying) ??
+                (unsupported(claim, subject: subject, location: false, identifying: identifying) != nil)
             if unverified, claim.range(of: Self.uncertain, options: [.regularExpression, .caseInsensitive]) == nil,
                let range = Range(aside.range, in: result) {
                 result.removeSubrange(range)
             }
         }
         return result
+    }
+
+    private static let reference = try! NSRegularExpression(pattern: #"""
+        (?ix)(?:^|\h*[,:\p{Pd}]\h*|\h+(?=(?:and|but|while|however)\h+))
+        \h*(?:(?:and|but|while|however)\h+)?(?:(?:like|unlike|as\h+with)\h+[^,\n]+,\h*)?
+        (?:it|this|that)\h*$
+        """#)
+    private static let contrast = try! NSRegularExpression(pattern:
+        #"(?i)^,?\h+(?:not|rather than|instead of)\h+(?:(?:a|an|the)\h+)?(?:[\p{L}'-]+\h+){0,3}(?:thermostat|controller|device|room|air|house)\b"#)
+
+    private func devices(in reading: String) -> [Entity] {
+        let annotated = reading.replacing(#/\([^()]*\)/#) { $0.output.contains("°") ? " ° " : " " }
+        let main = annotated.replacingOccurrences(of: #"(?i),\h*(?:unlike|like|as with|compared (?:to|with))\h+[^,\n]+,"#,
+                                                  with: " ", options: .regularExpression)
+        let boundary = #/(?i)\h+(?:and|but|while|whereas|yet|however)\h+(?!(?:is\s+)?(?:heating|cooling|set\s+to|in\s+\w+\s+mode)\b)/#
+        guard let subject = main.split(separator: boundary).last,
+              subject.contains(#/(?i)°|\b(?:thermostat|controller|heat|heating|cooling|device|temperature)\b/#) else { return [] }
+        let namePart = subject.prefix { $0 != "°" }
+        let text = " " + NativeOnItsOwn.plain(String(namePart)) + " "
+        var found = [Entity]()
+        var last: Range<String.Index>?
+        for row in observed.values {
+            for label in [row.name, row.id].compactMap({ $0 }) {
+                let name = NativeOnItsOwn.plain(label)
+                guard !name.isEmpty, let range = text.range(of: " " + name + " ", options: .backwards) else { continue }
+                if let last {
+                    if last.upperBound > range.upperBound || (last.upperBound == range.upperBound && last.lowerBound < range.lowerBound) { continue }
+                    if last != range { found.removeAll() }
+                }
+                last = range
+                found.append(row)
+            }
+        }
+        return found
+    }
+
+    private static let continuation = try! NSRegularExpression(pattern:
+        #"(?i)^\h*[,;:\p{Pd}]?\h*(?:and|but|while|whereas)\h+(\p{L})"#)
+
+    private func unsupportedReference(_ prefix: String, start: Int, breaks: [NSTextCheckingResult],
+                                      text: String, match: NSTextCheckingResult) -> (NSRange, String)? {
+        guard let reference = Self.reference.firstMatch(in: prefix, range: NSRange(prefix.startIndex..., in: prefix)) else { return nil }
+        let source = text as NSString
+        let from = start + reference.range.location
+        let separate = from == start
+        let reading: String
+        if separate {
+            let last = source.rangeOfCharacter(from: CharacterSet.whitespacesAndNewlines.inverted,
+                                               options: .backwards, range: NSRange(0..<start))
+            guard last.location != NSNotFound else { return nil }
+            let prior = breaks.last(where: { NSMaxRange($0.range) <= last.location }).map { NSMaxRange($0.range) } ?? 0
+            reading = source.substring(with: NSRange(prior..<NSMaxRange(last)))
+        } else {
+            reading = source.substring(with: NSRange(start..<from))
+        }
+        let rows = devices(in: reading)
+        let claim = source.substring(with: match.range(at: 1))
+        let words = Self.words(claim)
+        let verb = source.substring(with: NSRange(match.range.location..<match.range(at: 1).location))
+        let identifying = Self.identifies(verb)
+        guard !rows.isEmpty, !words.isEmpty, !rows.allSatisfy({ Self.supports(claim, row: $0, identifying: identifying) }) else { return nil }
+        var end = NSMaxRange(match.range)
+        if let contrast = Self.contrast.firstMatch(in: text, range: NSRange(end..<source.length)) { end = NSMaxRange(contrast.range) }
+        if separate, let join = Self.continuation.firstMatch(in: text, range: NSRange(end..<source.length)) {
+            let following = source.substring(with: join.range(at: 1)).uppercased()
+            return (NSRange(from..<NSMaxRange(join.range)), String(prefix.prefix { $0.isWhitespace }) + following)
+        }
+        if separate, source.substring(from: end).hasPrefix(".") { end += 1 }
+        return (NSRange(from..<end), "")
     }
 
     func supported(_ original: String) -> String {
@@ -221,13 +317,20 @@ struct NativeServiceEquipment {
         for (index, match) in claims.enumerated().reversed() where !held.contains(where: { NSLocationInRange(match.range.location, $0) }) {
             let start = breaks.last(where: { $0.range.location < match.range.location }).map { NSMaxRange($0.range) } ?? 0
             let prefix = source.substring(with: NSRange(start..<match.range.location))
+            if let (unsupported, replacement) = unsupportedReference(prefix, start: start, breaks: breaks, text: text, match: match),
+               let range = Range(unsupported, in: result) {
+                result.replaceSubrange(range, with: replacement)
+                continue
+            }
             let afterClaim = index == 0 ? start : max(start, NSMaxRange(claims[index - 1].range))
             let clause = Self.clause.matches(in: text, range: NSRange(afterClaim..<match.range.location)).last
             let prior = clause.map { NSMaxRange($0.range) } ?? afterClaim
             let subject = source.substring(with: NSRange(prior..<match.range.location))
             let predicate = source.substring(with: match.range)
             let location = predicate.range(of: #"^(?:is|are)\s+for\s"#, options: [.regularExpression, .caseInsensitive]) != nil
-            guard let check = unsupported(source.substring(with: match.range(at: 1)), subject: subject, location: location),
+            let verb = source.substring(with: NSRange(match.range.location..<match.range(at: 1).location))
+            guard let check = unsupported(source.substring(with: match.range(at: 1)), subject: subject,
+                                          location: location, identifying: Self.identifies(verb)),
                   let first = check.subjects.first else { continue }
             let from = prior + first.start
             let end = NSMaxRange(match.range)

@@ -295,7 +295,28 @@ extension NativeCompanionRun {
         guard brief?.covered(checkpoint.assignmentProgress) != false else { throw NativeAssignmentLoss.original }
     }
 
-    mutating func prepareAssignment(_ checkpoint: inout NativeCompanionCheckpoint) async throws -> NativeTaskStepResult? {
+    private func fitsOpening(_ candidate: NativeAssignmentBrief, checkpoint: NativeCompanionCheckpoint,
+                             binding: NativeTaskAdmissionBinding, wire: Int) async throws -> Bool {
+        guard let context = await environment.currentWindow(task.id, binding) ?? binding.contextTokens else { return false }
+        let output = binding.outputTokens ?? NativeTheseusWorker.defaultOutputTokens(contextTokens: context)
+        guard output < context else { return false }
+        var trial = self
+        trial.brief = candidate
+        let schema = trial.offered
+        let reads = trial.serviceReads
+        guard schema.contains(where: { reads.contains($0.name) }) else { return false }
+        let system = try trial.systemPrompt(finishing: false, stoppedOnRepairs: checkpoint.stoppedOnRepairs)
+        let messages = [NativeTaskGenerationMessage(role: "system", content: system),
+                        NativeTaskGenerationMessage(role: "user", content: trial.assignmentText(checkpoint))]
+        let reserve = NativeResourcePolicy.wireCost(candidate.instructions) * (NativeResourcePolicy.materialShareDivisor - 1)
+        guard NativeTheseusWorker.requestTokens(messages, tools: schema) + NativeTheseusWorker.runtimeTokens(reserve) <= context - output,
+              let size = try? NativeTaskGenerationJob.wireBytes(messages, tools: schema), size + reserve <= wire,
+              trial.fits(messages, tools: schema) else { return false }
+        let bytes = NativeRulePrompt.requestBytes(messages) + (try nativeTaskEncoded(schema)).count
+        return bytes + reserve <= NativeToolResultBudget.promptRoom(context, binding.outputTokens)
+    }
+
+    mutating func prepareAssignment(_ checkpoint: inout NativeCompanionCheckpoint, delegated: Bool = false) async throws -> NativeTaskStepResult? {
         summaryOnly = checkpoint.summaryOnly == true
         let taskID = task.id
         let payload = dot
@@ -422,7 +443,18 @@ extension NativeCompanionRun {
             extra.insert("Full current assignment:\n" + CompanionTalkTools.quoted(assignment), at: 0)
         }
         let exact = extra.joined(separator: "\n\n") + status
-        let paged = NativeResourcePolicy.wireCost(exact) > budget || checkpoint.assignmentProgress != nil
+        func makeBrief(_ instructions: String, summary: String?, pages: [NativeAssignmentPage]) throws -> NativeAssignmentBrief {
+            NativeAssignmentBrief(revision: revision, instructions: instructions, planningRequest: planningRequest,
+                                  planningSummary: summary, pages: pages, noteRoom: budget, reference: current?.referenceID,
+                                  fingerprint: try current.map { nativeTaskDigest(try nativeTaskEncoded($0)) }, priorTasks: priorTasks,
+                                  amendment: history.count > 1 ? current?.words : nil, earlierRequests: earlierRequests, carried: carried)
+        }
+        var paged = NativeResourcePolicy.wireCost(exact) > budget || checkpoint.assignmentProgress != nil
+        if paged, delegated, let binding, !serviceReads.isEmpty, checkpoint.assignmentProgress == nil,
+           assignment.utf8.count <= NativeAskedRequest.keptAssignmentBytes, history.count < 2, carried == nil,
+           try await fitsOpening(makeBrief(exact, summary: nil, pages: []), checkpoint: checkpoint, binding: binding, wire: wire) {
+            paged = false
+        }
         let room = max(NativeResourcePolicy.minimumPartBytes,
                        min(budget, NativeResourcePolicy.companionAnswerBytes) - NativeResourcePolicy.shortestSectionCharacters)
         var progress = checkpoint.assignmentProgress ?? NativeAssignmentProgress(revision: revision, pageRoom: room)
@@ -442,11 +474,7 @@ extension NativeCompanionRun {
             + CompanionTalkTools.quoted(progressText(progress.requirements))
         let notes = "The complete request is available in \(pages.count) pages through \(NativeAssignmentBrief.readName). Check the exact wording when needed. "
             + checklist + (detailedStatus ? "" : status)
-        let prepared = NativeAssignmentBrief(revision: revision, instructions: paged ? notes : exact,
-                                             planningRequest: planningRequest, planningSummary: paged ? checklist : nil, pages: pages,
-                                             noteRoom: budget, reference: current?.referenceID,
-                                             fingerprint: try current.map { nativeTaskDigest(try nativeTaskEncoded($0)) }, priorTasks: priorTasks,
-                                             amendment: history.count > 1 ? current?.words : nil, earlierRequests: earlierRequests, carried: carried)
+        let prepared = try makeBrief(paged ? notes : exact, summary: paged ? checklist : nil, pages: pages)
         brief = prepared
         try checkAssignment()
         resumeProgress(in: &checkpoint)
