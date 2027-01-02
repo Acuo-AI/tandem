@@ -50,22 +50,14 @@ struct NativeServiceCounts {
         }
     }
 
-    mutating func observe(_ row: NativeServiceEvidence.Entity, source: String, searched: Bool = false) {
+    mutating func observe(_ row: NativeServiceEvidence.Entity, source: String, searched: Bool = false,
+                          projection: NativeServiceEvidence.StateProjection? = nil) {
         guard NativeServiceDisplay.identifier(row.id) else { return }
         if searched && row.directoryMatch { listed[source, default: []].insert(row.id) }
         var current = row
         if let prior = sources[source]?[row.id] {
-            if current.name == nil { current.name = prior.name }
-            if current.directoryMatch {
-                if current.members.isEmpty && current.group != false { current.members = prior.members }
-                if prior.directReading, current.readings["current_temperature"] == nil,
-                   current.state != "unavailable", current.state != "unknown" {
-                    current.directReading = true
-                    for key in ["current_temperature", "temperature_unit", "unit_of_measurement"] {
-                        current.readings[key] = prior.readings[key]
-                    }
-                }
-            }
+            current.includeEarlier(prior, projection: projection)
+            if current.directoryMatch, current.omittedMembership, current.group != false { current.members = prior.members }
         }
         sources[source, default: [:]][row.id] = current
     }

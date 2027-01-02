@@ -334,7 +334,7 @@ enum NativeTheseusWorker {
         }
         do {
             if let step = try await preparing.privateSiteResult(checkpoint) { return step }
-            if let step = try await preparing.prepareAssignment(&checkpoint) { return step }
+            if let step = try await preparing.prepareAssignment(&checkpoint, delegated: true) { return step }
             let run = preparing
             if let calls = checkpoint.transcript.first?.toolCalls {
                 let answers = checkpoint.transcript.dropFirst()

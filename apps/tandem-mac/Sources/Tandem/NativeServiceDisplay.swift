@@ -99,20 +99,26 @@ struct NativeServiceDisplay {
             display.rememberEntities(arguments)
             display.observeRequest(arguments, source: reads[call.name]?.readingSource)
             guard let value = try? NativeJSONValue.readJSON(Data(message.content.utf8), maximumBytes: NativeMCPSDKConnection.responseBytes) else { continue }
-            let direct = reads[call.name].flatMap { NativeServiceEvidence.directID($0, arguments: arguments) }
-            var searches = [NativeJSONValue]()
-            let records = NativeServiceEvidence.Entity.records(value, direct: direct) { searches.append($0) }
             let valid = !NativeToolLoop.resultFailed(value, toolName: call.name) &&
                 (try? reads[call.name]?.validatedArguments(call.arguments)) != nil
-            if valid, let tool = reads[call.name] {
+            let tool = valid ? reads[call.name] : nil
+            let direct = tool.flatMap { NativeServiceEvidence.directID($0, arguments: arguments) }
+            let projection = tool.flatMap { NativeServiceEvidence.StateProjection($0, arguments) }
+            var searches = [NativeJSONValue]()
+            let records = NativeServiceEvidence.Entity.records(value, direct: direct, projection: projection) { searches.append($0) }
+            if let tool {
                 display.temperature?.observe(tool, arguments: arguments, value: value, searches: searches, records: records)
                 display.lighting.observe(tool, arguments: arguments, value: value, searches: searches, records: records)
             }
             for var record in records {
                 record.directoryMatch = !searches.isEmpty
-                record.directReading = valid && searches.isEmpty && records.count == 1 && record.id == direct
+                record.directReading = valid && searches.isEmpty && records.count == 1 && record.id == direct && (record.hasReading || !record.members.isEmpty)
+                if !valid {
+                    record.purpose = nil
+                    record.product = nil
+                }
                 display.observe(record, source: reads[call.name]?.readingSource,
-                                searched: NativeServiceEvidence.search(call.name))
+                                searched: NativeServiceEvidence.search(call.name), projection: projection)
             }
         }
         return display.names.isEmpty && display.temperature?.needsDirectory != true ? nil : display
@@ -141,14 +147,15 @@ struct NativeServiceDisplay {
         String(id.split(separator: ".").last ?? "").replacingOccurrences(of: "_", with: " ").capitalized
     }
 
-    mutating func observe(_ row: NativeServiceEvidence.Entity, current: Bool = true, source: String? = nil, searched: Bool = false) {
+    mutating func observe(_ row: NativeServiceEvidence.Entity, current: Bool = true, source: String? = nil,
+                          searched: Bool = false, projection: NativeServiceEvidence.StateProjection? = nil) {
         for member in row.members where Self.identifier(member) && names[member] == nil { names[member] = Self.label(member) }
         guard Self.identifier(row.id) else { return }
         let name = NativeToolRepair.plain(row.name ?? "")
         let safe = !name.isEmpty && name.allSatisfy { $0.isLetter || $0.isNumber || " '-".contains($0) }
         names[row.id] = safe ? name : names[row.id] ?? Self.label(row.id)
-        if current { equipment.observe(row) }
-        if current, let source { counts.observe(row, source: source, searched: searched) }
+        if current { equipment.observe(row, source: source, projection: projection) }
+        if current, let source { counts.observe(row, source: source, searched: searched, projection: projection) }
     }
 
     static func subject(_ value: String?) -> String? {
