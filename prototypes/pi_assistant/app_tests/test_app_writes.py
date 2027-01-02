@@ -300,11 +300,33 @@ async def test_cancel_mid_frame_cannot_dispatch_or_append_other_request(pipe: Pi
 
 
 @pytest.mark.parametrize('timeout', [False, True])
-async def test_sent_request_keeps_cancel_and_accepts_late_reply(pipe: Pipe, timeout: bool) -> None:
+@pytest.mark.parametrize('partial', [False, True])
+async def test_sent_request_keeps_cancel_and_accepts_late_reply(
+    pipe: Pipe, monkeypatch: pytest.MonkeyPatch, timeout: bool, partial: bool,
+) -> None:
     transport, reader, writer = pipe
+    attempts = []
+    if partial:
+        def write(fd: int, data: memoryview) -> int:
+            attempts.append(bytes(data))
+            if len(attempts) == 1:
+                return os.write(fd, data[:512])
+            if len(attempts) == 2:
+                raise BlockingIOError
+            return os.write(fd, data)
+
+        monkeypatch.setattr(app_model, 'os', SimpleNamespace(write=write))
+
     call = request(transport)
     await asyncio.sleep(0)
-    frame = app_model.decode_frame(read(reader))
+    received = await drain(transport, reader)
+    frame = app_model.decode_frame(received)
+    assert received == encode(frame) and not call.done()
+    request_id, = transport.pending
+    assert frame == {'op': 'complete', 'id': request_id, 'channel': transport.channel,
+                     'mode': 'assistant', 'messages': sized(922)['messages']}
+    if partial:
+        assert attempts[:3] == [received, received[512:], received[512:]]
     count = fill(writer)
     if not timeout:
         call.cancel()
