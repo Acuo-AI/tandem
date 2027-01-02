@@ -221,9 +221,181 @@ extension CompanionAskedWorkFixture {
         return failures.isEmpty ? nil : failures.joined(separator: "\n")
     }
 
+    static func rewordedStart(_ way: NativeCompanionPromiseFixture.Way, distinct: Bool) async throws -> String? {
+        typealias Talk = CompanionAskedWorkTransport
+        typealias Delivery = NativeTaskDeliverySelftest
+        let require = NativeTaskFixture.require
+        let earlier = "Could you check my local weather? I have not specified a location. Do not use device location or guess the city."
+        let question = "Use Riverton, Oregon as the test city. Get the current weather there. Do not use device location."
+        let extra = distinct ? " Also report the road closures." : ""
+        let first = earlier + "\nTest city provided by the user: Riverton, Oregon. Get the current weather conditions there. Do not use device location." + extra
+        let work = "Check the current weather conditions in Riverton, Oregon for the user. Test city chosen by the user; do not use device location or guess any other city."
+        let fields: [String: NativeJSONValue] = ["title": .string("Current weather in Riverton, Oregon"), "objective": .string(first),
+                                                    NativeTaskTools.placeKey: .string(NativeTaskTools.inReply)]
+        let invalid = Talk.call(NativeTaskTools.toolName, fields)
+        let accepted = Talk.call(NativeTaskTools.toolName, fields.merging([
+            "worker_type": .string(NativeTaskTools.generalWorkerType), "objective": .string(work)
+        ]) { _, new in new })
+        let test = try harness { user, messages, _ in
+            if messages.first?.content == NativeReplyMatch.claimPrompt { return Talk.say(#"{"claims":true}"#) }
+            if messages.first?.content == NativeReplyMatch.sentencesPrompt { return Talk.say(#"{"supported":[2],"unsupported":[0,1]}"#) }
+            if NativeCompanionClaim.isJudge(messages.first?.content) { return Talk.say(NativeRequestAuthorizer.plainClaim(messages)) }
+            if !user.contains(question) { return Talk.say("Which city should I check?") }
+            if !Talk.answered(messages) { return Talk.hand([invalid]) }
+            if messages.last?.content.contains("invalid_arguments") == true { return Talk.hand([accepted]) }
+            return Talk.say("Done.")
+        }
+        test.transport.scriptJudge()
+        defer { test.store.conversationTurnLoop?.cancel() }
+        test.store.chatComparison = NativeChatComparison(arguments: way == .direct ? ["Tandem"] : ["Tandem", "--compare-chat"])
+        _ = try await send(test, earlier, typed: true)
+        let saved = try await send(test, question, typed: true)
+        let records = try references(test)
+        let attempts = saved.toolActivities
+        guard let record = records.first, let remote = record.remoteTaskID else {
+            throw NativeTaskFixture.Failure.assertion("The corrected lookup starts in \(way)")
+        }
+        try require(test.posts.count == 1 && records.count == 1 && record.deliveryState == .accepted &&
+                    record.request.dot?.said == question && record.request.dot?.assignment == work &&
+                    attempts.map(\.id) == [invalid.id, accepted.id] && attempts[0].state == .failed &&
+                    attempts[0].result?.contains("Missing required field 'worker_type'") == true &&
+                    NativeTaskTools.outcome(attempts[1]) == .started, "Keep both proposals and one confirmed lookup")
+        let shown = Delivery.shownReply(test.store, record.origin)
+        let now = Date().addingTimeInterval(NativeTaskLineRules.spacingSeconds + 12)
+        let update = "The weather service timed out. I’m trying again."
+        let running = try Delivery.snapshot(record, remote: remote, state: "running",
+                                             checkpoint: ["note": ["text": update, "at": now.timeIntervalSince1970]])
+        _ = try test.repository.projectTask(id: record.id, snapshot: running)
+        let posted = try test.repository.deliverTaskMessages(id: record.id, now: now)
+        let report = "It is cloudy in Riverton."
+        let finished = try Delivery.snapshot(record, remote: remote, state: "completed",
+            result: ["kind": "companion_report", "query": work, "report": report, "sources": []])
+        _ = try test.repository.projectTask(id: record.id, snapshot: finished)
+        _ = try test.repository.deliverTaskMessages(id: record.id, now: now.addingTimeInterval(3))
+        NativeDocumentQuestionsSelftest.drop(test)
+        let again = try NativeDocumentQuestionsSelftest.reopen(test)
+        defer { again.store.conversationTurnLoop?.cancel() }
+        again.store.loadMessagesIfNeeded(test.threadID)
+        let reopened = Delivery.shownReply(again.store, record.origin)
+        let results = try Delivery.delivered(again.repository, test.threadID).filter { $0.delivery?.isResult == true }
+        try require(try again.repository.deliverTaskMessages(id: record.id).isEmpty && posted.map(\.message.text) == [update] &&
+                    results.count == 1 && results[0].text.contains(report) && reopened?.toolActivities == attempts,
+                    "One progress update and one result survive reopening in \(way)")
+        let start = NativeCompanionHandoff.progress
+        let expected = distinct ? NativeReplyMatch.line(["Start work"]) + "\n\n" + start + "\n" + NativeCompanionHandoff.failed : start
+        guard [saved, shown, reopened].allSatisfy({ matchesNote($0, expected: expected, answer: expected) }) else {
+            return "An accepted lookup has one acknowledgment in \(way): \(saved.text)"
+        }
+        if distinct { return nil }
+        try rewordedScope(attempts, question: question, earlier: earlier)
+        return nil
+    }
+
+    static func rewordedScope(_ attempts: [NativeToolActivity], question: String, earlier: String) throws {
+        let require = NativeTaskFixture.require
+        let proposal = attempts[0]
+        let accepted = attempts[1]
+        var record = NativeToolTurnRecord()
+        func repaired(_ pair: [NativeToolActivity], request: String? = nil, prior: String? = nil) -> Bool {
+            NativeCompanionHandoff.correctedStarts(pair, record: record, asked: request ?? question, earlier: prior ?? earlier)[proposal.id] != nil
+        }
+        func changed(_ item: NativeToolActivity, _ objective: String, title: String? = nil) throws -> NativeToolActivity {
+            var copy = item
+            guard var fields = NativeToolActivityText.fields(item.request) else {
+                throw NativeTaskFixture.Failure.assertion("A request has an objective")
+            }
+            fields["objective"] = .string(objective)
+            if let title { fields["title"] = .string(title) }
+            copy.request = try NativeToolLoop.serializedResult(.object(fields))
+            return copy
+        }
+        try require(!repaired(attempts), "A reply needs evidence of a start")
+        record.ran(accepted.id, accepted.title, change: true)
+        try require(repaired(attempts), "The accepted assignment carries the request and its restrictions")
+        try require(!repaired([proposal]) && !repaired(attempts, prior: "Look up the weather tomorrow.") &&
+                    !repaired(attempts, request: question.replacingOccurrences(of: "Riverton", with: "South Riverton")),
+                    "The current and quoted questions must both match")
+        var pending = accepted
+        pending.result = try NativeToolLoop.serializedResult(.object(["started": .bool(false), "message": .string(NativeTaskTools.startTheRest)]))
+        try require(!repaired([proposal, pending]), "Saving a request does not confirm it started")
+        let town = "Weather for Lake Vista"
+        let input = "Please check the weather in Lake Vista."
+        let simple = try changed(proposal, "Get the current weather for Lake Vista.", title: town)
+        let concise = try changed(accepted, "Look up Lake Vista weather.", title: town)
+        try require(repaired([simple, concise], request: input), "A single line can name the same lookup in another order")
+        for (place, other) in [("Winston-Salem, North Carolina", "Salem, North Carolina"),
+                               ("St. Louis, Missouri", "St. Charles, Missouri"),
+                               ("St. John’s, Newfoundland", "St. Anthony, Newfoundland")] {
+            let title = "Current weather in " + place
+            func named(_ item: NativeToolActivity, _ location: String) throws -> NativeToolActivity {
+                guard let body = NativeToolActivityText.fields(item.request)?["objective"]?.stringValue else {
+                    throw NativeTaskFixture.Failure.assertion("The lookup names a place")
+                }
+                return try changed(item, body.replacingOccurrences(of: "Riverton, Oregon", with: location), title: title)
+            }
+            let request = question.replacingOccurrences(of: "Riverton, Oregon", with: place)
+            let same = try named(proposal, place)
+            let start = try named(accepted, place)
+            let different = try named(accepted, other)
+            let separate = try named(proposal, other)
+            try require(repaired([same, start], request: request) && !repaired([same, different], request: request) &&
+                        !repaired([separate, start], request: request), "A shared title cannot change the city in \(place)")
+            let direct = "Check the weather in \(place)."
+            let lookup = try changed(proposal, "Look up \(place) weather.", title: title)
+            let check = try changed(accepted, "Get the current weather for \(place).", title: title)
+            try require(repaired([lookup, check], request: direct), "Keep the complete name in \(place)")
+        }
+        let thresholds = [
+            ("Do not include temperatures below -5°C.", "Do not include temperatures below 5°C."),
+            ("Do not report temperatures < 32°F.", "Do not report temperatures > 32°F."),
+            ("Do not report temperatures ≥ 2.5°C.", "Do not report temperatures ≤ 2.5°C."),
+            ("Do not include temperatures below −5°C.", "Do not include temperatures below +5°C.")
+        ]
+        for (limit, different) in thresholds {
+            let request = input + " " + limit
+            let base = "Get the current weather for Lake Vista. "
+            let same = try changed(proposal, base + limit, title: town)
+            let other = try changed(proposal, base + different, title: town)
+            let start = try changed(accepted, request, title: town)
+            try require(repaired([same, start], request: request) && !repaired([other, start], request: request),
+                        "Keep the sign and direction of \(limit)")
+        }
+        let limit = " Do not use device location."
+        let initial = "Can you check my local weather?" + limit
+        let quoted = try changed(proposal, initial + " Check weather conditions in Lake Vista.", title: town)
+        let corrected = try changed(accepted, "Get current weather for Lake Vista." + limit, title: town)
+        try require(repaired([quoted, corrected], request: input + limit, prior: initial) &&
+                    !repaired([quoted, concise], request: input + limit, prior: initial),
+                    "An earlier question can be quoted on the same line, keeping the location restriction")
+        let fresh = "Check the fresh weather reading for Lake Vista."
+        let asked = try changed(proposal, fresh, title: town)
+        let reuse = try changed(accepted, "Get the previous weather reading for Lake Vista.", title: town)
+        try require(!repaired([asked, reuse], request: fresh), "An earlier reading cannot replace a fresh lookup")
+        guard let work = NativeToolActivityText.fields(accepted.request)?["objective"]?.stringValue else {
+            throw NativeTaskFixture.Failure.assertion("The accepted assignment has a goal")
+        }
+        for (old, new) in [("Riverton", "South Riverton"), ("Oregon", "Maine"), ("current", "tomorrow's"),
+                           ("current", "fresh"), ("current weather", "previous weather"), ("weather conditions", "weather alerts"),
+                           ("weather conditions", "weather conditions and send a message"), ("do not use", "use"),
+                           ("guess any other city", "guess any other city or open the map"), ("Check the current", "Share the current"),
+                           ("for the user.", "for the user. Include the humidity.")] {
+            let different = try changed(accepted, work.replacingOccurrences(of: old, with: new))
+            try require(work.contains(old) && !repaired([proposal, different]), "A new requirement stays separate: \(new)")
+        }
+        var moved = accepted
+        moved.request = accepted.request.replacingOccurrences(of: NativeTaskTools.inReply, with: NativeTaskTools.asDocument)
+        try require(!repaired([proposal, moved]), "Another destination is separate work")
+        var other = proposal
+        other.request = proposal.request.replacingOccurrences(of: "conditions there", with: "conditions there in two hours")
+        try require(!repaired([other, accepted]), "Keep the warning for an independent earlier instruction")
+    }
+
     static func correctedStarts() async throws {
         var failures = [String]()
         for way in NativeCompanionPromiseFixture.Way.allCases {
+            for distinct in [false, true] {
+                if let problem = try await rewordedStart(way, distinct: distinct) { failures.append(problem) }
+            }
             let warning = "The map file was not updated."
             let permit = "The request for a campsite permit failed."
             let examples: [(String?, String?)] = [

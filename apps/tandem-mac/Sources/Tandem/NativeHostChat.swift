@@ -212,7 +212,8 @@ struct NativeHostChat: Sendable {
                     let direct = unavailable.compactMap { companionReads[$0.name] }
                     let replacement = reply.toolCalls.isEmpty ? await confirmedRevision(activities, record: record) : nil
                     let revision = replacement?.id
-                    let corrected = NativeCompanionHandoff.correctedStarts(activities, record: record, revision: revision, asked: input)
+                    let corrected = NativeCompanionHandoff.correctedStarts(activities, record: record, revision: revision, asked: input,
+                                                                   earlier: promise?.saidEarlier.last)
                     let unresolved = invalid.subtracting(unavailable.map(\.id)).subtracting(corrected.keys)
                     let uncorrected = Self.unresolvedChanges(unresolved, activities: activities, record: record)
                     let skipped = activities.filter {

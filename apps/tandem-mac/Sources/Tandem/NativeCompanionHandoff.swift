@@ -37,7 +37,7 @@ enum NativeCompanionHandoff {
     }
 
     static func correctedStarts(_ activities: [NativeToolActivity], record: NativeToolTurnRecord, revision: String? = nil,
-                                asked: String = "") -> [String: NativeToolActivity] {
+                                asked: String = "", earlier: String? = nil) -> [String: NativeToolActivity] {
         let requests = activities.filter { $0.toolID == NativeTaskTools.toolID && $0.name == NativeTaskTools.toolName }
         var starts = requests.filter { item in
             NativeTaskTools.outcome(item) == .started && record.changed.contains { $0.id == item.id }
@@ -48,7 +48,7 @@ enum NativeCompanionHandoff {
                   result["not_run"] == .bool(true), result["fault"] == .string(NativeToolCallFault.invalidArguments.rawValue),
                   result["problems"] != nil, let fields = NativeToolActivityText.fields(proposal.request) else { continue }
             if let index = starts.firstIndex(where: {
-                $0.round > proposal.round && (sameWork(fields, as: $0) || ($0.id == revision && sameRevision(fields, as: $0, asked: asked)))
+                $0.round > proposal.round && (sameWork(fields, as: $0, asked: asked, earlier: earlier) || ($0.id == revision && sameRevision(fields, as: $0, asked: asked)))
             }) {
                 corrected[proposal.id] = starts.remove(at: index)
             }
@@ -99,7 +99,7 @@ enum NativeCompanionHandoff {
         return !proposal.included.isEmpty && proposal.included.isSubset(of: replacement.included) && proposal.excluded == replacement.excluded
     }
 
-    private static func sameWork(_ original: [String: NativeJSONValue], as start: NativeToolActivity) -> Bool {
+    private static func sameWork(_ original: [String: NativeJSONValue], as start: NativeToolActivity, asked: String, earlier: String?) -> Bool {
         guard let accepted = NativeToolActivityText.fields(start.request),
               case .string(let proposed)? = original["objective"], case .string(let objective)? = accepted["objective"],
               original.allSatisfy({ $0.key == "objective" || accepted[$0.key] == $0.value }) else { return false }
@@ -107,6 +107,11 @@ enum NativeCompanionHandoff {
         let prior = proposed.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !current.isEmpty else { return false }
         if prior == current { return true }
+        if accepted["worker_type"] == .string(NativeTaskTools.generalWorkerType), original["worker_type"] == nil,
+           original[NativeTaskTools.placeKey] == .string(NativeTaskTools.inReply), NativeActionDescription.string(original, "title") != nil,
+           accepted.count == original.count + 1, !asked.isEmpty {
+            return Lookup(name: NativeWeatherTools.toolName).sameReading(prior, current, asked: asked, earlier: earlier)
+        }
         let brief = current.dropLast(current.hasSuffix(".") ? 1 : 0)
         guard NativeTaskTools.createsDocument(accepted), original["title"] != nil,
               case .array(let items)? = original["deliverables"], !items.isEmpty,
@@ -650,6 +655,86 @@ enum NativeCompanionHandoff {
                                   excluded: excluded, phrases: phrases.map(Array.init), places: Set(places.map(Array.init)), labels: Set(labels))
                 }
             }
+        }
+
+        func sameReading(_ proposed: String, _ accepted: String, asked: String, earlier: String?) -> Bool {
+            let question = NativeWeatherLookup.expandedRegions(asked).replacingOccurrences(of: "’", with: "'")
+            let words = NativeOnItsOwn.tokens(question).drop(while: { $0 == "please" })
+            let target: Phrase
+            if words.first == "use", let end = words.firstIndex(of: "as") {
+                target = Array(words[..<end].dropFirst())
+            } else {
+                let terms = Set(words).subtracting(routine).subtracting(instructions).subtracting(["in", "for"])
+                let names = clauses(question.replacing(#/[.\p{Pd}]/#, with: " "), retaining: terms).flatMap(targets)
+                guard names.count == 1, let name = names.first else { return false }
+                target = name
+            }
+            guard !target.isEmpty else { return false }
+            let pattern = target.map(NSRegularExpression.escapedPattern).joined(separator: #"(?:\h+|\h*[,.\p{Pd}]\h*)"#)
+            func facts(_ text: String, quoted: Bool = false) -> Set<Phrase>? {
+                var result = Set<Phrase>()
+                var bound = false
+                var reading = false
+                let normalized = NativeWeatherLookup.expandedRegions(text).replacingOccurrences(of: "’", with: "'")
+                    .replacingOccurrences(of: "\\b\(pattern)\\b", with: target.joined(separator: " "), options: [.regularExpression, .caseInsensitive])
+                    .replacing(#/(?i)\blook up\b/#, with: "lookup")
+                for sentence in normalized.split(separator: #/[!?;\r\n]|[.:](?!\d)/#) {
+                    let words = sentence.split(separator: #/\s+|,(?!\d)/#).map { $0.lowercased() }.drop(while: { $0 == "please" })
+                    guard let verb = words.first else { continue }
+                    if words.starts(with: ["do", "not"]) || verb == "don't" {
+                        for rule in words.dropFirst(verb == "don't" ? 1 : 2).split(separator: "or") {
+                            let limit = rule.first == "guess" && rule.last.map(roles.contains) == true
+                                ? rule.filter { !["the", "any", "other"].contains($0) } : Array(rule)
+                            result.insert(["not"] + limit)
+                        }
+                        continue
+                    }
+                    if quoted {
+                        if words.last.map(roles.contains) == true, words.starts(with: ["i", "have", "not"]),
+                           words.count == 6, ["provided", "specified", "given"].contains(words.dropFirst(3).first ?? "") { continue }
+                        guard words.contains("weather"), words.allSatisfy({ routine.contains($0) ||
+                            ["can", "could", "you", "my", "local", "weather", "current"].contains($0) }) else { return nil }
+                        continue
+                    }
+                    let binding = words.split(separator: "as", maxSplits: 1)
+                    if words.elementsEqual(target) || (binding.count == 2 && binding[0].elementsEqual(["use"] + target) &&
+                        roles.contains(binding[1].last ?? "") && binding[1].dropLast().allSatisfy(routine.contains)) {
+                        bound = true
+                        continue
+                    }
+                    let label = words.drop(while: routine.contains)
+                    if label.first.map(roles.contains) == true, label.count == 5, ["provided", "chosen", "specified"].contains(label.dropFirst().first ?? ""),
+                       label.suffix(3).elementsEqual(["by", "the", "user"]) { continue }
+                    guard !reading, actions.contains(verb) || verb == "get" else { return nil }
+                    reading = true
+                    var subject = Array(words.dropFirst().drop(while: { $0 == "the" }))
+                    if subject.suffix(3).elementsEqual(["for", "the", "user"]) { subject.removeLast(3) }
+                    if subject.suffix(target.count).elementsEqual(target), let marker = subject.dropLast(target.count).last,
+                       marker == "in" || marker == "for" {
+                        subject.removeLast(target.count + 1)
+                        bound = true
+                    } else if subject.starts(with: target) {
+                        subject.removeFirst(target.count)
+                        bound = true
+                    } else if subject.last == "there" {
+                        subject.removeLast()
+                    }
+                    guard subject.contains("weather"), previous.isDisjoint(with: subject) else { return nil }
+                    let goal = subject.replacing(["weather", "conditions"], with: ["weather"])
+                    result.insert(goal == ["current", "weather"] ? ["weather"] : goal)
+                }
+                return quoted || (bound && reading) ? result : nil
+            }
+            guard let expected = facts(asked) else { return false }
+            var context = Set<Phrase>()
+            var first = proposed
+            if let earlier, !earlier.isEmpty, proposed.hasPrefix(earlier), proposed.dropFirst(earlier.count).first?.isWhitespace == true {
+                guard let limits = facts(earlier, quoted: true) else { return false }
+                context = limits
+                first = String(proposed.dropFirst(earlier.count))
+            }
+            guard let initial = facts(first), let final = facts(accepted) else { return false }
+            return initial.union(context) == final && final == expected.union(context)
         }
 
         func subject(_ phrase: Phrase) -> Phrase? {

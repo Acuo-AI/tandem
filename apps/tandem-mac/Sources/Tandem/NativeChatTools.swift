@@ -982,7 +982,8 @@ struct NativeToolLoop: Sendable {
                     var recordedRefusals = Set<String>()
                     func failedStart() -> Bool {
                         guard companion else { return false }
-                        let corrected = NativeCompanionHandoff.correctedStarts(activities, record: turnRecord)
+                        let corrected = NativeCompanionHandoff.correctedStarts(activities, record: turnRecord, asked: promise?.assignment ?? "",
+                                                                       earlier: promise?.saidEarlier.last)
                         return rejectedStart || NativeCompanionHandoff.failedStart(activities, excluding: recordedRefusals.union(corrected.keys))
                     }
                     var canDelegate = false
